@@ -27,5 +27,21 @@ async fn streams_for_known_video() {
             itag = stream.itag
         );
         assert!(stream.url.is_some(), "stream has a URL");
+        let mime = stream.mime_type.clone().unwrap_or_default();
+        assert!(!mime.contains(';'), "mime {mime} has no parameters");
+        let codec = stream.codec.clone().unwrap_or_default();
+        assert!(
+            !codec.is_empty(),
+            "itag {itag} has a codec",
+            itag = stream.itag
+        );
+    }
+    if let Some(stream) = streams.audio_streams.iter().find(|s| s.itag == 140) {
+        let codec = stream.codec.as_deref().expect("itag 140 has a codec");
+        assert!(
+            codec.starts_with("mp4a."),
+            "itag 140 codec is {codec}, expected mp4a.*"
+        );
+        assert_eq!(stream.format.as_deref(), Some("M4A"), "itag 140 format");
     }
 }

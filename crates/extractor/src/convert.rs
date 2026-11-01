@@ -81,12 +81,14 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
 
 /// Builds a [`PipedStream`] from a rustypipe [`VideoStream`].
 pub fn piped_stream_from_video(stream: &VideoStream, video_only: bool) -> PipedStream {
+    let (mime_type, codecs) = split_mime(&stream.mime);
+    let codec = codecs.unwrap_or_else(|| video_codec_name(stream.codec));
     PipedStream {
         url: Some(stream.url.clone()),
         format: Some(video_format_name(stream.format)),
         quality: Some(stream.quality.clone()),
-        mime_type: Some(stream.mime.clone()),
-        codec: Some(video_codec_name(stream.codec)),
+        mime_type: Some(mime_type),
+        codec: Some(codec),
         audio_track_id: None,
         audio_track_name: None,
         audio_track_type: None,
@@ -94,10 +96,10 @@ pub fn piped_stream_from_video(stream: &VideoStream, video_only: bool) -> PipedS
         video_only,
         itag: stream.itag as i32,
         bitrate: stream.bitrate as i32,
-        init_start: range_start(&stream.init_range),
-        init_end: range_end(&stream.init_range),
-        index_start: range_start(&stream.index_range),
-        index_end: range_end(&stream.index_range),
+        init_start: range_start(stream.init_range.as_ref()),
+        init_end: range_end(stream.init_range.as_ref()),
+        index_start: range_start(stream.index_range.as_ref()),
+        index_end: range_end(stream.index_range.as_ref()),
         width: stream.width as i32,
         height: stream.height as i32,
         fps: stream.fps as i32,
@@ -108,23 +110,25 @@ pub fn piped_stream_from_video(stream: &VideoStream, video_only: bool) -> PipedS
 /// Builds a [`PipedStream`] from a rustypipe [`AudioStream`].
 pub fn piped_stream_from_audio(stream: &AudioStream) -> PipedStream {
     let track = stream.track.as_ref();
+    let (mime_type, codecs) = split_mime(&stream.mime);
+    let codec = codecs.unwrap_or_else(|| audio_codec_name(stream.codec));
     PipedStream {
         url: Some(stream.url.clone()),
-        format: Some(audio_format_name(stream.format)),
-        quality: Some("Audio only".to_owned()),
-        mime_type: Some(stream.mime.clone()),
-        codec: Some(audio_codec_name(stream.codec)),
+        format: Some(audio_format_name(stream.format, stream.codec)),
+        quality: Some(format!("{} kbps", stream.average_bitrate / 1000)),
+        mime_type: Some(mime_type),
+        codec: Some(codec),
         audio_track_id: track.map(|t| t.id.clone()),
         audio_track_name: track.map(|t| t.lang_name.clone()),
-        audio_track_type: track.and_then(|t| t.track_type.map(track_type_name)),
+        audio_track_type: track.and_then(|t| t.track_type).and_then(track_type_name),
         audio_track_locale: track.and_then(|t| t.lang.clone()),
         video_only: false,
         itag: stream.itag as i32,
         bitrate: stream.bitrate as i32,
-        init_start: range_start(&stream.init_range),
-        init_end: range_end(&stream.init_range),
-        index_start: range_start(&stream.index_range),
-        index_end: range_end(&stream.index_range),
+        init_start: range_start(stream.init_range.as_ref()),
+        init_end: range_end(stream.init_range.as_ref()),
+        index_start: range_start(stream.index_range.as_ref()),
+        index_end: range_end(stream.index_range.as_ref()),
         width: 0,
         height: 0,
         fps: 0,
@@ -168,33 +172,43 @@ pub fn best_thumbnail(thumbnails: &[Thumbnail]) -> Option<String> {
         .map(|thumbnail| thumbnail.url.clone())
 }
 
-fn range_start(range: &Option<Range<u32>>) -> i32 {
-    match range {
-        Some(r) => r.start as i32,
-        None => -1,
-    }
+/// Splits a mimeType like `video/mp4; codecs="avc1.640028"` into the base
+/// type (before the first `;`) and the `codecs="..."` parameter value, if
+/// present.
+fn split_mime(mime: &str) -> (String, Option<String>) {
+    let (base, parameters) = match mime.split_once(';') {
+        Some((base, parameters)) => (base, parameters),
+        None => (mime, ""),
+    };
+    let codecs = parameters.split(',').find_map(|parameter| {
+        let value = parameter.trim().strip_prefix("codecs=\"")?;
+        value.strip_suffix('"').map(str::to_owned)
+    });
+    (base.trim().to_owned(), codecs)
 }
 
-fn range_end(range: &Option<Range<u32>>) -> i32 {
-    match range {
-        Some(r) => r.end as i32,
-        None => -1,
-    }
+fn range_start(range: Option<&Range<u32>>) -> i32 {
+    range.map_or(-1, |r| r.start as i32)
+}
+
+fn range_end(range: Option<&Range<u32>>) -> i32 {
+    range.map_or(-1, |r| r.end as i32)
 }
 
 fn video_format_name(format: VideoFormat) -> String {
     match format {
-        VideoFormat::Mp4 => "MP4".to_owned(),
-        VideoFormat::Webm => "WEBMA".to_owned(),
-        VideoFormat::ThreeGp => "3GP".to_owned(),
-        _ => "MP4".to_owned(),
+        VideoFormat::Webm => "WEBM".to_owned(),
+        VideoFormat::ThreeGp => "v3GPP".to_owned(),
+        _ => "MPEG_4".to_owned(),
     }
 }
 
-fn audio_format_name(format: AudioFormat) -> String {
+fn audio_format_name(format: AudioFormat, codec: AudioCodec) -> String {
     match format {
-        AudioFormat::M4a => "M4A".to_owned(),
-        AudioFormat::Webm => "WEBMA_OPUS".to_owned(),
+        AudioFormat::Webm => match codec {
+            AudioCodec::Opus => "WEBMA_OPUS".to_owned(),
+            _ => "WEBMA".to_owned(),
+        },
         _ => "M4A".to_owned(),
     }
 }
@@ -219,13 +233,12 @@ fn audio_codec_name(codec: AudioCodec) -> String {
     }
 }
 
-fn track_type_name(track_type: AudioTrackType) -> String {
+fn track_type_name(track_type: AudioTrackType) -> Option<String> {
     match track_type {
-        AudioTrackType::Original => "original".to_owned(),
-        AudioTrackType::Dubbed => "dubbed".to_owned(),
-        AudioTrackType::DubbedAuto => "dubbed-auto".to_owned(),
-        AudioTrackType::Descriptive => "descriptive".to_owned(),
-        _ => "original".to_owned(),
+        AudioTrackType::Original => Some("ORIGINAL".to_owned()),
+        AudioTrackType::Dubbed | AudioTrackType::DubbedAuto => Some("DUBBED".to_owned()),
+        AudioTrackType::Descriptive => Some("DESCRIPTIVE".to_owned()),
+        _ => None,
     }
 }
 
@@ -303,13 +316,10 @@ mod tests {
     fn maps_video_stream() {
         let stream = piped_stream_from_video(&video_stream(), true);
         assert_eq!(stream.url.as_deref(), Some("https://example.com/video.mp4"));
-        assert_eq!(stream.format.as_deref(), Some("MP4"));
+        assert_eq!(stream.format.as_deref(), Some("MPEG_4"));
         assert_eq!(stream.quality.as_deref(), Some("1080p"));
-        assert_eq!(
-            stream.mime_type.as_deref(),
-            Some("video/mp4; codecs=\"avc1.640028\"")
-        );
-        assert_eq!(stream.codec.as_deref(), Some("avc1"));
+        assert_eq!(stream.mime_type.as_deref(), Some("video/mp4"));
+        assert_eq!(stream.codec.as_deref(), Some("avc1.640028"));
         assert!(stream.video_only);
         assert_eq!(stream.itag, 137);
         assert_eq!(stream.bitrate, 4_000_000);
@@ -325,12 +335,9 @@ mod tests {
         let stream = piped_stream_from_audio(&audio_stream());
         assert_eq!(stream.url.as_deref(), Some("https://example.com/audio.m4a"));
         assert_eq!(stream.format.as_deref(), Some("M4A"));
-        assert_eq!(stream.quality.as_deref(), Some("Audio only"));
-        assert_eq!(
-            stream.mime_type.as_deref(),
-            Some("audio/mp4; codecs=\"mp4a.40.2\"")
-        );
-        assert_eq!(stream.codec.as_deref(), Some("mp4a"));
+        assert_eq!(stream.quality.as_deref(), Some("128 kbps"));
+        assert_eq!(stream.mime_type.as_deref(), Some("audio/mp4"));
+        assert_eq!(stream.codec.as_deref(), Some("mp4a.40.2"));
         assert!(!stream.video_only);
         assert_eq!(stream.itag, 140);
         assert_eq!(stream.bitrate, 130_000);
@@ -340,8 +347,38 @@ mod tests {
         assert_eq!(stream.content_length, 1_600_000);
         assert_eq!(stream.audio_track_id.as_deref(), Some("en.0"));
         assert_eq!(stream.audio_track_name.as_deref(), Some("English"));
-        assert_eq!(stream.audio_track_type.as_deref(), Some("original"));
+        assert_eq!(stream.audio_track_type.as_deref(), Some("ORIGINAL"));
         assert_eq!(stream.audio_track_locale.as_deref(), Some("en-US"));
+    }
+
+    #[test]
+    fn splits_mime() {
+        assert_eq!(
+            split_mime("video/mp4; codecs=\"avc1.640028\""),
+            ("video/mp4".to_owned(), Some("avc1.640028".to_owned()))
+        );
+        assert_eq!(
+            split_mime("audio/webm; codecs=\"opus\""),
+            ("audio/webm".to_owned(), Some("opus".to_owned()))
+        );
+        assert_eq!(split_mime("video/mp4"), ("video/mp4".to_owned(), None));
+    }
+
+    #[test]
+    fn format_names_are_piped_compatible() {
+        let allowed = ["MPEG_4", "v3GPP", "WEBM", "M4A", "WEBMA", "WEBMA_OPUS"];
+        let video = piped_stream_from_video(&video_stream(), true);
+        let audio = piped_stream_from_audio(&audio_stream());
+        let video_format = video.format.as_deref().unwrap_or("");
+        let audio_format = audio.format.as_deref().unwrap_or("");
+        assert!(
+            allowed.contains(&video_format),
+            "video format {video_format}"
+        );
+        assert!(
+            allowed.contains(&audio_format),
+            "audio format {audio_format}"
+        );
     }
 
     #[test]
