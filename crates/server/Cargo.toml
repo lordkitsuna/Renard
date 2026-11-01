@@ -1,0 +1,12 @@
+[package]
+name = "server"
+description = "The rustpiped binary: config, wiring, startup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rustpiped"
+path = "src/main.rs"
+
+[dependencies]

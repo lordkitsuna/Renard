@@ -1,0 +1,8 @@
+[package]
+name = "api"
+description = "axum JSON handlers for the Piped-compatible public API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

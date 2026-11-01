@@ -1,0 +1,8 @@
+[package]
+name = "extractor"
+description = "YouTube extraction behind the Extractor trait (rustypipe)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

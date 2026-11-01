@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/model",
+    "crates/extractor",
+    "crates/db",
+    "crates/api",
+    "crates/proxy",
+    "crates/web",
+    "crates/server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+# Shared dependency versions live here; filled in from phase 1 onward.
+[workspace.dependencies]

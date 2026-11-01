@@ -1,0 +1,8 @@
+[package]
+name = "web"
+description = "Server-rendered frontend: maud pages + embedded static assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
