@@ -113,7 +113,8 @@ with public fields; anticipate trait impls users will need.
 
 ## Helper review job (main agent: send after editing, before committing)
 > Read-only style review. Read STYLE.md in full, then run
-> `git diff --unified=3 <base>` and review ONLY the added/changed lines
+> `git add -A && git diff --cached --unified=3 -- '*.rs'` and review ONLY
+> the added/changed lines
 > against the review rules (not the ones marked [lint]; clippy covers
 > those). Return a table: file:line | rule (section) | the verbatim line |
 > the fix in one line. Report only real violations, at most 20, most

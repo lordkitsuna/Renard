@@ -53,7 +53,7 @@ pub struct Streams {
     pub dislikes: i64,
     /// Subscriber count of the uploader; -1 when unknown.
     pub uploader_subscriber_count: i64,
-    /// Upload timestamp in seconds since epoch; -1 when unknown.
+    /// Upload timestamp in milliseconds since epoch; -1 when unknown.
     pub uploaded: i64,
     /// Audio-only stream variants.
     pub audio_streams: Vec<PipedStream>,
@@ -162,7 +162,7 @@ pub struct StreamItem {
     pub duration: i64,
     /// View count; -1 when unknown.
     pub views: i64,
-    /// Upload timestamp in seconds since epoch; -1 when unknown.
+    /// Upload timestamp in milliseconds since epoch; -1 when unknown.
     pub uploaded: i64,
     /// Whether the uploader is verified.
     pub uploader_verified: bool,

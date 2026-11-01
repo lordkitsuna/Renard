@@ -393,8 +393,11 @@ dependencies = [
 name = "extractor"
 version = "0.1.0"
 dependencies = [
+ "model",
  "reqwest",
  "rustypipe",
+ "serde_json",
+ "thiserror",
  "tokio",
 ]
 
@@ -945,6 +948,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

@@ -6,8 +6,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+model = { path = "../model" }
 rustypipe = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
 reqwest = { workspace = true }
+serde_json = { workspace = true }

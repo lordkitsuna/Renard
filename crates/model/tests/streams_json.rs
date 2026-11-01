@@ -179,7 +179,7 @@ fn streams_round_trip() {
         "likes": 7,
         "dislikes": -1,
         "uploaderSubscriberCount": -1,
-        "uploaded": 1735689600,
+        "uploaded": 1735689600000,
         "audioStreams": [{
             "url": "/proxy/video?url=abc&itag=140",
             "format": "webm",
@@ -215,7 +215,7 @@ fn streams_round_trip() {
             "shortDescription": null,
             "duration": 60,
             "views": 10,
-            "uploaded": 1735000000,
+            "uploaded": 1735000000000,
             "uploaderVerified": false,
             "isShort": false
         }],

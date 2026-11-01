@@ -74,6 +74,7 @@ Each sub-step fits one session.
 - 6.1 import tool from an old Piped database.
 - 6.2 systemd unit + install doc.
 - 6.3 release build.
+- 6.4 model: add `#[serde(default)]` to plain-`Vec` list fields (relatedStreams, chapters, tags, ...) so upstream `null` payloads don't fail deserialization (known gap since 1.1/1.2a).
 
 ## 7 — extras (one sub-step each, per the feature table)
 - 7.1 SponsorBlock + dearrow endpoints

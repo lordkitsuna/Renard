@@ -5,3 +5,9 @@
 //! ("Inventory: API"). Pure data: no I/O here.
 
 pub mod streams;
+pub mod video_id;
+
+pub use streams::{
+    ChapterSegment, MetaInfo, PipedStream, PreviewFrames, StreamItem, Streams, Subtitle,
+};
+pub use video_id::{InvalidVideoId, VideoId};
