@@ -15,7 +15,11 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - Single binary + PostgreSQL is the only external service. No Docker required. One TOML config file with env-var overrides (`RUSTPIPED_<SECTION>_<KEY>`).
 - Piped's public JSON API stays compatible (Inventory: API below is the contract), so LibreTube/Yattee can connect. Phase 6.1 imports an old Piped database.
 - YouTube extraction: the rustypipe crate behind our own `Extractor` trait (phase 1). PO tokens via rustypipe-botguard.
-- Frontend: server-rendered HTML with maud, served by axum; only the video player uses a small vanilla JS file. Static assets embedded in the binary.
+- Frontend: server-rendered HTML with maud, served by axum. Static assets embedded in the binary.
+- Player: native `<video>` + vendored shaka-player + vendored googlevideo SabrStreamingAdapter (LuanRT/googlevideo; check license), embedded in the web crate. Source order: DASH → SABR → HLS (live). Server supplies the DASH manifest, and for SABR: `serverAbrStreamingUrl`, `ustreamerConfig`, format list, and a PO-token mint endpoint. No-JS fallback = muxed 360p stream. Keep player JS in its own module.
+- Proxy (replaces piped-proxy): GET with Range for streams and images, plus streamed POST passthrough for SABR/UMP requests. Host allowlist like piped-proxy.
+- `/streams` may gain OPTIONAL extra fields (e.g. for SABR); never change or remove existing Piped fields.
+- rustypipe source (crates.io 0.11.4 vs codeberg main git dep vs local patch) is decided by spike 1.0. rustypipe-botguard is the one allowed companion binary.
 - sqlx with Postgres, runtime queries only (`sqlx::query_as::<_, T>()` + `FromRow`, never the `query!` macros), migrations embedded with `sqlx::migrate!`.
 - Workspace: edition 2024, `license = "AGPL-3.0-or-later"`, shared versions in `[workspace.dependencies]`.
 
@@ -24,6 +28,7 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 Each sub-step fits one session.
 
 ## 1 — model + extractor (first vertical slice: /streams/{id})
+- 1.0 spike: rustypipe crates.io 0.11.4 vs codeberg main (git dep): does it return playable streams today, and does it expose serverAbrStreamingUrl / ustreamerConfig / SABR formats? Decide: crates.io, git dep, or local patch. No production code.
 - 1.1 crates/model: StreamInfo + stream/format/subtitle types for /streams/{id}; deps serde, serde_json, thiserror.
 - 1.2 crates/extractor: async `Extractor` trait + rustypipe impl, PO tokens via rustypipe-botguard.
 - 1.3 end-to-end test: /streams/{videoId} from rustypipe into the model (network test, gated).
@@ -33,6 +38,7 @@ Each sub-step fits one session.
 - 2.2 image proxy.
 - 2.3 DASH/HLS manifest rewriting (localize_url).
 - 2.4 allowlist + header policy (8 domains, filtered header forwarding, CORS).
+- 2.5 streamed POST passthrough for SABR/UMP (client body forwarded, not buffered).
 
 ## 3 — server + public API
 - 3.1 crates/server: config.toml + env overrides, axum router, /version + health.
@@ -50,10 +56,11 @@ Each sub-step fits one session.
 - 4.4 /feed + background refresh thread.
 - 4.5 user playlists: CRUD + add/remove videos.
 - 4.6 cleanup timers: feed retention, orphaned playlist entries.
+- 4.7 subscription import/export (Google Takeout, NewPipe, Piped formats; Inventory: config & jobs).
 
 ## 5 — web frontend
 - 5.1 maud layout, embedded assets, page router.
-- 5.2 watch page + video player (vanilla JS).
+- 5.2 watch page + video player (DASH, then SABR adapter, then HLS live).
 - 5.3 home/trending + search results.
 - 5.4 channel page.
 - 5.5 login/register/preferences pages.
@@ -75,6 +82,7 @@ Each sub-step fits one session.
 - 7.6 geo restriction + consent cookie
 - 7.7 S3 storage (optional)
 - 7.8 pubsub (optional; otherwise feed refresh only)
+- 7.9 optional single-user 'link YouTube account' via rustypipe userdata (off by default, ban-risk warning in docs and UI).
 
 # Inventory: API
 
@@ -199,6 +207,19 @@ Features / background jobs (12):
 | feed refresh | Main.java:261-300 | polls subscribed channels for new videos |
 | PoToken provider | utils/BgPoTokenProvider.java:21,51 | scheduled refresh of YouTube PoTokens |
 
+## Import/export
+
+The old backend has import only — no CSV/OPML/Google Takeout/video-history export endpoints exist (searched `csv|opml|takeout|export`).
+
+| file:line | endpoint or function | input format | what it does |
+|-----------|----------------------|--------------|--------------|
+| server/ServerLauncher.java:336-341 | POST /import | JSON array of channel IDs (`String[]`); optional `override` query param | merge or replace user subscriptions, save unknown channels; async, `AcceptedResponse` |
+| server/ServerLauncher.java:345-350 | POST /import/playlist | JSON `{"playlistId": "..."}` | fetches playlist via NewPipe `PlaylistInfo.getInfo()` (with pagination), saves channels + playlist with videos; async |
+| handlers/auth/FeedHandlers.java:286-310 | `importResponse(session, channelIds, override)` | (implements /import) | session check, load user, merge/replace subscriptions, async commit |
+| handlers/auth/AuthPlaylistHandlers.java:391-465 | `importPlaylistResponse(session, playlistId)` | (implements /import/playlist) | NewPipe playlist fetch, channel + playlist persistence, async |
+
+Frontend has an ImportPage.vue (route /import); phase 4.7 adds the export side (Google Takeout, NewPipe, Piped formats) that the old backend lacks.
+
 # Inventory: proxy
 
 piped-proxy request flow (10 lines, `reference/piped-proxy/src/`):
@@ -215,6 +236,18 @@ piped-proxy request flow (10 lines, `reference/piped-proxy/src/`):
 10. `range` + upstream `content-length` trigger a 200→206 correction with Content-Range (main.rs:491-492); DASH/HLS manifest URLs and thumbnails are rewritten through `localize_url()` (main.rs:588-592).
 
 Query params read: qhash (8-char), range, rewrite, ump, host, c (ANDROID/WEB), expire, mime, clen.
+
+HTTP method handling (`reference/piped-proxy/src/main.rs`):
+
+| file:line | HTTP method handled | request/response body |
+|-----------|---------------------|-----------------------|
+| main.rs:276-286 | client: OPTIONS, GET, HEAD only; any other method (incl. POST) → 405 MethodNotAllowed | client request body is never read |
+| main.rs:381, 398 | — | `video_playback` = path `/videoplayback`; `is_web` = `c=WEB` query param |
+| main.rs:447-453 | upstream: `Method::POST` when `is_web && video_playback`, else mirrors the client method | — |
+| main.rs:457-459 | upstream POST (web videoplayback only) | request body replaced with fixed `Body::from("x\0")`; nothing streamed from the client |
+| main.rs:659, 663 | response | streamed back via `response.streaming(resp.bytes_stream())` |
+
+So: POST is NOT accepted from clients, but the proxy sends a fixed-body (`x\0`) POST upstream for web videoplayback; only the response body is streamed. Our proxy adds true client→upstream POST passthrough for SABR/UMP (phase 2.5).
 
 # Inventory: frontend
 
@@ -287,3 +320,23 @@ Query params read: qhash (8-char), range, rewrite, ump, host, c (ANDROID/WEB), e
 | authToken | dynamic | string | Login, Register, Preferences |
 | localSubscriptions | [] | json | useSubscriptions |
 | customInstances | [] | json | useCustomInstances |
+
+## Player
+
+shaka-player 5.1.0 (`reference/Piped/package.json:23`); all player code in `reference/Piped/src/components/VideoPlayer.vue`:
+
+| file:line | what the player code does there |
+|-----------|---------------------------------|
+| :81 | lazy `import("shaka-player/dist/shaka-player.ui.js")` (Shaka UI) |
+| :122-126 | state: `shakaLib`, `playerInstance`, `uiInstance`, `shakaPromise` |
+| :420 | registers custom overflow-menu element `open_new_tab` |
+| :453-467 | `configure()`: preferred video/audio codecs, manifest options, `streaming.segmentPrefetchLimit`, `retryParameters` |
+| :617-631 | DASH manifest: `props.video.dash`, or generated client-side via `DashUtils.generate_dash_file_from_formats()` as a base64 data URI |
+| :623, :661 | `preferHls` preference selects HLS vs DASH |
+| :662-665 | uris: DASH `application/dash+xml` / HLS `video/mp4` (`props.video.hls`) |
+| :675 | `shakaLib.polyfill.installAll()` |
+| :677-678 | `new shakaLib.Player()` + `attach(el)` |
+| :685-707 | `getNetworkingEngine().registerRequestFilter()`: rewrites googlevideo.com / lbryplayer.xyz requests through the proxy, preserving Range |
+| :709-710 | buffering: `bufferingGoal` from preference (default 10 s), `bufferBehind: 300` |
+
+No `sabr` matches anywhere in `reference/Piped/src` — SABR is new to our player (DASH → SABR → HLS order per Decisions).
