@@ -19,7 +19,7 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - Player: native `<video>` + vendored shaka-player + vendored googlevideo SabrStreamingAdapter (LuanRT/googlevideo; check license), embedded in the web crate. Source order: DASH → SABR → HLS (live). Server supplies the DASH manifest, and for SABR: `serverAbrStreamingUrl`, `ustreamerConfig`, format list, and a PO-token mint endpoint. No-JS fallback = muxed 360p stream. Keep player JS in its own module.
 - Proxy (replaces piped-proxy): GET with Range for streams and images, plus streamed POST passthrough for SABR/UMP requests. Host allowlist like piped-proxy.
 - `/streams` may gain OPTIONAL extra fields (e.g. for SABR); never change or remove existing Piped fields.
-- rustypipe source (crates.io 0.11.4 vs codeberg main git dep vs local patch) is decided by spike 1.0. rustypipe-botguard is the one allowed companion binary.
+- rustypipe source: crates.io 0.11.4 (spike 1.0 PASS, Ios client, 206s). SABR fields (serverAbrStreamingUrl / ustreamerConfig) NOT exposed by 0.11.4 nor codeberg main (rev c93bafd8, 2026-08-03): need a local patch, separate sub-step before 5.x. botguard NOT needed (Ios/Tv clients take no PO token). rustypipe-botguard remains the allowed companion binary if a PO-token client is ever used.
 - sqlx with Postgres, runtime queries only (`sqlx::query_as::<_, T>()` + `FromRow`, never the `query!` macros), migrations embedded with `sqlx::migrate!`.
 - Workspace: edition 2024, `license = "AGPL-3.0-or-later"`, shared versions in `[workspace.dependencies]`.
 
@@ -41,6 +41,7 @@ Each sub-step fits one session.
 - 2.5 streamed POST passthrough for SABR/UMP (client body forwarded, not buffered).
 
 ## 3 — server + public API
+- 3.0 inventory: every route in Piped-Backend ServerLauncher.java (method, path, auth, handler, response type), docs only.
 - 3.1 crates/server: config.toml + env overrides, axum router, /version + health.
 - 3.2 /streams/{videoId} handler (extractor wired).
 - 3.3 /channel/{channelId}, /c/{name}, /user/{username}.
@@ -108,7 +109,7 @@ Note: the old backend also serves additive endpoints not in the spec — /sugges
 
 # Inventory: DB
 
-7 entities, 34 column rows (JPA, `reference/Piped-Backend/src/main/java/com/piped/entity/`):
+7 entities, 34 column rows (JPA, `reference/Piped-Backend/src/main/java/me/kavin/piped/utils/obj/db/`):
 
 | entity | table | column | java type | constraints/relations |
 |--------|-------|--------|-----------|----------------------|
@@ -227,11 +228,11 @@ piped-proxy request flow (10 lines, `reference/piped-proxy/src/`):
 1. `finalize_url()` filters out `qhash`, `range`, `rewrite` from the query map and re-appends `qhash` if present (utils.rs:13-54).
 2. `localize_url(url, host)` extracts the host, inserts a `host` param, calls `finalize_url()` (utils.rs:57-81).
 3. CORS on every response: `Access-Control-Allow-Origin/-Headers/-Methods: *` (main.rs:148-150).
-4. Header policy: allows `access-control*` and `host`; rejects `authorization`, `cookie`, `content-type` (main.rs:160-179, filter at :174).
+4. Header policy: allows `access-control*` and `host`; rejects `authorization`, `cookie`, `content-type` (main.rs:160-179, filter at :174) (UNVERIFIED: likely a deny list; check in 2.4).
 5. `qhash` query param is required and must be exactly 8 chars (main.rs:298-303).
 6. `host` query param is required (main.rs:358-363).
 7. Target domain is validated against `ALLOWED_DOMAINS` (main.rs:377-378; list at main.rs:135: youtube.com, googlevideo.com, ytimg.com, ggpht.com, googleusercontent.com, lbryplayer.xyz, odycdn.com, ajay.app).
-8. `ump` query param marks UMP telemetry streams (main.rs:402).
+8. `ump` query param marks UMP-format streams (main.rs:402).
 9. Allowed request headers are forwarded to upstream, allowed response headers forwarded back (main.rs:464-486).
 10. `range` + upstream `content-length` trigger a 200→206 correction with Content-Range (main.rs:491-492); DASH/HLS manifest URLs and thumbnails are rewritten through `localize_url()` (main.rs:588-592).
 
