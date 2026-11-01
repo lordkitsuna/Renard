@@ -60,6 +60,7 @@ Each sub-step fits one session.
 - 4.7 subscription import/export (Google Takeout, NewPipe, Piped formats; Inventory: config & jobs).
 
 ## 5 — web frontend
+- 5.0 note: Ios client returns no muxed streams (spike 1.0), so the no-JS fallback must come from HLS or a different client; decide in 5.2.
 - 5.1 maud layout, embedded assets, page router.
 - 5.2 watch page + video player (DASH, then SABR adapter, then HLS live).
 - 5.3 home/trending + search results.
@@ -104,6 +105,8 @@ Contract spec: `https://raw.githubusercontent.com/TeamPiped/OpenAPI/main/swagger
 | GET | /search | q (query), filter (query) | SearchPage | no |
 | GET | /nextpage/search | nextpage, q, filter (query) | SearchPage | no |
 | GET | /feed/unauthenticated | channels (query, array) | StreamItem[] | no |
+
+Response shapes come from the backend Java classes (see crates/model), not the swagger, which is stale.
 
 Note: the old backend also serves additive endpoints not in the spec — /suggestions, /playlist/{playlistId}, /version, /sponsors/{videoId}, /dearrow, /webhooks/pubsub (GET+POST), auth endpoints — see ServerLauncher.java (Inventory: config & jobs). They are covered in phases 3–7 and break nothing.
 

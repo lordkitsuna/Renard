@@ -18,5 +18,7 @@ license = "AGPL-3.0-or-later"
 # Shared dependency versions live here; filled in from phase 1 onward.
 [workspace.dependencies]
 reqwest = "0.12.28"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 rustypipe = "0.11.4"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

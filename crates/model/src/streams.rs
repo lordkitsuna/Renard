@@ -1,0 +1,217 @@
+//! Types for the `GET /streams/{videoId}` response.
+//!
+//! Mirrors the Java classes in
+//! `reference/Piped-Backend/src/main/java/me/kavin/piped/utils/obj/`
+//! (`Streams.java` et al.). The backend serializes with Jackson defaults:
+//! field names verbatim (camelCase), nulls written as `null`.
+
+use serde::{Deserialize, Serialize};
+
+/// Response of `GET /streams/{videoId}`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Streams {
+    /// Title of the video.
+    pub title: Option<String>,
+    /// Description of the video.
+    pub description: Option<String>,
+    /// Upload date in a human-readable form.
+    pub upload_date: Option<String>,
+    /// Name of the uploader.
+    pub uploader: Option<String>,
+    /// URL of the uploader's channel page.
+    pub uploader_url: Option<String>,
+    /// Thumbnail URL of the uploader.
+    pub uploader_avatar: Option<String>,
+    /// Thumbnail URL of the video.
+    pub thumbnail_url: Option<String>,
+    /// URL of the HLS (m3u8) master playlist.
+    pub hls: Option<String>,
+    /// URL of the DASH manifest.
+    pub dash: Option<String>,
+    /// LBRY ID of the video, if mirrored on LBRY.
+    pub lbry_id: Option<String>,
+    /// Category of the video.
+    pub category: Option<String>,
+    /// License of the video.
+    pub license: Option<String>,
+    /// Visibility of the video (e.g. "public", "unlisted").
+    pub visibility: Option<String>,
+    /// Tags of the video.
+    pub tags: Vec<Option<String>>,
+    /// Structured metadata sections (title plus links).
+    pub meta_info: Vec<MetaInfo>,
+    /// Whether the uploader is verified.
+    pub uploader_verified: bool,
+    /// Duration of the video in seconds; -1 when unknown.
+    pub duration: i64,
+    /// View count; -1 when unknown.
+    pub views: i64,
+    /// Like count; -1 when unknown.
+    pub likes: i64,
+    /// Dislike count; -1 when unknown.
+    pub dislikes: i64,
+    /// Subscriber count of the uploader; -1 when unknown.
+    pub uploader_subscriber_count: i64,
+    /// Upload timestamp in seconds since epoch; -1 when unknown.
+    pub uploaded: i64,
+    /// Audio-only stream variants.
+    pub audio_streams: Vec<PipedStream>,
+    /// Video stream variants.
+    pub video_streams: Vec<PipedStream>,
+    /// Related streams (videos).
+    pub related_streams: Vec<StreamItem>,
+    /// Available subtitles.
+    pub subtitles: Vec<Subtitle>,
+    /// Whether the video is a livestream.
+    pub livestream: bool,
+    /// Proxy URL prefix that stream URLs are relative to.
+    pub proxy_url: Option<String>,
+    /// Chapters of the video.
+    pub chapters: Vec<ChapterSegment>,
+    /// Preview frames for the player scrubber.
+    pub preview_frames: Vec<PreviewFrames>,
+}
+
+/// One downloadable stream (audio or video) of a video.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipedStream {
+    /// URL of the stream, proxied by the server.
+    pub url: Option<String>,
+    /// Container format (e.g. "webm", "mp4").
+    pub format: Option<String>,
+    /// Quality label (e.g. "1080p", "128K").
+    pub quality: Option<String>,
+    /// MIME type of the stream.
+    pub mime_type: Option<String>,
+    /// Codec of the stream.
+    pub codec: Option<String>,
+    /// ID of the audio track (multi-audio videos).
+    pub audio_track_id: Option<String>,
+    /// Name of the audio track.
+    pub audio_track_name: Option<String>,
+    /// Type of the audio track.
+    pub audio_track_type: Option<String>,
+    /// Locale of the audio track.
+    pub audio_track_locale: Option<String>,
+    /// Whether the stream is video-only (no audio).
+    pub video_only: bool,
+    /// YouTube itag of the format.
+    pub itag: i32,
+    /// Bitrate in bits per second; -1 when unknown.
+    pub bitrate: i32,
+    /// Start offset of the init segment in bytes.
+    pub init_start: i32,
+    /// End offset of the init segment in bytes.
+    pub init_end: i32,
+    /// Start offset of the index segment in bytes.
+    pub index_start: i32,
+    /// End offset of the index segment in bytes.
+    pub index_end: i32,
+    /// Video width in pixels; 0 when unknown.
+    pub width: i32,
+    /// Video height in pixels; 0 when unknown.
+    pub height: i32,
+    /// Frames per second; 0 when unknown.
+    pub fps: i32,
+    /// Content length in bytes; -1 when unknown.
+    pub content_length: i64,
+}
+
+/// One subtitle track of a video.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subtitle {
+    /// URL of the subtitle file.
+    pub url: Option<String>,
+    /// MIME type of the subtitle (e.g. "text/vtt").
+    pub mime_type: Option<String>,
+    /// Display name of the subtitle (usually the language).
+    pub name: Option<String>,
+    /// Language code of the subtitle.
+    pub code: Option<String>,
+    /// Whether the subtitle is auto-generated.
+    pub auto_generated: bool,
+}
+
+/// One entry of `Streams.relatedStreams` (a related video).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamItem {
+    /// URL of the video (e.g. "/watch?v=...").
+    pub url: Option<String>,
+    /// Content type discriminator (always "stream" here).
+    #[serde(rename = "type")]
+    pub r#type: Option<String>,
+    /// Title of the video.
+    pub title: Option<String>,
+    /// Thumbnail URL of the video.
+    pub thumbnail: Option<String>,
+    /// Name of the uploader.
+    pub uploader_name: Option<String>,
+    /// URL of the uploader's channel page.
+    pub uploader_url: Option<String>,
+    /// Thumbnail URL of the uploader.
+    pub uploader_avatar: Option<String>,
+    /// Upload date in a human-readable form.
+    pub uploaded_date: Option<String>,
+    /// Short description of the video.
+    pub short_description: Option<String>,
+    /// Duration of the video in seconds; -1 when unknown.
+    pub duration: i64,
+    /// View count; -1 when unknown.
+    pub views: i64,
+    /// Upload timestamp in seconds since epoch; -1 when unknown.
+    pub uploaded: i64,
+    /// Whether the uploader is verified.
+    pub uploader_verified: bool,
+    /// Whether the video is a short.
+    pub is_short: bool,
+}
+
+/// One chapter of a video.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterSegment {
+    /// Title of the chapter.
+    pub title: Option<String>,
+    /// Image URL of the chapter.
+    pub image: Option<String>,
+    /// Start offset of the chapter in seconds.
+    pub start: i32,
+}
+
+/// One preview-frame set for the player scrubber.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewFrames {
+    /// URLs of the preview frames.
+    pub urls: Vec<Option<String>>,
+    /// Width of a frame in pixels.
+    pub frame_width: i32,
+    /// Height of a frame in pixels.
+    pub frame_height: i32,
+    /// Total number of frames; -1 when unknown.
+    pub total_count: i32,
+    /// Video duration covered by one frame, in milliseconds.
+    pub duration_per_frame: i32,
+    /// Number of frames per page along the x axis.
+    pub frames_per_page_x: i32,
+    /// Number of frames per page along the y axis.
+    pub frames_per_page_y: i32,
+}
+
+/// One structured metadata section of a video (title plus links).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetaInfo {
+    /// Title of the section.
+    pub title: Option<String>,
+    /// Description of the section.
+    pub description: Option<String>,
+    /// URLs of the section's links.
+    pub urls: Vec<Option<String>>,
+    /// Display texts of the section's links.
+    pub url_texts: Vec<Option<String>>,
+}
