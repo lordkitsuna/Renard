@@ -14,9 +14,6 @@ pub enum ProxyError {
     /// The host in the `host` query parameter is not allowed.
     #[error("host not allowed: {0}")]
     HostNotAllowed(String),
-    /// The request path is not an allowed proxy path.
-    #[error("path not allowed: {0}")]
-    PathNotAllowed(String),
     /// The range is not a parseable byte range.
     #[error("bad range: {0}")]
     BadRange(String),

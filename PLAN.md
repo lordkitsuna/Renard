@@ -254,11 +254,7 @@ HTTP method handling (`reference/piped-proxy/src/main.rs`):
 
 So: POST is NOT accepted from clients, but the proxy sends a fixed-body (`x\0`) POST upstream for web videoplayback; only the response body is streamed. Our proxy adds true client→upstream POST passthrough for SABR/UMP (phase 2.5).
 
-Images (2.2):
-
-- Path: piped-proxy has NO image-specific request paths — every request goes through the single `index` handler; only `/videoplayback` is special-cased (`reference/piped-proxy/src/main.rs:381`), images are recognised by the upstream response Content-Type (`main.rs:496-498`, `532-533`). Upstream host always comes from the required `host` query param, no default (`main.rs:358-360`), checked against `ALLOWED_DOMAINS` (`main.rs:377-379`). Our proxy routes by path prefix (`vi`, `vi_webp`, `photo_id`, `photo`) + a catch-all that 400s the rest, host via `?host=` as before.
-- URL shape built by Piped-Backend: `{IMAGE_PROXY_PART}/{path}?host={host}` (+ `&qhash={8-hex}` only if `PROXY_HASH_SECRET` is set) — `URLUtils.java:55-156` (host param added at `URLUtils.java:98-107`).
-- Transcoding: piped-proxy can transcode jpeg→webp (feature `webp`, default) and webp/jpeg→avif (feature `avif`, query `avif=true`), keeping the original if not smaller (`main.rs:562-565`). Our proxy does NOT transcode (streaming passthrough); a later option if needed.
+Images (2.2.1): piped-proxy has no image path list; any path, host from `host`, domain allowlist (main.rs:358-360, :377-379; only /videoplayback special, :381). Ours: every path except /videoplayback goes to the image handler; host must be under ytimg.com, ggpht.com or googleusercontent.com. Backend URL shape: {IMAGE_PROXY_PART}/{path}?host={host} (+qhash if secret set), URLUtils.java:55-156. avif/webp transcoding: piped-proxy features `avif`/`webp` (Cargo.toml:42-48); later option, not planned.
 
 # Inventory: frontend
 

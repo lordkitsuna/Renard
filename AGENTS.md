@@ -20,5 +20,4 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - Explicit types on `.into()`, `.parse()` and non-obvious `collect()`;
   plain `for` loops over long iterator chains; `format!` to join more than
   two strings.
-- After editing, send one helper a style review of `git diff` against
-  `STYLE.md` (job text in STYLE.md, last section) and fix what it reports.
+- Before committing, do the STYLE.md final review yourself.

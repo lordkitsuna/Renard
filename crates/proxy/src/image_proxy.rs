@@ -1,4 +1,7 @@
-//! The `GET /{image path}` passthrough handler.
+//! The image passthrough handler.
+//!
+//! Any request path is accepted; the upstream host comes from the `host`
+//! query parameter and must be an image domain.
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -12,28 +15,31 @@ use crate::response_headers::response_headers;
 use crate::upstream_url::upstream_url;
 use crate::video_playback::USER_AGENT;
 
-/// The request path prefixes the image proxy serves.
-pub(crate) const IMAGE_PATH_PREFIXES: [&str; 4] = ["/vi/", "/vi_webp/", "/photo_id/", "/photo/"];
+/// The image domains the proxy serves.
+pub(crate) const IMAGE_DOMAINS: [&str; 3] = ["ytimg.com", "ggpht.com", "googleusercontent.com"];
 
-/// Whether a request path is an image path.
-pub(crate) fn is_image_path(path: &str) -> bool {
-    IMAGE_PATH_PREFIXES
+/// Whether `host` is one of the image domains or a subdomain of one.
+pub(crate) fn is_image_host(host: &str) -> bool {
+    IMAGE_DOMAINS
         .iter()
-        .any(|prefix| path.starts_with(prefix))
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
 }
 
 /// Fetches an image from the `host` query parameter and streams it back.
+///
+/// Any path is accepted; the host must be an image domain.
 pub async fn image_proxy(
     State(state): State<ProxyState>,
     request: Request,
 ) -> Result<Response, ProxyError> {
     let path = request.uri().path();
-    if !is_image_path(path) {
-        return Err(ProxyError::PathNotAllowed(path.to_string()));
-    }
     let query = request.uri().query().unwrap_or("");
     let pairs = query_pairs(query);
     let url = upstream_url(path, &pairs, &state.config)?;
+    let host = url.host_str().unwrap_or_default();
+    if !is_image_host(host) {
+        return Err(ProxyError::HostNotAllowed(host.to_string()));
+    }
     let upstream_response = state
         .client
         .get(url)
@@ -52,24 +58,29 @@ pub async fn image_proxy(
 
 #[cfg(test)]
 mod tests {
-    use super::is_image_path;
+    use super::is_image_host;
 
     #[test]
-    fn image_paths_are_recognised() {
-        for path in [
-            "/vi/dQw4w9WgXcQ/hqdefault.jpg",
-            "/vi_webp/abc/0.jpg",
-            "/photo_id/UCxyz/c120",
-            "/photo/abc/c90",
+    fn image_hosts_are_recognised() {
+        for host in [
+            "i.ytimg.com",
+            "i9.ytimg.com",
+            "yt3.ggpht.com",
+            "yt3.googleusercontent.com",
         ] {
-            assert!(is_image_path(path), "{path} is an image path");
+            assert!(is_image_host(host), "{host} is an image host");
         }
     }
 
     #[test]
-    fn other_paths_are_not_image_paths() {
-        for path in ["/videoplayback", "/", "/etc/passwd", "/vi"] {
-            assert!(!is_image_path(path), "{path} is not an image path");
+    fn other_hosts_are_not_image_hosts() {
+        for host in [
+            "rr1---sn-abc.googlevideo.com",
+            "youtube.com",
+            "evilytimg.com",
+            "ytimg.com.evil.com",
+        ] {
+            assert!(!is_image_host(host), "{host} is not an image host");
         }
     }
 }

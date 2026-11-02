@@ -11,7 +11,7 @@ use axum::routing::get;
 
 use crate::byte_range::ByteRange;
 use crate::cors::cors_headers;
-use crate::image_proxy::{IMAGE_PATH_PREFIXES, image_proxy};
+use crate::image_proxy::image_proxy;
 use crate::proxy_config::ProxyConfig;
 use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
@@ -35,13 +35,9 @@ pub struct ProxyState {
 
 /// The axum router of the proxy.
 pub fn router(state: ProxyState) -> Router {
-    let mut router = Router::new().route(PATH, get(video_playback).options(preflight));
-    for prefix in IMAGE_PATH_PREFIXES {
-        let path = format!("{prefix}{{*rest}}");
-        router = router.route(&path, get(image_proxy).options(preflight));
-    }
-    // Catch-all: paths that are not video or image requests are rejected by
-    // the image handler with a 400.
+    let router = Router::new().route(PATH, get(video_playback).options(preflight));
+    // Catch-all: every other path goes to the image handler, which rejects
+    // non-image hosts with a 400.
     router
         .route("/{*rest}", get(image_proxy).options(preflight))
         .with_state(state)
