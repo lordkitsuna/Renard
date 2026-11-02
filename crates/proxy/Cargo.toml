@@ -15,6 +15,6 @@ url.workspace = true
 
 [dev-dependencies]
 extractor = { path = "../extractor" }
-futures-util = "0.3.34"
+futures-util.workspace = true
 model = { path = "../model" }
 tower = { workspace = true, features = ["util"] }

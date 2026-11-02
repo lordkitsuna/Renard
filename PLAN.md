@@ -44,6 +44,9 @@ Each sub-step fits one session.
 ## 3 — server + public API
 - 3.0 inventory: every route in Piped-Backend ServerLauncher.java (method, path, auth, handler, response type), docs only.
 - 3.1 crates/server: config.toml + env overrides, axum router, /version + health.
+  - config `listen`: `host:port` or `unix:/path/to.sock` (axum serve on a tokio UnixListener; socket permissions configurable).
+  - check reqwest's `http2` feature is enabled in [workspace.dependencies] (upstream HTTP/2 to googlevideo).
+  - docs: nginx example: `proxy_pass http://unix:/run/rustpiped/rustpiped.sock;`, upstream `keepalive 32;`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, `proxy_buffering off;` on proxy routes; HTTP/3/QUIC is terminated by nginx/Caddy.
 - 3.2 /streams/{videoId} handler (extractor wired).
 - 3.3 /channel/{channelId}, /c/{name}, /user/{username}.
 - 3.4 /search, /nextpage/search, /suggestions (additive, used by clients).
@@ -87,6 +90,7 @@ Each sub-step fits one session.
 - 7.7 S3 storage (optional)
 - 7.8 pubsub (optional; otherwise feed refresh only)
 - 7.9 optional single-user 'link YouTube account' via rustypipe userdata (off by default, ban-risk warning in docs and UI).
+- 7.x optional native TLS (rustls) + HTTP/2, then optional HTTP/3 via quinn/h3 behind a cargo feature (only for installs without a reverse proxy).
 
 # Inventory: API
 
@@ -111,6 +115,87 @@ Contract spec: `https://raw.githubusercontent.com/TeamPiped/OpenAPI/main/swagger
 Response shapes come from the backend Java classes (see crates/model), not the swagger, which is stale.
 
 Note: the old backend also serves additive endpoints not in the spec — /suggestions, /playlist/{playlistId}, /version, /sponsors/{videoId}, /dearrow, /webhooks/pubsub (GET+POST), auth endpoints — see ServerLauncher.java (Inventory: config & jobs). They are covered in phases 3–7 and break nothing.
+
+# Inventory: API routes
+
+Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and `reference/LibreTube/.../api/` (PipedAuthApi, ExternalApi, LibreTubeSyncServerApi; 62 calls). Priority: P1 = called by LibreTube; P2 = served by Piped, not called by LibreTube; EXT = LibreTube calls a non-Piped host (listed below, not our routes).
+
+| Route | Piped handler (file:line) | LibreTube call | Priority |
+|-------|---------------------------|----------------|----------|
+| POST /register | UserHandlers.registerResponse() (ServerLauncher.java:252) | register (PipedAuthApi.kt:26) | P1 |
+| POST /login | UserHandlers.loginResponse() (ServerLauncher.java:261) | login (PipedAuthApi.kt:23) | P1 |
+| POST /user/delete | UserHandlers.deleteUserResponse() (ServerLauncher.java:463) | deleteAccount (PipedAuthApi.kt:29) | P1 |
+| POST /user/playlists/create | AuthPlaylistHandlers.createPlaylist() (ServerLauncher.java:376) | createPlaylist (PipedAuthApi.kt:84) | P1 |
+| PATCH /user/playlists/description | AuthPlaylistHandlers.editPlaylistDescriptionResponse() (ServerLauncher.java:383) | changePlaylistDescription (PipedAuthApi.kt:74) | P1 |
+| GET /user/playlists | AuthPlaylistHandlers.playlistsResponse() (ServerLauncher.java:395) | getUserPlaylists (PipedAuthApi.kt:66) | P1 |
+| POST /user/playlists/add | AuthPlaylistHandlers.addToPlaylistResponse() (ServerLauncher.java:401) | addToPlaylist (PipedAuthApi.kt:89) | P1 |
+| POST /user/playlists/remove | AuthPlaylistHandlers.removeFromPlaylistResponse() (ServerLauncher.java:422) | removeFromPlaylist (PipedAuthApi.kt:94) | P1 |
+| POST /user/playlists/rename | AuthPlaylistHandlers.renamePlaylistResponse() (ServerLauncher.java:439) | renamePlaylist (PipedAuthApi.kt:69) | P1 |
+| POST /user/playlists/delete | AuthPlaylistHandlers.deletePlaylistResponse() (ServerLauncher.java:448) | deletePlaylist (PipedAuthApi.kt:79) | P1 |
+| POST /subscribe | FeedHandlers.subscribeResponse() (ServerLauncher.java:269) | subscribe (PipedAuthApi.kt:45) | P1 |
+| POST /unsubscribe | FeedHandlers.unsubscribeResponse() (ServerLauncher.java:279) | unsubscribe (PipedAuthApi.kt:50) | P1 |
+| GET /subscribed | FeedHandlers.isSubscribedResponse() (ServerLauncher.java:289) | isSubscribed (PipedAuthApi.kt:37) | P1 |
+| GET /feed | FeedHandlers.feedResponse() (ServerLauncher.java:296) | getFeed (PipedAuthApi.kt:34) | P1 |
+| POST /import | FeedHandlers.importResponse() (ServerLauncher.java:336) | importSubscriptions (PipedAuthApi.kt:55) | P1 |
+| POST /import/playlist | AuthPlaylistHandlers.importPlaylistResponse() (ServerLauncher.java:345) | clonePlaylist (PipedAuthApi.kt:61) | P1 |
+| GET /subscriptions | FeedHandlers.subscriptionsResponse() (ServerLauncher.java:353) | subscriptions (PipedAuthApi.kt:42) | P1 |
+| GET /playlists/:playlistId | PlaylistHandlers.playlistResponse() (ServerLauncher.java:173) | getPlaylist (PipedAuthApi.kt:99) | P1 |
+| GET /streams/:videoId | StreamHandlers.streamsResponse() (ServerLauncher.java:111) | — | P2 |
+| GET /clips/:clipId | StreamHandlers.resolveClipId() (ServerLauncher.java:118) | — | P2 |
+| GET /channel/:channelId | ChannelHandlers.channelResponse() (ServerLauncher.java:125) | — | P2 |
+| GET /c/:name | ChannelHandlers.channelResponse() (ServerLauncher.java:133) | — | P2 |
+| GET /user/:name | ChannelHandlers.channelResponse() (ServerLauncher.java:140) | — | P2 |
+| GET /@/:handle | ChannelHandlers.channelResponse() (ServerLauncher.java:148) | — | P2 |
+| GET /nextpage/channel/:channelId | ChannelHandlers.channelPageResponse() (ServerLauncher.java:156) | — | P2 |
+| GET /channels/tabs | ChannelHandlers.channelTabResponse() (ServerLauncher.java:163) | — | P2 |
+| GET /nextpage/playlists/:playlistId | PlaylistHandlers.playlistPageResponse() (ServerLauncher.java:182) | — | P2 |
+| GET /rss/playlists/:playlistId | PlaylistHandlers.playlistRSSResponse() (ServerLauncher.java:191) | — | P2 |
+| GET /suggestions | SearchHandlers.suggestionsResponse() (ServerLauncher.java:200) | — | P2 |
+| GET /opensearch/suggestions | SearchHandlers.opensearchSuggestionsResponse() (ServerLauncher.java:207) | — | P2 |
+| GET /search | SearchHandlers.searchResponse() (ServerLauncher.java:215) | — | P2 |
+| GET /nextpage/search | SearchHandlers.searchPageResponse() (ServerLauncher.java:222) | — | P2 |
+| GET /trending | TrendingHandlers.trendingResponse() (ServerLauncher.java:231) | — | P2 |
+| GET /comments/:videoId | StreamHandlers.commentsResponse() (ServerLauncher.java:238) | — | P2 |
+| GET /nextpage/comments/:videoId | StreamHandlers.commentsPageResponse() (ServerLauncher.java:245) | — | P2 |
+| GET /feed/rss | FeedHandlers.feedResponseRSS() (ServerLauncher.java:303) | — | P2 |
+| GET /feed/unauthenticated | FeedHandlers.unauthenticatedFeedResponse() (ServerLauncher.java:311) | — | P2 |
+| POST /feed/unauthenticated | FeedHandlers.unauthenticatedFeedResponse() (ServerLauncher.java:319) | — | P2 |
+| GET /feed/unauthenticated/rss | FeedHandlers.unauthenticatedFeedResponseRSS() (ServerLauncher.java:327) | — | P2 |
+| GET /subscriptions/unauthenticated | FeedHandlers.unauthenticatedSubscriptionsResponse() (ServerLauncher.java:360) | — | P2 |
+| POST /subscriptions/unauthenticated | FeedHandlers.unauthenticatedSubscriptionsResponse() (ServerLauncher.java:368) | — | P2 |
+| GET /registered/badge | GenericHandlers.registeredBadgeRedirect() (ServerLauncher.java:456) | — | P2 |
+| POST /logout | UserHandlers.logoutResponse() (ServerLauncher.java:472) | — | P2 |
+| GET /sponsors/:videoId | SponsorBlockUtils.getSponsors() (ServerLauncher.java:85) | — | P2 |
+| GET /dearrow | SponsorBlockUtils.getDeArrowedInfo() (ServerLauncher.java:94) | — | P2 |
+| GET /healthcheck | inline lambda (ServerLauncher.java:49) | — | P2 |
+| GET /config | GenericHandlers.configResponse() (ServerLauncher.java:55) | — | P2 |
+| GET /version | inline (ServerLauncher.java:62) | — | P2 |
+| OPTIONS /* | inline (ServerLauncher.java:63) | — | P2 |
+| GET /webhooks/pubsub | PubSubHelper.updatePubSub() (ServerLauncher.java:64) | — | P2 |
+| POST /webhooks/pubsub | PubSubHandlers.handlePubSub() (ServerLauncher.java:75) | — | P2 |
+| GET /storage/stat | StorageHandlers.statFile() (ServerLauncher.java:478) | — | P2 |
+| POST /storage/put | StorageHandlers.putFile() (ServerLauncher.java:485) | — | P2 |
+| GET /storage/get | StorageHandlers.getFile() (ServerLauncher.java:496) | — | P2 |
+| GET / | redirect (ServerLauncher.java:504) | — | P2 |
+
+Counts: P1 = 18, P2 = 33 (51 Piped routes total).
+
+Key finding: current LibreTube (master) does NOT call any unauthenticated Piped routes — all media (streams, channel, search, suggestions, playlists, trending, comments) is fetched locally via NewPipe: `MediaServiceRepository.instance` is hard-coded to `NewPipeMediaServiceRepository` (api/MediaServiceRepository.kt:47, class NewPipeMediaServiceRepository.kt:256). Only the authenticated surface (login/feed/subscriptions/playlists) still goes to a Piped instance. So P1 routes all land in phase 4, and the phase 3 order (streams → channels → search → playlists → comments → trending) builds no P2-before-P1 conflict; phase list left as is.
+
+EXTERNAL calls (LibreTube → non-Piped hosts, not our routes):
+- SponsorBlock (https://sponsor.ajay.app, api/ExternalApi.kt): POST /api/skipSegments (:33), GET /api/skipSegments/{videoId} (:45), GET /api/videoLabels/{videoId} (:52), POST /api/branding (:57), POST /api/voteOnSponsorTime (:68), GET /api/branding/{videoId} (:71).
+- ReturnYouTubeDislike (https://ryd-proxy.kavin.rocks, ExternalApi.kt:20-30): GET /votes.
+- GitHub (api.github.com, ExternalApi.kt:19-27): latest release check.
+- LibreTube Sync Server (sync.libretube.dev, api/ltsync/LibreTubeSyncServerApi.kt:32-141): 34 v1/* calls (account, playlists, subscriptions, groups, watch history, bookmarks).
+- BotGuard (dynamic URL, ExternalApi.kt:74-83): POST botguardRequest.
+
+# Inventory: LibreTube
+
+- Proxy URL shape: LibreTube only ever *unwraps* backend-provided proxied URLs: `ProxyHelper.unwrapUrl` (helpers/ProxyHelper.kt:11-26) reads the `host` query parameter, sets the URL host to it and drops `host` + `qhash` params; URLs without `host` are left as-is. So a proxied URL we produce looks like `https://{orig-host}{path}?{query}&host={orig-host}&qhash={h}` — exactly what our proxy routes emit. Usage sites: StreamItem.kt:41,44,71-72; Playlist.kt:24,26.
+- `/config` fields read: `donationUrl`, `statusPageUrl`, `imageProxyUrl` (api/obj/PipedConfig.kt:6-9). Note: no live call site for `/config` was found in current master (object only).
+- Local extraction: yes, and it is the only media source. `MediaServiceRepository.instance` = `NewPipeMediaServiceRepository` (api/MediaServiceRepository.kt:47; NewPipeMediaServiceRepository.kt:256) built on NewPipeExtractor (helpers/NewPipeExtractorInstance.kt). No `c=WEB` or `ump` usage found anywhere (UNVERIFIED which NewPipe extraction client; no evidence of WEB-client stream URLs). Stream URLs never go through the proxy — only thumbnails/avatars inside Piped responses are unwrapped (ProxyHelper usage above).
+- Playback: Media3 ExoPlayer (services/OnlinePlayerService.kt:14,17): DASH manifest generated by LibreTube itself as a base64 `data:` URI (helpers/PlayerHelper.kt:105-116 via DashHelper.createManifest; OnlinePlayerService.kt:293-298); HLS via HlsMediaSource (OnlinePlayerService.kt:14,303); SABR via SabrMediaSource (OnlinePlayerService.kt:226, player/SabrMediaSource.kt:31); live streams use the upstream `streams.dash` manifest directly (OnlinePlayerService.kt:288-293).
+- No WEB/UMP GET path needed by LibreTube (no `c=WEB`/`ump` usage in repo; stream URLs come from local NewPipe extraction, not proxied).
 
 # Inventory: DB
 
