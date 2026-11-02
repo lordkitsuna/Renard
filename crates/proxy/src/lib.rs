@@ -5,6 +5,7 @@
 
 mod byte_range;
 mod cors;
+mod host_match;
 mod image_proxy;
 mod localize_url;
 mod manifest_proxy;

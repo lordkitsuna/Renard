@@ -11,6 +11,7 @@ use axum::routing::get;
 
 use crate::byte_range::ByteRange;
 use crate::cors::cors_headers;
+use crate::host_match::is_host_under;
 use crate::image_proxy::image_proxy;
 use crate::manifest_proxy::manifest_proxy;
 use crate::proxy_config::ProxyConfig;
@@ -38,6 +39,12 @@ pub struct ProxyState {
 pub fn router(state: ProxyState) -> Router {
     let router = Router::new()
         .route(PATH, get(video_playback).options(preflight))
+        // Path-style segment URLs from rewritten manifests, e.g.
+        // `/videoplayback/id/.../file/seg.ts`.
+        .route(
+            "/videoplayback/{*rest}",
+            get(video_playback).options(preflight),
+        )
         // Manifests are rewritten, images are passed through: the manifest
         // route must come before the catch-all.
         .route(
@@ -64,6 +71,7 @@ pub async fn video_playback(
     State(state): State<ProxyState>,
     request: Request,
 ) -> Result<Response, ProxyError> {
+    let path = request.uri().path();
     let query = request.uri().query().unwrap_or("");
     let mut pairs = query_pairs(query);
     let content_length = pairs
@@ -88,7 +96,11 @@ pub async fn video_playback(
         }
     }
 
-    let url = upstream_url(PATH, &pairs, &state.config)?;
+    let url = upstream_url(path, &pairs, &state.config)?;
+    let host = url.host_str().unwrap_or_default();
+    if !is_video_host(host) {
+        return Err(ProxyError::HostNotAllowed(host.to_string()));
+    }
     let user_agent = if pairs
         .iter()
         .any(|(key, value)| key == "c" && value == "ANDROID")
@@ -125,4 +137,34 @@ pub async fn video_playback(
         .expect("a built response is valid");
     *response.headers_mut() = response_headers(&headers, content_range.as_deref());
     Ok(response)
+}
+
+/// Whether `host` may serve video: `googlevideo.com` or a subdomain of it.
+pub(crate) fn is_video_host(host: &str) -> bool {
+    is_host_under(host, "googlevideo.com")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_video_host;
+
+    #[test]
+    fn video_hosts() {
+        assert!(
+            is_video_host("rr1---sn-abc.googlevideo.com"),
+            "googlevideo subdomains serve video"
+        );
+        assert!(
+            is_video_host("googlevideo.com"),
+            "the domain itself serves video"
+        );
+        assert!(
+            !is_video_host("i.ytimg.com"),
+            "image hosts do not serve video"
+        );
+        assert!(
+            !is_video_host("youtube.com"),
+            "youtube.com does not serve video"
+        );
+    }
 }

@@ -2,6 +2,7 @@
 
 use url::Url;
 
+use crate::host_match::is_host_under;
 use crate::proxy_config::ProxyConfig;
 use crate::proxy_error::ProxyError;
 
@@ -31,7 +32,7 @@ pub fn upstream_url(
     let allowed = config
         .allowed_domains
         .iter()
-        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")));
+        .any(|domain| is_host_under(&host, domain));
     if !allowed {
         return Err(ProxyError::HostNotAllowed(host));
     }

@@ -9,6 +9,7 @@ use axum::http::header;
 use axum::response::Response;
 
 use crate::ProxyState;
+use crate::host_match::is_host_under;
 use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
 use crate::response_headers::response_headers;
@@ -22,7 +23,7 @@ pub(crate) const IMAGE_DOMAINS: [&str; 3] = ["ytimg.com", "ggpht.com", "googleus
 pub(crate) fn is_image_host(host: &str) -> bool {
     IMAGE_DOMAINS
         .iter()
-        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+        .any(|domain| is_host_under(host, domain))
 }
 
 /// Fetches an image from the `host` query parameter and streams it back.

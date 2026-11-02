@@ -2,6 +2,8 @@
 
 use url::Url;
 
+use crate::host_match::is_host_under;
+
 /// Resolves `url` against `base` and, if the resolved host equals an allowed
 /// domain or is a subdomain of one (the same rule as `upstream_url`), returns
 /// the proxy-relative form: the path, the original query in order, and a
@@ -9,10 +11,7 @@ use url::Url;
 pub(crate) fn localize_url(url: &str, base: &Url, allowed: &[String]) -> Option<String> {
     let resolved = base.join(url).ok()?;
     let host = resolved.host_str()?.to_ascii_lowercase();
-    if !allowed
-        .iter()
-        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
-    {
+    if !allowed.iter().any(|domain| is_host_under(&host, domain)) {
         return None;
     }
     let path = resolved.path();

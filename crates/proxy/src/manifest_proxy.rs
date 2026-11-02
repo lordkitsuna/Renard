@@ -6,15 +6,13 @@ use axum::http::header;
 use axum::response::Response;
 use url::Url;
 
+use crate::host_match::is_host_under;
 use crate::localize_url::localize_url;
 use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
 use crate::response_headers::response_headers;
 use crate::upstream_url::upstream_url;
 use crate::video_playback::{ProxyState, USER_AGENT};
-
-/// The route prefix the manifest handler is mounted at.
-const MANIFEST_PREFIX: &str = "/api/manifest";
 
 /// Fetches the manifest the client points at and rewrites its media URLs to
 /// proxy-relative paths, based on the upstream content type.
@@ -23,9 +21,8 @@ pub async fn manifest_proxy(
     request: Request,
 ) -> Result<Response, ProxyError> {
     let uri = request.uri();
-    let path = uri.path().strip_prefix(MANIFEST_PREFIX).unwrap_or("");
     let pairs = query_pairs(uri.query().unwrap_or(""));
-    let url = upstream_url(path, &pairs, &state.config)?;
+    let url = upstream_url(uri.path(), &pairs, &state.config)?;
     let host = url.host_str().unwrap_or("");
     if !is_manifest_host(host) {
         return Err(ProxyError::HostNotAllowed(host.to_string()));
@@ -75,10 +72,7 @@ pub async fn manifest_proxy(
 /// Whether `host` may serve manifests: `googlevideo.com` or `youtube.com`, or
 /// a subdomain of either.
 fn is_manifest_host(host: &str) -> bool {
-    host == "googlevideo.com"
-        || host.ends_with(".googlevideo.com")
-        || host == "youtube.com"
-        || host.ends_with(".youtube.com")
+    is_host_under(host, "googlevideo.com") || is_host_under(host, "youtube.com")
 }
 
 /// Rewrites an HLS (m3u8) playlist: plain URL lines and `URI="..."`
