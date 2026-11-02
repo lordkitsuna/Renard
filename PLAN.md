@@ -232,7 +232,7 @@ piped-proxy request flow (10 lines, `reference/piped-proxy/src/`):
 1. `finalize_url()` filters out `qhash`, `range`, `rewrite` from the query map and re-appends `qhash` if present (utils.rs:13-54).
 2. `localize_url(url, host)` extracts the host, inserts a `host` param, calls `finalize_url()` (utils.rs:57-81).
 3. CORS on every response: `Access-Control-Allow-Origin/-Headers/-Methods: *` (main.rs:148-150).
-4. Header policy: allows `access-control*` and `host`; rejects `authorization`, `cookie`, `content-type` (main.rs:160-179, filter at :174) (UNVERIFIED: likely a deny list; check in 2.4).
+4. Header policy (deny-list, main.rs:154-177): never forwarded either way: `access-control*`, host, content-length, set-cookie, alt-svc, accept-ch, report-to, strict-transport-security, user-agent, range, transfer-encoding, x-real-ip, origin, referer, x-title. Our proxy uses an allow-list instead (2.1).
 5. `qhash` query param is required and must be exactly 8 chars (main.rs:298-303).
 6. `host` query param is required (main.rs:358-363).
 7. Target domain is validated against `ALLOWED_DOMAINS` (main.rs:377-378; list at main.rs:135: youtube.com, googlevideo.com, ytimg.com, ggpht.com, googleusercontent.com, lbryplayer.xyz, odycdn.com, ajay.app).

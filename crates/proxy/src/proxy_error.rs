@@ -33,7 +33,7 @@ impl IntoResponse for ProxyError {
             StatusCode::BAD_REQUEST
         };
         let mut response = (status, self.to_string()).into_response();
-        *response.headers_mut() = cors_headers();
+        response.headers_mut().extend(cors_headers());
         response
     }
 }

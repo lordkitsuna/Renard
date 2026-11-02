@@ -59,6 +59,21 @@ async fn videoplayback_range_passthrough() {
         Some(&header::HeaderValue::from_static("*")),
         "CORS origin is *"
     );
+    let content_range = response
+        .headers()
+        .get(header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .expect("the response has a content range");
+    assert!(
+        content_range.starts_with("bytes 0-1023/"),
+        "got {content_range}"
+    );
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .expect("the response has a content type");
+    assert!(content_type.starts_with("audio/"), "got {content_type}");
     let body = to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("body collects");

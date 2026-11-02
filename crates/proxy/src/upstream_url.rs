@@ -7,9 +7,10 @@ use crate::proxy_error::ProxyError;
 
 /// Builds the upstream URL for `path` from the query `pairs`.
 ///
-/// The `host` pair is required and the host must equal an allowed domain or
-/// be a subdomain of one. Every other pair is forwarded in original order,
-/// except `host`, `qhash` and `rewrite`.
+/// The `host` pair is required, must consist of ASCII letters, digits, `.`
+/// and `-`, and must equal an allowed domain or be a subdomain of one.
+/// Every other pair is forwarded in original order, except `host`, `qhash`
+/// and `rewrite`.
 pub fn upstream_url(
     path: &str,
     query: &[(String, String)],
@@ -18,13 +19,21 @@ pub fn upstream_url(
     let host = query
         .iter()
         .find_map(|(key, value)| (key == "host").then_some(value))
-        .ok_or(ProxyError::MissingHost)?;
+        .ok_or(ProxyError::MissingHost)?
+        .to_ascii_lowercase();
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+    {
+        return Err(ProxyError::HostNotAllowed(host));
+    }
     let allowed = config
         .allowed_domains
         .iter()
-        .any(|domain| host == domain || host.ends_with(&format!(".{domain}")));
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")));
     if !allowed {
-        return Err(ProxyError::HostNotAllowed(host.clone()));
+        return Err(ProxyError::HostNotAllowed(host));
     }
     // The values are already percent-encoded from the client's query, so they
     // are joined verbatim to avoid double-encoding (which would break `sig`).
@@ -39,7 +48,11 @@ pub fn upstream_url(
     } else {
         format!("https://{host}{path}?{query_string}")
     };
-    Ok(Url::parse(&full)?)
+    let url = Url::parse(&full)?;
+    if url.host_str() != Some(host.as_str()) {
+        return Err(ProxyError::HostNotAllowed(host));
+    }
+    Ok(url)
 }
 
 #[cfg(test)]
@@ -99,6 +112,31 @@ mod tests {
     #[test]
     fn accepts_subdomain() {
         let url = url(&[("host", "rr1---sn-abc.googlevideo.com")]).expect("subdomain allowed");
+        assert_eq!(url.host_str(), Some("rr1---sn-abc.googlevideo.com"));
+    }
+
+    #[test]
+    fn rejects_hosts_with_special_characters() {
+        for host in [
+            "evil.com#.googlevideo.com",
+            "evil.com/.googlevideo.com",
+            "evil.com?.googlevideo.com",
+            "user@evil.com",
+            "evil.com:443",
+            "evil.com%2F.googlevideo.com",
+            "",
+        ] {
+            let error = url(&[("host", host)]).expect_err("host not allowed");
+            assert!(
+                matches!(error, ProxyError::HostNotAllowed(_)),
+                "{host} -> {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_uppercase_host() {
+        let url = url(&[("host", "RR1---SN-ABC.GOOGLEVIDEO.COM")]).expect("host allowed");
         assert_eq!(url.host_str(), Some("rr1---sn-abc.googlevideo.com"));
     }
 }
