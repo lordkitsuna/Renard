@@ -5,8 +5,11 @@
 
 mod byte_range;
 mod cors;
+mod image_proxy;
 mod proxy_config;
 mod proxy_error;
+mod query_pairs;
+mod response_headers;
 mod upstream_url;
 mod video_playback;
 

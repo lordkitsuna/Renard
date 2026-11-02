@@ -1,37 +1,30 @@
-//! The `GET /videoplayback` passthrough handler.
+//! The `GET /videoplayback` passthrough handler and the proxy router.
 
 use std::str::FromStr;
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
 use crate::byte_range::ByteRange;
 use crate::cors::cors_headers;
+use crate::image_proxy::{IMAGE_PATH_PREFIXES, image_proxy};
 use crate::proxy_config::ProxyConfig;
 use crate::proxy_error::ProxyError;
+use crate::query_pairs::query_pairs;
+use crate::response_headers::response_headers;
 use crate::upstream_url::upstream_url;
 
 /// The path the proxy serves.
 const PATH: &str = "/videoplayback";
 /// User agent sent upstream for regular requests.
-const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; rv:102.0) Gecko/20100101 Firefox/102.0";
+pub(crate) const USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; rv:102.0) Gecko/20100101 Firefox/102.0";
 /// User agent sent upstream when the client requested the Android client.
 const ANDROID_USER_AGENT: &str = "com.google.android.youtube/1537338816 (Linux; U; Android 13; en_US; ; Build/TQ2A.230505.002; Cronet/113.0.5672.24)";
-/// Upstream response headers copied back to the client.
-const RESPONSE_HEADERS: [&str; 8] = [
-    "content-type",
-    "content-length",
-    "content-range",
-    "accept-ranges",
-    "last-modified",
-    "etag",
-    "expires",
-    "cache-control",
-];
 
 /// State shared by the proxy handlers.
 #[derive(Clone)]
@@ -42,8 +35,15 @@ pub struct ProxyState {
 
 /// The axum router of the proxy.
 pub fn router(state: ProxyState) -> Router {
-    Router::new()
-        .route(PATH, get(video_playback).options(preflight))
+    let mut router = Router::new().route(PATH, get(video_playback).options(preflight));
+    for prefix in IMAGE_PATH_PREFIXES {
+        let path = format!("{prefix}{{*rest}}");
+        router = router.route(&path, get(image_proxy).options(preflight));
+    }
+    // Catch-all: paths that are not video or image requests are rejected by
+    // the image handler with a 400.
+    router
+        .route("/{*rest}", get(image_proxy).options(preflight))
         .with_state(state)
 }
 
@@ -121,92 +121,4 @@ pub async fn video_playback(
         .expect("a built response is valid");
     *response.headers_mut() = response_headers(&headers, content_range.as_deref());
     Ok(response)
-}
-
-/// The response headers: the CORS headers, the allowed upstream headers and
-/// the computed `content-range` (which overrides the upstream one).
-fn response_headers(upstream: &HeaderMap, content_range: Option<&str>) -> HeaderMap {
-    let mut headers = cors_headers();
-    for name in RESPONSE_HEADERS {
-        if let Some(value) = upstream.get(name) {
-            headers.insert(name, HeaderValue::from(value));
-        }
-    }
-    if let Some(value) = content_range
-        && let Ok(value) = HeaderValue::try_from(value)
-    {
-        headers.insert(header::CONTENT_RANGE, value);
-    }
-    headers
-}
-
-/// Splits a raw query string into ordered pairs, keeping the percent
-/// encoding of the values.
-fn query_pairs(query: &str) -> Vec<(String, String)> {
-    query
-        .split('&')
-        .filter(|pair| !pair.is_empty())
-        .map(|pair| {
-            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            (key.to_string(), value.to_string())
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::http::header::HeaderName;
-
-    fn upstream(pairs: &[(&str, &str)]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        for (name, value) in pairs {
-            let name = HeaderName::try_from(*name).expect("valid header name");
-            let value = HeaderValue::try_from(*value).expect("valid header value");
-            headers.insert(name, value);
-        }
-        headers
-    }
-
-    #[test]
-    fn copies_allowed_upstream_headers_and_adds_cors() {
-        let upstream = upstream(&[("content-type", "audio/mp4"), ("content-length", "1024")]);
-        let headers = response_headers(&upstream, None);
-        assert_eq!(
-            headers.get(header::CONTENT_TYPE),
-            Some(&HeaderValue::from_static("audio/mp4"))
-        );
-        assert_eq!(
-            headers.get(header::CONTENT_LENGTH),
-            Some(&HeaderValue::from_static("1024"))
-        );
-        assert_eq!(
-            headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-            Some(&HeaderValue::from_static("*"))
-        );
-    }
-
-    #[test]
-    fn content_range_overrides_the_upstream_one() {
-        let upstream = upstream(&[("content-range", "bytes 0-9/10")]);
-        let headers = response_headers(&upstream, Some("bytes 10-19/20"));
-        assert_eq!(
-            headers.get(header::CONTENT_RANGE),
-            Some(&HeaderValue::from_static("bytes 10-19/20"))
-        );
-    }
-
-    #[test]
-    fn does_not_copy_other_upstream_headers() {
-        let upstream = upstream(&[("set-cookie", "a=b"), ("alt-svc", "h2=\":80\"")]);
-        let headers = response_headers(&upstream, None);
-        assert!(
-            headers.get(header::SET_COOKIE).is_none(),
-            "set-cookie must not be copied"
-        );
-        assert!(
-            headers.get("alt-svc").is_none(),
-            "alt-svc must not be copied"
-        );
-    }
 }
