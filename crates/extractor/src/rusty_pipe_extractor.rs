@@ -6,6 +6,7 @@ use model::streams::Streams;
 use model::video_id::VideoId;
 use rustypipe::client::RustyPipe;
 use rustypipe::error::{Error, ExtractionError};
+use tokio::try_join;
 
 use crate::convert;
 use crate::extract_error::ExtractError;
@@ -27,13 +28,15 @@ impl RustyPipeExtractor {
 
 impl Extractor for RustyPipeExtractor {
     async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
-        let player = self
-            .client
-            .query()
-            .player(video_id.as_str())
-            .await
-            .map_err(map_error)?;
-        Ok(convert::streams_from_player(&player))
+        let query = self.client.query();
+        let (player, details) = try_join!(
+            query.player(video_id.as_str()),
+            query.video_details(video_id.as_str()),
+        )
+        .map_err(map_error)?;
+        let mut streams = convert::streams_from_player(&player);
+        convert::apply_details(&mut streams, &details);
+        Ok(streams)
     }
 }
 

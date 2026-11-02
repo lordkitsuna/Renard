@@ -36,6 +36,36 @@ async fn streams_for_known_video() {
             itag = stream.itag
         );
     }
+    assert!(
+        streams
+            .description
+            .as_deref()
+            .is_some_and(|d| !d.is_empty()),
+        "description is set"
+    );
+    assert!(streams.likes > 0, "likes {likes}", likes = streams.likes);
+    assert!(
+        streams.uploaded > 1_200_000_000_000,
+        "uploaded {uploaded} is epoch milliseconds",
+        uploaded = streams.uploaded
+    );
+    assert!(
+        streams.upload_date.is_some(),
+        "upload date {date:?} is set",
+        date = streams.upload_date.as_ref()
+    );
+    assert!(streams.uploader_avatar.is_some(), "uploader avatar is set");
+    assert!(
+        !streams.related_streams.is_empty(),
+        "related streams present"
+    );
+    for item in &streams.related_streams {
+        let url = item.url.clone().unwrap_or_default();
+        assert!(
+            url.starts_with("/watch?v="),
+            "related url {url} starts with /watch?v="
+        );
+    }
     if let Some(stream) = streams.audio_streams.iter().find(|s| s.itag == 140) {
         let codec = stream.codec.as_deref().expect("itag 140 has a codec");
         assert!(

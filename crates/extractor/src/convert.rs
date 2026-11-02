@@ -6,11 +6,15 @@
 
 use std::ops::Range;
 
-use model::streams::{PipedStream, PreviewFrames, Streams, Subtitle};
+use model::streams::{ChapterSegment, PipedStream, PreviewFrames, StreamItem, Streams, Subtitle};
+use rustypipe::model::richtext::ToHtml;
 use rustypipe::model::{
-    AudioCodec, AudioFormat, AudioStream, AudioTrackType, Frameset, Subtitle as RustySubtitle,
-    Thumbnail, VideoCodec, VideoFormat, VideoPlayer, VideoStream,
+    AudioCodec, AudioFormat, AudioStream, AudioTrackType, Chapter, Frameset,
+    Subtitle as RustySubtitle, Thumbnail, VideoCodec, VideoDetails, VideoFormat, VideoItem,
+    VideoPlayer, VideoStream,
 };
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 /// Builds a [`Streams`] from a rustypipe [`VideoPlayer`].
 pub fn streams_from_player(player: &VideoPlayer) -> Streams {
@@ -77,6 +81,73 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
         chapters: Vec::new(),
         preview_frames,
     }
+}
+
+/// Applies rustypipe [`VideoDetails`] onto the [`Streams`] built by
+/// [`streams_from_player`]: description, dates, uploader info, related
+/// streams and chapters.
+///
+/// Description links are kept as rustypipe produces them; rewriting them to
+/// the proxy is a later step.
+pub fn apply_details(streams: &mut Streams, details: &VideoDetails) {
+    let channel = &details.channel;
+    streams.description = Some(details.description.to_html());
+    streams.likes = details.like_count.map_or(-1, |count| count as i64);
+    streams.uploaded = details.publish_date.map_or(-1, date_to_millis);
+    streams.upload_date = details
+        .publish_date
+        .and_then(|date| date.format(&Rfc3339).ok())
+        .or_else(|| details.publish_date_txt.clone());
+    streams.uploader_verified = channel.verification.verified();
+    streams.uploader_subscriber_count = channel.subscriber_count.map_or(-1, |count| count as i64);
+    streams.uploader_avatar = best_thumbnail(&channel.avatar);
+    streams.uploader = Some(channel.name.clone());
+    streams.uploader_url = Some(format!("/channel/{}", channel.id));
+    let mut related = Vec::with_capacity(details.recommended.items.len());
+    for item in &details.recommended.items {
+        related.push(stream_item_from_video_item(item));
+    }
+    streams.related_streams = related;
+    let mut chapters = Vec::with_capacity(details.chapters.len());
+    for chapter in &details.chapters {
+        chapters.push(chapter_from(chapter));
+    }
+    streams.chapters = chapters;
+}
+
+/// Builds a [`StreamItem`] from a rustypipe [`VideoItem`].
+pub fn stream_item_from_video_item(item: &VideoItem) -> StreamItem {
+    let channel = item.channel.as_ref();
+    StreamItem {
+        url: Some(format!("/watch?v={}", item.id)),
+        r#type: Some("stream".to_owned()),
+        title: Some(item.name.clone()),
+        thumbnail: best_thumbnail(&item.thumbnail),
+        uploader_name: channel.map(|c| c.name.clone()),
+        uploader_url: channel.map(|c| format!("/channel/{}", c.id)),
+        uploader_avatar: channel.and_then(|c| best_thumbnail(&c.avatar)),
+        uploaded_date: item.publish_date_txt.clone(),
+        short_description: item.short_description.clone(),
+        duration: item.duration.map_or(-1, |seconds| seconds as i64),
+        views: item.view_count.map_or(-1, |count| count as i64),
+        uploaded: item.publish_date.map_or(-1, date_to_millis),
+        uploader_verified: channel.is_some_and(|c| c.verification.verified()),
+        is_short: item.is_short,
+    }
+}
+
+/// Builds a [`ChapterSegment`] from a rustypipe [`Chapter`].
+pub fn chapter_from(chapter: &Chapter) -> ChapterSegment {
+    ChapterSegment {
+        title: Some(chapter.name.clone()),
+        image: best_thumbnail(&chapter.thumbnail),
+        start: chapter.position as i32,
+    }
+}
+
+/// Converts an [`OffsetDateTime`] into epoch milliseconds.
+fn date_to_millis(date: OffsetDateTime) -> i64 {
+    (date.unix_timestamp_nanos() / 1_000_000) as i64
 }
 
 /// Builds a [`PipedStream`] from a rustypipe [`VideoStream`].
@@ -526,5 +597,104 @@ mod tests {
         assert!(streams.video_streams[0].video_only);
         assert!(!streams.video_streams[1].video_only);
         assert_eq!(streams.views, -1);
+    }
+
+    #[test]
+    fn maps_video_item() {
+        let json = serde_json::json!({
+            "id": "abc123def45",
+            "name": "Related Title",
+            "duration": 42,
+            "thumbnail": [
+                { "url": "https://example.com/rel.jpg", "width": 120, "height": 90 }
+            ],
+            "channel": {
+                "id": "UCy",
+                "name": "A Channel",
+                "avatar": [
+                    { "url": "https://example.com/av.jpg", "width": 80, "height": 80 }
+                ],
+                "verification": "verified",
+                "subscriber_count": 1000
+            },
+            "publish_date": "2026-10-01T00:00:00Z",
+            "publish_date_txt": "2 days ago",
+            "view_count": 500,
+            "is_live": false,
+            "is_short": false,
+            "is_upcoming": false,
+            "short_description": "Some text"
+        });
+        let item: VideoItem = serde_json::from_value(json).expect("valid video item JSON");
+        let item = stream_item_from_video_item(&item);
+        assert_eq!(item.url.as_deref(), Some("/watch?v=abc123def45"));
+        assert_eq!(item.r#type.as_deref(), Some("stream"));
+        assert_eq!(item.title.as_deref(), Some("Related Title"));
+        assert_eq!(
+            item.thumbnail.as_deref(),
+            Some("https://example.com/rel.jpg")
+        );
+        assert_eq!(item.uploader_name.as_deref(), Some("A Channel"));
+        assert_eq!(item.uploader_url.as_deref(), Some("/channel/UCy"));
+        assert_eq!(
+            item.uploader_avatar.as_deref(),
+            Some("https://example.com/av.jpg")
+        );
+        assert_eq!(item.uploaded_date.as_deref(), Some("2 days ago"));
+        assert_eq!(item.short_description.as_deref(), Some("Some text"));
+        assert_eq!(item.duration, 42);
+        assert_eq!(item.views, 500);
+        assert!(item.uploaded > 1_700_000_000_000, "uploaded is epoch ms");
+        assert!(item.uploader_verified);
+        assert!(!item.is_short);
+    }
+
+    #[test]
+    fn maps_video_item_without_channel() {
+        let json = serde_json::json!({
+            "id": "abc123def45",
+            "name": "Related Title",
+            "duration": null,
+            "thumbnail": [],
+            "channel": null,
+            "publish_date": null,
+            "publish_date_txt": null,
+            "view_count": null,
+            "is_live": false,
+            "is_short": true,
+            "is_upcoming": false,
+            "short_description": null
+        });
+        let item: VideoItem = serde_json::from_value(json).expect("valid video item JSON");
+        let item = stream_item_from_video_item(&item);
+        assert_eq!(item.url.as_deref(), Some("/watch?v=abc123def45"));
+        assert_eq!(item.title.as_deref(), Some("Related Title"));
+        assert_eq!(item.thumbnail, None);
+        assert_eq!(item.uploader_name, None);
+        assert_eq!(item.uploader_url, None);
+        assert_eq!(item.uploader_avatar, None);
+        assert_eq!(item.uploaded_date, None);
+        assert_eq!(item.short_description, None);
+        assert_eq!(item.duration, -1);
+        assert_eq!(item.views, -1);
+        assert_eq!(item.uploaded, -1);
+        assert!(!item.uploader_verified);
+        assert!(item.is_short);
+    }
+
+    #[test]
+    fn maps_chapter() {
+        let json = serde_json::json!({
+            "name": "Intro",
+            "position": 10,
+            "thumbnail": [
+                { "url": "https://example.com/ch.jpg", "width": 120, "height": 90 }
+            ]
+        });
+        let chapter: Chapter = serde_json::from_value(json).expect("valid chapter JSON");
+        let chapter = chapter_from(&chapter);
+        assert_eq!(chapter.title.as_deref(), Some("Intro"));
+        assert_eq!(chapter.image.as_deref(), Some("https://example.com/ch.jpg"));
+        assert_eq!(chapter.start, 10);
     }
 }
