@@ -1259,6 +1259,7 @@ dependencies = [
  "axum",
  "blake3",
  "extractor",
+ "futures-util",
  "model",
  "reqwest",
  "thiserror",

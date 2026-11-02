@@ -17,6 +17,7 @@ mod query_pairs;
 mod response_headers;
 mod upstream_url;
 mod video_playback;
+mod video_playback_post;
 
 pub use crate::proxy_config::ProxyConfig;
 pub use crate::proxy_error::ProxyError;

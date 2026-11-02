@@ -21,6 +21,7 @@ use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
 use crate::response_headers::response_headers;
 use crate::upstream_url::upstream_url;
+use crate::video_playback_post::video_playback_post;
 
 /// The path the proxy serves.
 const PATH: &str = "/videoplayback";
@@ -40,12 +41,19 @@ pub struct ProxyState {
 /// The axum router of the proxy.
 pub fn router(state: ProxyState) -> Router {
     let router = Router::new()
-        .route(PATH, get(video_playback).options(preflight))
+        .route(
+            PATH,
+            get(video_playback)
+                .post(video_playback_post)
+                .options(preflight),
+        )
         // Path-style segment URLs from rewritten manifests, e.g.
         // `/videoplayback/id/.../file/seg.ts`.
         .route(
             "/videoplayback/{*rest}",
-            get(video_playback).options(preflight),
+            get(video_playback)
+                .post(video_playback_post)
+                .options(preflight),
         )
         // Manifests are rewritten, images are passed through: the manifest
         // route must come before the catch-all.
