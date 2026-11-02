@@ -6,25 +6,41 @@ use std::collections::BTreeSet;
 ///
 /// Byte order, as Piped-Backend generates it (URLUtils.java:121-131) and
 /// piped-proxy verifies it (main.rs:292-360): the query pairs except `qhash`,
-/// `range` and `rewrite`, sorted by (key, value), each key then its value;
-/// then the request path, truncated at a `/range/` marker if present; then
-/// the secret. Values are the raw, still percent-encoded bytes.
+/// `range` and `rewrite`, decoded (form_urlencoded: percent escapes and `+`
+/// to space), sorted by (key, value) and deduplicated, each key then its
+/// value; then the request path, truncated at a `/range/` marker if present;
+/// then the secret.
 pub(crate) fn query_hash(pairs: &[(String, String)], path: &str, secret: &str) -> String {
-    let mut set: BTreeSet<(Vec<u8>, Vec<u8>)> = BTreeSet::new();
-    for (key, value) in pairs {
-        if !matches!(key.as_str(), "qhash" | "range" | "rewrite") {
-            set.insert((key.as_bytes().to_vec(), value.as_bytes().to_vec()));
-        }
-    }
+    let set = decoded_pairs(pairs);
     let mut hasher = blake3::Hasher::new();
     for (key, value) in &set {
-        hasher.update(key);
-        hasher.update(value);
+        hasher.update(key.as_bytes());
+        hasher.update(value.as_bytes());
     }
     hasher.update(hash_path(path).as_bytes());
     hasher.update(secret.as_bytes());
     let hash = hasher.finalize().to_hex();
     hash.as_str()[..8].to_string()
+}
+
+/// The decoded, sorted, deduplicated pairs fed to the hash. The raw pairs
+/// are re-joined as `key=value&...` and parsed with `form_urlencoded`, which
+/// percent-decodes and turns `+` into a space, matching the decoded pairs
+/// Piped-Backend hashes (URLUtils.java:121-131) and piped-proxy verifies
+/// (main.rs:292-360); `qhash`, `range` and `rewrite` are skipped.
+fn decoded_pairs(pairs: &[(String, String)]) -> BTreeSet<(String, String)> {
+    let raw = pairs
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    let mut set = BTreeSet::new();
+    for (key, value) in url::form_urlencoded::parse(raw.as_bytes()) {
+        if !matches!(key.as_ref(), "qhash" | "range" | "rewrite") {
+            set.insert((key.into_owned(), value.into_owned()));
+        }
+    }
+    set
 }
 
 /// The path bytes fed to the hash: everything up to and including a `/range/`
@@ -135,6 +151,42 @@ mod tests {
         assert!(
             hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
             "got {hash}"
+        );
+    }
+
+    #[test]
+    fn percent_escape_decodes_before_hashing() {
+        let encoded = vec![("sig".to_string(), "AB%2CCD".to_string())];
+        let decoded = vec![("sig".to_string(), "AB,CD".to_string())];
+        assert_eq!(
+            query_hash(&encoded, "/videoplayback", "secret"),
+            query_hash(&decoded, "/videoplayback", "secret"),
+            "percent escapes are decoded before hashing"
+        );
+    }
+
+    #[test]
+    fn plus_decodes_to_space() {
+        let plus = vec![("a".to_string(), "b+c".to_string())];
+        let space = vec![("a".to_string(), "b%20c".to_string())];
+        assert_eq!(
+            query_hash(&plus, "/videoplayback", "secret"),
+            query_hash(&space, "/videoplayback", "secret"),
+            "+ decodes to a space"
+        );
+    }
+
+    #[test]
+    fn duplicated_pairs_hash_once() {
+        let single = vec![("pl".to_string(), "12".to_string())];
+        let doubled = vec![
+            ("pl".to_string(), "12".to_string()),
+            ("pl".to_string(), "12".to_string()),
+        ];
+        assert_eq!(
+            query_hash(&single, "/videoplayback", "secret"),
+            query_hash(&doubled, "/videoplayback", "secret"),
+            "duplicate pairs are hashed once"
         );
     }
 
