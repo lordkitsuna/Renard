@@ -6,6 +6,8 @@
 mod byte_range;
 mod cors;
 mod image_proxy;
+mod localize_url;
+mod manifest_proxy;
 mod proxy_config;
 mod proxy_error;
 mod query_pairs;

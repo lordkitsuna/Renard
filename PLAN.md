@@ -256,6 +256,8 @@ So: POST is NOT accepted from clients, but the proxy sends a fixed-body (`x\0`) 
 
 Images (2.2.1): piped-proxy has no image path list; any path, host from `host`, domain allowlist (main.rs:358-360, :377-379; only /videoplayback special, :381). Ours: every path except /videoplayback goes to the image handler; host must be under ytimg.com, ggpht.com or googleusercontent.com. Backend URL shape: {IMAGE_PROXY_PART}/{path}?host={host} (+qhash if secret set), URLUtils.java:55-156. avif/webp transcoding: piped-proxy features `avif`/`webp` (Cargo.toml:42-48); later option, not planned.
 
+Manifests (2.3): rewrite decided by upstream `content-type` (`application/x-mpegurl`/`vnd.apple.mpegurl` → HLS at main.rs:574-576, `video/vnd.mpeg.dash.mpd`/`application/dash+xml` → DASH at main.rs:599); HLS rewrites `URI="([^"]+)"` attrs (regex main.rs:99) then non-comment non-empty plain URL lines line-by-line via localize (main.rs:574-597); DASH rewrites `BaseURL>(https://[^<]+)</BaseURL` with XML-escape (main.rs:100-101, escape_xml utils.rs:77-93). Localized URL shape `/{path}?{query-in-order}&host={host}` (localize_url utils.rs:57-75). hls/dash manifest sources: extractor convert.rs:60-61 (`hls: player.hls_manifest_url`, `dash: player.dash_manifest_url`); backend shape Piped-Backend CollectionUtils.java:83-84 `rewriteVideoURL(getHlsUrl/getDashMpdUrl)`, URLUtils.java:51-53.
+
 # Inventory: frontend
 
 19 routes (`reference/Piped/src/router/`):

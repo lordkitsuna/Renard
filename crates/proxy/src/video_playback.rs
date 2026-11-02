@@ -12,6 +12,7 @@ use axum::routing::get;
 use crate::byte_range::ByteRange;
 use crate::cors::cors_headers;
 use crate::image_proxy::image_proxy;
+use crate::manifest_proxy::manifest_proxy;
 use crate::proxy_config::ProxyConfig;
 use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
@@ -35,7 +36,14 @@ pub struct ProxyState {
 
 /// The axum router of the proxy.
 pub fn router(state: ProxyState) -> Router {
-    let router = Router::new().route(PATH, get(video_playback).options(preflight));
+    let router = Router::new()
+        .route(PATH, get(video_playback).options(preflight))
+        // Manifests are rewritten, images are passed through: the manifest
+        // route must come before the catch-all.
+        .route(
+            "/api/manifest/{*rest}",
+            get(manifest_proxy).options(preflight),
+        );
     // Catch-all: every other path goes to the image handler, which rejects
     // non-image hosts with a 400.
     router
