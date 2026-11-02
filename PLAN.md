@@ -34,10 +34,10 @@ Each sub-step fits one session.
 - 1.3 end-to-end test: /streams/{videoId} from rustypipe into the model (network test, gated).
 
 ## 2 — proxy
-- 2.1 videoplayback fetch + passthrough (qhash/range/host; 200→206 range correction).
+- 2.1 videoplayback fetch + passthrough (range/host; 200→206 range correction).
 - 2.2 image proxy.
 - 2.3 DASH/HLS manifest rewriting (localize_url).
-- 2.4 allowlist + header policy (8 domains, filtered header forwarding, CORS).
+- 2.4 allowlist + header policy (8 domains, filtered header forwarding, CORS, qhash).
 - 2.5 streamed POST passthrough for SABR/UMP (client body forwarded, not buffered).
 
 ## 3 — server + public API

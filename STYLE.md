@@ -112,8 +112,9 @@ over `dyn Trait`; `#[non_exhaustive]` on public enums and on public structs
 with public fields; anticipate trait impls users will need.
 
 ## Helper review job (main agent: send after editing, before committing)
-> Read-only style review. Read STYLE.md in full, then run
-> `git add -A && git diff --cached --unified=3 -- '*.rs'` and review ONLY
+> Read-only style review. Read STYLE.md in full. The main agent runs
+> `git add -A` first (a helper cannot), then the helper runs
+> `git diff --cached --unified=3 -- '*.rs'` and reviews ONLY
 > the added/changed lines
 > against the review rules (not the ones marked [lint]; clippy covers
 > those). Return a table: file:line | rule (section) | the verbatim line |

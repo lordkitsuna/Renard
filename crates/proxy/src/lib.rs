@@ -1,5 +1,15 @@
 //! Stream and image proxy replacing piped-proxy.
 //!
-//! Fetches videoplayback and images from the allowlisted hosts, honours
-//! the qhash/range/host query params and rewrites DASH/HLS manifests to
-//! local URLs.
+//! Fetches videoplayback and images from allowlisted hosts, honours the
+//! range/host query params and rewrites DASH/HLS manifests to local URLs.
+
+mod byte_range;
+mod cors;
+mod proxy_config;
+mod proxy_error;
+mod upstream_url;
+mod video_playback;
+
+pub use crate::proxy_config::ProxyConfig;
+pub use crate::proxy_error::ProxyError;
+pub use crate::video_playback::{ProxyState, router};
