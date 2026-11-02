@@ -5,6 +5,7 @@ use url::Url;
 use crate::host_match::is_host_under;
 use crate::proxy_config::ProxyConfig;
 use crate::proxy_error::ProxyError;
+use crate::query_hash::query_hash;
 
 /// Builds the upstream URL for `path` from the query `pairs`.
 ///
@@ -52,6 +53,15 @@ pub fn upstream_url(
     let url = Url::parse(&full)?;
     if url.host_str() != Some(host.as_str()) {
         return Err(ProxyError::HostNotAllowed(host));
+    }
+    if let Some(secret) = &config.hash_secret {
+        let expected = query_hash(query, path, secret);
+        let qhash = query
+            .iter()
+            .find_map(|(key, value)| (key == "qhash").then_some(value.as_str()));
+        if qhash != Some(expected.as_str()) {
+            return Err(ProxyError::BadQueryHash);
+        }
     }
     Ok(url)
 }
@@ -139,5 +149,56 @@ mod tests {
     fn accepts_uppercase_host() {
         let url = url(&[("host", "RR1---SN-ABC.GOOGLEVIDEO.COM")]).expect("host allowed");
         assert_eq!(url.host_str(), Some("rr1---sn-abc.googlevideo.com"));
+    }
+
+    fn secreted_config() -> ProxyConfig {
+        ProxyConfig {
+            hash_secret: Some("secret".to_string()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ignores_qhash_without_a_secret() {
+        let url = url(&[("host", "googlevideo.com"), ("qhash", "bogus")])
+            .expect("no secret set, qhash ignored");
+        assert_eq!(url.query(), None, "qhash is dropped upstream");
+    }
+
+    #[test]
+    fn accepts_a_matching_qhash() {
+        let pairs: Vec<(String, String)> = vec![("host", "googlevideo.com"), ("pl", "12")]
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        let qhash = query_hash(&pairs, "/videoplayback", "secret");
+        let mut pairs = pairs;
+        pairs.push(("qhash".to_string(), qhash));
+        let url = upstream_url("/videoplayback", &pairs, &secreted_config())
+            .expect("matching qhash accepted");
+        assert_eq!(url.query(), Some("pl=12"), "qhash is dropped upstream");
+    }
+
+    #[test]
+    fn rejects_a_wrong_qhash() {
+        let mut pairs: Vec<(String, String)> = vec![("host", "googlevideo.com"), ("pl", "12")]
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        pairs.push(("qhash".to_string(), "ffffffff".to_string()));
+        let error = upstream_url("/videoplayback", &pairs, &secreted_config())
+            .expect_err("wrong qhash rejected");
+        assert!(matches!(error, ProxyError::BadQueryHash), "got {error:?}");
+    }
+
+    #[test]
+    fn rejects_a_missing_qhash() {
+        let pairs: Vec<(String, String)> = vec![("host", "googlevideo.com"), ("pl", "12")]
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        let error = upstream_url("/videoplayback", &pairs, &secreted_config())
+            .expect_err("missing qhash rejected");
+        assert!(matches!(error, ProxyError::BadQueryHash), "got {error:?}");
     }
 }

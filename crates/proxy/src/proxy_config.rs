@@ -5,6 +5,8 @@
 pub struct ProxyConfig {
     /// Allowed hosts, in full form (no wildcards).
     pub allowed_domains: Vec<String>,
+    /// When set, every request must carry a matching `qhash`.
+    pub hash_secret: Option<String>,
 }
 
 impl Default for ProxyConfig {
@@ -17,6 +19,7 @@ impl Default for ProxyConfig {
                 "ggpht.com".to_string(),
                 "googleusercontent.com".to_string(),
             ],
+            hash_secret: None,
         }
     }
 }

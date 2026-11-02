@@ -1,6 +1,7 @@
 //! The `GET /videoplayback` passthrough handler and the proxy router.
 
 use std::str::FromStr;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::Body;
@@ -11,6 +12,7 @@ use axum::routing::get;
 
 use crate::byte_range::ByteRange;
 use crate::cors::cors_headers;
+use crate::expiry::is_expired;
 use crate::host_match::is_host_under;
 use crate::image_proxy::image_proxy;
 use crate::manifest_proxy::manifest_proxy;
@@ -94,6 +96,17 @@ pub async fn video_playback(
             Some(value) => pairs.push(("range".to_string(), value)),
             None => forward_range_header = true,
         }
+    }
+
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock is after 1970")
+        .as_secs();
+    let expire = pairs
+        .iter()
+        .find_map(|(key, value)| (key == "expire").then_some(value.as_str()));
+    if is_expired(expire, now_secs) {
+        return Err(ProxyError::Expired);
     }
 
     let url = upstream_url(path, &pairs, &state.config)?;

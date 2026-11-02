@@ -17,6 +17,12 @@ pub enum ProxyError {
     /// The range is not a parseable byte range.
     #[error("bad range: {0}")]
     BadRange(String),
+    /// The `qhash` query parameter is missing or does not match.
+    #[error("bad qhash")]
+    BadQueryHash,
+    /// The `expire` query parameter is in the past.
+    #[error("expired")]
+    Expired,
     /// The `host` query parameter does not form a valid URL.
     #[error(transparent)]
     BadUrl(#[from] url::ParseError),

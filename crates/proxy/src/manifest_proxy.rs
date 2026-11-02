@@ -22,6 +22,7 @@ pub async fn manifest_proxy(
 ) -> Result<Response, ProxyError> {
     let uri = request.uri();
     let pairs = query_pairs(uri.query().unwrap_or(""));
+    let rewrite = should_rewrite(&pairs);
     let url = upstream_url(uri.path(), &pairs, &state.config)?;
     let host = url.host_str().unwrap_or("");
     if !is_manifest_host(host) {
@@ -45,15 +46,18 @@ pub async fn manifest_proxy(
     let upstream_headers = upstream_response.headers().clone();
     let body = upstream_response.text().await?;
     let allowed = &state.config.allowed_domains;
-    let rewritten = if matches!(
-        content_type.as_str(),
-        "application/x-mpegurl" | "application/vnd.apple.mpegurl"
-    ) {
+    let rewritten = if rewrite
+        && matches!(
+            content_type.as_str(),
+            "application/x-mpegurl" | "application/vnd.apple.mpegurl"
+        ) {
         rewrite_hls(&body, &url, allowed)
-    } else if matches!(
-        content_type.as_str(),
-        "video/vnd.mpeg.dash.mpd" | "application/dash+xml"
-    ) {
+    } else if rewrite
+        && matches!(
+            content_type.as_str(),
+            "video/vnd.mpeg.dash.mpd" | "application/dash+xml"
+        )
+    {
         rewrite_dash(&body, &url, allowed)
     } else {
         body
@@ -62,11 +66,23 @@ pub async fn manifest_proxy(
         .status(status)
         .body(Body::from(rewritten))
         .expect("a built response is valid");
-    // The body length changed with the rewriting, so drop the upstream value.
     let mut headers = response_headers(&upstream_headers, None);
-    headers.remove(header::CONTENT_LENGTH);
+    // The body length changed with the rewriting, so drop the upstream value.
+    if rewrite {
+        headers.remove(header::CONTENT_LENGTH);
+    }
     *response.headers_mut() = headers;
     Ok(response)
+}
+
+/// Whether to rewrite the manifest: piped-proxy does so unless the client
+/// passed `rewrite=false` exactly (main.rs:365).
+fn should_rewrite(pairs: &[(String, String)]) -> bool {
+    pairs
+        .iter()
+        .find(|(key, _)| key == "rewrite")
+        .map(|(_, value)| value != "false")
+        .unwrap_or(true)
 }
 
 /// Whether `host` may serve manifests: `googlevideo.com` or `youtube.com`, or
@@ -215,6 +231,34 @@ mod tests {
         let body = "<MPD><BaseURL>seg.mp4?e=1</BaseURL></MPD>\n";
         let rewritten = rewrite_dash(body, &base(), &allowed());
         assert_eq!(rewritten, body);
+    }
+
+    fn pairs(rewrite: &[(&str, &str)]) -> Vec<(String, String)> {
+        rewrite
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn rewrites_unless_disabled_with_rewrite_false() {
+        assert!(should_rewrite(&pairs(&[])), "default rewrites");
+        assert!(
+            should_rewrite(&pairs(&[("rewrite", "true")])),
+            "rewrite=true rewrites"
+        );
+        assert!(
+            should_rewrite(&pairs(&[("rewrite", "False")])),
+            "the off value is exactly \"false\""
+        );
+        assert!(
+            !should_rewrite(&pairs(&[("rewrite", "false")])),
+            "rewrite=false disables rewriting"
+        );
+        assert!(
+            should_rewrite(&pairs(&[("rewrite", "true"), ("rewrite", "false")])),
+            "the first rewrite pair wins"
+        );
     }
 
     #[test]
