@@ -21,3 +21,31 @@ every commit; new warnings in changed code must be fixed. While writing code:
   plain `for` loops over long iterator chains; `format!` to join more than
   two strings.
 - Before committing, do the STYLE.md final review yourself.
+
+## Session rules (every session)
+- Read PROGRESS.md first (it is not loaded automatically). Then `git status`; if anything is modified, stop and report.
+- One sub-step per session, one commit. Never `--amend`. No commit hashes in PROGRESS.md.
+- Touch only the files the prompt lists. Scratch files only under .agent-tmp/ (never /tmp). Never touch .env, real config or secret files; never create real credentials.
+- Read files in line ranges (`rg -n` first); don't re-read what you already have.
+- Never guess an API: use only signatures seen in this session (registry source, a helper's verbatim quote) or in a compiler message.
+- If a tool result contradicts the prompt, STOP and report; never invent a substitute value.
+- No background processes, except a bounded `( timeout N <cmd> > .agent-tmp/<name>.log 2>&1 ) &` inside a single shell command that also does the sleep/curl/kill.
+- After any compaction: re-read PROGRESS.md and re-run `git status` / `git diff --stat`; never reconstruct file contents, command output or helper reports from memory (re-run a lost helper).
+- In the final report, quote facts only from this session's tool output (not from PLAN.md or memory).
+
+### Helpers
+- Only the main agent edits and builds; helpers are read-only scouts.
+- Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports into a helper prompt.
+- Helper reports can be wrong or even invented: spot-check every fact you rely on (`rg -n` at the quoted file:line) before using it in code or PLAN.md.
+
+### Standard checks (all, before committing)
+- `cargo build --workspace 2>&1 | tail -n 30` → 0 errors, 0 warnings
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo fmt --all`, then `cargo fmt --all --check`
+- `cargo test --workspace 2>&1 | grep -E '^test |test result'`
+- `cargo test --workspace -- --ignored 2>&1 | grep -E '^test |test result'` — these need network; RUN them, never skip; report each by name.
+- Final review: the STYLE.md "Final review" section, one pass over the staged diff; report only real violations of a rule as written (merging or splitting `use` lines of the same module is not a violation).
+
+### Finish
+- Update PROGRESS.md (Done + Next), `git add -A`, commit with the message the prompt gives, then STOP.
+- Report: commit hash, files changed, standard check results (ignored tests by name), final review result, plus whatever the prompt asks for.
