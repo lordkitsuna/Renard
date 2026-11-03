@@ -87,6 +87,9 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "extractor",
+ "model",
+ "proxy",
  "serde",
  "serde_json",
 ]
@@ -1805,6 +1808,8 @@ dependencies = [
  "api",
  "axum",
  "clap",
+ "extractor",
+ "model",
  "proxy",
  "reqwest",
  "serde",

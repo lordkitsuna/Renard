@@ -1,13 +1,32 @@
-//! Router tests: `/healthcheck`, `/config` and the proxy under `/proxy`.
+//! Router tests: `/healthcheck`, `/config`, `/streams` and the proxy under
+//! `/proxy`.
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
+use extractor::ExtractError;
+use extractor::Extractor;
+use model::streams::Streams;
+use model::video_id::VideoId;
 use server::app::app;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
+/// An extractor that returns `NotFound` for every video, so the `/streams`
+/// route tests need no network and no data directory.
+struct StubExtractor;
+
+impl Extractor for StubExtractor {
+    async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+}
+
 async fn get(path: &str) -> axum::http::Response<Body> {
-    let router = app(&ServerConfig::default(), reqwest::Client::new());
+    let router = app(
+        &ServerConfig::default(),
+        reqwest::Client::new(),
+        StubExtractor,
+    );
     router
         .oneshot(
             Request::builder()
@@ -48,6 +67,28 @@ async fn config_returns_the_proxy_base() {
             "http://127.0.0.1:8080/proxy".to_string()
         )),
         "imageProxyUrl is the default public URL's proxy base"
+    );
+}
+
+#[tokio::test]
+async fn streams_rejects_an_invalid_video_id() {
+    let response = get("/streams/notanid").await;
+    assert_eq!(
+        response.status(),
+        StatusCode::BAD_REQUEST,
+        "an invalid video ID is rejected with 400"
+    );
+    let body = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body reads");
+    let value: serde_json::Value = serde_json::from_slice(&body).expect("the body is JSON");
+    assert!(
+        value.get("error").is_some(),
+        "the error body carries the short kind"
+    );
+    assert!(
+        value.get("message").is_some(),
+        "the error body carries the human message"
     );
 }
 

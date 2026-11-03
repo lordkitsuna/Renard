@@ -14,6 +14,10 @@ public_url = "http://127.0.0.1:8080"
 # Permissions of the Unix socket file, octal.
 socket_mode = 0o660
 
+# Directory the server stores its data in (relative to the working
+# directory); the extractor keeps its cache in `<data_dir>/rustypipe`.
+data_dir = "data"
+
 [proxy]
 # Shared secret for `qhash` verification of proxy requests; leave unset to
 # disable the check.

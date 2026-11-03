@@ -59,6 +59,8 @@ fn streams_keys() {
             "proxyUrl",
             "chapters",
             "previewFrames",
+            "serverAbrStreamingUrl",
+            "videoPlaybackUstreamerConfig",
         ])
     );
 }
@@ -229,7 +231,9 @@ fn streams_round_trip() {
         "livestream": false,
         "proxyUrl": "/proxy",
         "chapters": [],
-        "previewFrames": []
+        "previewFrames": [],
+        "serverAbrStreamingUrl": null,
+        "videoPlaybackUstreamerConfig": null
     }"#;
     let json: serde_json::Value = serde_json::from_str(text).expect("valid JSON");
 

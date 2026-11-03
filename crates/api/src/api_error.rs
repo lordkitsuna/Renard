@@ -1,0 +1,63 @@
+//! The JSON error body returned by the public API on failure.
+
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Json;
+use axum::response::Response;
+use serde::Serialize;
+
+/// A failure of a public API request, mapped to a status code, a short
+/// machine-readable kind and a human-readable message.
+#[derive(Debug)]
+pub struct ApiError {
+    status: StatusCode,
+    kind: &'static str,
+    message: String,
+}
+
+impl ApiError {
+    /// A request the server cannot act on (e.g. an invalid video ID).
+    pub fn invalid_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
+    }
+
+    /// A request for a video that does not exist.
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found", message)
+    }
+
+    /// A video that exists but cannot be served.
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "unavailable", message)
+    }
+
+    /// A failure while talking to the upstream service.
+    pub fn upstream(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_GATEWAY, "upstream", message)
+    }
+
+    fn new(status: StatusCode, kind: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+/// The JSON body of an error response: the short kind and the human message.
+#[derive(Serialize)]
+struct ErrorBody {
+    error: &'static str,
+    message: String,
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let body = ErrorBody {
+            error: self.kind,
+            message: self.message,
+        };
+        (self.status, Json(body)).into_response()
+    }
+}

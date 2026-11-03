@@ -80,6 +80,10 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
         proxy_url: None,
         chapters: Vec::new(),
         preview_frames,
+        // rustypipe 0.11.4 does not expose SABR streaming; fill these when it
+        // does (phase 5).
+        server_abr_streaming_url: None,
+        video_playback_ustreamer_config: None,
     }
 }
 

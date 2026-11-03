@@ -7,6 +7,9 @@ license.workspace = true
 
 [dependencies]
 axum.workspace = true
+extractor = { path = "../extractor" }
+model = { path = "../model" }
+proxy = { path = "../proxy" }
 serde.workspace = true
 
 [dev-dependencies]

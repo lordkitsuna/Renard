@@ -13,6 +13,7 @@ path = "src/main.rs"
 api = { path = "../api" }
 axum.workspace = true
 clap.workspace = true
+extractor = { path = "../extractor" }
 proxy = { path = "../proxy" }
 reqwest.workspace = true
 serde.workspace = true
@@ -22,5 +23,6 @@ toml.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+model = { path = "../model" }
 serde_json.workspace = true
 tower = { workspace = true, features = ["util"] }

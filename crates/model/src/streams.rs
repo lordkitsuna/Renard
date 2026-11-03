@@ -71,6 +71,11 @@ pub struct Streams {
     pub chapters: Vec<ChapterSegment>,
     /// Preview frames for the player scrubber.
     pub preview_frames: Vec<PreviewFrames>,
+    /// URL of the SABR streaming endpoint; null until rustypipe exposes it.
+    pub server_abr_streaming_url: Option<String>,
+    /// Base64url-encoded SABR player configuration; null until rustypipe
+    /// exposes it.
+    pub video_playback_ustreamer_config: Option<String>,
 }
 
 /// One downloadable stream (audio or video) of a video.

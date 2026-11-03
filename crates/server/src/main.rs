@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use clap::Parser;
 use tokio::signal::unix::{SignalKind, signal};
 
+use extractor::ExtractError;
+use extractor::RustyPipeExtractor;
 use server::app::app;
 use server::listen_addr::ListenAddr;
 use server::server_config::ServerConfig;
@@ -48,6 +50,17 @@ enum ServerError {
         #[source]
         source: std::io::Error,
     },
+    #[error("failed to create data directory {path:?}: {source}")]
+    CreateDataDir {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("failed to initialize the extractor: {source}")]
+    Extractor {
+        #[source]
+        source: ExtractError,
+    },
     #[error("failed to serve: {source}")]
     Serve {
         #[source]
@@ -72,7 +85,14 @@ async fn main() {
 }
 
 async fn run(config: ServerConfig) -> Result<(), ServerError> {
-    let router = app(&config, reqwest::Client::new());
+    let storage_dir = Path::new(&config.data_dir).join("rustypipe");
+    fs::create_dir_all(&storage_dir).map_err(|source| ServerError::CreateDataDir {
+        path: storage_dir.clone(),
+        source,
+    })?;
+    let extractor = RustyPipeExtractor::new(&storage_dir)
+        .map_err(|source| ServerError::Extractor { source })?;
+    let router = app(&config, reqwest::Client::new(), extractor);
     match config.listen {
         ListenAddr::Tcp(addr) => {
             let listener = tokio::net::TcpListener::bind(addr)

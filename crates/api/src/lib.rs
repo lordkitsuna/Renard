@@ -3,6 +3,10 @@
 //! One handler module per endpoint family; request and response types
 //! come from the `model` crate.
 
+mod api_error;
 mod config;
+mod stream_urls;
+mod streams;
 
+pub use crate::api_error::ApiError;
 pub use crate::config::{ApiState, ConfigResponse, router};

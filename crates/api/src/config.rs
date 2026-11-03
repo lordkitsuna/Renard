@@ -1,15 +1,34 @@
-//! The GET /config endpoint: Piped's `configResponse` field set.
+//! The public API state, router and the GET /config response.
+
+use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::State;
 use axum::response::Json;
 use axum::routing::get;
 
-/// The state of the public API.
-#[derive(Clone)]
-pub struct ApiState {
+use extractor::Extractor;
+
+use crate::streams::streams;
+
+/// The state of the public API, generic over the [`Extractor`] it hands out.
+pub struct ApiState<E> {
+    /// The extractor that fetches stream metadata.
+    pub extractor: Arc<E>,
     /// The base of the proxy URLs handed out in API responses.
     pub public_url_proxy_base: String,
+    /// When set, proxied URLs carry a matching `qhash`.
+    pub hash_secret: Option<String>,
+}
+
+impl<E> Clone for ApiState<E> {
+    fn clone(&self) -> Self {
+        Self {
+            extractor: Arc::clone(&self.extractor),
+            public_url_proxy_base: self.public_url_proxy_base.clone(),
+            hash_secret: self.hash_secret.clone(),
+        }
+    }
 }
 
 /// The GET /config response.
@@ -45,14 +64,21 @@ impl ConfigResponse {
 }
 
 /// The GET /config handler.
-async fn config(State(state): State<ApiState>) -> Json<ConfigResponse> {
+async fn config<E>(State(state): State<ApiState<E>>) -> Json<ConfigResponse>
+where
+    E: Extractor + Send + Sync + 'static,
+{
     Json(ConfigResponse::new(state.public_url_proxy_base.clone()))
 }
 
 /// The axum router of the public API.
-pub fn router(state: ApiState) -> Router {
+pub fn router<E>(state: ApiState<E>) -> Router
+where
+    E: Extractor + Send + Sync + 'static,
+{
     Router::new()
         .route("/config", get(config))
+        .route("/streams/{videoId}", get(streams))
         .with_state(state)
 }
 

@@ -52,7 +52,7 @@ Each sub-step fits one session.
   - [done] `proxy::proxied_url(proxy_base, original, hash_secret)`: https-only, appends `host` (+ `qhash` when a secret is set), query order/encoding kept.
   - [done] GET /config (api crate `ConfigResponse`: Piped's `configResponse` field set; imageProxyUrl = proxy base, unsupported URLs null, `registrationDisabled` true, `countries` null).
   - docs: nginx example: `proxy_pass http://unix:/run/rustpiped/rustpiped.sock;`, upstream `keepalive 32;`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, `proxy_buffering off;` on proxy routes; HTTP/3/QUIC is terminated by nginx/Caddy.
-- 3.3 GET /streams/{videoId} with every URL field proxied via `proxy::proxied_url` (fields: find with rg in crates/model), Piped error JSON on failure.
+- [done] 3.3 GET /streams/{videoId} with every URL field proxied via `proxy::proxied_url` (fields: find with rg in crates/model), Piped error JSON on failure.
 - 3.4 search + suggestions.
 - 3.5 channel + channel tabs + nextpage.
 - 3.6 playlists + nextpage.
@@ -70,6 +70,7 @@ Piped's error body is a single JSON field `error` (String), serialized from an `
 - (a) video unavailable/private/age-restricted: `ContentNotAvailableException` is returned as-is (utils/ExceptionHandler.java:25) — status code for this case UNVERIFIED (handler-dependent `ErrorResponse(code, content)`, utils/ExceptionHandler.java:53-59).
 - (b) not found: UNVERIFIED (no 404 seen in utils/ or server/).
 - (c) any other error: 500 via `SimpleErrorMessage` (utils/resp/SimpleErrorMessage.java:9).
+- rustpiped mapping (3.3): invalid video ID → 400, not found → 404, unavailable → 500 (body message = the reason), upstream → 502; body `{"error": <kind>, "message": <text>}` (Piped's body is `{"error": <text>}` only).
 
 ## 4 — db + accounts
 - 4.1 crates/db: pool + migrations (port the liquibase schema), users.
@@ -84,6 +85,7 @@ Piped's error body is a single JSON field `error` (String), serialized from an `
 - 5.0 note: Ios client returns no muxed streams (spike 1.0), so the no-JS fallback must come from HLS or a different client; decide in 5.2.
 - 5.1 maud layout, embedded assets, page router.
 - 5.2 watch page + video player (DASH, then SABR adapter, then HLS live).
+  - SABR note: the Streams model already has `serverAbrStreamingUrl`/`videoPlaybackUstreamerConfig` (always null) — fill when rustypipe is patched.
 - 5.3 home/trending + search results.
 - 5.4 channel page.
 - 5.5 login/register/preferences pages.

@@ -17,6 +17,10 @@ pub struct ServerConfig {
     pub public_url: PublicUrl,
     /// Permissions of the Unix socket file, octal.
     pub socket_mode: u32,
+    /// The directory the server stores its data in (relative to the
+    /// working directory).
+    #[serde(default = "default_data_dir")]
+    pub data_dir: String,
     /// Proxy settings.
     pub proxy: ProxySection,
 }
@@ -35,6 +39,7 @@ impl Default for ServerConfig {
             listen: ListenAddr::default(),
             public_url: PublicUrl::default(),
             socket_mode: default_socket_mode(),
+            data_dir: default_data_dir(),
             proxy: ProxySection::default(),
         }
     }
@@ -42,6 +47,10 @@ impl Default for ServerConfig {
 
 fn default_socket_mode() -> u32 {
     0o660
+}
+
+fn default_data_dir() -> String {
+    "data".to_string()
 }
 
 /// Deserializes `public_url` from a string, parsing it with `PublicUrl`.
@@ -134,6 +143,13 @@ hash_secret = "secret"
             "https://piped.example.com/proxy",
             "the public URL parses and strips its trailing slash"
         );
+    }
+
+    #[test]
+    fn data_dir_defaults_and_parses() {
+        assert_eq!(ServerConfig::default().data_dir, "data");
+        let config: ServerConfig = toml::from_str(r#"data_dir = "var/rustpiped""#).expect("parses");
+        assert_eq!(config.data_dir, "var/rustpiped");
     }
 
     #[test]
