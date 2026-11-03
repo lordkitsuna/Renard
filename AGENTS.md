@@ -39,11 +39,12 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - Helper reports can be wrong or even invented: spot-check every fact you rely on (`rg -n` at the quoted file:line) before using it in code or PLAN.md.
 
 ### Standard checks (all, before committing)
-- `cargo build --workspace 2>&1 | tail -n 30` → 0 errors, 0 warnings
+- Send the checks to ONE builder subagent (builder1-4), never run them yourself: give it the exact commands below, without pipes. It returns PASS/FAIL and verbatim errors. Run `cargo fmt --all` yourself first (it rewrites files; the builder only runs `--check`). After fixing errors, send only the failed commands again.
+- `cargo build --workspace` → 0 errors, 0 warnings
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo fmt --all`, then `cargo fmt --all --check`
-- `cargo test --workspace 2>&1 | grep -E '^test |test result'`
-- `cargo test --workspace -- --ignored 2>&1 | grep -E '^test |test result'` — these need network; RUN them, never skip; report each by name.
+- `cargo test --workspace`
+- `cargo test --workspace -- --ignored` — these need network; RUN them, never skip; report each by name.
 - Final review: the STYLE.md "Final review" section, one pass over the staged diff; report only real violations of a rule as written (merging or splitting `use` lines of the same module is not a violation).
 
 ### Finish
