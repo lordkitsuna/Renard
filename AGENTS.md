@@ -37,6 +37,7 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - Only the main agent edits and builds; helpers are read-only scouts.
 - Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports into a helper prompt.
 - Helper reports can be wrong or even invented: spot-check every fact you rely on (`rg -n` at the quoted file:line) before using it in code or PLAN.md.
+- To verify a fact, run one `rg -n` at the quoted file:line; never read whole files from the cargo registry or reference/ to re-verify.
 
 ### Standard checks (all, before committing)
 - Send the checks to ONE builder subagent (builder1-4), never run them yourself: give it the exact commands below, without pipes. It returns PASS/FAIL and verbatim errors. Run `cargo fmt --all` yourself first (it rewrites files; the builder only runs `--check`). After fixing errors, send only the failed commands again.

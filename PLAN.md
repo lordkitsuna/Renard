@@ -54,7 +54,9 @@ Each sub-step fits one session.
   - docs: nginx example: `proxy_pass http://unix:/run/rustpiped/rustpiped.sock;`, upstream `keepalive 32;`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, `proxy_buffering off;` on proxy routes; HTTP/3/QUIC is terminated by nginx/Caddy.
 - [done] 3.3 GET /streams/{videoId} with every URL field proxied via `proxy::proxied_url` (fields: find with rg in crates/model), Piped error JSON on failure.
 - 3.4 search + suggestions.
-- 3.5 channel + channel tabs + nextpage.
+  - [done] 3.4a crates/model search JSON types (`SearchResult`, untagged `ContentItem`, `ChannelItem`, `PlaylistItem`, `SearchFilter`).
+  - 3.4b extractor search/next/suggestions.
+- 3.5 API routes (search + suggestions).
 - 3.6 playlists + nextpage.
 - 3.7 comments + nextpage.
 - 3.8 trending.

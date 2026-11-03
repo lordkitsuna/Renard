@@ -4,9 +4,13 @@
 //! comments, auth). Shapes follow the OpenAPI contract in PLAN.md
 //! ("Inventory: API"). Pure data: no I/O here.
 
+pub mod search;
 pub mod streams;
 pub mod video_id;
 
+pub use search::{
+    ChannelItem, ContentItem, InvalidSearchFilter, PlaylistItem, SearchFilter, SearchResult,
+};
 pub use streams::{
     ChapterSegment, MetaInfo, PipedStream, PreviewFrames, StreamItem, Streams, Subtitle,
 };
