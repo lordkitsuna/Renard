@@ -5,6 +5,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use extractor::ExtractError;
 use extractor::Extractor;
+use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
 use server::app::app;
@@ -17,6 +18,22 @@ struct StubExtractor;
 
 impl Extractor for StubExtractor {
     async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn search(
+        &self,
+        _query: &str,
+        _filter: SearchFilter,
+    ) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
         Err(ExtractError::NotFound)
     }
 }

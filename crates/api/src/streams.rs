@@ -46,5 +46,6 @@ fn map_error(error: ExtractError) -> ApiError {
         ExtractError::NotFound => ApiError::not_found("video not found"),
         ExtractError::Unavailable { reason } => ApiError::unavailable(reason),
         ExtractError::Upstream(_) => ApiError::upstream("upstream error"),
+        ExtractError::BadNextPage => ApiError::invalid_request("invalid nextpage"),
     }
 }

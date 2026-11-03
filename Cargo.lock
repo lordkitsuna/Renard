@@ -586,6 +586,7 @@ dependencies = [
  "model",
  "reqwest",
  "rustypipe",
+ "serde",
  "serde_json",
  "thiserror",
  "time",

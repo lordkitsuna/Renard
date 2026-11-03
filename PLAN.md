@@ -55,8 +55,9 @@ Each sub-step fits one session.
 - [done] 3.3 GET /streams/{videoId} with every URL field proxied via `proxy::proxied_url` (fields: find with rg in crates/model), Piped error JSON on failure.
 - 3.4 search + suggestions.
   - [done] 3.4a crates/model search JSON types (`SearchResult`, untagged `ContentItem`, `ChannelItem`, `PlaylistItem`, `SearchFilter`).
-  - 3.4b extractor search/next/suggestions.
+  - [done] 3.4b extractor search/next/suggestions (`search`/`search_next`/`suggestions` on `Extractor`, rustypipe `search_filter`/`continuation`/`search_suggestion`, `search_convert` + next-page token; music filters return empty until 3.5.1).
 - 3.5 API routes (search + suggestions).
+  - 3.5.1 music search (rustypipe `music_search_*`).
 - 3.6 playlists + nextpage.
 - 3.7 comments + nextpage.
 - 3.8 trending.

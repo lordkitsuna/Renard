@@ -16,6 +16,10 @@ pub enum ExtractError {
         reason: String,
     },
 
+    /// A search next-page token is not a valid continuation.
+    #[error("invalid search next-page token")]
+    BadNextPage,
+
     /// Any other failure (network, HTTP status, deobfuscation, ...).
     #[error(transparent)]
     Upstream(#[from] rustypipe::error::Error),

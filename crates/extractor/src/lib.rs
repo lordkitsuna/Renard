@@ -7,6 +7,7 @@ mod convert;
 pub mod extract_error;
 pub mod extractor;
 pub mod rusty_pipe_extractor;
+mod search_convert;
 
 pub use extract_error::ExtractError;
 pub use extractor::Extractor;
