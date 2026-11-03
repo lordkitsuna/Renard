@@ -1,4 +1,4 @@
-//! Router tests: `/healthcheck` and the proxy under `/proxy`.
+//! Router tests: `/healthcheck`, `/config` and the proxy under `/proxy`.
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -27,6 +27,28 @@ async fn healthcheck_returns_ok() {
         .await
         .expect("body reads");
     assert_eq!(body, "OK", "healthcheck body is OK");
+}
+
+#[tokio::test]
+async fn config_returns_the_proxy_base() {
+    let response = get("/config").await;
+    assert_eq!(response.status(), StatusCode::OK, "/config returns 200");
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE),
+        Some(&header::HeaderValue::from_static("application/json")),
+        "the response is JSON"
+    );
+    let body = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body reads");
+    let value: serde_json::Value = serde_json::from_slice(&body).expect("the body is JSON");
+    assert_eq!(
+        value.get("imageProxyUrl"),
+        Some(&serde_json::Value::String(
+            "http://127.0.0.1:8080/proxy".to_string()
+        )),
+        "imageProxyUrl is the default public URL's proxy base"
+    );
 }
 
 #[tokio::test]

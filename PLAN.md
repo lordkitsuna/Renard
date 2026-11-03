@@ -47,14 +47,29 @@ Each sub-step fits one session.
   - [done] config `listen`: `host:port` or `unix:/path/to.sock` (axum serve on a tokio UnixListener; socket permissions configurable via `socket_mode`); TOML only, no env overrides; stale socket file removed on bind, refused if the path is not a socket.
   - [done] reqwest `http2`: the default features of reqwest 0.12.28 in [workspace.dependencies] already include http2 (no `default-features = false`); nothing to add (upstream HTTP/2 to googlevideo).
   - [done] `/healthcheck` + proxy mounted under `/proxy` (PROXY_PART = `{public_url}/proxy` for API responses later); no `/version` (not needed).
-  - [3.2] shutdown on SIGTERM too (systemd); currently Ctrl-C (SIGINT) only.
+  - [done] shutdown on SIGTERM too (systemd); previously Ctrl-C (SIGINT) only.
+  - [done] `public_url` config + `PublicUrl` (http/https, no query/fragment/trailing slash, `proxy_base()` = URL + `/proxy`).
+  - [done] `proxy::proxied_url(proxy_base, original, hash_secret)`: https-only, appends `host` (+ `qhash` when a secret is set), query order/encoding kept.
+  - [done] GET /config (api crate `ConfigResponse`: Piped's `configResponse` field set; imageProxyUrl = proxy base, unsupported URLs null, `registrationDisabled` true, `countries` null).
   - docs: nginx example: `proxy_pass http://unix:/run/rustpiped/rustpiped.sock;`, upstream `keepalive 32;`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, `proxy_buffering off;` on proxy routes; HTTP/3/QUIC is terminated by nginx/Caddy.
-- 3.2 /streams/{videoId} handler (extractor wired).
-- 3.3 /channel/{channelId}, /c/{name}, /user/{username}.
-- 3.4 /search, /nextpage/search, /suggestions (additive, used by clients).
-- 3.5 playlists: /playlist/{playlistId} + videos + nextpage (additive).
-- 3.6 /comments/{videoId}, /nextpage/comments/{videoId}.
-- 3.7 /trending, /feed/unauthenticated, /nextpage/channel/{channelId}.
+- 3.3 GET /streams/{videoId} with every URL field proxied via `proxy::proxied_url` (fields: find with rg in crates/model), Piped error JSON on failure.
+- 3.4 search + suggestions.
+- 3.5 channel + channel tabs + nextpage.
+- 3.6 playlists + nextpage.
+- 3.7 comments + nextpage.
+- 3.8 trending.
+- 3.9 sponsors + dearrow relays.
+- fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).
+
+# Inventory: errors
+Piped's error body is a single JSON field `error` (String), serialized from an `IStatusCode` impl; status codes come from the impl (`getStatusCode()`), via `ExceptionHandler.handle` (utils/ExceptionHandler.java:16-42).
+- Error body field: `error` (String) — utils/resp/SimpleErrorMessage.java:5 (`record SimpleErrorMessage(String error)`); utils/resp/InvalidRequestResponse.java:6 (`public String error`, default `"Invalid request sent."` at line 11).
+- 400: `InvalidRequestResponse` (utils/resp/InvalidRequestResponse.java, `getStatusCode()` 400); thrown for unknown service via utils/ExceptionHandler.java:28-33 (`"Invalid parameter provided, unknown service"`).
+- 401: `AuthenticationFailureResponse` (`"An invalid Session ID was provided."`), `IncorrectCredentialsResponse` (utils/resp/, phase 4).
+- 500: `SimpleErrorMessage` — utils/resp/SimpleErrorMessage.java:9 (`getStatusCode()` returns 500); any other unhandled error.
+- (a) video unavailable/private/age-restricted: `ContentNotAvailableException` is returned as-is (utils/ExceptionHandler.java:25) — status code for this case UNVERIFIED (handler-dependent `ErrorResponse(code, content)`, utils/ExceptionHandler.java:53-59).
+- (b) not found: UNVERIFIED (no 404 seen in utils/ or server/).
+- (c) any other error: 500 via `SimpleErrorMessage` (utils/resp/SimpleErrorMessage.java:9).
 
 ## 4 — db + accounts
 - 4.1 crates/db: pool + migrations (port the liquibase schema), users.

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::listen_addr::ListenAddr;
+use crate::public_url::PublicUrl;
 
 /// The server config.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -11,6 +12,9 @@ use crate::listen_addr::ListenAddr;
 pub struct ServerConfig {
     /// The address to listen on.
     pub listen: ListenAddr,
+    /// The URL clients use to reach this server.
+    #[serde(default, deserialize_with = "public_url_from_str")]
+    pub public_url: PublicUrl,
     /// Permissions of the Unix socket file, octal.
     pub socket_mode: u32,
     /// Proxy settings.
@@ -29,6 +33,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             listen: ListenAddr::default(),
+            public_url: PublicUrl::default(),
             socket_mode: default_socket_mode(),
             proxy: ProxySection::default(),
         }
@@ -37,6 +42,16 @@ impl Default for ServerConfig {
 
 fn default_socket_mode() -> u32 {
     0o660
+}
+
+/// Deserializes `public_url` from a string, parsing it with `PublicUrl`.
+fn public_url_from_str<'de, D>(deserializer: D) -> Result<PublicUrl, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+    let value = String::deserialize(deserializer)?;
+    value.parse().map_err(serde::de::Error::custom)
 }
 
 /// Error loading the config file.
@@ -107,6 +122,17 @@ hash_secret = "secret"
             config.proxy.hash_secret.as_deref(),
             Some("secret"),
             "hash secret parses"
+        );
+    }
+
+    #[test]
+    fn public_url_parses() {
+        let config: ServerConfig =
+            toml::from_str(r#"public_url = "https://piped.example.com/""#).expect("parses");
+        assert_eq!(
+            config.public_url.proxy_base(),
+            "https://piped.example.com/proxy",
+            "the public URL parses and strips its trailing slash"
         );
     }
 

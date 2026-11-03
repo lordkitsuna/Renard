@@ -4,6 +4,10 @@
 # Address to listen on: "host:port" (TCP), or a Unix socket path with the
 # "unix:" prefix.
 listen = "127.0.0.1:8080"
+
+# The URL clients use to reach this server; set to your public https URL
+# behind a reverse proxy.
+public_url = "http://127.0.0.1:8080"
 # Unix socket example (socket file created at this path):
 # listen = "unix:/run/rustpiped/rustpiped.sock"
 

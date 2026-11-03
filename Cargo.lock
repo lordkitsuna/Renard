@@ -85,6 +85,11 @@ dependencies = [
 [[package]]
 name = "api"
 version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "arrayvec"
@@ -1797,15 +1802,18 @@ dependencies = [
 name = "server"
 version = "0.1.0"
 dependencies = [
+ "api",
  "axum",
  "clap",
  "proxy",
  "reqwest",
  "serde",
+ "serde_json",
  "thiserror",
  "tokio",
  "toml",
  "tower",
+ "url",
 ]
 
 [[package]]

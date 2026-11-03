@@ -10,6 +10,7 @@ name = "rustpiped"
 path = "src/main.rs"
 
 [dependencies]
+api = { path = "../api" }
 axum.workspace = true
 clap.workspace = true
 proxy = { path = "../proxy" }
@@ -18,6 +19,8 @@ serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 toml.workspace = true
+url.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tower = { workspace = true, features = ["util"] }

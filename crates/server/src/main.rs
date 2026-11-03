@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
+use tokio::signal::unix::{SignalKind, signal};
 
 use server::app::app;
 use server::listen_addr::ListenAddr;
@@ -136,9 +137,20 @@ fn remove_stale_socket(path: &Path) -> Result<(), ServerError> {
     Ok(())
 }
 
-/// Awaits Ctrl-C (SIGTERM shutdown arrives in phase 3.2).
+/// Awaits Ctrl-C (SIGINT) or SIGTERM and prints which one fired.
 async fn shutdown_signal() {
-    if let Err(err) = tokio::signal::ctrl_c().await {
-        eprintln!("rustpiped: failed to wait for Ctrl-C: {err}");
+    let mut terminate =
+        signal(SignalKind::terminate()).expect("SIGTERM is supported on this platform");
+    tokio::select! {
+        ctrl_c = tokio::signal::ctrl_c() => {
+            if let Err(err) = ctrl_c {
+                eprintln!("rustpiped: failed to wait for Ctrl-C: {err}");
+            } else {
+                eprintln!("rustpiped shutting down (SIGINT)");
+            }
+        }
+        Some(()) = terminate.recv() => {
+            eprintln!("rustpiped shutting down (SIGTERM)");
+        }
     }
 }

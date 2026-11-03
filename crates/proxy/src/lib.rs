@@ -10,6 +10,7 @@ mod host_match;
 mod image_proxy;
 mod localize_url;
 mod manifest_proxy;
+mod proxied_url;
 mod proxy_config;
 mod proxy_error;
 mod query_hash;
@@ -19,6 +20,7 @@ mod upstream_url;
 mod video_playback;
 mod video_playback_post;
 
+pub use crate::proxied_url::proxied_url;
 pub use crate::proxy_config::ProxyConfig;
 pub use crate::proxy_error::ProxyError;
 pub use crate::video_playback::{ProxyState, router};
