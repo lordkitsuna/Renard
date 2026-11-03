@@ -43,9 +43,11 @@ Each sub-step fits one session.
 
 ## 3 — server + public API
 - 3.0 inventory: every route in Piped-Backend ServerLauncher.java (method, path, auth, handler, response type), docs only.
-- 3.1 crates/server: config.toml + env overrides, axum router, /version + health.
-  - config `listen`: `host:port` or `unix:/path/to.sock` (axum serve on a tokio UnixListener; socket permissions configurable).
-  - check reqwest's `http2` feature is enabled in [workspace.dependencies] (upstream HTTP/2 to googlevideo).
+- 3.1 crates/server: TOML config + TCP/Unix listen + /healthcheck + proxy under /proxy.
+  - [done] config `listen`: `host:port` or `unix:/path/to.sock` (axum serve on a tokio UnixListener; socket permissions configurable via `socket_mode`); TOML only, no env overrides; stale socket file removed on bind, refused if the path is not a socket.
+  - [done] reqwest `http2`: the default features of reqwest 0.12.28 in [workspace.dependencies] already include http2 (no `default-features = false`); nothing to add (upstream HTTP/2 to googlevideo).
+  - [done] `/healthcheck` + proxy mounted under `/proxy` (PROXY_PART = `{public_url}/proxy` for API responses later); no `/version` (not needed).
+  - [3.2] shutdown on SIGTERM too (systemd); currently Ctrl-C (SIGINT) only.
   - docs: nginx example: `proxy_pass http://unix:/run/rustpiped/rustpiped.sock;`, upstream `keepalive 32;`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, `proxy_buffering off;` on proxy routes; HTTP/3/QUIC is terminated by nginx/Caddy.
 - 3.2 /streams/{videoId} handler (extractor wired).
 - 3.3 /channel/{channelId}, /c/{name}, /user/{username}.

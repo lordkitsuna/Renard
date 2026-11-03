@@ -1,0 +1,130 @@
+//! The server config file (TOML).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::listen_addr::ListenAddr;
+
+/// The server config.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ServerConfig {
+    /// The address to listen on.
+    pub listen: ListenAddr,
+    /// Permissions of the Unix socket file, octal.
+    pub socket_mode: u32,
+    /// Proxy settings.
+    pub proxy: ProxySection,
+}
+
+/// Proxy settings.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProxySection {
+    /// When set, proxy requests must carry a matching `qhash`.
+    pub hash_secret: Option<String>,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            listen: ListenAddr::default(),
+            socket_mode: default_socket_mode(),
+            proxy: ProxySection::default(),
+        }
+    }
+}
+
+fn default_socket_mode() -> u32 {
+    0o660
+}
+
+/// Error loading the config file.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("failed to read config file {path:?}: {source}")]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("failed to parse config file {path:?}: {source}")]
+    Parse {
+        path: PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
+}
+
+impl ServerConfig {
+    /// Loads the config from `path`, or returns the defaults when `path`
+    /// is `None`.
+    pub fn load(path: Option<&Path>) -> Result<Self, ConfigError> {
+        match path {
+            None => Ok(Self::default()),
+            Some(path) => {
+                let text = fs::read_to_string(path).map_err(|source| ConfigError::Read {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+                toml::from_str(&text).map_err(|source| ConfigError::Parse {
+                    path: path.to_path_buf(),
+                    source,
+                })
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_file_parses_to_defaults() {
+        let config: ServerConfig = toml::from_str("").expect("empty file parses");
+        assert_eq!(config, ServerConfig::default(), "all defaults apply");
+    }
+
+    #[test]
+    fn full_example_parses() {
+        let config: ServerConfig = toml::from_str(
+            r#"
+listen = "unix:/run/rustpiped/rustpiped.sock"
+socket_mode = 0o660
+[proxy]
+hash_secret = "secret"
+"#,
+        )
+        .expect("parses");
+        assert_eq!(
+            config.listen,
+            ListenAddr::Unix(PathBuf::from("/run/rustpiped/rustpiped.sock")),
+            "unix listen address parses"
+        );
+        assert_eq!(config.socket_mode, 0o660, "socket mode parses");
+        assert_eq!(
+            config.proxy.hash_secret.as_deref(),
+            Some("secret"),
+            "hash secret parses"
+        );
+    }
+
+    #[test]
+    fn unknown_key_is_an_error() {
+        let result: Result<ServerConfig, _> =
+            toml::from_str("listen = \"127.0.0.1:8080\"\nunknown = 1\n");
+        assert!(result.is_err(), "deny_unknown_fields rejects unknown keys");
+    }
+
+    #[test]
+    fn unix_listen_in_config_parses() {
+        let config: ServerConfig =
+            toml::from_str(r#"listen = "unix:/tmp/x.sock""#).expect("parses");
+        assert_eq!(
+            config.listen,
+            ListenAddr::Unix(PathBuf::from("/tmp/x.sock")),
+            "unix listen address parses from the config"
+        );
+    }
+}

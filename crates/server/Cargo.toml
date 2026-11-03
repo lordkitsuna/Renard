@@ -10,3 +10,14 @@ name = "rustpiped"
 path = "src/main.rs"
 
 [dependencies]
+axum.workspace = true
+clap.workspace = true
+proxy = { path = "../proxy" }
+reqwest.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }

@@ -1,77 +1,16 @@
-# rustpiped configuration example.
-#
-# Copy to config.toml (git-ignored) and edit. Every key can be overridden
-# by an environment variable RUSTPIPED_<SECTION>_<KEY> (upper case), e.g.
-# RUSTPIPED_SERVER_PORT=9090. Secret values are left empty on purpose.
+# rustpiped example config. Copy it and pass with `--config /path/to/file`.
+# Every key is optional; the shown values are the defaults.
 
-[server]
-port = 8080
-http_workers = 2
-disable_server = false
-sentry_dsn = ""
+# Address to listen on: "host:port" (TCP), or a Unix socket path with the
+# "unix:" prefix.
+listen = "127.0.0.1:8080"
+# Unix socket example (socket file created at this path):
+# listen = "unix:/run/rustpiped/rustpiped.sock"
 
-[database]
-url = "postgres://piped:changeme@localhost:5432/piped"
-# username / password are used when not embedded in url
-# username = "piped"
-# password = ""
+# Permissions of the Unix socket file, octal.
+socket_mode = 0o660
 
 [proxy]
-url = "https://pipedproxy-cdg.kavin.rocks" # external proxy fallback
-image_url = "" # empty: same as url
-hash_secret = ""
-
-[captcha]
-base_url = "https://api.capmonster.cloud/"
-api_key = ""
-
-[api]
-api_url = "https://pipedapi.kavin.rocks"
-frontend_url = "https://piped.video"
-
-[accounts]
-compromised_password_check = true
-disable_registration = false
-
-[feed]
-retention_days = 30
-refresh = false
-refresh_minutes = 15
-
-[pubsub]
-disabled = false
-
-[timers]
-disabled = false
-
-[ryd]
-disabled = false
-proxy_url = "https://ryd-proxy.kavin.rocks"
-
-[sponsorblock]
-servers = ["https://sponsor.ajay.app", "https://sponsorblock.kavin.rocks"]
-
-[lbry]
-disabled = false
-
-[subscriptions]
-expiry_days = 30
-
-[consent]
-cookie = true
-
-[matrix]
-server = "https://matrix-client.matrix.org"
-token = ""
-
-[s3]
-endpoint = ""
-access_key = ""
-secret_key = ""
-bucket = ""
-
-[geo]
-restriction_checker_url = ""
-
-[bg_helper]
-url = ""
+# Shared secret for `qhash` verification of proxy requests; leave unset to
+# disable the check.
+# hash_secret = "change-me"
