@@ -32,6 +32,10 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - No background processes, except a bounded `( timeout N <cmd> > .agent-tmp/<name>.log 2>&1 ) &` inside a single shell command that also does the sleep/curl/kill.
 - After any compaction: re-read PROGRESS.md and re-run `git status` / `git diff --stat`; never reconstruct file contents, command output or helper reports from memory (re-run a lost helper).
 - In the final report, quote facts only from this session's tool output (not from PLAN.md or memory).
+- PROGRESS.md stays under 2,500 chars: at the end of a sub-step, replace State/Next and add at most one Done line (max 200 chars); when Done has more than 5 lines, move the oldest to HISTORY.md.
+- Never read cargo registry or reference/ files unless the prompt explicitly asks; the prompt's facts are already verified. If something is missing, use one `rg -n` (no sed/awk/read of whole files), and if that is not enough, STOP and report what is missing.
+- Use a builder for every cargo command except `cargo fmt --all`, including intermediate compiles (`cargo check -p <crate> --all-targets`).
+- When you change a trait, an enum or a public signature, first run `rg -n` for its implementors / matches / callers across crates/ and include those files in the work (report them as extras).
 
 ### Helpers
 - Only the main agent edits and builds; helpers are read-only scouts.
@@ -46,7 +50,7 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - `cargo fmt --all`, then `cargo fmt --all --check`
 - `cargo test --workspace`
 - `cargo test --workspace -- --ignored` — these need network; RUN them, never skip; report each by name.
-- Final review: the STYLE.md "Final review" section, one pass over the staged diff; report only real violations of a rule as written (merging or splitting `use` lines of the same module is not a violation).
+- Final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` read in chunks of at most 200 lines; skip test files and code you just wrote in this context window; report only real violations of a STYLE.md rule as written.
 
 ### Finish
 - Update PROGRESS.md (Done + Next), `git add -A`, commit with the message the prompt gives, then STOP.
