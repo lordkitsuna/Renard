@@ -4,7 +4,6 @@ use axum::extract::Path;
 use axum::extract::State;
 use axum::response::Json;
 
-use extractor::ExtractError;
 use extractor::Extractor;
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -24,11 +23,7 @@ where
 {
     let video_id =
         VideoId::try_new(&video_id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
-    let mut streams = state
-        .extractor
-        .streams(&video_id)
-        .await
-        .map_err(map_error)?;
+    let mut streams = state.extractor.streams(&video_id).await?;
     // rustypipe never fills `category`, and LibreTube reads it without a null
     // check; hand out an empty string rather than null.
     streams.category.get_or_insert_with(String::new);
@@ -38,14 +33,4 @@ where
         state.hash_secret.as_deref(),
     );
     Ok(Json(streams))
-}
-
-/// Maps an [`ExtractError`] onto an [`ApiError`].
-fn map_error(error: ExtractError) -> ApiError {
-    match error {
-        ExtractError::NotFound => ApiError::not_found("video not found"),
-        ExtractError::Unavailable { reason } => ApiError::unavailable(reason),
-        ExtractError::Upstream(_) => ApiError::upstream("upstream error"),
-        ExtractError::BadNextPage => ApiError::invalid_request("invalid nextpage"),
-    }
 }

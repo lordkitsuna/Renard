@@ -1,8 +1,9 @@
-//! Proxies every media and image URL in a `Streams` payload.
+//! Proxies every media and image URL in a `Streams` payload and in search
+//! items.
 
+use model::search::ContentItem;
 use model::streams::PipedStream;
 use model::streams::PreviewFrames;
-use model::streams::StreamItem;
 use model::streams::Streams;
 use model::streams::Subtitle;
 use proxy::proxied_url;
@@ -25,9 +26,16 @@ pub fn proxy_streams(streams: Streams, proxy_base: &str, hash_secret: Option<&st
     for stream in &mut result.video_streams {
         proxy_piped_stream(stream, proxy_base, hash_secret);
     }
-    for item in &mut result.related_streams {
-        proxy_stream_item(item, proxy_base, hash_secret);
-    }
+    result.related_streams = result
+        .related_streams
+        .into_iter()
+        .map(|stream| {
+            match proxy_content_item(ContentItem::Stream(stream), proxy_base, hash_secret) {
+                ContentItem::Stream(stream) => stream,
+                _ => unreachable!("a stream item stays a stream item"),
+            }
+        })
+        .collect();
     for subtitle in &mut result.subtitles {
         proxy_subtitle(subtitle, proxy_base, hash_secret);
     }
@@ -45,10 +53,30 @@ fn proxy_piped_stream(stream: &mut PipedStream, proxy_base: &str, hash_secret: O
     proxy_field(&mut stream.url, proxy_base, hash_secret);
 }
 
-/// Rewrites the thumbnail and uploader avatar of a related stream.
-fn proxy_stream_item(item: &mut StreamItem, proxy_base: &str, hash_secret: Option<&str>) {
-    proxy_field(&mut item.thumbnail, proxy_base, hash_secret);
-    proxy_field(&mut item.uploader_avatar, proxy_base, hash_secret);
+/// Returns a copy of `item` with its thumbnail (and, for streams, the
+/// uploader avatar) rewritten to route through `proxy_base`; a URL that
+/// `proxied_url` cannot rewrite is kept as-is, and every other field is left
+/// untouched.
+pub fn proxy_content_item(
+    item: ContentItem,
+    proxy_base: &str,
+    hash_secret: Option<&str>,
+) -> ContentItem {
+    match item {
+        ContentItem::Stream(mut stream) => {
+            proxy_field(&mut stream.thumbnail, proxy_base, hash_secret);
+            proxy_field(&mut stream.uploader_avatar, proxy_base, hash_secret);
+            ContentItem::Stream(stream)
+        }
+        ContentItem::Channel(mut channel) => {
+            proxy_owned(&mut channel.thumbnail, proxy_base, hash_secret);
+            ContentItem::Channel(channel)
+        }
+        ContentItem::Playlist(mut playlist) => {
+            proxy_owned(&mut playlist.thumbnail, proxy_base, hash_secret);
+            ContentItem::Playlist(playlist)
+        }
+    }
 }
 
 /// Rewrites the subtitle URL.
@@ -66,17 +94,28 @@ fn proxy_preview_frames(frames: &mut PreviewFrames, proxy_base: &str, hash_secre
 /// Rewrites one optional URL field, keeping the original value when
 /// `proxied_url` cannot rewrite it.
 fn proxy_field(field: &mut Option<String>, proxy_base: &str, hash_secret: Option<&str>) {
-    let Some(original) = field.take() else {
+    let Some(mut original) = field.take() else {
         return;
     };
-    *field = Some(proxied_url(proxy_base, &original, hash_secret).unwrap_or(original));
+    proxy_owned(&mut original, proxy_base, hash_secret);
+    *field = Some(original);
+}
+
+/// Rewrites one required URL field, keeping the original value when
+/// `proxied_url` cannot rewrite it.
+fn proxy_owned(field: &mut String, proxy_base: &str, hash_secret: Option<&str>) {
+    let original = std::mem::take(field);
+    *field = proxied_url(proxy_base, &original, hash_secret).unwrap_or(original);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use model::search::ChannelItem;
+    use model::search::PlaylistItem;
     use model::streams::ChapterSegment;
     use model::streams::MetaInfo;
+    use model::streams::StreamItem;
 
     const BASE: &str = "https://ex.com/proxy";
 
@@ -205,5 +244,81 @@ mod tests {
             "no secret, no qhash pair: {value}"
         );
         assert!(value.contains("host="), "the host pair is kept: {value}");
+    }
+
+    #[test]
+    fn a_stream_item_proxies_thumbnail_and_avatar() {
+        let item = ContentItem::Stream(StreamItem {
+            thumbnail: Some("https://i.ytimg.com/vi/x/hq.jpg".to_string()),
+            uploader_avatar: Some("https://yt3.example.com/a/abc".to_string()),
+            url: Some("https://example.com/watch?v=x".to_string()),
+            ..StreamItem::default()
+        });
+        let ContentItem::Stream(result) = proxy_content_item(item, BASE, Some("s")) else {
+            unreachable!("a stream item stays a stream item");
+        };
+        for field in [&result.thumbnail, &result.uploader_avatar] {
+            let value = field
+                .as_ref()
+                .expect("the media field is set by the fixture");
+            assert!(value.starts_with(BASE), "proxied: {value}");
+            assert!(value.contains("qhash="), "a secret yields a qhash: {value}");
+        }
+        assert_eq!(
+            result.url.as_deref(),
+            Some("https://example.com/watch?v=x"),
+            "a stream URL is untouched"
+        );
+    }
+
+    #[test]
+    fn a_channel_item_proxies_its_thumbnail() {
+        let item = ContentItem::Channel(ChannelItem {
+            thumbnail: "https://yt3.example.com/a/abc".to_string(),
+            url: "/channel/UCxyz".to_string(),
+            r#type: "channel".to_string(),
+            ..ChannelItem::default()
+        });
+        let ContentItem::Channel(result) = proxy_content_item(item, BASE, Some("s")) else {
+            unreachable!("a channel item stays a channel item");
+        };
+        assert!(
+            result.thumbnail.starts_with(BASE),
+            "proxied: {}",
+            result.thumbnail
+        );
+        assert!(
+            result.thumbnail.contains("qhash="),
+            "a secret yields a qhash: {}",
+            result.thumbnail
+        );
+        assert_eq!(result.url, "/channel/UCxyz", "a channel URL is untouched");
+    }
+
+    #[test]
+    fn a_playlist_item_proxies_its_thumbnail() {
+        let item = ContentItem::Playlist(PlaylistItem {
+            thumbnail: "https://i.ytimg.com/vi/x/playlist.jpg".to_string(),
+            url: "/playlist?list=PLxyz".to_string(),
+            r#type: "playlist".to_string(),
+            ..PlaylistItem::default()
+        });
+        let ContentItem::Playlist(result) = proxy_content_item(item, BASE, Some("s")) else {
+            unreachable!("a playlist item stays a playlist item");
+        };
+        assert!(
+            result.thumbnail.starts_with(BASE),
+            "proxied: {}",
+            result.thumbnail
+        );
+        assert!(
+            result.thumbnail.contains("qhash="),
+            "a secret yields a qhash: {}",
+            result.thumbnail
+        );
+        assert_eq!(
+            result.url, "/playlist?list=PLxyz",
+            "a playlist URL is untouched"
+        );
     }
 }

@@ -15,7 +15,6 @@ use crate::convert;
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
 use crate::search_convert;
-use crate::search_convert::ItemTypeToken;
 
 /// An [`Extractor`] that queries YouTube through rustypipe.
 pub struct RustyPipeExtractor {

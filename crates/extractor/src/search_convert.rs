@@ -111,12 +111,12 @@ fn matches_type(item: &YouTubeItem, item_type: Option<ItemType>) -> bool {
     let Some(item_type) = item_type else {
         return true;
     };
-    match (item, item_type) {
-        (YouTubeItem::Video(_), ItemType::Video) => true,
-        (YouTubeItem::Channel(_), ItemType::Channel) => true,
-        (YouTubeItem::Playlist(_), ItemType::Playlist) => true,
-        _ => false,
-    }
+    matches!(
+        (item, item_type),
+        (YouTubeItem::Video(_), ItemType::Video)
+            | (YouTubeItem::Channel(_), ItemType::Channel)
+            | (YouTubeItem::Playlist(_), ItemType::Playlist)
+    )
 }
 
 /// The Piped playlist type: mix streams for auto-generated "RD" playlists.
@@ -166,7 +166,7 @@ impl ItemTypeToken {
     }
 
     /// The rustypipe item type this token encodes.
-    pub fn to_item_type(&self) -> ItemType {
+    pub fn to_item_type(self) -> ItemType {
         match self {
             Self::Video => ItemType::Video,
             Self::Channel => ItemType::Channel,

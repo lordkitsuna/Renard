@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::response::Json;
 use axum::response::Response;
+use extractor::ExtractError;
 use serde::Serialize;
 
 /// A failure of a public API request, mapped to a status code, a short
@@ -59,5 +60,16 @@ impl IntoResponse for ApiError {
             message: self.message,
         };
         (self.status, Json(body)).into_response()
+    }
+}
+
+impl From<ExtractError> for ApiError {
+    fn from(error: ExtractError) -> Self {
+        match error {
+            ExtractError::NotFound => ApiError::not_found("video not found"),
+            ExtractError::Unavailable { reason } => ApiError::unavailable(reason),
+            ExtractError::Upstream(_) => ApiError::upstream("upstream error"),
+            ExtractError::BadNextPage => ApiError::invalid_request("invalid nextpage"),
+        }
     }
 }

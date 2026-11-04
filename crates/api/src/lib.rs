@@ -5,6 +5,7 @@
 
 mod api_error;
 mod config;
+mod search;
 mod stream_urls;
 mod streams;
 

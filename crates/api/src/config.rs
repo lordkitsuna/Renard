@@ -9,6 +9,7 @@ use axum::routing::get;
 
 use extractor::Extractor;
 
+use crate::search::{search, search_next, suggestions};
 use crate::streams::streams;
 
 /// The state of the public API, generic over the [`Extractor`] it hands out.
@@ -79,6 +80,9 @@ where
     Router::new()
         .route("/config", get(config))
         .route("/streams/{videoId}", get(streams))
+        .route("/search", get(search))
+        .route("/nextpage/search", get(search_next))
+        .route("/suggestions", get(suggestions))
         .with_state(state)
 }
 

@@ -56,7 +56,7 @@ Each sub-step fits one session.
 - 3.4 search + suggestions.
   - [done] 3.4a crates/model search JSON types (`SearchResult`, untagged `ContentItem`, `ChannelItem`, `PlaylistItem`, `SearchFilter`).
   - [done] 3.4b extractor search/next/suggestions (`search`/`search_next`/`suggestions` on `Extractor`, rustypipe `search_filter`/`continuation`/`search_suggestion`, `search_convert` + next-page token; music filters return empty until 3.5.1).
-- 3.5 API routes (search + suggestions).
+- [done] 3.5 API routes (search + suggestions): GET /search, GET /nextpage/search, GET /suggestions, every item's image proxied via `proxy_content_item`; Piped error messages; `From<ExtractError>` in api_error.
   - 3.5.1 music search (rustypipe `music_search_*`).
 - 3.6 playlists + nextpage.
 - 3.7 comments + nextpage.
