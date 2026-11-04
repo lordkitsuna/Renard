@@ -58,10 +58,14 @@ Each sub-step fits one session.
   - [done] 3.4b extractor search/next/suggestions (`search`/`search_next`/`suggestions` on `Extractor`, rustypipe `search_filter`/`continuation`/`search_suggestion`, `search_convert` + next-page token; music filters return empty until 3.5.1).
 - [done] 3.5 API routes (search + suggestions): GET /search, GET /nextpage/search, GET /suggestions, every item's image proxied via `proxy_content_item`; Piped error messages; `From<ExtractError>` in api_error.
   - 3.5.1 music search (rustypipe `music_search_*`).
-- 3.6 playlists + nextpage.
-- 3.7 comments + nextpage.
-- 3.8 trending.
-- 3.9 sponsors + dearrow relays.
+- 3.6 channel + channel tabs + nextpage/channel.
+  - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
+  - 3.6b extractor channel methods (from the inventory).
+  - 3.6c channel API routes.
+- 3.7 playlists + nextpage.
+- 3.8 comments + nextpage.
+- 3.9 trending.
+- 3.10 sponsors + dearrow relays.
 - fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).
 
 # Inventory: errors
@@ -464,3 +468,23 @@ shaka-player 5.1.0 (`reference/Piped/package.json:23`); all player code in `refe
 | :709-710 | buffering: `bufferingGoal` from preference (default 10 s), `bufferBehind: 300` |
 
 No `sabr` matches anywhere in `reference/Piped/src` — SABR is new to our player (DASH → SABR → HLS order per Decisions).
+
+# Inventory: channel (rustypipe 0.11.4)
+rustypipe 0.11.4 from the cargo registry (`~/.cargo/registry/src/*/rustypipe-0.11.4/`); file:line below are relative to that root. RustyPipeQuery methods, all in src/client/channel.rs:
+- `pub async fn channel_videos<S: AsRef<str> + Debug>(&self, channel_id: S) -> Result<Channel<Paginator<VideoItem>>, Error>` — src/client/channel.rs:83
+- `pub async fn channel_videos_order<S: AsRef<str> + Debug>(&self, channel_id: S, order: ChannelOrder) -> Result<Paginator<VideoItem>, Error>` — src/client/channel.rs:95
+- `pub async fn channel_videos_tab<S: AsRef<str> + Debug>(&self, channel_id: S, tab: ChannelVideoTab) -> Result<Channel<Paginator<VideoItem>>, Error>` — src/client/channel.rs:106
+- `pub async fn channel_videos_tab_order<S: AsRef<str> + Debug>(&self, channel_id: S, tab: ChannelVideoTab, order: ChannelOrder) -> Result<Paginator<VideoItem>, Error>` — src/client/channel.rs:119
+- `pub async fn channel_search<S: AsRef<str> + Debug, S2: AsRef<str> + Debug>(&self, channel_id: S, query: S2) -> Result<Channel<Paginator<VideoItem>>, Error>` — src/client/channel.rs:135
+- `pub async fn channel_playlists<S: AsRef<str> + Debug>(&self, channel_id: S) -> Result<Channel<Paginator<PlaylistItem>>, Error>` — src/client/channel.rs:151
+- `pub async fn channel_info<S: AsRef<str> + Debug>(&self, channel_id: S) -> Result<ChannelInfo, Error>` — src/client/channel.rs:174
+- `pub async fn resolve_url<S: AsRef<str> + Debug>(self, url: S, resolve_albums: bool) -> Result<UrlTarget, Error>` — src/client/url_resolver.rs:61
+- `pub async fn resolve_string<S: AsRef<str> + Debug>(self, s: S, resolve_albums: bool) -> Result<UrlTarget, Error>` — src/client/url_resolver.rs:239 (resolves channel name, legacy user name or @handle to UrlTarget::Channel; resolve_albums UNVERIFIED)
+- `pub enum ChannelVideoTab { Videos, Shorts, Live }` (derives UNVERIFIED) — src/param/mod.rs:17-24
+- `#[non_exhaustive] pub struct Channel<T>` — src/model/mod.rs:800-826; derives Debug, Clone, Serialize, Deserialize, PartialEq, Eq (src/model/mod.rs:799); fields: id: String, name: String, handle: Option<String>, subscriber_count: Option<u64>, video_count: Option<u64>, avatar: Vec<Thumbnail>, verification: Verification, description: String, tags: Vec<String>, banner: Vec<Thumbnail>, has_shorts: bool, has_live: bool, visitor_data: Option<String>, content: T
+- `#[non_exhaustive] pub struct ChannelInfo` — src/model/mod.rs:837-854 (derive line UNVERIFIED past 854); derives Debug, Clone, Serialize, Deserialize, PartialEq, Eq (src/model/mod.rs:836); fields: id: String, url: String, description: String, subscriber_count: Option<u64>, video_count: Option<u64>, create_date: Option<Date>, view_count: Option<u64>, country: Option<Country>, links: Vec<(String, String)>
+- GET /channel/{id} and GET /user/{name}: Channel { id, name, avatarUrl, bannerUrl, description, nextpage, subscriberCount (i64), verified (bool), relatedStreams (first page of the Videos tab, content items), tabs: [ { name, data } ] } — tabs exclude Videos; data is an opaque string the client sends back.
+- GET /nextpage/channel/{id}?nextpage= → { nextpage, relatedStreams } (more Videos-tab items); empty nextpage → 400 "nextpage is a required parameter".
+- GET /channels/tabs?data=&nextpage= (nextpage optional) → { nextpage, content: [content items] }; empty data → 400 "data is a required parameter".
+- Tab names LibreTube knows: shorts, livestreams, playlists, albums, podcasts, courses. Ours: whichever of shorts, livestreams, playlists rustypipe supports.
+- Our tab `data` = serde_json of { channelId, tab } (our own format, opaque to clients).
