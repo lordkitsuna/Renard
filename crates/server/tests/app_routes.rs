@@ -5,6 +5,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use extractor::ExtractError;
 use extractor::Extractor;
+use model::channel::{Channel, ChannelPage, ChannelTabPage};
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -34,6 +35,26 @@ impl Extractor for StubExtractor {
     }
 
     async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel(&self, _id: &str) -> Result<Channel, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_by_name(&self, _name: &str) -> Result<Channel, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<ChannelPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_tab(
+        &self,
+        _data: &str,
+        _nextpage: Option<&str>,
+    ) -> Result<ChannelTabPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 }

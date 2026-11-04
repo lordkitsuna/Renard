@@ -60,7 +60,7 @@ Each sub-step fits one session.
   - 3.5.1 music search (rustypipe `music_search_*`).
 - 3.6 channel + channel tabs + nextpage/channel.
   - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
-  - 3.6b extractor channel methods (from the inventory).
+  - [done] 3.6b extractor channel methods (from the inventory).
   - 3.6c channel API routes.
 - 3.7 playlists + nextpage.
 - 3.8 comments + nextpage.

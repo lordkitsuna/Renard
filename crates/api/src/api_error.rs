@@ -70,6 +70,7 @@ impl From<ExtractError> for ApiError {
             ExtractError::Unavailable { reason } => ApiError::unavailable(reason),
             ExtractError::Upstream(_) => ApiError::upstream("upstream error"),
             ExtractError::BadNextPage => ApiError::invalid_request("invalid nextpage"),
+            ExtractError::BadTabData => ApiError::invalid_request("invalid data"),
         }
     }
 }

@@ -20,6 +20,10 @@ pub enum ExtractError {
     #[error("invalid search next-page token")]
     BadNextPage,
 
+    /// A channel tab data field is not a valid tab token.
+    #[error("invalid tab data")]
+    BadTabData,
+
     /// Any other failure (network, HTTP status, deobfuscation, ...).
     #[error(transparent)]
     Upstream(#[from] rustypipe::error::Error),

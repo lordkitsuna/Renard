@@ -3,6 +3,7 @@
 //! Phase 1 adds the async trait and a rustypipe-backed implementation,
 //! including PO tokens via rustypipe-botguard.
 
+mod channel_convert;
 mod convert;
 pub mod extract_error;
 pub mod extractor;

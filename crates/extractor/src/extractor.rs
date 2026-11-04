@@ -2,6 +2,7 @@
 
 use std::future::Future;
 
+use model::channel::{Channel, ChannelPage, ChannelTabPage};
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -34,4 +35,27 @@ pub trait Extractor {
         &self,
         query: &str,
     ) -> impl Future<Output = Result<Vec<String>, ExtractError>> + Send;
+
+    /// Fetches the channel with ID `id` (its Videos tab and metadata).
+    fn channel(&self, id: &str) -> impl Future<Output = Result<Channel, ExtractError>> + Send;
+
+    /// Fetches the channel by its name or `@handle`.
+    fn channel_by_name(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Channel, ExtractError>> + Send;
+
+    /// Fetches the channel's next Videos page encoded in `nextpage`.
+    fn channel_next(
+        &self,
+        id: &str,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<ChannelPage, ExtractError>> + Send;
+
+    /// Fetches a page of the channel tab whose data is in `data`.
+    fn channel_tab(
+        &self,
+        data: &str,
+        nextpage: Option<&str>,
+    ) -> impl Future<Output = Result<ChannelTabPage, ExtractError>> + Send;
 }

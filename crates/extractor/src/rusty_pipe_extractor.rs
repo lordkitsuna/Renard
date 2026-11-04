@@ -2,15 +2,18 @@
 
 use std::path::Path;
 
+use model::channel::{Channel, ChannelPage, ChannelTabPage};
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
 use rustypipe::client::RustyPipe;
 use rustypipe::error::{Error, ExtractionError};
-use rustypipe::model::YouTubeItem;
+use rustypipe::model::{PlaylistItem, UrlTarget, VideoItem, YouTubeItem};
+use rustypipe::param::ChannelVideoTab;
 use rustypipe::param::search_filter::{ItemType, SearchFilter as RustySearchFilter};
 use tokio::try_join;
 
+use crate::channel_convert;
 use crate::convert;
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
@@ -99,6 +102,113 @@ impl Extractor for RustyPipeExtractor {
             .await
             .map_err(map_error)?;
         Ok(suggestions)
+    }
+
+    async fn channel(&self, id: &str) -> Result<Channel, ExtractError> {
+        let query = self.client.query();
+        let rusty_channel = query.channel_videos(id).await.map_err(map_error)?;
+        Ok(channel_convert::channel(&rusty_channel))
+    }
+
+    async fn channel_by_name(&self, name: &str) -> Result<Channel, ExtractError> {
+        let url = if let Some(handle) = name.strip_prefix('@') {
+            format!("https://www.youtube.com/@{handle}")
+        } else {
+            format!("https://www.youtube.com/user/{name}")
+        };
+        let query = self.client.query();
+        let target = query
+            .resolve_url(&url, false)
+            .await
+            .map_err(|_| ExtractError::NotFound)?;
+        let UrlTarget::Channel { id } = target else {
+            return Err(ExtractError::NotFound);
+        };
+        self.channel(&id).await
+    }
+
+    async fn channel_next(&self, _id: &str, nextpage: &str) -> Result<ChannelPage, ExtractError> {
+        let token = search_convert::decode_next(nextpage)?;
+        let query = self.client.query();
+        let paginator = query
+            .continuation::<VideoItem, _>(
+                token.ctoken,
+                token.endpoint,
+                token.visitor_data.as_deref(),
+            )
+            .await
+            .map_err(map_error)?;
+        Ok(channel_convert::channel_page(&paginator, None))
+    }
+
+    async fn channel_tab(
+        &self,
+        data: &str,
+        nextpage: Option<&str>,
+    ) -> Result<ChannelTabPage, ExtractError> {
+        let tab_data = channel_convert::decode_tab_data(data)?;
+        let query = self.client.query();
+        if let Some(nextpage) = nextpage {
+            let token = search_convert::decode_next(nextpage)?;
+            return match tab_data.tab.as_str() {
+                "shorts" | "livestreams" => {
+                    let paginator = query
+                        .continuation::<VideoItem, _>(
+                            token.ctoken,
+                            token.endpoint,
+                            token.visitor_data.as_deref(),
+                        )
+                        .await
+                        .map_err(map_error)?;
+                    Ok(channel_convert::channel_tab_page(&paginator, None))
+                }
+                "playlists" => {
+                    let paginator = query
+                        .continuation::<PlaylistItem, _>(
+                            token.ctoken,
+                            token.endpoint,
+                            token.visitor_data.as_deref(),
+                        )
+                        .await
+                        .map_err(map_error)?;
+                    Ok(channel_convert::playlist_tab_page(&paginator, None))
+                }
+                _ => Err(ExtractError::BadTabData),
+            };
+        }
+        match tab_data.tab.as_str() {
+            "shorts" => {
+                let rusty_channel = query
+                    .channel_videos_tab(&tab_data.channel_id, ChannelVideoTab::Shorts)
+                    .await
+                    .map_err(map_error)?;
+                Ok(channel_convert::channel_tab_page(
+                    &rusty_channel.content,
+                    rusty_channel.visitor_data.as_deref(),
+                ))
+            }
+            "livestreams" => {
+                let rusty_channel = query
+                    .channel_videos_tab(&tab_data.channel_id, ChannelVideoTab::Live)
+                    .await
+                    .map_err(map_error)?;
+                Ok(channel_convert::channel_tab_page(
+                    &rusty_channel.content,
+                    rusty_channel.visitor_data.as_deref(),
+                ))
+            }
+            "playlists" => {
+                let rusty_channel = query
+                    .channel_playlists(&tab_data.channel_id)
+                    .await
+                    .map_err(map_error)?;
+                Ok(channel_convert::playlist_tab_page(
+                    &rusty_channel.content,
+                    rusty_channel.visitor_data.as_deref(),
+                ))
+            }
+            _ => Err(ExtractError::BadTabData),
+        }
     }
 }
 
