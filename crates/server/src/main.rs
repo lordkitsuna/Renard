@@ -11,6 +11,8 @@ use tokio::signal::unix::{SignalKind, signal};
 use extractor::CacheConfig;
 use extractor::CachedExtractor;
 use extractor::ExtractError;
+use extractor::RateLimitConfig;
+use extractor::RateLimitedExtractor;
 use extractor::RustyPipeExtractor;
 use server::app::app;
 use server::listen_addr::ListenAddr;
@@ -94,7 +96,8 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     })?;
     let inner = RustyPipeExtractor::new(&storage_dir)
         .map_err(|source| ServerError::Extractor { source })?;
-    let extractor = CachedExtractor::new(inner, CacheConfig::default());
+    let rate_limited = RateLimitedExtractor::new(inner, RateLimitConfig::default());
+    let extractor = CachedExtractor::new(rate_limited, CacheConfig::default());
     let router = app(&config, reqwest::Client::new(), extractor);
     match config.listen {
         ListenAddr::Tcp(addr) => {

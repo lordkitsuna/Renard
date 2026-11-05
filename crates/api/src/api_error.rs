@@ -37,6 +37,11 @@ impl ApiError {
         Self::new(StatusCode::BAD_GATEWAY, "upstream", message)
     }
 
+    /// A temporary upstream failure (the upstream is throttling us).
+    pub fn throttled(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "throttled", message)
+    }
+
     fn new(status: StatusCode, kind: &'static str, message: impl Into<String>) -> Self {
         Self {
             status,
@@ -71,6 +76,9 @@ impl From<ExtractError> for ApiError {
             ExtractError::Upstream(_) => ApiError::upstream("upstream error"),
             ExtractError::BadNextPage => ApiError::invalid_request("invalid nextpage"),
             ExtractError::BadTabData => ApiError::invalid_request("invalid data"),
+            ExtractError::Throttled => {
+                ApiError::throttled("YouTube is rate limiting this server; try again later")
+            }
         }
     }
 }

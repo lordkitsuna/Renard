@@ -29,6 +29,10 @@ pub enum ExtractError {
     #[error("invalid tab data")]
     BadTabData,
 
+    /// YouTube is throttling the server (rate limit, bot check or ban).
+    #[error("YouTube is rate limiting this server; try again later")]
+    Throttled,
+
     /// Any other failure (network, HTTP status, deobfuscation, ...).
     #[error(transparent)]
     Upstream(#[from] Arc<rustypipe::error::Error>),

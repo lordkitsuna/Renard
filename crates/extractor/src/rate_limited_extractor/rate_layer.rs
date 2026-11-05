@@ -1,0 +1,189 @@
+//! An outbound rate limit and circuit breaker over an inner [`Extractor`].
+
+use std::future::Future;
+use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
+use tokio::sync::Semaphore;
+
+use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::search::{SearchFilter, SearchResult};
+use model::streams::Streams;
+use model::video_id::VideoId;
+
+use crate::extract_error::ExtractError;
+use crate::extractor::Extractor;
+use crate::rate_limited_extractor::rate_config::RateLimitConfig;
+use crate::rate_limited_extractor::throttle::is_throttle;
+
+/// The circuit breaker: while open, outbound calls fail fast.
+struct Breaker {
+    /// When the breaker closes again; `None` while closed.
+    open_until: Option<Instant>,
+    /// The backoff used the next time a throttle error is seen.
+    current_backoff: Duration,
+}
+
+/// A decorator that throttles outbound calls to a steady rate (plus burst),
+/// caps their concurrency, and short-circuits to
+/// [`ExtractError::Throttled`] after a throttle error until a backoff
+/// elapses (doubling each time, capped by [`RateLimitConfig::backoff_max`]).
+pub struct RateLimitedExtractor<E> {
+    inner: Arc<E>,
+    limiter: DefaultDirectRateLimiter,
+    semaphore: Arc<Semaphore>,
+    breaker: Mutex<Breaker>,
+    backoff_initial: Duration,
+    backoff_max: Duration,
+}
+
+impl<E> RateLimitedExtractor<E> {
+    /// Wraps `inner` with the outbound limits in `config`.
+    pub fn new(inner: E, config: RateLimitConfig) -> Self {
+        let quota = Quota::per_second(
+            NonZeroU32::new(config.requests_per_second)
+                .expect("rate limit config: requests_per_second must be positive"),
+        )
+        .allow_burst(
+            NonZeroU32::new(config.burst).expect("rate limit config: burst must be positive"),
+        );
+        Self {
+            inner: Arc::new(inner),
+            limiter: RateLimiter::direct(quota),
+            semaphore: Arc::new(Semaphore::new(config.max_concurrent)),
+            breaker: Mutex::new(Breaker {
+                open_until: None,
+                current_backoff: config.backoff_initial,
+            }),
+            backoff_initial: config.backoff_initial,
+            backoff_max: config.backoff_max,
+        }
+    }
+
+    /// Runs one upstream call behind the breaker, the concurrency cap and
+    /// the rate limiter; a throttle error opens the breaker, a success
+    /// resets its backoff.
+    async fn guarded<R, Fut>(&self, invoke: Fut) -> Result<R, ExtractError>
+    where
+        Fut: Future<Output = Result<R, ExtractError>>,
+    {
+        if self.breaker_open() {
+            return Err(ExtractError::Throttled);
+        }
+        let permit = self
+            .semaphore
+            .acquire()
+            .await
+            .expect("outbound semaphore is never closed");
+        self.limiter.until_ready().await;
+        let result = invoke.await;
+        drop(permit);
+        let mut breaker = self.breaker.lock().expect("breaker mutex poisoned");
+        match result {
+            Ok(value) => {
+                breaker.current_backoff = self.backoff_initial;
+                Ok(value)
+            }
+            Err(error) if is_throttle(&error) => {
+                breaker.open_until = Some(Instant::now() + breaker.current_backoff);
+                breaker.current_backoff = (breaker.current_backoff * 2).min(self.backoff_max);
+                Err(error)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Whether the breaker is open right now (never across an await).
+    fn breaker_open(&self) -> bool {
+        let breaker = self.breaker.lock().expect("breaker mutex poisoned");
+        breaker
+            .open_until
+            .is_some_and(|open_until| Instant::now() < open_until)
+    }
+}
+
+impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E> {
+    /// Fetches the `GET /streams/{videoId}` payload for `video_id`.
+    fn streams(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        let video_id = video_id.clone();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.streams(&video_id).await })
+    }
+
+    /// Searches YouTube with `query`, restricted to the item types in `filter`.
+    fn search(
+        &self,
+        query: &str,
+        filter: SearchFilter,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let query = query.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.search(&query, filter).await })
+    }
+
+    /// Fetches the next search page encoded in `nextpage`.
+    fn search_next(
+        &self,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let nextpage = nextpage.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.search_next(&nextpage).await })
+    }
+
+    /// Returns YouTube search suggestions for the partial `query`.
+    fn suggestions(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Vec<String>, ExtractError>> + Send {
+        let query = query.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.suggestions(&query).await })
+    }
+
+    /// Fetches the channel with ID `id` (its Videos tab and metadata).
+    fn channel(&self, id: &str) -> impl Future<Output = Result<Channel, ExtractError>> + Send {
+        let id = id.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.channel(&id).await })
+    }
+
+    /// Fetches the channel by its name or `@handle`.
+    fn channel_by_name(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Channel, ExtractError>> + Send {
+        let name = name.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.channel_by_name(&name).await })
+    }
+
+    /// Fetches the channel's next Videos page encoded in `nextpage`.
+    fn channel_next(
+        &self,
+        id: &str,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<ChannelPage, ExtractError>> + Send {
+        let id = id.to_owned();
+        let nextpage = nextpage.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.channel_next(&id, &nextpage).await })
+    }
+
+    /// Fetches a page of the channel tab whose data is in `data`.
+    fn channel_tab(
+        &self,
+        data: &str,
+        nextpage: Option<&str>,
+    ) -> impl Future<Output = Result<ChannelTabPage, ExtractError>> + Send {
+        let data = data.to_owned();
+        let nextpage = nextpage.map(ToOwned::to_owned);
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.channel_tab(&data, nextpage.as_deref()).await })
+    }
+}

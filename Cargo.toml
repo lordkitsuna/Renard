@@ -18,6 +18,7 @@ license = "AGPL-3.0-or-later"
 # Shared dependency versions live here; filled in from phase 1 onward.
 [workspace.dependencies]
 clap = { version = "4.6", features = ["derive"] }
+governor = "0.10"
 moka = { version = "0.12", features = ["future"] }
 reqwest = "0.12.28"
 serde = { version = "1.0.229", features = ["derive"] }
