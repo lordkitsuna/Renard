@@ -10,6 +10,8 @@ use model::channel::Channel;
 use model::search::ContentItem;
 
 const RICK_ASTLEY: &str = "UCuAXFkgsw1L7xaCfnd5JJOw";
+/// Google for Developers: a channel with a large public playlist list.
+const GOOGLE_DEVS: &str = "UC_x5XG1OV2P6uZZ5FSM9Ttw";
 
 fn extractor() -> RustyPipeExtractor {
     RustyPipeExtractor::new(Path::new(".agent-tmp/rp-storage")).expect("rustypipe client builds")
@@ -88,14 +90,16 @@ async fn channel_next_page_is_non_empty() {
 #[ignore = "requires network access to YouTube"]
 async fn channel_playlists_tab_lists_playlists() {
     let extractor = extractor();
-    let channel = extractor.channel(RICK_ASTLEY).await.expect("channel works");
+    let channel = extractor.channel(GOOGLE_DEVS).await.expect("channel works");
     let data = tab_name(&channel, "playlists");
     let page = extractor
         .channel_tab(&data, None)
         .await
         .expect("playlists tab works");
-    // The channel may have no public playlists right now; when it has some,
-    // every item must be a playlist.
+    assert!(
+        !page.content.is_empty(),
+        "the playlists tab returned playlists"
+    );
     for item in &page.content {
         assert_eq!(item.type_name(), "playlist", "tab items are playlists");
     }
@@ -117,11 +121,12 @@ async fn channel_by_handle_resolves_to_same_id() {
 async fn channel_by_legacy_name_resolves() {
     let extractor = extractor();
     let by_name = extractor
-        .channel_by_name("RickAstleyVEVO")
+        .channel_by_name("GoogleDevelopers")
         .await
         .expect("legacy name resolves");
-    assert!(
-        !by_name.id.as_deref().unwrap_or_default().is_empty(),
-        "legacy name resolves to a channel id"
+    assert_eq!(
+        by_name.id.as_deref(),
+        Some(GOOGLE_DEVS),
+        "legacy name resolves to the same channel id"
     );
 }

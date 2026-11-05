@@ -61,15 +61,16 @@ Each sub-step fits one session.
 - 3.6 channel + channel tabs + nextpage/channel.
   - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
   - [done] 3.6b extractor channel methods (from the inventory).
-  - 3.6c channel API routes.
+  - [done] 3.6c channel API routes.
 - 3.6r* file splits (see "Split method"):
   - [done] 3.6r1 split convert.rs into convert/ (mod.rs 18, details.rs 109, items.rs 34, dates.rs 6, piped_streams.rs 99, format.rs 72, tests.rs 388; fn 33 / #[test] 12 verified).
   - [done] 3.6r2 split search_convert.rs into search_convert/ (mod.rs 16, items.rs 60, next_page.rs 81, results.rs 47, tests.rs 238; fn 25 / #[test] 11 verified).
   - [done] 3.6r3 tests-only cuts: channel_convert.rs into channel_convert/ (mod.rs 150, tests.rs 173; fn 18 / #[test] 7 verified), stream_urls.rs into stream_urls/ (mod.rs 112, tests.rs 211; fn 14 / #[test] 6 verified).
-- 3.7 playlists + nextpage.
-- 3.8 comments + nextpage.
-- 3.9 trending.
-- 3.10 sponsors + dearrow relays.
+- 3.7 caching + rate-limit decorators (see # Decisions (2026-11-04) -> YouTube politeness).
+- 3.8 playlists + nextpage.
+- 3.9 comments + nextpage.
+- 3.10 trending.
+- 3.11 sponsors + dearrow relays.
 - fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).
 
 ## Split method (3.6r* file splits)

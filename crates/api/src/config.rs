@@ -9,6 +9,7 @@ use axum::routing::get;
 
 use extractor::Extractor;
 
+use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::search::{search, search_next, suggestions};
 use crate::streams::streams;
 
@@ -83,6 +84,11 @@ where
         .route("/search", get(search))
         .route("/nextpage/search", get(search_next))
         .route("/suggestions", get(suggestions))
+        .route("/channel/{id}", get(channel))
+        .route("/user/{name}", get(user))
+        .route("/@/{handle}", get(user_handle))
+        .route("/nextpage/channel/{id}", get(channel_next))
+        .route("/channels/tabs", get(channel_tab))
         .with_state(state)
 }
 
