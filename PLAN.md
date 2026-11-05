@@ -496,3 +496,45 @@ rustypipe 0.11.4 from the cargo registry (`~/.cargo/registry/src/*/rustypipe-0.1
 - GET /channels/tabs?data=&nextpage= (nextpage optional) → { nextpage, content: [content items] }; empty data → 400 "data is a required parameter".
 - Tab names LibreTube knows: shorts, livestreams, playlists, albums, podcasts, courses. Ours: whichever of shorts, livestreams, playlists rustypipe supports.
 - Our tab `data` = serde_json of { channelId, tab } (our own format, opaque to clients).
+
+# Decisions (2026-11-04)
+
+## Extended API (on top of the Piped-compatible API)
+- Rules: only ADD fields to existing responses (never change or remove a field, its type or meaning); new routes live under /x/; /config gets an "extensions" list so clients can detect features.
+- Relays (cached, keep all client traffic on our domain): SponsorBlock, DeArrow, ReturnYouTubeDislike.
+- LibreTube sync server API (the 34 v1/ routes from # Inventory: API routes) with phase 4; LibreTube calls /meta as an absolute path, so host it at a host root or subdomain.
+- Server-generated DASH manifest /x/dash/{videoId}.mpd with phase 5 (shared by our web player and the fork).
+- Better feed: paging, filters (hide shorts, hide watched, subscription groups), batch /x/streams?ids=.
+- Local recommendations /x/recommendations: related videos of recent watches + subscription uploads, ranked (suggested by several watches, frequently watched channels, newer first), watched removed, some variety. No YouTube-login recommendations.
+- Smaller: transcript endpoint, admin health/metrics. No push notifications.
+
+## YouTube politeness
+- Extractor decorators: Cached(RateLimited(RustyPipe)), same trait. moka in memory (TTL + size + request coalescing), governor for outbound rate (steady rate + burst + concurrency cap); separate looser limit for media bytes.
+- TTLs: streams until link expire minus a margin (~5h of ~6h); video details hours-days; channel 15-60 min; playlists 30 min+; search and comments 5-15 min; suggestions and trending 1 h; not-found/unavailable a few minutes; images long Cache-Control. Cache keys include language/region if those are added.
+- On 429 / bot-check / login-required: exponential backoff, short circuit breaker, serve stale cache (stale-if-error).
+- One stable client identity: one shared HTTP client (HTTP/2, connection reuse), rustypipe storage in data_dir, no user-agent rotation.
+- Inbound: per-IP limits in a [limits] config section, strictest on search; optional concurrent-stream cap per IP in the proxy.
+- Phase 4: durable metadata cache in Postgres; subscription feed via channel RSS (/feeds/videos.xml?channel_id=) for subscribed channels only, with jitter and activity-based cadence.
+
+## Server and deployment
+- Unix socket listen, nginx example (unix socket, upstream keepalive, proxy_buffering off), reqwest HTTP/2 on by default.
+- Phase 7: optional native TLS + HTTP/2, then optional HTTP/3 (quinn/h3) behind a cargo feature.
+
+## Phase 4 additions
+- A `service` column (youtube now, twitch later) on subscriptions, caches and history from the start.
+- Encrypted per-user token storage (Twitch chat token, Twitch session token).
+
+## Player and site features (phase 5)
+- Player: chapters on the seek bar, storyboard hover previews, SponsorBlock auto-skip per category + DeArrow titles, loudness normalization (if rustypipe exposes loudness), auto-translated subtitles, audio-only mode, resume / mark watched / hide watched, picture-in-picture, speed, keyboard shortcuts, sleep timer.
+- Site: YouTube-style URLs on our domain (/watch?v=, /shorts/{id}, /@handle, /channel/{id}, /playlist?list=) so redirect extensions work; clickable timestamps and links in descriptions and comments; audio download (no video muxing at first); subscriptions RSS /feed/rss; import/export in Piped, NewPipe and FreeTube formats; installable PWA.
+- YouTube live chat READ-ONLY: one shared server-side poller per live stream (live_chat/get_live_chat at YouTube's requested interval), chat replay for past streams, emojis proxied, super chats / memberships / polls shown read-only. No sending on YouTube.
+
+## Phase 7: Twitch (extended API and our web UI only)
+- Own extractor (GQL playback access token -> HLS for live and VODs; streamlink's Twitch plugin as reference); proxy host entries (ttvnw.net, jtvnw.net); live status in one combined YouTube + Twitch subscription feed.
+- Chat relay through our server: anonymous read-only; logged-in sending via the OAuth device-code flow (admin registers a client id; chat-only scopes).
+- Chat features: Twitch emotes (proxied), sending emotes, badges, sub/gift/raid notices, BTTV/FFZ/7TV emote relays. Maybe: read-only polls/predictions (internal API, brittle). Not possible: voting, channel points.
+- Ad-free subscriber viewing: a SEPARATE opt-in "Twitch session token" (the twitch.tv auth-token cookie, as streamlink uses), stored encrypted, with a UI warning: unofficial, may break, full account access, trusted instance only. Playback tokens of logged-in users are cached per user, never shared.
+- Clips, VODs with chat replay, low-latency toggle, theater mode. No ad filtering.
+
+## Fork session (LibreTube-AI, after the rewrite)
+- Revert e7812c76b ("remove support for using Piped") and abd907390 ("remove Piped proxy URL rewriting"); resolve the 3 conflicts (PreferenceHelper.kt, DataManagementSettings.kt, account_settings.xml); Piped vs NewPipe as a setting; the proxy rewrite must keep the proxy URL's path prefix (/proxy). Later: use the extended API (relays, sync, DASH, recommendations).

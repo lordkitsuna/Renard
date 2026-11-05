@@ -17,6 +17,7 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - 3.6a: channel inventory (PLAN.md "Inventory: channel (rustypipe 0.11.4)") + channel JSON types in model crate; AGENTS.md "re-run after last edit" line.
 - 3.6b: extractor channel methods (channel/channel_by_name/channel_next/channel_tab) + BadTabData (→400 "invalid data"); unit tests in channel_convert.rs, live tests in tests/live_channel.rs.
 - 3.6r1: split extractor convert.rs (704) into convert/: mod.rs 18, details.rs 109, items.rs 34, dates.rs 6, piped_streams.rs 99, format.rs 72, tests.rs 388; fn 33 / #[test] 12 and per-binary counts (146) unchanged.
+- PLAN.md: decisions of 2026-11-04 recorded
 
 ## Next
 - 3.6r2: split search_convert.rs into search_convert/ dir module (same method, PLAN.md "Split method"); then 3.6r3 channel_convert.rs + api/stream_urls.rs. Baseline test counts: 146 = 116 unit (api 7, extractor 30, model 3, proxy 59, server 17) + 30 integration.
