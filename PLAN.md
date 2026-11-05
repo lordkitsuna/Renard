@@ -67,6 +67,8 @@ Each sub-step fits one session.
   - [done] 3.6r2 split search_convert.rs into search_convert/ (mod.rs 16, items.rs 60, next_page.rs 81, results.rs 47, tests.rs 238; fn 25 / #[test] 11 verified).
   - [done] 3.6r3 tests-only cuts: channel_convert.rs into channel_convert/ (mod.rs 150, tests.rs 173; fn 18 / #[test] 7 verified), stream_urls.rs into stream_urls/ (mod.rs 112, tests.rs 211; fn 14 / #[test] 6 verified).
 - 3.7 caching + rate-limit decorators (see # Decisions (2026-11-04) -> YouTube politeness).
+  - [done] 3.7a in-memory caching layer: `CachedExtractor<E>` decorator (moka 0.12.16 future caches, one per `Extractor` method; TTL + capacity + request coalescing; errors never cached), `CacheConfig` (per-method TTL, 10k entries default); server wraps `RustyPipeExtractor` in it. `ExtractError` gained `Clone` (`Upstream` now `Arc<rustypipe::Error>`).
+  - 3.7b rate-limit + backoff decorator (governor) + stale-if-error.
 - 3.8 playlists + nextpage.
 - 3.9 comments + nextpage.
 - 3.10 trending.

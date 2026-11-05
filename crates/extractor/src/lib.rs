@@ -3,6 +3,7 @@
 //! Phase 1 adds the async trait and a rustypipe-backed implementation,
 //! including PO tokens via rustypipe-botguard.
 
+mod cached_extractor;
 mod channel_convert;
 mod convert;
 pub mod extract_error;
@@ -10,6 +11,8 @@ pub mod extractor;
 pub mod rusty_pipe_extractor;
 mod search_convert;
 
+pub use cached_extractor::CacheConfig;
+pub use cached_extractor::CachedExtractor;
 pub use extract_error::ExtractError;
 pub use extractor::Extractor;
 pub use rusty_pipe_extractor::RustyPipeExtractor;

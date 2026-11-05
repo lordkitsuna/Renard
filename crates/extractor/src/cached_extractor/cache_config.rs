@@ -1,0 +1,61 @@
+use std::time::Duration;
+
+/// Per-method TTLs and size limits for [`CachedExtractor`].
+#[derive(Debug, Clone)]
+pub struct CacheConfig {
+    /// How long `streams` results are kept.
+    pub streams_ttl: Duration,
+    /// How long `search` results are kept.
+    pub search_ttl: Duration,
+    /// How long `search_next` results are kept.
+    pub search_next_ttl: Duration,
+    /// How long `suggestions` results are kept.
+    pub suggestions_ttl: Duration,
+    /// How long `channel` results are kept.
+    pub channel_ttl: Duration,
+    /// How long `channel_by_name` results are kept.
+    pub channel_by_name_ttl: Duration,
+    /// How long `channel_next` results are kept.
+    pub channel_next_ttl: Duration,
+    /// How long `channel_tab` results are kept.
+    pub channel_tab_ttl: Duration,
+    /// Maximum number of `streams` entries.
+    pub streams_max: u64,
+    /// Maximum number of `search` entries.
+    pub search_max: u64,
+    /// Maximum number of `search_next` entries.
+    pub search_next_max: u64,
+    /// Maximum number of `suggestions` entries.
+    pub suggestions_max: u64,
+    /// Maximum number of `channel` entries.
+    pub channel_max: u64,
+    /// Maximum number of `channel_by_name` entries.
+    pub channel_by_name_max: u64,
+    /// Maximum number of `channel_next` entries.
+    pub channel_next_max: u64,
+    /// Maximum number of `channel_tab` entries.
+    pub channel_tab_max: u64,
+}
+
+impl Default for CacheConfig {
+    fn default() -> Self {
+        Self {
+            streams_ttl: Duration::from_secs(4 * 60 * 60),
+            search_ttl: Duration::from_secs(10 * 60),
+            search_next_ttl: Duration::from_secs(10 * 60),
+            suggestions_ttl: Duration::from_secs(60 * 60),
+            channel_ttl: Duration::from_secs(30 * 60),
+            channel_by_name_ttl: Duration::from_secs(60 * 60),
+            channel_next_ttl: Duration::from_secs(30 * 60),
+            channel_tab_ttl: Duration::from_secs(30 * 60),
+            streams_max: 10_000,
+            search_max: 10_000,
+            search_next_max: 10_000,
+            suggestions_max: 10_000,
+            channel_max: 10_000,
+            channel_by_name_max: 10_000,
+            channel_next_max: 10_000,
+            channel_tab_max: 10_000,
+        }
+    }
+}

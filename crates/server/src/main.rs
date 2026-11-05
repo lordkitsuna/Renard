@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use clap::Parser;
 use tokio::signal::unix::{SignalKind, signal};
 
+use extractor::CacheConfig;
+use extractor::CachedExtractor;
 use extractor::ExtractError;
 use extractor::RustyPipeExtractor;
 use server::app::app;
@@ -90,8 +92,9 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         path: storage_dir.clone(),
         source,
     })?;
-    let extractor = RustyPipeExtractor::new(&storage_dir)
+    let inner = RustyPipeExtractor::new(&storage_dir)
         .map_err(|source| ServerError::Extractor { source })?;
+    let extractor = CachedExtractor::new(inner, CacheConfig::default());
     let router = app(&config, reqwest::Client::new(), extractor);
     match config.listen {
         ListenAddr::Tcp(addr) => {

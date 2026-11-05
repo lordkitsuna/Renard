@@ -1,9 +1,14 @@
 //! Errors returned by [`Extractor`] implementations.
 
+use std::sync::Arc;
+
 use thiserror::Error;
 
 /// A failure to fetch or convert stream metadata.
-#[derive(Debug, Error)]
+///
+/// Clonable so that results (and errors) can be shared across concurrent
+/// callers; the non-`Clone` rustypipe error is kept behind an [`Arc`].
+#[derive(Debug, Clone, Error)]
 pub enum ExtractError {
     /// The video does not exist (deleted, censored or invalid ID).
     #[error("video not found")]
@@ -26,5 +31,5 @@ pub enum ExtractError {
 
     /// Any other failure (network, HTTP status, deobfuscation, ...).
     #[error(transparent)]
-    Upstream(#[from] rustypipe::error::Error),
+    Upstream(#[from] Arc<rustypipe::error::Error>),
 }

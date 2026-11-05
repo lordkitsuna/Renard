@@ -1,6 +1,7 @@
 //! [`Extractor`] implementation backed by the rustypipe crate.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use model::channel::{Channel, ChannelPage, ChannelTabPage};
 use model::search::{SearchFilter, SearchResult};
@@ -28,7 +29,10 @@ impl RustyPipeExtractor {
     /// Creates an extractor with a rustypipe client that caches its data in
     /// `storage_dir`.
     pub fn new(storage_dir: &Path) -> Result<Self, ExtractError> {
-        let client = RustyPipe::builder().storage_dir(storage_dir).build()?;
+        let client = RustyPipe::builder()
+            .storage_dir(storage_dir)
+            .build()
+            .map_err(|source| ExtractError::Upstream(Arc::new(source)))?;
         Ok(Self { client })
     }
 }
@@ -218,8 +222,8 @@ fn map_error(error: Error) -> ExtractError {
         Error::Extraction(extraction) => match extraction {
             ExtractionError::NotFound { .. } => ExtractError::NotFound,
             ExtractionError::Unavailable { msg, .. } => ExtractError::Unavailable { reason: msg },
-            other => ExtractError::Upstream(Error::Extraction(other)),
+            other => ExtractError::Upstream(Arc::new(Error::Extraction(other))),
         },
-        other => ExtractError::Upstream(other),
+        other => ExtractError::Upstream(Arc::new(other)),
     }
 }
