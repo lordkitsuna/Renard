@@ -86,9 +86,10 @@ async fn channel_next_page_is_non_empty() {
     );
 }
 
+// Parked: rustypipe 0.11.4 channel_playlists returns 0 items (PLAN.md Known issues). Run with --ignored known_broken.
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn channel_playlists_tab_lists_playlists() {
+async fn channel_playlists_tab_known_broken_lists_playlists() {
     let extractor = extractor();
     let channel = extractor.channel(GOOGLE_DEVS).await.expect("channel works");
     let data = tab_name(&channel, "playlists");

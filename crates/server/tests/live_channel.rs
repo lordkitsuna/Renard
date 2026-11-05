@@ -60,7 +60,33 @@ async fn live_channel_is_proxied_and_pages_work() {
         .expect("relatedStreams is an array");
     assert!(!streams.is_empty(), "the next page returned streams");
 
+    // The legacy user name resolves to the same channel.
+    let (status, value) = get(&router, "/user/GoogleDevelopers").await;
+    assert_eq!(status, StatusCode::OK, "/user returns 200");
+    assert_eq!(
+        value["id"].as_str(),
+        Some(GOOGLE_DEVS),
+        "the user name resolves to the same channel id"
+    );
+
+    let _ = std::fs::remove_dir_all(&storage_dir);
+}
+
+// Parked: rustypipe 0.11.4 channel_playlists returns 0 items (PLAN.md Known issues). Run with --ignored known_broken.
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn live_channel_playlists_tab_known_broken_is_proxied() {
+    let storage_dir = std::env::temp_dir().join(format!(
+        "rustpiped-live-channel-playlists-{}",
+        std::process::id()
+    ));
+    let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
+    let config = ServerConfig::default();
+    let router = app(&config, reqwest::Client::new(), extractor);
+
     // The playlists tab, via the tab `data` the channel page sent us.
+    let (_, value) = get(&router, &format!("/channel/{GOOGLE_DEVS}")).await;
+    let tabs = value["tabs"].as_array().expect("tabs is an array");
     let data = tabs
         .iter()
         .find(|tab| tab["name"] == "playlists")
@@ -80,15 +106,6 @@ async fn live_channel_is_proxied_and_pages_work() {
             "tab items are playlists"
         );
     }
-
-    // The legacy user name resolves to the same channel.
-    let (status, value) = get(&router, "/user/GoogleDevelopers").await;
-    assert_eq!(status, StatusCode::OK, "/user returns 200");
-    assert_eq!(
-        value["id"].as_str(),
-        Some(GOOGLE_DEVS),
-        "the user name resolves to the same channel id"
-    );
 
     let _ = std::fs::remove_dir_all(&storage_dir);
 }

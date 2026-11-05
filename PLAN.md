@@ -541,3 +541,6 @@ rustypipe 0.11.4 from the cargo registry (`~/.cargo/registry/src/*/rustypipe-0.1
 
 ## Fork session (LibreTube-AI, after the rewrite)
 - Revert e7812c76b ("remove support for using Piped") and abd907390 ("remove Piped proxy URL rewriting"); resolve the 3 conflicts (PreferenceHelper.kt, DataManagementSettings.kt, account_settings.xml); Piped vs NewPipe as a setting; the proxy rewrite must keep the proxy URL's path prefix (/proxy). Later: use the extended API (relays, sync, DASH, recommendations).
+
+## Known issues
+- rustypipe 0.11.4 channel_playlists returns 0 items and no nextpage (checked: UCuAXFkgsw1L7xaCfnd5JJOw, UC_x5XG1OV2P6uZZ5FSM9Ttw). Parked tests: *known_broken*. Investigate with the rustypipe SABR patch (phase 5) or earlier if a rustypipe release fixes it.

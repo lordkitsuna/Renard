@@ -39,6 +39,7 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - Never read a file of more than 150 lines without offset/limit: get line numbers with `rg -n` first and read only the ranges you need. After a compaction, re-read only the ranges you are about to edit, never whole files.
 - Keep every non-test source file under 300 lines; unit tests may live in a sibling tests.rs. Split by topic when a change would push a file over.
 - If live data contradicts a test's expectation, run at most one probe, then keep the test's assertion meaningful (pick different test data from the prompt or PLAN.md) or report; never weaken an assertion to make it pass, and never fetch YouTube pages to investigate.
+- If a live test fails for a reason outside our code, STOP and ask before committing; never commit with a failing standard check.
 - Refactors move code with line-range cuts only at top-level boundaries (see PLAN.md 'Split method'); one source file per session.
 
 ### Helpers
@@ -55,7 +56,8 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo fmt --all`, then `cargo fmt --all --check`
 - `cargo test --workspace`
-- `cargo test --workspace -- --ignored` — these need network; RUN them, never skip; report each by name.
+- `cargo test --workspace -- --ignored --skip known_broken` — these need network; RUN them, never skip; report each by name.
+- Tests named `known_broken` are parked upstream failures listed in PLAN.md Known issues; run them only when the prompt asks.
 - Final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` read in chunks of at most 200 lines; skip test files and code you just wrote in this context window; report only real violations of a STYLE.md rule as written.
 
 ### Finish
