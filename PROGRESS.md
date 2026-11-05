@@ -18,10 +18,11 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - 3.6r1: split extractor convert.rs (704) into convert/: mod.rs 18, details.rs 109, items.rs 34, dates.rs 6, piped_streams.rs 99, format.rs 72, tests.rs 388; fn 33 / #[test] 12 and per-binary counts (146) unchanged.
 - PLAN.md: decisions of 2026-11-04 recorded
 - 3.6r2: split search_convert.rs (420) into search_convert/: mod.rs 16, items.rs 60, next_page.rs 81, results.rs 47, tests.rs 238; fn 25 / #[test] 11 and per-binary counts (146) unchanged.
+- 3.6r3: tests-only cuts — channel_convert.rs (324) → channel_convert/: mod.rs 150, tests.rs 173 (fn 18 / #[test] 7); stream_urls.rs (324) → stream_urls/: mod.rs 112, tests.rs 211 (fn 14 / #[test] 6); per-binary counts (146) unchanged.
 
 ## Next
-- 3.6r3: split channel_convert.rs (same method, PLAN.md "Split method"); then api/stream_urls.rs. Baseline test counts: 146 = 116 unit (api 7, extractor 30, model 3, proxy 59, server 17) + 30 integration.
+- 3.6c channel API routes. Baseline test counts: 146 = 116 unit (api 7, extractor 30, model 3, proxy 59, server 17) + 30 integration.
 
 ## Notes / gotchas
 - Live search test: crates/server/tests/live_search.rs (ignored, RustyPipeExtractor, temp storage dir like live_streams.rs).
-- Builder4 used for all cargo checks this session (plain commands only; no pipes/redirects).
+- Builders 1-2 offline this session; builder3 used for all cargo checks (plain commands only; no pipes/redirects).

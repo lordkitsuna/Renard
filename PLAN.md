@@ -65,6 +65,7 @@ Each sub-step fits one session.
 - 3.6r* file splits (see "Split method"):
   - [done] 3.6r1 split convert.rs into convert/ (mod.rs 18, details.rs 109, items.rs 34, dates.rs 6, piped_streams.rs 99, format.rs 72, tests.rs 388; fn 33 / #[test] 12 verified).
   - [done] 3.6r2 split search_convert.rs into search_convert/ (mod.rs 16, items.rs 60, next_page.rs 81, results.rs 47, tests.rs 238; fn 25 / #[test] 11 verified).
+  - [done] 3.6r3 tests-only cuts: channel_convert.rs into channel_convert/ (mod.rs 150, tests.rs 173; fn 18 / #[test] 7 verified), stream_urls.rs into stream_urls/ (mod.rs 112, tests.rs 211; fn 14 / #[test] 6 verified).
 - 3.7 playlists + nextpage.
 - 3.8 comments + nextpage.
 - 3.9 trending.
