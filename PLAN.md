@@ -62,11 +62,19 @@ Each sub-step fits one session.
   - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
   - [done] 3.6b extractor channel methods (from the inventory).
   - 3.6c channel API routes.
+- 3.6r* file splits (see "Split method"):
+  - [done] 3.6r1 split convert.rs into convert/ (mod.rs 18, details.rs 109, items.rs 34, dates.rs 6, piped_streams.rs 99, format.rs 72, tests.rs 388; fn 33 / #[test] 12 verified).
 - 3.7 playlists + nextpage.
 - 3.8 comments + nextpage.
 - 3.9 trending.
 - 3.10 sponsors + dearrow relays.
 - fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).
+
+## Split method (3.6r* file splits)
+- Split a large `convert*.rs` into a directory module: `mod.rs` holds only the module docs, the `mod` declarations and `pub use` re-exports (the crate's API surface), leaf files are produced by whole line-range cuts at top-level item boundaries (each fn keeps its `///` docs, never cut inside an item).
+- Unit tests move whole to a sibling `tests.rs` (de-indented; `#[cfg(test)] mod tests;` in `mod.rs`); each leaf file gets only the imports it actually uses.
+- Visibility and imports are changed only in response to compiler errors (cross-module calls via module paths per STYLE.md).
+- Verify nothing lost: fn and `#[test]` counts summed over the split files equal the pre-split counts; standard checks green with per-binary test counts unchanged.
 
 # Inventory: errors
 Piped's error body is a single JSON field `error` (String), serialized from an `IStatusCode` impl; status codes come from the impl (`getStatusCode()`), via `ExceptionHandler.handle` (utils/ExceptionHandler.java:16-42).

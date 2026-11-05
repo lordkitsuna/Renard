@@ -36,6 +36,10 @@ every commit; new warnings in changed code must be fixed. While writing code:
 - Never read cargo registry or reference/ files unless the prompt explicitly asks; the prompt's facts are already verified. If something is missing, use one `rg -n` (no sed/awk/read of whole files), and if that is not enough, STOP and report what is missing.
 - Use a builder for every cargo command except `cargo fmt --all`, including intermediate compiles (`cargo check -p <crate> --all-targets`).
 - When you change a trait, an enum or a public signature, first run `rg -n` for its implementors / matches / callers across crates/ and include those files in the work (report them as extras).
+- Never read a file of more than 150 lines without offset/limit: get line numbers with `rg -n` first and read only the ranges you need. After a compaction, re-read only the ranges you are about to edit, never whole files.
+- Keep every non-test source file under 300 lines; unit tests may live in a sibling tests.rs. Split by topic when a change would push a file over.
+- If live data contradicts a test's expectation, run at most one probe, then keep the test's assertion meaningful (pick different test data from the prompt or PLAN.md) or report; never weaken an assertion to make it pass, and never fetch YouTube pages to investigate.
+- Refactors move code with line-range cuts only at top-level boundaries (see PLAN.md 'Split method'); one source file per session.
 
 ### Helpers
 - Only the main agent edits and builds; helpers are read-only scouts.

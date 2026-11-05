@@ -16,10 +16,11 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - 3.5: API search/nextpage/search/suggestions routes with proxied thumbnails; `From<ExtractError>` in api_error; extras: 3 pre-existing extractor lint fixes (unused import, match→matches!, `to_item_type(&self)`→`self`) from 3.4b.
 - 3.6a: channel inventory (PLAN.md "Inventory: channel (rustypipe 0.11.4)") + channel JSON types in model crate; AGENTS.md "re-run after last edit" line.
 - 3.6b: extractor channel methods (channel/channel_by_name/channel_next/channel_tab) + BadTabData (→400 "invalid data"); unit tests in channel_convert.rs, live tests in tests/live_channel.rs.
+- 3.6r1: split extractor convert.rs (704) into convert/: mod.rs 18, details.rs 109, items.rs 34, dates.rs 6, piped_streams.rs 99, format.rs 72, tests.rs 388; fn 33 / #[test] 12 and per-binary counts (146) unchanged.
 
 ## Next
-- 3.6c: channel API routes (GET /channel/{id}, /user/{name}, /nextpage/channel, channel tab routes) using the new extractor methods; see PLAN.md 3.6.
+- 3.6r2: split search_convert.rs into search_convert/ dir module (same method, PLAN.md "Split method"); then 3.6r3 channel_convert.rs + api/stream_urls.rs. Baseline test counts: 146 = 116 unit (api 7, extractor 30, model 3, proxy 59, server 17) + 30 integration.
 
 ## Notes / gotchas
 - Live search test: crates/server/tests/live_search.rs (ignored, RustyPipeExtractor, temp storage dir like live_streams.rs).
-- Builder1 used for all cargo checks this session.
+- Builder4 used for all cargo checks this session (plain commands only; no pipes/redirects).
