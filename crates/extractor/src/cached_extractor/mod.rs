@@ -2,11 +2,14 @@
 //!
 //! One moka cache per trait method, keyed by the method's arguments:
 //! concurrent calls for the same key coalesce into a single upstream
-//! call, and errors are never cached.
+//! call, and errors are never cached. A second "stale" cache per method
+//! serves the last good value when the upstream refuses.
 
+mod cache_build;
 mod cache_config;
 mod cache_keys;
 mod cache_layer;
+mod stale;
 
 #[cfg(test)]
 mod tests;

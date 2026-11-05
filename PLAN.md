@@ -69,7 +69,8 @@ Each sub-step fits one session.
 - 3.7 caching + rate-limit decorators (see # Decisions (2026-11-04) -> YouTube politeness).
   - [done] 3.7a in-memory caching layer: `CachedExtractor<E>` decorator (moka 0.12.16 future caches, one per `Extractor` method; TTL + capacity + request coalescing; errors never cached), `CacheConfig` (per-method TTL, 10k entries default); server wraps `RustyPipeExtractor` in it. `ExtractError` gained `Clone` (`Upstream` now `Arc<rustypipe::Error>`).
   - [done] 3.7b rate-limit + backoff decorator: `RateLimitedExtractor<E>` (governor 0.10.4 steady rate + burst via `until_ready`, tokio `Semaphore` concurrency cap, circuit breaker: throttle error opens for `current_backoff` then doubles capped by `backoff_max`, success resets to initial, open → `ExtractError::Throttled` = 503 "throttled" without calling the inner). Server wraps `RustyPipeExtractor` in it before the cache.
-  - 3.7c stale-if-error in the cache layer (serve stale entry past TTL when the inner errors).
+  - [done] 3.7c stale-if-error in the cache layer: each method gets a second "stale" moka cache holding the last good value (inserted on every successful fetch); on `Throttled`/`Upstream` the stale value is served, any other error passes through unchanged. Stale TTLs: streams 5 h 30 min (stream links die after ~6 h), all other methods 24 h (`*_stale_ttl` on `CacheConfig`).
+  - 3.7d (later) remaining YouTube politeness items: inbound per-IP limits, `[limits]`/`[cache]` config sections.
 - 3.8 playlists + nextpage.
 - 3.9 comments + nextpage.
 - 3.10 trending.

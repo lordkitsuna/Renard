@@ -1,7 +1,7 @@
 //! Unit tests for [`crate::cached_extractor::CachedExtractor`].
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use model::channel::{Channel, ChannelPage, ChannelTabPage};
@@ -14,24 +14,67 @@ use crate::extractor::Extractor;
 
 use super::*;
 
-/// A stub `Extractor` whose `suggestions` counts calls and simulates 20 ms
-/// of latency so concurrent calls overlap; `fail` makes it return an error.
-struct CountingExtractor {
-    calls: Arc<AtomicUsize>,
-    fail: bool,
+/// The next `suggestions` result a [`CountingExtractor`] returns; tests
+/// switch it at runtime through [`NextSuggestion`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Suggestion {
+    /// Return a value.
+    Ok,
+    /// Return `ExtractError::Throttled`.
+    Throttled,
+    /// Return `ExtractError::NotFound`.
+    NotFound,
 }
 
-impl CountingExtractor {
-    fn new(fail: bool) -> (Self, Arc<AtomicUsize>) {
-        let calls = Arc::new(AtomicUsize::new(0));
-        (
-            Self {
-                calls: calls.clone(),
-                fail,
-            },
-            calls,
-        )
+impl Suggestion {
+    fn as_u8(self) -> u8 {
+        match self {
+            Suggestion::Ok => 0,
+            Suggestion::Throttled => 1,
+            Suggestion::NotFound => 2,
+        }
     }
+
+    fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Suggestion::Throttled,
+            2 => Suggestion::NotFound,
+            _ => Suggestion::Ok,
+        }
+    }
+
+    /// The error `self` stands for; unreachable for `Suggestion::Ok`.
+    fn as_error(self) -> ExtractError {
+        match self {
+            Suggestion::Ok => unreachable!("only error variants have an error"),
+            Suggestion::Throttled => ExtractError::Throttled,
+            Suggestion::NotFound => ExtractError::NotFound,
+        }
+    }
+}
+
+/// A handle to switch the next result of a running [`CountingExtractor`].
+struct NextSuggestion {
+    next: Arc<AtomicU8>,
+}
+
+impl NextSuggestion {
+    fn new(initial: Suggestion) -> (Self, Arc<AtomicU8>) {
+        let next = Arc::new(AtomicU8::new(initial.as_u8()));
+        (Self { next: next.clone() }, next)
+    }
+
+    fn set(&self, suggestion: Suggestion) {
+        self.next.store(suggestion.as_u8(), Ordering::SeqCst);
+    }
+}
+
+/// A stub `Extractor` whose `suggestions` counts calls, simulates 20 ms of
+/// latency so concurrent calls overlap, and returns whatever
+/// [`NextSuggestion::set`] last requested.
+struct CountingExtractor {
+    calls: Arc<AtomicUsize>,
+    next: Arc<AtomicU8>,
 }
 
 impl Extractor for CountingExtractor {
@@ -54,10 +97,9 @@ impl Extractor for CountingExtractor {
     async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
         tokio::time::sleep(Duration::from_millis(20)).await;
         self.calls.fetch_add(1, Ordering::SeqCst);
-        if self.fail {
-            Err(ExtractError::NotFound)
-        } else {
-            Ok(vec!["suggestion".to_owned()])
+        match Suggestion::from_u8(self.next.load(Ordering::SeqCst)) {
+            Suggestion::Ok => Ok(vec!["suggestion".to_owned()]),
+            other => Err(other.as_error()),
         }
     }
 
@@ -82,18 +124,28 @@ impl Extractor for CountingExtractor {
     }
 }
 
-/// A `CachedExtractor` over a counting stub, with the given config.
+/// A `CachedExtractor` over a counting stub with the given config, plus a
+/// handle to switch the stub's next result and its call counter.
 fn cached(
-    fail: bool,
+    suggestion: Suggestion,
     config: CacheConfig,
-) -> (CachedExtractor<CountingExtractor>, Arc<AtomicUsize>) {
-    let (inner, calls) = CountingExtractor::new(fail);
-    (CachedExtractor::new(inner, config), calls)
+) -> (
+    CachedExtractor<CountingExtractor>,
+    NextSuggestion,
+    Arc<AtomicUsize>,
+) {
+    let (next, next_inner) = NextSuggestion::new(suggestion);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let inner = CountingExtractor {
+        calls: calls.clone(),
+        next: next_inner,
+    };
+    (CachedExtractor::new(inner, config), next, calls)
 }
 
 #[tokio::test]
 async fn identical_second_call_hits_cache() {
-    let (extractor, calls) = cached(false, CacheConfig::default());
+    let (extractor, _next, calls) = cached(Suggestion::Ok, CacheConfig::default());
     assert!(extractor.suggestions("q").await.is_ok());
     assert!(extractor.suggestions("q").await.is_ok());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -101,7 +153,7 @@ async fn identical_second_call_hits_cache() {
 
 #[tokio::test]
 async fn different_keys_hit_inner_once_each() {
-    let (extractor, calls) = cached(false, CacheConfig::default());
+    let (extractor, _next, calls) = cached(Suggestion::Ok, CacheConfig::default());
     assert!(extractor.suggestions("a").await.is_ok());
     assert!(extractor.suggestions("b").await.is_ok());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -109,7 +161,7 @@ async fn different_keys_hit_inner_once_each() {
 
 #[tokio::test]
 async fn concurrent_identical_calls_share_one_inner_call() {
-    let (extractor, calls) = cached(false, CacheConfig::default());
+    let (extractor, _next, calls) = cached(Suggestion::Ok, CacheConfig::default());
     let (r0, r1, r2, r3, r4, r5, r6, r7, r8, r9) = tokio::join!(
         extractor.suggestions("q"),
         extractor.suggestions("q"),
@@ -130,7 +182,7 @@ async fn concurrent_identical_calls_share_one_inner_call() {
 
 #[tokio::test]
 async fn errors_are_not_cached() {
-    let (extractor, calls) = cached(true, CacheConfig::default());
+    let (extractor, _next, calls) = cached(Suggestion::NotFound, CacheConfig::default());
     assert!(extractor.suggestions("q").await.is_err());
     assert!(extractor.suggestions("q").await.is_err());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -142,9 +194,87 @@ async fn expired_entries_are_fetched_again() {
         suggestions_ttl: Duration::from_millis(100),
         ..Default::default()
     };
-    let (extractor, calls) = cached(false, config);
+    let (extractor, _next, calls) = cached(Suggestion::Ok, config);
     assert!(extractor.suggestions("q").await.is_ok());
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(extractor.suggestions("q").await.is_ok());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn throttled_error_after_expiry_returns_stale_value() {
+    let config = CacheConfig {
+        suggestions_ttl: Duration::from_millis(50),
+        suggestions_stale_ttl: Duration::from_secs(1),
+        ..Default::default()
+    };
+    let (extractor, next, calls) = cached(Suggestion::Ok, config);
+    assert!(extractor.suggestions("q").await.is_ok());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    next.set(Suggestion::Throttled);
+    let result = extractor.suggestions("q").await;
+    assert!(result.is_ok(), "expected the stale value, got {result:?}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the stale path refetches once"
+    );
+}
+
+#[tokio::test]
+async fn not_found_after_expiry_returns_error_not_stale() {
+    let config = CacheConfig {
+        suggestions_ttl: Duration::from_millis(50),
+        suggestions_stale_ttl: Duration::from_secs(1),
+        ..Default::default()
+    };
+    let (extractor, next, calls) = cached(Suggestion::Ok, config);
+    assert!(extractor.suggestions("q").await.is_ok());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    next.set(Suggestion::NotFound);
+    let result = extractor.suggestions("q").await;
+    assert!(result.is_err(), "expected the error, got {result:?}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the fetch is attempted once"
+    );
+}
+
+#[tokio::test]
+async fn expired_stale_entry_after_throttled_returns_error() {
+    let config = CacheConfig {
+        suggestions_ttl: Duration::from_millis(50),
+        suggestions_stale_ttl: Duration::from_millis(150),
+        ..Default::default()
+    };
+    let (extractor, next, calls) = cached(Suggestion::Ok, config);
+    assert!(extractor.suggestions("q").await.is_ok());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    next.set(Suggestion::Throttled);
+    let result = extractor.suggestions("q").await;
+    assert!(result.is_err(), "expected the error, got {result:?}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the fetch is attempted once"
+    );
+}
+
+#[test]
+fn default_stale_ttls_match_design() {
+    let config = CacheConfig::default();
+    assert!(
+        config.streams_stale_ttl < Duration::from_secs(6 * 60 * 60),
+        "streams stale ttl {:?} must stay under 6 h",
+        config.streams_stale_ttl
+    );
+    let day = Duration::from_secs(24 * 60 * 60);
+    assert_eq!(config.search_stale_ttl, day);
+    assert_eq!(config.search_next_stale_ttl, day);
+    assert_eq!(config.suggestions_stale_ttl, day);
+    assert_eq!(config.channel_stale_ttl, day);
+    assert_eq!(config.channel_by_name_stale_ttl, day);
+    assert_eq!(config.channel_next_stale_ttl, day);
+    assert_eq!(config.channel_tab_stale_ttl, day);
 }

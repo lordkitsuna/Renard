@@ -19,6 +19,22 @@ pub struct CacheConfig {
     pub channel_next_ttl: Duration,
     /// How long `channel_tab` results are kept.
     pub channel_tab_ttl: Duration,
+    /// How long `streams` results may be served as stale.
+    pub streams_stale_ttl: Duration,
+    /// How long `search` results may be served as stale.
+    pub search_stale_ttl: Duration,
+    /// How long `search_next` results may be served as stale.
+    pub search_next_stale_ttl: Duration,
+    /// How long `suggestions` results may be served as stale.
+    pub suggestions_stale_ttl: Duration,
+    /// How long `channel` results may be served as stale.
+    pub channel_stale_ttl: Duration,
+    /// How long `channel_by_name` results may be served as stale.
+    pub channel_by_name_stale_ttl: Duration,
+    /// How long `channel_next` results may be served as stale.
+    pub channel_next_stale_ttl: Duration,
+    /// How long `channel_tab` results may be served as stale.
+    pub channel_tab_stale_ttl: Duration,
     /// Maximum number of `streams` entries.
     pub streams_max: u64,
     /// Maximum number of `search` entries.
@@ -48,6 +64,16 @@ impl Default for CacheConfig {
             channel_by_name_ttl: Duration::from_secs(60 * 60),
             channel_next_ttl: Duration::from_secs(30 * 60),
             channel_tab_ttl: Duration::from_secs(30 * 60),
+            // Stream links die after about 6 h, so a stale streams entry
+            // would only produce dead links; everything else is stable.
+            streams_stale_ttl: Duration::from_secs(5 * 60 * 60 + 30 * 60),
+            search_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            search_next_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            suggestions_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            channel_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            channel_by_name_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            channel_next_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            channel_tab_stale_ttl: Duration::from_secs(24 * 60 * 60),
             streams_max: 10_000,
             search_max: 10_000,
             search_next_max: 10_000,

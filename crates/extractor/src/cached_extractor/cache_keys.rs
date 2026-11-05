@@ -2,7 +2,7 @@ use std::cmp::Eq;
 use std::hash::Hash;
 
 /// Key of the `search` cache: the query plus the filter's `as_str`.
-#[derive(Hash, PartialEq, Eq)]
+#[derive(Hash, PartialEq, Eq, Clone)]
 pub(super) struct SearchKey {
     /// The search query.
     pub(super) query: String,
@@ -11,7 +11,7 @@ pub(super) struct SearchKey {
 }
 
 /// Key of the `channel_next` cache: the channel id plus the nextpage token.
-#[derive(Hash, PartialEq, Eq)]
+#[derive(Hash, PartialEq, Eq, Clone)]
 pub(super) struct ChannelNextKey {
     /// The channel id.
     pub(super) id: String,
@@ -20,7 +20,7 @@ pub(super) struct ChannelNextKey {
 }
 
 /// Key of the `channel_tab` cache: the tab data plus the optional nextpage.
-#[derive(Hash, PartialEq, Eq)]
+#[derive(Hash, PartialEq, Eq, Clone)]
 pub(super) struct ChannelTabKey {
     /// The tab data.
     pub(super) data: String,
