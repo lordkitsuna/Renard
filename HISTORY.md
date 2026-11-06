@@ -63,3 +63,7 @@
 ## Archived from PROGRESS.md (3.7d1)
 
 - 3.11b: relay routes /sponsors/{videoId} + /dearrow (thumbnail rewrite via per-call closure from ApiState, no global) + /trending stub; relay `dearrow()` rewrite param now generic `F: Fn(&str) -> String`; 12 route tests + 2 live.
+
+## Archived from PROGRESS.md (3.7d2)
+
+- 3.8b: playlist routes GET /playlists/{id} + GET /nextpage/playlists/{id} (UUID ids → 404); api/playlist.rs; stub + live tests; images proxied.

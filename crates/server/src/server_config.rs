@@ -3,8 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::cache_section::CacheSection;
 use crate::listen_addr::ListenAddr;
 use crate::public_url::PublicUrl;
+use crate::rate_limit_section::RateLimitSection;
+use crate::relay_section::RelaySection;
 
 /// The server config.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -23,6 +26,15 @@ pub struct ServerConfig {
     pub data_dir: String,
     /// Proxy settings.
     pub proxy: ProxySection,
+    /// Cache settings for the extractor.
+    #[serde(default)]
+    pub cache: CacheSection,
+    /// Outbound rate limit settings.
+    #[serde(default)]
+    pub rate_limit: RateLimitSection,
+    /// SponsorBlock/DeArrow relay settings.
+    #[serde(default)]
+    pub relay: RelaySection,
 }
 
 /// Proxy settings.
@@ -41,6 +53,9 @@ impl Default for ServerConfig {
             socket_mode: default_socket_mode(),
             data_dir: default_data_dir(),
             proxy: ProxySection::default(),
+            cache: CacheSection::default(),
+            rate_limit: RateLimitSection::default(),
+            relay: RelaySection::default(),
         }
     }
 }

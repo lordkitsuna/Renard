@@ -1,6 +1,9 @@
 //! The rustpiped server: config, router, startup.
 
 pub mod app;
+pub mod cache_section;
 pub mod listen_addr;
 pub mod public_url;
+pub mod rate_limit_section;
+pub mod relay_section;
 pub mod server_config;

@@ -22,3 +22,99 @@ data_dir = "data"
 # Shared secret for `qhash` verification of proxy requests; leave unset to
 # disable the check.
 # hash_secret = "change-me"
+
+[cache]
+# How long `streams` results are kept, seconds.
+# streams_ttl_secs = 14400
+# How long `search` results are kept, seconds.
+# search_ttl_secs = 600
+# How long `search_next` results are kept, seconds.
+# search_next_ttl_secs = 600
+# How long `suggestions` results are kept, seconds.
+# suggestions_ttl_secs = 3600
+# How long `channel` results are kept, seconds.
+# channel_ttl_secs = 1800
+# How long `channel_by_name` results are kept, seconds.
+# channel_by_name_ttl_secs = 3600
+# How long `channel_next` results are kept, seconds.
+# channel_next_ttl_secs = 1800
+# How long `channel_tab` results are kept, seconds.
+# channel_tab_ttl_secs = 1800
+# How long `playlist` results are kept, seconds.
+# playlist_ttl_secs = 1800
+# How long `playlist_next` results are kept, seconds.
+# playlist_next_ttl_secs = 1800
+# How long `comments` results are kept, seconds.
+# comments_ttl_secs = 600
+# How long `comments_next` results are kept, seconds.
+# comments_next_ttl_secs = 600
+# How long `streams` results may be served as stale, seconds.
+# streams_stale_ttl_secs = 19800
+# How long `search` results may be served as stale, seconds.
+# search_stale_ttl_secs = 86400
+# How long `search_next` results may be served as stale, seconds.
+# search_next_stale_ttl_secs = 86400
+# How long `suggestions` results may be served as stale, seconds.
+# suggestions_stale_ttl_secs = 86400
+# How long `channel` results may be served as stale, seconds.
+# channel_stale_ttl_secs = 86400
+# How long `channel_by_name` results may be served as stale, seconds.
+# channel_by_name_stale_ttl_secs = 86400
+# How long `channel_next` results may be served as stale, seconds.
+# channel_next_stale_ttl_secs = 86400
+# How long `channel_tab` results may be served as stale, seconds.
+# channel_tab_stale_ttl_secs = 86400
+# How long `playlist` results may be served as stale, seconds.
+# playlist_stale_ttl_secs = 86400
+# How long `playlist_next` results may be served as stale, seconds.
+# playlist_next_stale_ttl_secs = 86400
+# How long `comments` results may be served as stale, seconds.
+# comments_stale_ttl_secs = 86400
+# How long `comments_next` results may be served as stale, seconds.
+# comments_next_stale_ttl_secs = 86400
+# Maximum number of `streams` entries.
+# streams_max = 10000
+# Maximum number of `search` entries.
+# search_max = 10000
+# Maximum number of `search_next` entries.
+# search_next_max = 10000
+# Maximum number of `suggestions` entries.
+# suggestions_max = 10000
+# Maximum number of `channel` entries.
+# channel_max = 10000
+# Maximum number of `channel_by_name` entries.
+# channel_by_name_max = 10000
+# Maximum number of `channel_next` entries.
+# channel_next_max = 10000
+# Maximum number of `channel_tab` entries.
+# channel_tab_max = 10000
+# Maximum number of `playlist` entries.
+# playlist_max = 10000
+# Maximum number of `playlist_next` entries.
+# playlist_next_max = 10000
+# Maximum number of `comments` entries.
+# comments_max = 10000
+# Maximum number of `comments_next` entries.
+# comments_next_max = 10000
+
+[rate_limit]
+# Steady-state outbound requests per second.
+# requests_per_second = 3
+# Extra requests allowed in a burst on top of the steady rate.
+# burst = 10
+# Maximum concurrent outbound requests.
+# max_concurrent = 6
+# First breaker backoff after a throttle error, seconds.
+# backoff_initial_secs = 30
+# Upper bound for the breaker backoff, seconds.
+# backoff_max_secs = 900
+
+[relay]
+# SponsorBlock/DeArrow servers, tried in order on failure.
+# sponsorblock_servers = ["https://sponsor.ajay.app", "https://sponsorblock.kavin.rocks"]
+# TTL for both relay caches, seconds.
+# cache_ttl_secs = 3600
+# Maximum entries in each cache.
+# max_entries = 10000
+# Maximum video ids per DeArrow request.
+# max_dearrow_ids = 50
