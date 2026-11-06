@@ -15,6 +15,7 @@ axum.workspace = true
 clap.workspace = true
 extractor = { path = "../extractor" }
 proxy = { path = "../proxy" }
+relay = { path = "../relay" }
 reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true

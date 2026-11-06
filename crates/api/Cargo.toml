@@ -10,7 +10,9 @@ axum.workspace = true
 extractor = { path = "../extractor" }
 model = { path = "../model" }
 proxy = { path = "../proxy" }
+relay = { path = "../relay" }
 serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

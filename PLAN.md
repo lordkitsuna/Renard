@@ -23,6 +23,7 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - rustypipe source: crates.io 0.11.4 (spike 1.0 PASS, Ios client, 206s). SABR fields (serverAbrStreamingUrl / ustreamerConfig) NOT exposed by 0.11.4 nor codeberg main (rev c93bafd8, 2026-08-03): need a local patch, separate sub-step before 5.x. botguard NOT needed (Ios/Tv clients take no PO token). rustypipe-botguard remains the allowed companion binary if a PO-token client is ever used.
 - sqlx with Postgres, runtime queries only (`sqlx::query_as::<_, T>()` + `FromRow`, never the `query!` macros), migrations embedded with `sqlx::migrate!`.
 - Workspace: edition 2024, `license = "AGPL-3.0-or-later"`, shared versions in `[workspace.dependencies]`.
+- Trending dropped (YouTube removed it 2025-07-21); /trending returns [] for legacy clients; fork removes the tab.
 
 # Phases
 
@@ -87,8 +88,8 @@ Each sub-step fits one session.
   - Existing converter helpers: `best_thumbnail(&[Thumbnail]) -> Option<String>`, `stream_item_from_video_item(&VideoItem)`,
     `encode_next(paginator, item_type, fallback_visitor_data)` / `decode_next(...)` (search_convert/next_page.rs); `channel_next` ignores `id` (token carries the endpoint).
 - [done] 3.9 comments + nextpage: GET /comments/{videoId}, GET /nextpage/comments/{videoId} (comment thumbnails proxied; replies reuse the nextpage route; Step 0: playlist_convert tests wired + fixtures fixed).
-- 3.10 trending.
-- 3.11 sponsors + dearrow relays.
+- [dropped] 3.10 trending (YouTube removed it 2025-07-21; /trending returns [], see Decisions).
+- [done] 3.11 sponsors + dearrow relays.
 - fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).
 
 ## Split method (3.6r* file splits)
@@ -220,7 +221,7 @@ Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and
 | GET /opensearch/suggestions | SearchHandlers.opensearchSuggestionsResponse() (ServerLauncher.java:207) | — | P2 |
 | GET /search | SearchHandlers.searchResponse() (ServerLauncher.java:215) | — | P2 |
 | GET /nextpage/search | SearchHandlers.searchPageResponse() (ServerLauncher.java:222) | — | P2 |
-| GET /trending | TrendingHandlers.trendingResponse() (ServerLauncher.java:231) | — | P2 |
+| GET /trending | TrendingHandlers.trendingResponse() (ServerLauncher.java:231) | — | P2 | [done 3.11b]
 | GET /comments/:videoId | StreamHandlers.commentsResponse() (ServerLauncher.java:238) | — | P2 |
 | GET /nextpage/comments/:videoId | StreamHandlers.commentsPageResponse() (ServerLauncher.java:245) | — | P2 |
 | GET /feed/rss | FeedHandlers.feedResponseRSS() (ServerLauncher.java:303) | — | P2 |
@@ -231,8 +232,8 @@ Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and
 | POST /subscriptions/unauthenticated | FeedHandlers.unauthenticatedSubscriptionsResponse() (ServerLauncher.java:368) | — | P2 |
 | GET /registered/badge | GenericHandlers.registeredBadgeRedirect() (ServerLauncher.java:456) | — | P2 |
 | POST /logout | UserHandlers.logoutResponse() (ServerLauncher.java:472) | — | P2 |
-| GET /sponsors/:videoId | SponsorBlockUtils.getSponsors() (ServerLauncher.java:85) | — | P2 |
-| GET /dearrow | SponsorBlockUtils.getDeArrowedInfo() (ServerLauncher.java:94) | — | P2 |
+| GET /sponsors/:videoId | SponsorBlockUtils.getSponsors() (ServerLauncher.java:85) | — | P2 | [done 3.11b]
+| GET /dearrow | SponsorBlockUtils.getDeArrowedInfo() (ServerLauncher.java:94) | — | P2 | [done 3.11b]
 | GET /healthcheck | inline lambda (ServerLauncher.java:49) | — | P2 |
 | GET /config | GenericHandlers.configResponse() (ServerLauncher.java:55) | — | P2 |
 | GET /version | inline (ServerLauncher.java:62) | — | P2 |

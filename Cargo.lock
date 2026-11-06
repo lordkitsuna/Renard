@@ -96,6 +96,7 @@ dependencies = [
  "extractor",
  "model",
  "proxy",
+ "relay",
  "serde",
  "serde_json",
 ]
@@ -2055,6 +2056,7 @@ dependencies = [
  "extractor",
  "model",
  "proxy",
+ "relay",
  "reqwest",
  "serde",
  "serde_json",

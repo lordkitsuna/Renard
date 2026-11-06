@@ -5,6 +5,7 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use extractor::RustyPipeExtractor;
+use relay::RelayConfig;
 use server::app::app;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
@@ -18,7 +19,12 @@ async fn live_comments_are_proxied_and_page_works() {
         std::env::temp_dir().join(format!("rustpiped-live-comments-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(&config, reqwest::Client::new(), extractor);
+    let router = app(
+        &config,
+        reqwest::Client::new(),
+        extractor,
+        RelayConfig::default(),
+    );
     let base = config.public_url.proxy_base();
 
     // The first page of comments.

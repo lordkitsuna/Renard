@@ -8,12 +8,17 @@ use axum::response::Json;
 use axum::routing::get;
 
 use extractor::Extractor;
+use relay::DeArrowClient;
+use relay::SponsorBlockClient;
 
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
+use crate::dearrow::dearrow;
 use crate::playlist::{playlist, playlist_next};
 use crate::search::{search, search_next, suggestions};
+use crate::sponsors::sponsors;
 use crate::streams::streams;
+use crate::trending::trending;
 
 /// The state of the public API, generic over the [`Extractor`] it hands out.
 pub struct ApiState<E> {
@@ -23,6 +28,12 @@ pub struct ApiState<E> {
     pub public_url_proxy_base: String,
     /// When set, proxied URLs carry a matching `qhash`.
     pub hash_secret: Option<String>,
+    /// The SponsorBlock relay client.
+    pub sponsorblock: Arc<SponsorBlockClient>,
+    /// The DeArrow relay client.
+    pub dearrow: Arc<DeArrowClient>,
+    /// The maximum video ids per /dearrow request.
+    pub max_dearrow_ids: usize,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -31,6 +42,9 @@ impl<E> Clone for ApiState<E> {
             extractor: Arc::clone(&self.extractor),
             public_url_proxy_base: self.public_url_proxy_base.clone(),
             hash_secret: self.hash_secret.clone(),
+            sponsorblock: Arc::clone(&self.sponsorblock),
+            dearrow: Arc::clone(&self.dearrow),
+            max_dearrow_ids: self.max_dearrow_ids,
         }
     }
 }
@@ -95,6 +109,9 @@ where
         .route("/nextpage/playlists/{id}", get(playlist_next))
         .route("/comments/{videoId}", get(comments))
         .route("/nextpage/comments/{videoId}", get(comments_next))
+        .route("/trending", get(trending))
+        .route("/sponsors/{videoId}", get(sponsors))
+        .route("/dearrow", get(dearrow))
         .with_state(state)
 }
 

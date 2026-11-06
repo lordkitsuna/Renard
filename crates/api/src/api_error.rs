@@ -5,6 +5,7 @@ use axum::response::IntoResponse;
 use axum::response::Json;
 use axum::response::Response;
 use extractor::ExtractError;
+use relay::RelayError;
 use serde::Serialize;
 
 /// A failure of a public API request, mapped to a status code, a short
@@ -42,6 +43,15 @@ impl ApiError {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "throttled", message)
     }
 
+    /// Every SponsorBlock server failed (SponsorBlock relay).
+    pub fn all_servers_down() -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "all_servers_down",
+            "All SponsorBlock servers are down",
+        )
+    }
+
     fn new(status: StatusCode, kind: &'static str, message: impl Into<String>) -> Self {
         Self {
             status,
@@ -65,6 +75,15 @@ impl IntoResponse for ApiError {
             message: self.message,
         };
         (self.status, Json(body)).into_response()
+    }
+}
+
+impl From<RelayError> for ApiError {
+    fn from(error: RelayError) -> Self {
+        match error {
+            RelayError::AllServersDown => ApiError::all_servers_down(),
+            RelayError::InvalidJson => ApiError::upstream("upstream error"),
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use extractor::RustyPipeExtractor;
+use relay::RelayConfig;
 use server::app::app;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
@@ -15,7 +16,12 @@ async fn live_streams_are_proxied() {
         std::env::temp_dir().join(format!("rustpiped-live-streams-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(&config, reqwest::Client::new(), extractor);
+    let router = app(
+        &config,
+        reqwest::Client::new(),
+        extractor,
+        RelayConfig::default(),
+    );
 
     let response = router
         .clone()

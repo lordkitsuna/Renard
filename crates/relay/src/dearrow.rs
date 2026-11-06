@@ -36,15 +36,15 @@ impl DeArrowClient {
 
     /// DeArrow objects keyed by video id; ids whose every server failed map
     /// to `null`. Errors are never cached.
-    pub async fn dearrow(
+    pub async fn dearrow<F: Fn(&str) -> String>(
         &self,
         video_ids: &[String],
-        rewrite_image_url: fn(&str) -> String,
+        rewrite_image_url: F,
     ) -> Map<String, Value> {
         let values = join_all(
             video_ids
                 .iter()
-                .map(|video_id| self.fetch_one(video_id, rewrite_image_url)),
+                .map(|video_id| self.fetch_one(video_id, &rewrite_image_url)),
         )
         .await;
         let mut result: Map<String, Value> = Map::new();
@@ -54,7 +54,11 @@ impl DeArrowClient {
         result
     }
 
-    async fn fetch_one(&self, video_id: &str, rewrite_image_url: fn(&str) -> String) -> Value {
+    async fn fetch_one<F: Fn(&str) -> String>(
+        &self,
+        video_id: &str,
+        rewrite_image_url: &F,
+    ) -> Value {
         if let Some(cached) = self.cache.get(video_id).await {
             return cached;
         }
@@ -67,7 +71,7 @@ impl DeArrowClient {
 
     /// Tries each server in order; a 200 that lacks the id is a miss, not an
     /// error. All servers failing means `null`.
-    async fn fetch(&self, video_id: &str, rewrite_image_url: fn(&str) -> String) -> Value {
+    async fn fetch<F: Fn(&str) -> String>(&self, video_id: &str, rewrite_image_url: &F) -> Value {
         let prefix = hash_prefix(video_id);
         for server in &self.config.sponsorblock_servers {
             let url = format!("{server}/api/branding/{prefix}");
@@ -91,10 +95,10 @@ impl DeArrowClient {
 
 /// Sets "thumbnail" on every non-original entry to the proxied DeArrow
 /// thumbnail URL.
-fn rewrite_thumbnails(
+fn rewrite_thumbnails<F: Fn(&str) -> String>(
     object: &Value,
     video_id: &str,
-    rewrite_image_url: fn(&str) -> String,
+    rewrite_image_url: &F,
 ) -> Value {
     let mut result = object.clone();
     let Some(thumbnails) = result.get_mut("thumbnails").and_then(Value::as_array_mut) else {
@@ -105,7 +109,7 @@ fn rewrite_thumbnails(
         if is_original.unwrap_or(true) {
             continue;
         }
-        let Some(timestamp) = thumbnail.get("timestamp").and_then(Value::as_f64) else {
+        let Some(timestamp) = thumbnail.get("timestamp").and_then(Value::as_number) else {
             continue;
         };
         let url = format!(
@@ -145,7 +149,7 @@ mod tests {
                 {"thumbnail": "b", "original": false, "timestamp": 12.5},
             ]
         });
-        let result = rewrite_thumbnails(&object, "dQw4w9WgXcQ", passthrough);
+        let result = rewrite_thumbnails(&object, "dQw4w9WgXcQ", &passthrough);
         let thumbnails = result
             .get("thumbnails")
             .and_then(Value::as_array)
@@ -167,7 +171,7 @@ mod tests {
     #[test]
     fn missing_timestamp_is_left_alone() {
         let object = json!({"thumbnails": [{"thumbnail": "b", "original": false}]});
-        let result = rewrite_thumbnails(&object, "dQw4w9WgXcQ", passthrough);
+        let result = rewrite_thumbnails(&object, "dQw4w9WgXcQ", &passthrough);
         assert_eq!(
             result.get("thumbnails").unwrap()[0]
                 .get("thumbnail")

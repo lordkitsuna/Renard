@@ -17,7 +17,12 @@ use crate::upstream_url::upstream_url;
 use crate::video_playback::USER_AGENT;
 
 /// The image domains the proxy serves.
-pub(crate) const IMAGE_DOMAINS: [&str; 3] = ["ytimg.com", "ggpht.com", "googleusercontent.com"];
+pub(crate) const IMAGE_DOMAINS: [&str; 4] = [
+    "ytimg.com",
+    "ggpht.com",
+    "googleusercontent.com",
+    "dearrow-thumb.ajay.app",
+];
 
 /// Whether `host` is one of the image domains or a subdomain of one.
 pub(crate) fn is_image_host(host: &str) -> bool {
@@ -68,6 +73,7 @@ mod tests {
             "i9.ytimg.com",
             "yt3.ggpht.com",
             "yt3.googleusercontent.com",
+            "dearrow-thumb.ajay.app",
         ] {
             assert!(is_image_host(host), "{host} is an image host");
         }

@@ -7,9 +7,9 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - Crates: model, extractor, proxy, api, server exist and work; db and web are stubs.
 - proxy complete: videoplayback, images, HLS/DASH manifest rewriting, qhash/expire checks.
 - server: /healthcheck, /config, /proxy, TOML config, TCP+Unix listen, graceful shutdown.
-- api: streams, search(+nextpage), suggestions, channel(+tabs, nextpage), playlists(+nextpage), comments(+nextpage); all proxied via `proxy_content_item`.
+- api: streams, search(+nextpage), suggestions, channel(+tabs, nextpage), playlists(+nextpage), comments(+nextpage), sponsors, dearrow (thumbnails proxied per call), /trending stub; all proxied via `proxy_content_item`.
 - extractor: streams/search/channel/comments via rustypipe; server wraps `RustyPipeExtractor` in `RateLimitedExtractor` (governor) then `CachedExtractor` (moka).
-- relay: SponsorBlock + DeArrow clients (hash-prefix privacy lookups, alea PRNG port, moka caches); HTTP routes arrive in 3.11b.
+- relay: SponsorBlock + DeArrow clients (hash-prefix privacy lookups, alea PRNG port, moka caches), wired into the api as /sponsors/{videoId} + /dearrow (RelayConfig → ApiState at startup).
 - All workspace tests pass; ALL live (ignored) tests pass incl. comments (3.9a) and relay live lookups (3.11a).
 
 ## Done
@@ -17,10 +17,10 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - 3.9b: comment routes (comments + nextpage), api/comments.rs; stub + live tests; Step 0 playlist_convert wiring; vendor avatar fallback patch (avatarThumbnailUrl), 7 vendor src files differ from registry.
 - 3.9a: `Comment`/`CommentsPage` model + extractor comments/comments_next (comments_convert, cache+rate layers); 6 unit + 3 live tests (dQw4w9WgXcQ).
 - 3.8b: playlist routes GET /playlists/{id} + GET /nextpage/playlists/{id} (UUID ids → 404); api/playlist.rs; stub + live tests; images proxied.
-- 3.8p: vendor rustypipe 0.11.4 + patch (playlist fallback, playlists-tab rename, continuationItemViewModel token); live tests un-parked and pass; playlist test data → PLbZIPy20-1pN7mqjckepWF78ndb6ci_qi.
+- 3.11b: relay routes /sponsors/{videoId} + /dearrow (thumbnail rewrite via per-call closure from ApiState, no global) + /trending stub; relay `dearrow()` rewrite param now generic `F: Fn(&str) -> String`; 12 route tests + 2 live.
 
 ## Next
-- 3.11b: relay routes — SponsorBlock + DeArrow HTTP endpoints wired to the relay clients (thumbnail rewrite via proxy helper).
+- 3.7d (later): remaining YouTube politeness (inbound per-IP limits, `[limits]`/`[cache]` config sections), or start phase 4 (db + accounts) per PLAN.md.
 
 ## Notes / gotchas
 - Live search test: crates/server/tests/live_search.rs (ignored, RustyPipeExtractor, temp storage dir like live_streams.rs).

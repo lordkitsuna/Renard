@@ -14,6 +14,7 @@ use extractor::ExtractError;
 use extractor::RateLimitConfig;
 use extractor::RateLimitedExtractor;
 use extractor::RustyPipeExtractor;
+use relay::RelayConfig;
 use server::app::app;
 use server::listen_addr::ListenAddr;
 use server::server_config::ServerConfig;
@@ -98,7 +99,12 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         .map_err(|source| ServerError::Extractor { source })?;
     let rate_limited = RateLimitedExtractor::new(inner, RateLimitConfig::default());
     let extractor = CachedExtractor::new(rate_limited, CacheConfig::default());
-    let router = app(&config, reqwest::Client::new(), extractor);
+    let router = app(
+        &config,
+        reqwest::Client::new(),
+        extractor,
+        RelayConfig::default(),
+    );
     match config.listen {
         ListenAddr::Tcp(addr) => {
             let listener = tokio::net::TcpListener::bind(addr)
