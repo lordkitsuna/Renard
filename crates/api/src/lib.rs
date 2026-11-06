@@ -6,6 +6,7 @@
 mod api_error;
 mod channel;
 mod config;
+mod playlist;
 mod search;
 mod stream_urls;
 mod streams;

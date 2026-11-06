@@ -73,7 +73,7 @@ Each sub-step fits one session.
   - 3.7d (later) remaining YouTube politeness items: inbound per-IP limits, `[limits]`/`[cache]` config sections.
 - 3.8 playlists + nextpage.
   - [done] 3.8a model `Playlist` + extractor `playlist`/`playlist_next` (cache + rate-limit layers; `ChannelPage` → `StreamsPage` rename; live tests all parked as known_broken per Known issues, test data PLT2w2oBf1TZKyvY_M6JsASs73m-wjLzH5).
-  - 3.8b API routes: GET /playlists/{id}, GET /nextpage/playlists/{id} (UUID ids → 404 "user playlists arrive with accounts" until phase 4).
+  - [done] 3.8b API routes: GET /playlists/{id}, GET /nextpage/playlists/{id} (UUID ids → 404 "user playlists arrive with accounts" until phase 4).
 
   **Inventory: playlist (rustypipe 0.11.4, verified by rg)**
   - Client: `RustyPipeQuery::playlist<S: AsRef<str> + Debug>(&self, playlist_id) -> Result<Playlist, Error>` (client/playlist.rs:21, browse "VL{id}").
