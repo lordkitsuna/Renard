@@ -4,7 +4,7 @@
 //! touches the network. Fields that rustypipe cannot provide are left at
 //! their "unknown" defaults (`-1`, `None`, empty).
 
-use model::channel::{Channel, ChannelPage, ChannelTab, ChannelTabPage};
+use model::channel::{Channel, ChannelTab, ChannelTabPage, StreamsPage};
 use model::search::ContentItem;
 use rustypipe::model::paginator::Paginator;
 use rustypipe::model::{Channel as RustyChannel, PlaylistItem as RustyPlaylist, VideoItem};
@@ -81,8 +81,8 @@ fn tab(name: &str, channel_id: String) -> ChannelTab {
 pub fn channel_page(
     paginator: &Paginator<VideoItem>,
     fallback_visitor_data: Option<&str>,
-) -> ChannelPage {
-    ChannelPage {
+) -> StreamsPage {
+    StreamsPage {
         nextpage: encode_next(paginator, None, fallback_visitor_data),
         related_streams: paginator
             .items

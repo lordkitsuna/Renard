@@ -4,7 +4,7 @@
 //! mirror (reference/Piped-Backend, me/kavin/piped/utils/obj/). The backend
 //! serializes nulls, so a default value carries every key.
 
-use model::channel::{Channel, ChannelPage, ChannelTab, ChannelTabPage};
+use model::channel::{Channel, ChannelTab, ChannelTabPage, StreamsPage};
 
 /// Serialized object keys of `value`, sorted.
 fn keys<T: serde::Serialize>(value: &T) -> Vec<String> {
@@ -49,7 +49,7 @@ fn channel_tab_keys() {
 #[test]
 fn channel_page_keys() {
     assert_eq!(
-        keys(&ChannelPage::default()),
+        keys(&StreamsPage::default()),
         expected(&["nextpage", "relatedStreams"])
     );
 }

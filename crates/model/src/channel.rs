@@ -47,7 +47,7 @@ pub struct ChannelTab {
 /// A page of the channel's Videos tab (Piped nextpage response).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct ChannelPage {
+pub struct StreamsPage {
     /// Token for the next page, `null` when there is no more.
     pub nextpage: Option<String>,
     /// The page's streams.

@@ -6,7 +6,7 @@ use axum::extract::Query;
 use axum::extract::State;
 use axum::response::Json;
 use extractor::Extractor;
-use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::search::ContentItem;
 use proxy::proxied_url;
 use serde::Deserialize;
@@ -107,7 +107,7 @@ pub async fn channel_next<E>(
     State(state): State<ApiState<E>>,
     Path(id): Path<String>,
     Query(params): Query<ChannelNextParams>,
-) -> Result<Json<ChannelPage>, ApiError>
+) -> Result<Json<StreamsPage>, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
@@ -173,7 +173,7 @@ fn proxy_image(
 }
 
 /// Returns a copy of `page` with every stream proxied.
-fn proxy_page(page: ChannelPage, proxy_base: &str, hash_secret: Option<&str>) -> ChannelPage {
+fn proxy_page(page: StreamsPage, proxy_base: &str, hash_secret: Option<&str>) -> StreamsPage {
     let mut page = page;
     page.related_streams = proxy_items(page.related_streams, proxy_base, hash_secret);
     page

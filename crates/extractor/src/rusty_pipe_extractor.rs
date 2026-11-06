@@ -3,7 +3,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -18,6 +19,7 @@ use crate::channel_convert;
 use crate::convert;
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
+use crate::playlist_convert;
 use crate::search_convert;
 
 /// An [`Extractor`] that queries YouTube through rustypipe.
@@ -131,7 +133,7 @@ impl Extractor for RustyPipeExtractor {
         self.channel(&id).await
     }
 
-    async fn channel_next(&self, _id: &str, nextpage: &str) -> Result<ChannelPage, ExtractError> {
+    async fn channel_next(&self, _id: &str, nextpage: &str) -> Result<StreamsPage, ExtractError> {
         let token = search_convert::decode_next(nextpage)?;
         let query = self.client.query();
         let paginator = query
@@ -213,6 +215,26 @@ impl Extractor for RustyPipeExtractor {
             }
             _ => Err(ExtractError::BadTabData),
         }
+    }
+
+    async fn playlist(&self, id: &str) -> Result<Playlist, ExtractError> {
+        let query = self.client.query();
+        let rusty_playlist = query.playlist(id).await.map_err(map_error)?;
+        Ok(playlist_convert::playlist(&rusty_playlist))
+    }
+
+    async fn playlist_next(&self, _id: &str, nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        let token = search_convert::decode_next(nextpage)?;
+        let query = self.client.query();
+        let paginator = query
+            .continuation::<VideoItem, _>(
+                token.ctoken,
+                token.endpoint,
+                token.visitor_data.as_deref(),
+            )
+            .await
+            .map_err(map_error)?;
+        Ok(playlist_convert::playlist_page(&paginator, None))
     }
 }
 

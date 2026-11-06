@@ -19,6 +19,10 @@ pub struct CacheConfig {
     pub channel_next_ttl: Duration,
     /// How long `channel_tab` results are kept.
     pub channel_tab_ttl: Duration,
+    /// How long `playlist` results are kept.
+    pub playlist_ttl: Duration,
+    /// How long `playlist_next` results are kept.
+    pub playlist_next_ttl: Duration,
     /// How long `streams` results may be served as stale.
     pub streams_stale_ttl: Duration,
     /// How long `search` results may be served as stale.
@@ -35,6 +39,10 @@ pub struct CacheConfig {
     pub channel_next_stale_ttl: Duration,
     /// How long `channel_tab` results may be served as stale.
     pub channel_tab_stale_ttl: Duration,
+    /// How long `playlist` results may be served as stale.
+    pub playlist_stale_ttl: Duration,
+    /// How long `playlist_next` results may be served as stale.
+    pub playlist_next_stale_ttl: Duration,
     /// Maximum number of `streams` entries.
     pub streams_max: u64,
     /// Maximum number of `search` entries.
@@ -51,6 +59,10 @@ pub struct CacheConfig {
     pub channel_next_max: u64,
     /// Maximum number of `channel_tab` entries.
     pub channel_tab_max: u64,
+    /// Maximum number of `playlist` entries.
+    pub playlist_max: u64,
+    /// Maximum number of `playlist_next` entries.
+    pub playlist_next_max: u64,
 }
 
 impl Default for CacheConfig {
@@ -64,6 +76,8 @@ impl Default for CacheConfig {
             channel_by_name_ttl: Duration::from_secs(60 * 60),
             channel_next_ttl: Duration::from_secs(30 * 60),
             channel_tab_ttl: Duration::from_secs(30 * 60),
+            playlist_ttl: Duration::from_secs(30 * 60),
+            playlist_next_ttl: Duration::from_secs(30 * 60),
             // Stream links die after about 6 h, so a stale streams entry
             // would only produce dead links; everything else is stable.
             streams_stale_ttl: Duration::from_secs(5 * 60 * 60 + 30 * 60),
@@ -74,6 +88,8 @@ impl Default for CacheConfig {
             channel_by_name_stale_ttl: Duration::from_secs(24 * 60 * 60),
             channel_next_stale_ttl: Duration::from_secs(24 * 60 * 60),
             channel_tab_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            playlist_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            playlist_next_stale_ttl: Duration::from_secs(24 * 60 * 60),
             streams_max: 10_000,
             search_max: 10_000,
             search_next_max: 10_000,
@@ -82,6 +98,8 @@ impl Default for CacheConfig {
             channel_by_name_max: 10_000,
             channel_next_max: 10_000,
             channel_tab_max: 10_000,
+            playlist_max: 10_000,
+            playlist_next_max: 10_000,
         }
     }
 }

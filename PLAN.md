@@ -72,6 +72,20 @@ Each sub-step fits one session.
   - [done] 3.7c stale-if-error in the cache layer: each method gets a second "stale" moka cache holding the last good value (inserted on every successful fetch); on `Throttled`/`Upstream` the stale value is served, any other error passes through unchanged. Stale TTLs: streams 5 h 30 min (stream links die after ~6 h), all other methods 24 h (`*_stale_ttl` on `CacheConfig`).
   - 3.7d (later) remaining YouTube politeness items: inbound per-IP limits, `[limits]`/`[cache]` config sections.
 - 3.8 playlists + nextpage.
+  - [done] 3.8a model `Playlist` + extractor `playlist`/`playlist_next` (cache + rate-limit layers; `ChannelPage` → `StreamsPage` rename; live tests all parked as known_broken per Known issues, test data PLT2w2oBf1TZKyvY_M6JsASs73m-wjLzH5).
+  - 3.8b API routes: GET /playlists/{id}, GET /nextpage/playlists/{id} (UUID ids → 404 "user playlists arrive with accounts" until phase 4).
+
+  **Inventory: playlist (rustypipe 0.11.4, verified by rg)**
+  - Client: `RustyPipeQuery::playlist<S: AsRef<str> + Debug>(&self, playlist_id) -> Result<Playlist, Error>` (client/playlist.rs:21, browse "VL{id}").
+    NO `playlist_continuation`; next page uses the shared `continuation<T: FromYtItem, S>(ctoken, endpoint, visitor_data) -> Result<Paginator<T>, Error>` (client/pagination.rs:25) with `T = VideoItem`,
+    same pattern as `channel_next`.
+  - `rustypipe::model::Playlist` (model/mod.rs:605, `#[non_exhaustive]`, no `PartialEq`): `id: String`, `name: String`, `videos: Paginator<VideoItem>`,
+    `video_count: u64`, `thumbnail: Vec<Thumbnail>`, `description: Option<RichText>`, `channel: Option<ChannelId>`, `last_update: Option<Date>`,
+    `last_update_txt: Option<String>`, `visitor_data: Option<String>`.
+  - `ChannelId` (model/mod.rs:631): ONLY `id: String`, `name: String` (no avatar) → `uploaderAvatar` stays `None`.
+  - `RichText` → plain text: trait `rustypipe::model::richtext::ToPlaintext`, method `to_plaintext(&self) -> String` (default host https://www.youtube.com) (richtext.rs:114-123).
+  - Existing converter helpers: `best_thumbnail(&[Thumbnail]) -> Option<String>`, `stream_item_from_video_item(&VideoItem)`,
+    `encode_next(paginator, item_type, fallback_visitor_data)` / `decode_next(...)` (search_convert/next_page.rs); `channel_next` ignores `id` (token carries the endpoint).
 - 3.9 comments + nextpage.
 - 3.10 trending.
 - 3.11 sponsors + dearrow relays.
@@ -548,3 +562,4 @@ rustypipe 0.11.4 from the cargo registry (`~/.cargo/registry/src/*/rustypipe-0.1
 
 ## Known issues
 - rustypipe 0.11.4 channel_playlists returns 0 items and no nextpage (checked: UCuAXFkgsw1L7xaCfnd5JJOw, UC_x5XG1OV2P6uZZ5FSM9Ttw). Parked tests: *known_broken*. Investigate with the rustypipe SABR patch (phase 5) or earlier if a rustypipe release fixes it.
+- rustypipe 0.11.4 `playlist()` fails on ALL playlists with `InvalidData("itemSectionRenderer empty")` (checked: uploads playlist UU_x5XG1OV2P6uZZ5FSM9Ttw and regular playlist PLT2w2oBf1TZKyvY_M6JsASs73m-wjLzH5); likely the same root cause as the empty channel playlists tab above. Parked tests: `playlist*known_broken*`. Fix in the planned rustypipe patch step.

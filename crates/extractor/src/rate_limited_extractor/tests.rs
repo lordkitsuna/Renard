@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -95,7 +96,7 @@ impl Extractor for Stub {
         Err(ExtractError::NotFound)
     }
 
-    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<ChannelPage, ExtractError> {
+    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 
@@ -104,6 +105,14 @@ impl Extractor for Stub {
         _data: &str,
         _nextpage: Option<&str>,
     ) -> Result<ChannelTabPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist(&self, _id: &str) -> Result<Playlist, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 }

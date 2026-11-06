@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use moka::future::Cache;
 
-use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -31,10 +32,14 @@ pub struct CachedExtractor<E> {
     channel_stale: Cache<String, Channel>,
     channel_by_name: Cache<String, Channel>,
     channel_by_name_stale: Cache<String, Channel>,
-    channel_next: Cache<ChannelNextKey, ChannelPage>,
-    channel_next_stale: Cache<ChannelNextKey, ChannelPage>,
+    channel_next: Cache<ChannelNextKey, StreamsPage>,
+    channel_next_stale: Cache<ChannelNextKey, StreamsPage>,
     channel_tab: Cache<ChannelTabKey, ChannelTabPage>,
     channel_tab_stale: Cache<ChannelTabKey, ChannelTabPage>,
+    playlist: Cache<String, Playlist>,
+    playlist_stale: Cache<String, Playlist>,
+    playlist_next: Cache<ChannelNextKey, StreamsPage>,
+    playlist_next_stale: Cache<ChannelNextKey, StreamsPage>,
 }
 
 impl<E> CachedExtractor<E> {
@@ -96,6 +101,19 @@ impl<E> CachedExtractor<E> {
             channel_tab_stale: super::cache_build::build_cache(
                 config.channel_tab_stale_ttl,
                 config.channel_tab_max,
+            ),
+            playlist: super::cache_build::build_cache(config.playlist_ttl, config.playlist_max),
+            playlist_stale: super::cache_build::build_cache(
+                config.playlist_stale_ttl,
+                config.playlist_max,
+            ),
+            playlist_next: super::cache_build::build_cache(
+                config.playlist_next_ttl,
+                config.playlist_next_max,
+            ),
+            playlist_next_stale: super::cache_build::build_cache(
+                config.playlist_next_stale_ttl,
+                config.playlist_next_max,
             ),
         }
     }
@@ -203,7 +221,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         &self,
         id: &str,
         nextpage: &str,
-    ) -> impl Future<Output = Result<ChannelPage, ExtractError>> + Send {
+    ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send {
         let fresh = &self.channel_next;
         let stale = &self.channel_next_stale;
         let inner = &self.inner;
@@ -232,6 +250,38 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 nextpage: nextpage.map(str::to_owned),
             };
             let fetch = async move { inner.channel_tab(data, nextpage).await };
+            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+        }
+    }
+
+    /// Fetches a playlist, cached per id.
+    fn playlist(&self, id: &str) -> impl Future<Output = Result<Playlist, ExtractError>> + Send {
+        let fresh = &self.playlist;
+        let stale = &self.playlist_stale;
+        let inner = &self.inner;
+        async move {
+            let key = id.to_owned();
+            let key2 = key.clone();
+            let fetch = async move { inner.playlist(&key2).await };
+            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+        }
+    }
+
+    /// Fetches the playlist's next page, cached per id and token.
+    fn playlist_next(
+        &self,
+        id: &str,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send {
+        let fresh = &self.playlist_next;
+        let stale = &self.playlist_next_stale;
+        let inner = &self.inner;
+        async move {
+            let key = ChannelNextKey {
+                id: id.to_owned(),
+                nextpage: nextpage.to_owned(),
+            };
+            let fetch = async move { inner.playlist_next(id, nextpage).await };
             super::stale::fetch_or_stale(fresh, stale, key, fetch).await
         }
     }

@@ -2,7 +2,8 @@
 
 use std::future::Future;
 
-use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -50,7 +51,7 @@ pub trait Extractor {
         &self,
         id: &str,
         nextpage: &str,
-    ) -> impl Future<Output = Result<ChannelPage, ExtractError>> + Send;
+    ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send;
 
     /// Fetches a page of the channel tab whose data is in `data`.
     fn channel_tab(
@@ -58,4 +59,14 @@ pub trait Extractor {
         data: &str,
         nextpage: Option<&str>,
     ) -> impl Future<Output = Result<ChannelTabPage, ExtractError>> + Send;
+
+    /// Fetches the playlist with ID `id`.
+    fn playlist(&self, id: &str) -> impl Future<Output = Result<Playlist, ExtractError>> + Send;
+
+    /// Fetches the playlist's next page encoded in `nextpage`.
+    fn playlist_next(
+        &self,
+        id: &str,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send;
 }

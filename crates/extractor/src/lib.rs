@@ -8,6 +8,7 @@ mod channel_convert;
 mod convert;
 pub mod extract_error;
 pub mod extractor;
+mod playlist_convert;
 mod rate_limited_extractor;
 pub mod rusty_pipe_extractor;
 mod search_convert;

@@ -5,7 +5,8 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use extractor::ExtractError;
 use extractor::Extractor;
-use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -46,7 +47,7 @@ impl Extractor for StubExtractor {
         Err(ExtractError::NotFound)
     }
 
-    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<ChannelPage, ExtractError> {
+    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 
@@ -55,6 +56,14 @@ impl Extractor for StubExtractor {
         _data: &str,
         _nextpage: Option<&str>,
     ) -> Result<ChannelTabPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist(&self, _id: &str) -> Result<Playlist, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 }

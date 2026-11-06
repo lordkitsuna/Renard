@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use tokio::sync::Semaphore;
 
-use model::channel::{Channel, ChannelPage, ChannelTabPage};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -168,7 +169,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         &self,
         id: &str,
         nextpage: &str,
-    ) -> impl Future<Output = Result<ChannelPage, ExtractError>> + Send {
+    ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send {
         let id = id.to_owned();
         let nextpage = nextpage.to_owned();
         let inner = self.inner.clone();
@@ -185,5 +186,24 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let nextpage = nextpage.map(ToOwned::to_owned);
         let inner = self.inner.clone();
         self.guarded(async move { inner.channel_tab(&data, nextpage.as_deref()).await })
+    }
+
+    /// Fetches the playlist with ID `id`.
+    fn playlist(&self, id: &str) -> impl Future<Output = Result<Playlist, ExtractError>> + Send {
+        let id = id.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.playlist(&id).await })
+    }
+
+    /// Fetches the playlist's next page encoded in `nextpage`.
+    fn playlist_next(
+        &self,
+        id: &str,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send {
+        let id = id.to_owned();
+        let nextpage = nextpage.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.playlist_next(&id, &nextpage).await })
     }
 }

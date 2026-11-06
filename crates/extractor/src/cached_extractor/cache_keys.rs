@@ -10,10 +10,11 @@ pub(super) struct SearchKey {
     pub(super) filter: &'static str,
 }
 
-/// Key of the `channel_next` cache: the channel id plus the nextpage token.
+/// Key of the `channel_next` and `playlist_next` caches: the id plus the
+/// nextpage token.
 #[derive(Hash, PartialEq, Eq, Clone)]
 pub(super) struct ChannelNextKey {
-    /// The channel id.
+    /// The channel or playlist id.
     pub(super) id: String,
     /// The nextpage token.
     pub(super) nextpage: String,
