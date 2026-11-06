@@ -59,3 +59,7 @@
 ## Archived from PROGRESS.md (3.11b)
 
 - 3.8p: vendor rustypipe 0.11.4 + patch (playlist fallback, playlists-tab rename, continuationItemViewModel token); live tests un-parked and pass; playlist test data → PLbZIPy20-1pN7mqjckepWF78ndb6ci_qi.
+
+## Archived from PROGRESS.md (3.7d1)
+
+- 3.11b: relay routes /sponsors/{videoId} + /dearrow (thumbnail rewrite via per-call closure from ApiState, no global) + /trending stub; relay `dearrow()` rewrite param now generic `F: Fn(&str) -> String`; 12 route tests + 2 live.

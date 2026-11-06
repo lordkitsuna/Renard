@@ -24,6 +24,7 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - sqlx with Postgres, runtime queries only (`sqlx::query_as::<_, T>()` + `FromRow`, never the `query!` macros), migrations embedded with `sqlx::migrate!`.
 - Workspace: edition 2024, `license = "AGPL-3.0-or-later"`, shared versions in `[workspace.dependencies]`.
 - Trending dropped (YouTube removed it 2025-07-21); /trending returns [] for legacy clients; fork removes the tab.
+- Per-playlist "Don't remember positions" (user's LibreTube fork 65d08142d): while playing from a flagged playlist, neither save nor restore watch positions (incl. auto-advance/shuffle). Phase 4: per-user table playlist_prefs(user_id, service, playlist_id, remember_positions); anonymous = browser storage; expose via /x/playlist-prefs for the fork; delete the row when an own playlist is deleted.
 
 # Phases
 

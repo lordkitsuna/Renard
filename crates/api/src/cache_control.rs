@@ -1,0 +1,113 @@
+//! `Cache-Control` headers for the public API routes.
+//!
+//! Values were verified against Piped-Backend (sub-step 3.7d1). The header is
+//! added only on 2xx responses. `/healthcheck` and `/proxy` live on the
+//! server router and never pass through this middleware, so they are left
+//! untouched.
+
+use axum::extract::Request;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::Response;
+
+/// The `Cache-Control` value for a public route path, if any.
+pub(crate) fn cache_control_for(path: &str) -> Option<&'static str> {
+    const TENS_OF_MINUTES: &str = "public, max-age=600";
+    const HOUR: &str = "public, max-age=3600";
+
+    Some(match path {
+        "/config" => "public, max-age=86400",
+        p if p.starts_with("/streams/") => "public, s-maxage=21540, max-age=30",
+        p if p.starts_with("/channel/") || p.starts_with("/user/") || p.starts_with("/@/") => {
+            TENS_OF_MINUTES
+        }
+        p if p.starts_with("/nextpage/channel/") || p == "/channels/tabs" => HOUR,
+        p if p.starts_with("/playlists/") => TENS_OF_MINUTES,
+        p if p.starts_with("/nextpage/playlists/") => HOUR,
+        p if p == "/search" || p == "/suggestions" => TENS_OF_MINUTES,
+        p if p.starts_with("/nextpage/search") => HOUR,
+        p if p.starts_with("/comments/") => "public, max-age=1200",
+        p if p.starts_with("/nextpage/comments/") => HOUR,
+        p if p.starts_with("/sponsors/") || p == "/dearrow" => HOUR,
+        "/trending" => HOUR,
+        _ => return None,
+    })
+}
+
+/// Middleware that adds the `Cache-Control` header on 2xx responses to the
+/// public API routes.
+pub(crate) async fn cache_control(request: Request, next: Next) -> Result<Response, StatusCode> {
+    let path = request.uri().path().to_owned();
+    let mut response = next.run(request).await;
+    let Some(value) = cache_control_for(&path) else {
+        return Ok(response);
+    };
+    if response.status().is_success() {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cache_control_for;
+
+    #[test]
+    fn exact_paths_get_their_values() {
+        assert_eq!(
+            cache_control_for("/config").expect("config is a public route"),
+            "public, max-age=86400"
+        );
+        for path in [
+            "/channels/tabs",
+            "/search",
+            "/suggestions",
+            "/trending",
+            "/dearrow",
+        ] {
+            let expected = if path == "/search" || path == "/suggestions" {
+                "public, max-age=600"
+            } else {
+                "public, max-age=3600"
+            };
+            assert_eq!(cache_control_for(path), Some(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn parameterized_paths_get_their_values() {
+        let cases = [
+            ("/streams/dQw4w9WgXcQ", "public, s-maxage=21540, max-age=30"),
+            ("/channel/UCXuqSBlHAE6Xw-yeJA0Tunw", "public, max-age=600"),
+            ("/user/SomeName", "public, max-age=600"),
+            ("/@/SomeHandle", "public, max-age=600"),
+            ("/playlists/PLabcdef", "public, max-age=600"),
+            ("/comments/dQw4w9WgXcQ", "public, max-age=1200"),
+            ("/sponsors/dQw4w9WgXcQ", "public, max-age=3600"),
+            (
+                "/nextpage/channel/UCXuqSBlHAE6Xw-yeJA0Tunw",
+                "public, max-age=3600",
+            ),
+            ("/nextpage/playlists/PLabcdef", "public, max-age=3600"),
+            ("/nextpage/comments/dQw4w9WgXcQ", "public, max-age=3600"),
+            ("/nextpage/search", "public, max-age=3600"),
+        ];
+        for (path, expected) in cases {
+            assert_eq!(cache_control_for(path), Some(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn non_public_paths_get_no_value() {
+        for path in [
+            "/healthcheck",
+            "/proxy/dQw4w9WgXcQ",
+            "/streams",
+            "/notfound",
+        ] {
+            assert_eq!(cache_control_for(path), None, "{path}");
+        }
+    }
+}

@@ -1,9 +1,9 @@
 ## Rust style (applications)
 
 Follow `STYLE.md` (read it before your first Rust edit in a session; it is
-not loaded automatically). Lint-enforced rules are in `Cargo.toml`
-`[lints]`: run `cargo fmt --check` and `cargo clippy --all-targets` before
-every commit; new warnings in changed code must be fixed. While writing code:
+not loaded automatically). Lint-enforced rules are caught by clippy: run
+`cargo fmt --check` and `cargo clippy --all-targets` before every commit;
+new warnings in changed code must be fixed. While writing code:
 - Name a module/file after its main type (`foo.rs` for `Foo`); non-leaf
   modules only declare modules and re-export.
 - `use` one module per statement; import types by bare name; call free
@@ -25,6 +25,7 @@ every commit; new warnings in changed code must be fixed. While writing code:
 ## Session rules (every session)
 - Read PROGRESS.md first (it is not loaded automatically). Then `git status`; if anything is modified, stop and report.
 - One sub-step per session, one commit. Never `--amend`. No commit hashes in PROGRESS.md.
+- Before editing, start one helper per group of related files (up to all four) in parallel; each returns a <=40-line brief (line ranges, signatures, nearest pattern); then read only those ranges. Scouts finish before any builder runs.
 - Touch only the files the prompt lists. Scratch files only under .agent-tmp/ (never /tmp). Never touch .env, real config or secret files; never create real credentials.
 - Read files in line ranges (`rg -n` first); don't re-read what you already have.
 - Never guess an API: use only signatures seen in this session (registry source, a helper's verbatim quote) or in a compiler message.

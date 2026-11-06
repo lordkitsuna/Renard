@@ -35,6 +35,9 @@ upstream bugs block the Piped API and no release fixes them yet:
    Fallback: when `avatar.image` is empty, use the author's
    `avatarThumbnailUrl` as a one-element thumbnail list with
    width = height = the `=s<NN>` size from the URL.
+5. `silence upstream warnings`: added `#![allow(warnings)]` at the crate
+   root so registry-era lints inside the vendor copy don't pollute our
+   clippy runs. Lint-only change, no behaviour change.
 
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
@@ -62,6 +65,7 @@ Changed files (vs. registry 0.11.4):
   `commentEntityPayload.avatar.image` is empty, use
   `author.avatarThumbnailUrl` (one-element list, width = height = the `=s`
   size from the URL).
+- `src/lib.rs` — `#![allow(warnings)]` (lint-only, see patch 5).
 
 Both patches should go upstream to rustypipe later; delete this vendored copy
 once a release contains them.

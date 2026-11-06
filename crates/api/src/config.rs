@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::State;
+use axum::middleware;
 use axum::response::Json;
 use axum::routing::get;
 
@@ -11,6 +12,7 @@ use extractor::Extractor;
 use relay::DeArrowClient;
 use relay::SponsorBlockClient;
 
+use crate::cache_control::cache_control;
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
 use crate::dearrow::dearrow;
@@ -112,6 +114,7 @@ where
         .route("/trending", get(trending))
         .route("/sponsors/{videoId}", get(sponsors))
         .route("/dearrow", get(dearrow))
+        .layer(middleware::from_fn(cache_control))
         .with_state(state)
 }
 

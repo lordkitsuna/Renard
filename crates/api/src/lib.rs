@@ -4,6 +4,7 @@
 //! come from the `model` crate.
 
 mod api_error;
+mod cache_control;
 mod channel;
 mod comments;
 mod config;

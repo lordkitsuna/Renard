@@ -13,11 +13,11 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - All workspace tests pass; ALL live (ignored) tests pass incl. comments (3.9a) and relay live lookups (3.11a).
 
 ## Done
+- 3.7d1: Cache-Control headers on public API routes (api/cache_control.rs middleware, 2xx only, one mapping fn) + housekeeping (AGENTS scout rule, PLAN decision bullet, vendor #![allow(warnings)] + PATCHES entry 5); unit tests + 6 integration tests (config/trending/playlists/comments/sponsors 2xx + invalid id 400).
 - 3.11a: relay crate (SponsorBlock + DeArrow clients): hash-prefix lookups (sha2 0.10, hex 0.4), alea PRNG (Java port), moka caches, server fall-through; 7 unit + 3 fallback + 2 live tests.
 - 3.9b: comment routes (comments + nextpage), api/comments.rs; stub + live tests; Step 0 playlist_convert wiring; vendor avatar fallback patch (avatarThumbnailUrl), 7 vendor src files differ from registry.
 - 3.9a: `Comment`/`CommentsPage` model + extractor comments/comments_next (comments_convert, cache+rate layers); 6 unit + 3 live tests (dQw4w9WgXcQ).
 - 3.8b: playlist routes GET /playlists/{id} + GET /nextpage/playlists/{id} (UUID ids → 404); api/playlist.rs; stub + live tests; images proxied.
-- 3.11b: relay routes /sponsors/{videoId} + /dearrow (thumbnail rewrite via per-call closure from ApiState, no global) + /trending stub; relay `dearrow()` rewrite param now generic `F: Fn(&str) -> String`; 12 route tests + 2 live.
 
 ## Next
 - 3.7d (later): remaining YouTube politeness (inbound per-IP limits, `[limits]`/`[cache]` config sections), or start phase 4 (db + accounts) per PLAN.md.
