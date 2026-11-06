@@ -8,6 +8,7 @@ members = [
     "crates/proxy",
     "crates/web",
     "crates/server",
+    "crates/relay",
 ]
 exclude = ["vendor"]
 
@@ -38,3 +39,5 @@ blake3 = "1.5"
 futures-util = "0.3"
 tower = "0.5.3"
 url = "2.5.8"
+sha2 = "0.10"
+hex = "0.4"

@@ -97,6 +97,17 @@ Each sub-step fits one session.
 - Visibility and imports are changed only in response to compiler errors (cross-module calls via module paths per STYLE.md).
 - Verify nothing lost: fn and `#[test]` counts summed over the split files equal the pre-split counts; standard checks green with per-binary test counts unchanged.
 
+# Inventory: relay (3.11a; facts verified in Piped-Backend + LibreTube, do not re-research)
+- SponsorBlock (SponsorBlockUtils.java), privacy-preserving: hash = lowercase hex SHA-256(video id); GET {server}/api/skipSegments/{first 4 hex}?categories={urlencoded JSON array}[&actionTypes={urlencoded}]. Servers tried in order; on 200 parse the JSON array and return the element with "videoID" == video id (case-insensitive) as RAW JSON (LibreTube reads segments[].UUID, actionType, category, description, locked, segment, userID, videoDuration, votes — passthrough keeps every field); no element → `{}`; non-200/error → next server; all fail → error "All SponsorBlock servers are down".
+- DeArrow (SponsorBlockUtils.java): GET {server}/api/branding/{hash4} → JSON object keyed by video id; per id, servers tried in order on error.
+  - Found: take the id's object; for every "thumbnails" entry with "original" == false set "thumbnail" = proxied https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID={id}&time={timestamp}; the relay crate must NOT depend on proxy — the caller passes a `fn(&str) -> String` rewrite (3.11b passes the proxy helper).
+  - Not found (200 but id missing): `{"titles": [], "thumbnails": [], "videoDuration": null, "randomTime": alea(id)}`.
+  - All servers failed for that id: value is null.
+- Alea (Alea.java): Alea PRNG, first next() value; Java semantics — mash runs over UTF-16 code units, n is i64 from 0xefc8249d, `n = h as i64` truncates toward zero, c is i32 from 1. References: alea("dQw4w9WgXcQ") = 0.5678500605281442, alea("jNQXAC9IVRw") = 0.8537647312041372.
+- LibreTube Piped-mode DeArrowContent needs keys: thumbnails, titles, randomTime, videoDuration.
+- Config (code defaults only; wiring in 3.7d): `RelayConfig { sponsorblock_servers: ["https://sponsor.ajay.app", "https://sponsorblock.kavin.rocks"], cache_ttl: 1h, max_entries: 10_000, max_dearrow_ids: 50 }`.
+- Caching: moka future caches (sponsors: key video id + categories + action types; dearrow: per id), TTL 1h; errors never cached.
+
 # Inventory: errors
 Piped's error body is a single JSON field `error` (String), serialized from an `IStatusCode` impl; status codes come from the impl (`getStatusCode()`), via `ExceptionHandler.handle` (utils/ExceptionHandler.java:16-42).
 - Error body field: `error` (String) — utils/resp/SimpleErrorMessage.java:5 (`record SimpleErrorMessage(String error)`); utils/resp/InvalidRequestResponse.java:6 (`public String error`, default `"Invalid request sent."` at line 11).
