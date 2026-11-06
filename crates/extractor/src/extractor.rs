@@ -3,6 +3,7 @@
 use std::future::Future;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -17,6 +18,20 @@ pub trait Extractor {
         &self,
         video_id: &VideoId,
     ) -> impl Future<Output = Result<Streams, ExtractError>> + Send;
+
+    /// Fetches the first page of the video's comments.
+    fn comments(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Result<CommentsPage, ExtractError>> + Send;
+
+    /// Fetches the next comments page encoded in `nextpage` (also used for
+    /// a comment's replies).
+    fn comments_next(
+        &self,
+        video_id: &VideoId,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<CommentsPage, ExtractError>> + Send;
 
     /// Searches YouTube with `query`, restricted to the item types in `filter`.
     fn search(

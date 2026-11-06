@@ -1,123 +1,16 @@
 use std::future::Future;
-use std::sync::Arc;
-
-use moka::future::Cache;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
 
-use crate::cached_extractor::cache_config::CacheConfig;
 use crate::cached_extractor::cache_keys::{ChannelNextKey, ChannelTabKey, SearchKey};
+use crate::cached_extractor::cache_store::CachedExtractor;
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
-
-/// A caching decorator: each [`Extractor`] method is backed by its own
-/// moka cache, so repeated calls for the same arguments hit the cache;
-/// when the upstream throttles or errors, the last good value is served
-/// instead, while it stays within its stale TTL.
-pub struct CachedExtractor<E> {
-    inner: Arc<E>,
-    streams: Cache<VideoId, Streams>,
-    streams_stale: Cache<VideoId, Streams>,
-    search: Cache<SearchKey, SearchResult>,
-    search_stale: Cache<SearchKey, SearchResult>,
-    search_next: Cache<String, SearchResult>,
-    search_next_stale: Cache<String, SearchResult>,
-    suggestions: Cache<String, Vec<String>>,
-    suggestions_stale: Cache<String, Vec<String>>,
-    channel: Cache<String, Channel>,
-    channel_stale: Cache<String, Channel>,
-    channel_by_name: Cache<String, Channel>,
-    channel_by_name_stale: Cache<String, Channel>,
-    channel_next: Cache<ChannelNextKey, StreamsPage>,
-    channel_next_stale: Cache<ChannelNextKey, StreamsPage>,
-    channel_tab: Cache<ChannelTabKey, ChannelTabPage>,
-    channel_tab_stale: Cache<ChannelTabKey, ChannelTabPage>,
-    playlist: Cache<String, Playlist>,
-    playlist_stale: Cache<String, Playlist>,
-    playlist_next: Cache<ChannelNextKey, StreamsPage>,
-    playlist_next_stale: Cache<ChannelNextKey, StreamsPage>,
-}
-
-impl<E> CachedExtractor<E> {
-    /// Wraps `inner` in per-method caches configured by `config`.
-    pub fn new(inner: E, config: CacheConfig) -> Self {
-        Self {
-            inner: Arc::new(inner),
-            streams: super::cache_build::build_cache(config.streams_ttl, config.streams_max),
-            streams_stale: super::cache_build::build_cache(
-                config.streams_stale_ttl,
-                config.streams_max,
-            ),
-            search: super::cache_build::build_cache(config.search_ttl, config.search_max),
-            search_stale: super::cache_build::build_cache(
-                config.search_stale_ttl,
-                config.search_max,
-            ),
-            search_next: super::cache_build::build_cache(
-                config.search_next_ttl,
-                config.search_next_max,
-            ),
-            search_next_stale: super::cache_build::build_cache(
-                config.search_next_stale_ttl,
-                config.search_next_max,
-            ),
-            suggestions: super::cache_build::build_cache(
-                config.suggestions_ttl,
-                config.suggestions_max,
-            ),
-            suggestions_stale: super::cache_build::build_cache(
-                config.suggestions_stale_ttl,
-                config.suggestions_max,
-            ),
-            channel: super::cache_build::build_cache(config.channel_ttl, config.channel_max),
-            channel_stale: super::cache_build::build_cache(
-                config.channel_stale_ttl,
-                config.channel_max,
-            ),
-            channel_by_name: super::cache_build::build_cache(
-                config.channel_by_name_ttl,
-                config.channel_by_name_max,
-            ),
-            channel_by_name_stale: super::cache_build::build_cache(
-                config.channel_by_name_stale_ttl,
-                config.channel_by_name_max,
-            ),
-            channel_next: super::cache_build::build_cache(
-                config.channel_next_ttl,
-                config.channel_next_max,
-            ),
-            channel_next_stale: super::cache_build::build_cache(
-                config.channel_next_stale_ttl,
-                config.channel_next_max,
-            ),
-            channel_tab: super::cache_build::build_cache(
-                config.channel_tab_ttl,
-                config.channel_tab_max,
-            ),
-            channel_tab_stale: super::cache_build::build_cache(
-                config.channel_tab_stale_ttl,
-                config.channel_tab_max,
-            ),
-            playlist: super::cache_build::build_cache(config.playlist_ttl, config.playlist_max),
-            playlist_stale: super::cache_build::build_cache(
-                config.playlist_stale_ttl,
-                config.playlist_max,
-            ),
-            playlist_next: super::cache_build::build_cache(
-                config.playlist_next_ttl,
-                config.playlist_next_max,
-            ),
-            playlist_next_stale: super::cache_build::build_cache(
-                config.playlist_next_stale_ttl,
-                config.playlist_next_max,
-            ),
-        }
-    }
-}
 
 impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
     /// Fetches `GET /streams/{videoId}`, cached per video id.
@@ -132,6 +25,41 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let key = video_id.clone();
             let key2 = key.clone();
             let fetch = async move { inner.streams(&key2).await };
+            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+        }
+    }
+
+    /// Fetches the first comments page, cached per video id.
+    fn comments(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Result<CommentsPage, ExtractError>> + Send {
+        let fresh = &self.comments;
+        let stale = &self.comments_stale;
+        let inner = &self.inner;
+        async move {
+            let key = video_id.clone();
+            let key2 = key.clone();
+            let fetch = async move { inner.comments(&key2).await };
+            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+        }
+    }
+
+    /// Fetches the next comments page, cached per video id and token.
+    fn comments_next(
+        &self,
+        video_id: &VideoId,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<CommentsPage, ExtractError>> + Send {
+        let fresh = &self.comments_next;
+        let stale = &self.comments_next_stale;
+        let inner = &self.inner;
+        async move {
+            let key = ChannelNextKey {
+                id: video_id.as_str().to_owned(),
+                nextpage: nextpage.to_owned(),
+            };
+            let fetch = async move { inner.comments_next(video_id, nextpage).await };
             super::stale::fetch_or_stale(fresh, stale, key, fetch).await
         }
     }

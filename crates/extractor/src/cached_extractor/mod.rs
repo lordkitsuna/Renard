@@ -9,10 +9,11 @@ mod cache_build;
 mod cache_config;
 mod cache_keys;
 mod cache_layer;
+mod cache_store;
 mod stale;
 
 #[cfg(test)]
 mod tests;
 
 pub use cache_config::CacheConfig;
-pub use cache_layer::CachedExtractor;
+pub use cache_store::CachedExtractor;

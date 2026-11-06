@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -16,6 +17,7 @@ use rustypipe::param::search_filter::{ItemType, SearchFilter as RustySearchFilte
 use tokio::try_join;
 
 use crate::channel_convert;
+use crate::comments_convert;
 use crate::convert;
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
@@ -50,6 +52,42 @@ impl Extractor for RustyPipeExtractor {
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
         Ok(streams)
+    }
+
+    async fn comments(&self, video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
+        let query = self.client.query();
+        let details = query
+            .video_details(video_id.as_str())
+            .await
+            .map_err(map_error)?;
+        let Some(ctoken) = details.top_comments.ctoken.clone() else {
+            return Ok(CommentsPage {
+                comments: Vec::new(),
+                nextpage: None,
+                disabled: true,
+                comment_count: 0,
+            });
+        };
+        let paginator = query
+            .video_comments(&ctoken, details.visitor_data.as_deref())
+            .await
+            .map_err(map_error)?;
+        let comment_count = paginator.count.map(|count| count as i64).unwrap_or(-1);
+        Ok(comments_convert::comments_from(&paginator, comment_count))
+    }
+
+    async fn comments_next(
+        &self,
+        _video_id: &VideoId,
+        nextpage: &str,
+    ) -> Result<CommentsPage, ExtractError> {
+        let token = search_convert::decode_next(nextpage)?;
+        let query = self.client.query();
+        let paginator = query
+            .video_comments(&token.ctoken, None)
+            .await
+            .map_err(map_error)?;
+        Ok(comments_convert::comments_from(&paginator, -1))
     }
 
     async fn search(

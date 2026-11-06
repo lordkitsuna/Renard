@@ -8,6 +8,7 @@ use axum::http::{Request, StatusCode, header};
 use extractor::ExtractError;
 use extractor::Extractor;
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
 use model::playlist::Playlist;
 use model::search::ContentItem;
 use model::search::{SearchFilter, SearchResult};
@@ -23,6 +24,18 @@ struct StubExtractor;
 
 impl Extractor for StubExtractor {
     async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments(&self, _video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments_next(
+        &self,
+        _video_id: &VideoId,
+        _nextpage: &str,
+    ) -> Result<CommentsPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 

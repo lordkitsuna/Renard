@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -80,6 +81,18 @@ struct CountingExtractor {
 
 impl Extractor for CountingExtractor {
     async fn streams(&self, _id: &VideoId) -> Result<Streams, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments(&self, _id: &VideoId) -> Result<CommentsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments_next(
+        &self,
+        _id: &VideoId,
+        _nextpage: &str,
+    ) -> Result<CommentsPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 

@@ -5,12 +5,14 @@
 //! ("Inventory: API"). Pure data: no I/O here.
 
 pub mod channel;
+pub mod comments;
 pub mod playlist;
 pub mod search;
 pub mod streams;
 pub mod video_id;
 
 pub use channel::{Channel, ChannelTab, ChannelTabPage, StreamsPage};
+pub use comments::{Comment, CommentsPage};
 pub use playlist::Playlist;
 pub use search::{
     ChannelItem, ContentItem, InvalidSearchFilter, PlaylistItem, SearchFilter, SearchResult,

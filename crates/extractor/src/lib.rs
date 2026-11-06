@@ -5,6 +5,7 @@
 
 mod cached_extractor;
 mod channel_convert;
+mod comments_convert;
 mod convert;
 pub mod extract_error;
 pub mod extractor;

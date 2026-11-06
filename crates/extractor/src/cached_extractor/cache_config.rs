@@ -23,6 +23,10 @@ pub struct CacheConfig {
     pub playlist_ttl: Duration,
     /// How long `playlist_next` results are kept.
     pub playlist_next_ttl: Duration,
+    /// How long `comments` results are kept.
+    pub comments_ttl: Duration,
+    /// How long `comments_next` results are kept.
+    pub comments_next_ttl: Duration,
     /// How long `streams` results may be served as stale.
     pub streams_stale_ttl: Duration,
     /// How long `search` results may be served as stale.
@@ -43,6 +47,10 @@ pub struct CacheConfig {
     pub playlist_stale_ttl: Duration,
     /// How long `playlist_next` results may be served as stale.
     pub playlist_next_stale_ttl: Duration,
+    /// How long `comments` results may be served as stale.
+    pub comments_stale_ttl: Duration,
+    /// How long `comments_next` results may be served as stale.
+    pub comments_next_stale_ttl: Duration,
     /// Maximum number of `streams` entries.
     pub streams_max: u64,
     /// Maximum number of `search` entries.
@@ -63,6 +71,10 @@ pub struct CacheConfig {
     pub playlist_max: u64,
     /// Maximum number of `playlist_next` entries.
     pub playlist_next_max: u64,
+    /// Maximum number of `comments` entries.
+    pub comments_max: u64,
+    /// Maximum number of `comments_next` entries.
+    pub comments_next_max: u64,
 }
 
 impl Default for CacheConfig {
@@ -78,6 +90,8 @@ impl Default for CacheConfig {
             channel_tab_ttl: Duration::from_secs(30 * 60),
             playlist_ttl: Duration::from_secs(30 * 60),
             playlist_next_ttl: Duration::from_secs(30 * 60),
+            comments_ttl: Duration::from_secs(10 * 60),
+            comments_next_ttl: Duration::from_secs(10 * 60),
             // Stream links die after about 6 h, so a stale streams entry
             // would only produce dead links; everything else is stable.
             streams_stale_ttl: Duration::from_secs(5 * 60 * 60 + 30 * 60),
@@ -90,6 +104,8 @@ impl Default for CacheConfig {
             channel_tab_stale_ttl: Duration::from_secs(24 * 60 * 60),
             playlist_stale_ttl: Duration::from_secs(24 * 60 * 60),
             playlist_next_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            comments_stale_ttl: Duration::from_secs(24 * 60 * 60),
+            comments_next_stale_ttl: Duration::from_secs(24 * 60 * 60),
             streams_max: 10_000,
             search_max: 10_000,
             search_next_max: 10_000,
@@ -100,6 +116,8 @@ impl Default for CacheConfig {
             channel_tab_max: 10_000,
             playlist_max: 10_000,
             playlist_next_max: 10_000,
+            comments_max: 10_000,
+            comments_next_max: 10_000,
         }
     }
 }

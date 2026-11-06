@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -69,6 +70,18 @@ impl Stub {
 
 impl Extractor for Stub {
     async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments(&self, _video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments_next(
+        &self,
+        _video_id: &VideoId,
+        _nextpage: &str,
+    ) -> Result<CommentsPage, ExtractError> {
         Err(ExtractError::NotFound)
     }
 
