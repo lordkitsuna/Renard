@@ -9,10 +9,10 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - server: /healthcheck, /config, /proxy, TOML config, TCP+Unix listen, graceful shutdown.
 - api: streams, search(+nextpage), suggestions, channel(+tabs, nextpage); all proxied via `proxy_content_item`.
 - extractor: streams/search/channel via rustypipe; server wraps `RustyPipeExtractor` in `RateLimitedExtractor` (governor) then `CachedExtractor` (moka).
-- All non-ignored workspace tests pass; known-broken live checks (channel playlists tab, playlist) parked (PLAN.md Known issues).
+- All workspace tests pass; ALL live (ignored) tests pass incl. channel playlists tab + playlists (rustypipe vendored+patched, 3.8p).
 
 ## Done
-- 3.7a: in-memory caching layer (`CachedExtractor`, moka 0.12.16; per-method TTLs, coalescing, errors not cached); `ExtractError: Clone` (Upstream→Arc); tokio "time" feature for extractor.
+- 3.8p: vendor rustypipe 0.11.4 + patch (playlist fallback, playlists-tab rename, continuationItemViewModel token); live tests un-parked and pass; playlist test data → PLbZIPy20-1pN7mqjckepWF78ndb6ci_qi.
 - 3.6c: api channel routes + id/nextpage/data validation; stub tests in app_routes.rs, live test server/tests/live_channel.rs; restored extractor live_channel.rs assertions; PLAN.md renumbered 3.7+.
 - 3.7b: rate-limit + circuit-breaker layer (governor 0.10.4): `RateLimitedExtractor` (rate+burst, `Semaphore` cap, breaker doubles backoff capped at max); `Throttled` → 503 "throttled".
 - 3.7c: stale-if-error: per-method stale moka caches (`stale.rs` `fetch_or_stale`), `*_stale_ttl` on `CacheConfig` (streams 5h30m, others 24h); caches built in `cache_build.rs`.
@@ -24,4 +24,4 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 ## Notes / gotchas
 - Live search test: crates/server/tests/live_search.rs (ignored, RustyPipeExtractor, temp storage dir like live_streams.rs).
 - Builders reject `cargo search`/`cargo fetch` (Permission denied) — main agent runs those directly.
-- Parked known_broken tests (PLAN.md Known issues): extractor `channel_playlists_tab_known_broken_lists_playlists`, server `live_channel_playlists_tab_known_broken_is_proxied`; standard checks skip them.
+- Vendored rustypipe in vendor/ (patched, see vendor/rustypipe/PATCHES.md); [patch.crates-io] in workspace Cargo.toml; vendor excluded from workspace; rustfmt.toml disable_all_formatting.

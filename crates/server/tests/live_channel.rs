@@ -72,10 +72,9 @@ async fn live_channel_is_proxied_and_pages_work() {
     let _ = std::fs::remove_dir_all(&storage_dir);
 }
 
-// Parked: rustypipe 0.11.4 channel_playlists returns 0 items (PLAN.md Known issues). Run with --ignored known_broken.
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn live_channel_playlists_tab_known_broken_is_proxied() {
+async fn live_channel_playlists_tab_is_proxied() {
     let storage_dir = std::env::temp_dir().join(format!(
         "rustpiped-live-channel-playlists-{}",
         std::process::id()

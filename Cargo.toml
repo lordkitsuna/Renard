@@ -9,6 +9,11 @@ members = [
     "crates/web",
     "crates/server",
 ]
+exclude = ["vendor"]
+
+# Local patches: see vendor/rustypipe/PATCHES.md
+[patch.crates-io]
+rustypipe = { path = "vendor/rustypipe" }
 
 [workspace.package]
 version = "0.1.0"

@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (3.8p)
+
+- 3.7a: in-memory caching layer (`CachedExtractor`, moka 0.12.16; per-method TTLs, coalescing, errors not cached); `ExtractError: Clone` (Upstream→Arc); tokio "time" feature for extractor.
+
 ## Archived from PROGRESS.md (3.4b)
 
 - 3.4b: crates/extractor — search, next page, suggestions (rustypipe). Extractor trait +3 methods `search`/`search_next`/`suggestions`; `ExtractError::BadNextPage` (400 via api `streams.rs` match arm — user-approved extra file). `search_convert.rs`: `search_result(paginator, item_type, corrected, visitor_data)` → model `SearchResult` (untagged ContentItem per shape); YouTube returns a channels shelf even for video-filtered searches, so items are filtered by requested type (`matches_type`; type carried in the token). `NextPage` gains `#[serde(default)] item_type: Option<ItemTypeToken>`; rustypipe `ItemType` has no serde derives → private `ItemTypeToken` enum + `from_item_type`/`to_item_type`. Music filters → `SearchResult::default()` without a request (PLAN.md 3.5.1). `Cargo.toml`: serde_json → [dependencies], `serde = { workspace = true }`. `tests/live_search.rs`: 5 ignored. Unit tests 11 (search_convert). User-approved extra files: `crates/api/src/streams.rs` (BadNextPage arm), `crates/server/tests/app_routes.rs` (3 StubExtractor methods + use). Build/clippy/fmt clean; workspace tests pass; all 12 ignored live pass (7 existing + search_videos_are_streams, search_channels_are_channels, search_playlists_are_playlists, search_next_page_differs_from_first, suggestions_are_non_empty). PLAN.md 3.4b [done] + 3.5.1 line.

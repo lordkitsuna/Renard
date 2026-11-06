@@ -12,8 +12,9 @@ use model::search::ContentItem;
 const GOOGLE_DEVS_UPLOADS: &str = "UU_x5XG1OV2P6uZZ5FSM9Ttw";
 /// Google for Developers' channel.
 const GOOGLE_DEVS: &str = "UC_x5XG1OV2P6uZZ5FSM9Ttw";
-/// A public playlist used by rustypipe's own integration tests.
-const PLAYLIST: &str = "PLT2w2oBf1TZKyvY_M6JsASs73m-wjLzH5";
+/// A public playlist with over 100 videos (continuation tests need >= 101
+/// items for a next page), used by rustypipe's own integration tests.
+const PLAYLIST: &str = "PLbZIPy20-1pN7mqjckepWF78ndb6ci_qi";
 
 fn extractor() -> RustyPipeExtractor {
     RustyPipeExtractor::new(Path::new(".agent-tmp/rp-storage")).expect("rustypipe client builds")
@@ -26,12 +27,9 @@ fn first_stream_url(items: &[ContentItem]) -> String {
     }
 }
 
-// Parked: rustypipe 0.11.4 playlist fails on all playlists with
-// InvalidData "itemSectionRenderer empty" (PLAN.md Known issues).
-// Run with --ignored known_broken.
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn playlist_known_broken_has_streams_and_uploader() {
+async fn playlist_has_streams_and_uploader() {
     let playlist = extractor()
         .playlist(PLAYLIST)
         .await
@@ -67,12 +65,9 @@ async fn playlist_known_broken_has_streams_and_uploader() {
     );
 }
 
-// Parked: rustypipe 0.11.4 playlist fails on all playlists with
-// InvalidData "itemSectionRenderer empty" (PLAN.md Known issues).
-// Run with --ignored known_broken.
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn playlist_next_known_broken_differs_from_first() {
+async fn playlist_next_differs_from_first() {
     let extractor = extractor();
     let playlist = extractor.playlist(PLAYLIST).await.expect("playlist works");
     let token = playlist
@@ -94,12 +89,9 @@ async fn playlist_next_known_broken_differs_from_first() {
     );
 }
 
-// Parked: rustypipe 0.11.4 playlist fails on uploads (UU) playlists with
-// InvalidData "itemSectionRenderer empty" (PLAN.md Known issues).
-// Run with --ignored known_broken.
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn uploads_playlist_known_broken_has_streams_and_uploader() {
+async fn uploads_playlist_has_streams_and_uploader() {
     let playlist = extractor()
         .playlist(GOOGLE_DEVS_UPLOADS)
         .await
