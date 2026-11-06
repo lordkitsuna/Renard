@@ -630,18 +630,44 @@ fn map_comment_vm(
             .unwrap_or(ce.properties.content)
             .into(),
         by_owner: ce.author.as_ref().map(|a| a.is_creator).unwrap_or_default(),
-        author: ce.author.map(|a| ChannelTag {
-            id: a.channel_id,
-            name: a.display_name,
-            avatar: ce.avatar.image.into(),
-            verification: if a.is_artist {
-                Verification::Artist
-            } else if a.is_verified {
-                Verification::Verified
-            } else {
-                Verification::None
-            },
-            subscriber_count: None,
+        author: ce.author.map(|a| {
+            // Fallback: YouTube stopped sending avatar.image; the avatar is
+            // then a plain URL on the author.
+            let mut image = ce.avatar.image;
+            if image.thumbnails.is_empty() {
+                if let Some(url) = a.avatar_thumbnail_url {
+                    let size = url
+                        .rsplit('=')
+                        .next()
+                        .and_then(|suffix| suffix.strip_prefix('s'))
+                        .map(|rest| {
+                            rest.chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse::<u32>()
+                                .unwrap_or(0)
+                        })
+                        .unwrap_or(0);
+                    image.thumbnails = vec![response::Thumbnail {
+                        url,
+                        width: size,
+                        height: size,
+                    }];
+                }
+            }
+            ChannelTag {
+                id: a.channel_id,
+                name: a.display_name,
+                avatar: image.into(),
+                verification: if a.is_artist {
+                    Verification::Artist
+                } else if a.is_verified {
+                    Verification::Verified
+                } else {
+                    Verification::None
+                },
+                subscriber_count: None,
+            }
         }),
         like_count: parse_num(&ce.toolbar.like_count_notliked),
         reply_count,

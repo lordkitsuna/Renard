@@ -744,6 +744,10 @@ pub(crate) struct CommentAuthor {
     pub is_artist: bool,
     #[serde(default)]
     pub is_creator: bool,
+    /// Fallback avatar: plain URL (e.g. `...=s88-c-k-c0x00ffffff-no-rj`)
+    /// used when `avatar.image` is absent.
+    #[serde(default)]
+    pub avatar_thumbnail_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

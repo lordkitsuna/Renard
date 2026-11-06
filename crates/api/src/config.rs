@@ -10,6 +10,7 @@ use axum::routing::get;
 use extractor::Extractor;
 
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
+use crate::comments::{comments, comments_next};
 use crate::playlist::{playlist, playlist_next};
 use crate::search::{search, search_next, suggestions};
 use crate::streams::streams;
@@ -92,6 +93,8 @@ where
         .route("/channels/tabs", get(channel_tab))
         .route("/playlists/{id}", get(playlist))
         .route("/nextpage/playlists/{id}", get(playlist_next))
+        .route("/comments/{videoId}", get(comments))
+        .route("/nextpage/comments/{videoId}", get(comments_next))
         .with_state(state)
 }
 

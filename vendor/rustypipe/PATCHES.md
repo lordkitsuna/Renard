@@ -27,6 +27,15 @@ upstream bugs block the Piped API and no release fixes them yet:
    but rustypipe's `YouTubeListItem` only knows `continuationItemRenderer`, so
    the token was silently dropped and `next` was `None`.
 
+4. `comment avatar fallback`: YouTube no longer sends
+   `commentEntityPayload.avatar`; the comment author avatar is now a plain URL
+   string at `commentEntityPayload.author.avatarThumbnailUrl` (e.g.
+   `...=s88-c-k-c0x00ffffff-no-rj`), but rustypipe only reads `avatar.image`
+   (serde default = empty), so every comment avatar came back empty.
+   Fallback: when `avatar.image` is empty, use the author's
+   `avatarThumbnailUrl` as a one-element thumbnail list with
+   width = height = the `=s<NN>` size from the URL.
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -44,6 +53,15 @@ Changed files (vs. registry 0.11.4):
 - `src/client/response/video_item.rs` — new `YouTubeListItem::ContinuationItemViewModel`
   variant and mapper arms setting the continuation token in the same way as
   `ContinuationItemRenderer`.
+- `src/model/frameset.rs` — lint fix only (no behaviour change): explicit
+  `FramesetUrls<'_>` return lifetime so the new rustc
+  `mismatched_lifetime_syntaxes` warning does not fail `clippy -D warnings`.
+- `src/client/response/video_details.rs` — new
+  `CommentAuthor.avatar_thumbnail_url` field (comment avatar fallback).
+- `src/client/video_details.rs` — comment avatar fallback: when
+  `commentEntityPayload.avatar.image` is empty, use
+  `author.avatarThumbnailUrl` (one-element list, width = height = the `=s`
+  size from the URL).
 
 Both patches should go upstream to rustypipe later; delete this vendored copy
 once a release contains them.

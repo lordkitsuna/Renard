@@ -1,5 +1,7 @@
 use super::*;
 
+use model::search::ContentItem;
+
 fn fixture_playlist(channel: Option<serde_json::Value>) -> RustyPlaylist {
     serde_json::from_value(serde_json::json!({
         "id": "PLtest",
@@ -10,7 +12,7 @@ fn fixture_playlist(channel: Option<serde_json::Value>) -> RustyPlaylist {
             { "url": "https://example.com/pl-large.jpg", "width": 320, "height": 180 }
         ],
         "description": [
-            { "text": "A test playlist description" }
+            { "Text": { "text": "A test playlist description" } }
         ],
         "channel": channel,
         "visitor_data": "playlist-vd",
@@ -24,7 +26,12 @@ fn fixture_playlist(channel: Option<serde_json::Value>) -> RustyPlaylist {
                     "thumbnail": [
                         { "url": "https://example.com/v1.jpg", "width": 120, "height": 90 }
                     ],
-                    "channel": { "id": "UCowner", "name": "Owner" },
+                    "channel": {
+                        "id": "UCowner",
+                        "name": "Owner",
+                        "avatar": [],
+                        "verification": "none"
+                    },
                     "publish_date": "2026-10-01T00:00:00Z",
                     "publish_date_txt": "1 day ago",
                     "view_count": 100,

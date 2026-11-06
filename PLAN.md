@@ -86,7 +86,7 @@ Each sub-step fits one session.
   - `RichText` → plain text: trait `rustypipe::model::richtext::ToPlaintext`, method `to_plaintext(&self) -> String` (default host https://www.youtube.com) (richtext.rs:114-123).
   - Existing converter helpers: `best_thumbnail(&[Thumbnail]) -> Option<String>`, `stream_item_from_video_item(&VideoItem)`,
     `encode_next(paginator, item_type, fallback_visitor_data)` / `decode_next(...)` (search_convert/next_page.rs); `channel_next` ignores `id` (token carries the endpoint).
-- 3.9 comments + nextpage.
+- [done] 3.9 comments + nextpage: GET /comments/{videoId}, GET /nextpage/comments/{videoId} (comment thumbnails proxied; replies reuse the nextpage route; Step 0: playlist_convert tests wired + fixtures fixed).
 - 3.10 trending.
 - 3.11 sponsors + dearrow relays.
 - fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).

@@ -65,3 +65,6 @@ pub fn playlist_page(
             .collect(),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -5,6 +5,7 @@
 
 mod api_error;
 mod channel;
+mod comments;
 mod config;
 mod playlist;
 mod search;
