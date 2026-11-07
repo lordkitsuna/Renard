@@ -1,0 +1,281 @@
+//! Shared helpers for the router tests: the stub extractor, the request
+//! helpers and the fake relay server.
+
+#![allow(dead_code)]
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::Path;
+use axum::http::{Request, StatusCode, header};
+use axum::response::Json;
+use extractor::ExtractError;
+use extractor::Extractor;
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
+use model::playlist::Playlist;
+use model::search::ContentItem;
+use model::search::{SearchFilter, SearchResult};
+use model::streams::{StreamItem, Streams};
+use model::video_id::VideoId;
+use relay::RelayConfig;
+use serde_json::json;
+use server::app::app;
+use server::server_config::ServerConfig;
+use tokio::net::TcpListener;
+use tower::ServiceExt;
+
+/// An extractor that returns `NotFound` for every video, so the `/streams`
+/// route tests need no network and no data directory.
+pub struct StubExtractor;
+
+impl Extractor for StubExtractor {
+    async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments(&self, _video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
+        Ok(stub_comments())
+    }
+
+    async fn comments_next(
+        &self,
+        _video_id: &VideoId,
+        _nextpage: &str,
+    ) -> Result<CommentsPage, ExtractError> {
+        Ok(stub_comments_next())
+    }
+
+    async fn search(
+        &self,
+        _query: &str,
+        _filter: SearchFilter,
+    ) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel(&self, _id: &str) -> Result<Channel, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_by_name(&self, _name: &str) -> Result<Channel, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_tab(
+        &self,
+        _data: &str,
+        _nextpage: Option<&str>,
+    ) -> Result<ChannelTabPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist(&self, _id: &str) -> Result<Playlist, ExtractError> {
+        Ok(stub_playlist())
+    }
+
+    async fn playlist_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        Ok(stub_playlist_page())
+    }
+}
+
+/// A small fixed stream with one proxiable https thumbnail.
+pub fn stub_stream(thumbnail: &str) -> ContentItem {
+    ContentItem::Stream(StreamItem {
+        title: Some("A stub video".to_string()),
+        thumbnail: Some(thumbnail.to_string()),
+        ..StreamItem::default()
+    })
+}
+
+/// The small fixed playlist the stub extractor returns for `/playlists`.
+pub fn stub_playlist() -> Playlist {
+    Playlist {
+        name: Some("A stub playlist".to_string()),
+        thumbnail_url: Some("https://i.ytimg.com/vi/abc/hqdefault.jpg".to_string()),
+        description: Some("A stub playlist description".to_string()),
+        banner_url: None,
+        nextpage: Some("stub-nextpage".to_string()),
+        uploader: Some("A stub channel".to_string()),
+        uploader_url: Some("/channel/UCx5XG1OV2P6uZZ5FSM9Ttw".to_string()),
+        uploader_avatar: Some("https://i.ytimg.com/channel/hqdefault.jpg".to_string()),
+        videos: 1,
+        related_streams: vec![stub_stream("https://i.ytimg.com/vi/abc/hqdefault.jpg")],
+    }
+}
+
+/// The small fixed page the stub extractor returns for `/nextpage/playlists`.
+pub fn stub_playlist_page() -> StreamsPage {
+    StreamsPage {
+        nextpage: None,
+        related_streams: vec![stub_stream("https://i.ytimg.com/vi/def/hqdefault.jpg")],
+    }
+}
+
+/// The small fixed comments page the stub extractor returns for `/comments`.
+pub fn stub_comments() -> CommentsPage {
+    CommentsPage {
+        comments: vec![stub_comment(
+            "comment-1",
+            "https://i.ytimg.com/avatar/a1.jpg",
+        )],
+        nextpage: Some("stub-comments-nextpage".to_string()),
+        disabled: false,
+        comment_count: 1,
+    }
+}
+
+/// The small fixed comments page the stub extractor returns for `/nextpage/comments`.
+pub fn stub_comments_next() -> CommentsPage {
+    CommentsPage {
+        comments: vec![stub_comment(
+            "comment-2",
+            "https://i.ytimg.com/avatar/a2.jpg",
+        )],
+        nextpage: None,
+        disabled: false,
+        comment_count: 1,
+    }
+}
+
+/// One fixed comment with every field LibreTube reads filled.
+pub fn stub_comment(comment_id: &str, thumbnail: &str) -> model::comments::Comment {
+    model::comments::Comment {
+        author: "A stub author".to_string(),
+        thumbnail: thumbnail.to_string(),
+        comment_id: comment_id.to_string(),
+        comment_text: Some("A stub comment".to_string()),
+        commented_time: "1 hour ago".to_string(),
+        commentor_url: "/channel/UCx5XG1OV2P6uZZ5FSM9Ttw".to_string(),
+        replies_page: Some("stub-replies".to_string()),
+        like_count: 3,
+        reply_count: 1,
+        hearted: false,
+        pinned: false,
+        verified: true,
+        creator_replied: false,
+        channel_owner: false,
+    }
+}
+
+pub async fn get(path: &str) -> axum::http::Response<Body> {
+    get_with_relay(path, RelayConfig::default()).await
+}
+
+/// Sends `path` to a router whose relay clients use `relay_config` (so the
+/// tests can point them at a local fake relay server).
+pub async fn get_with_relay(path: &str, relay_config: RelayConfig) -> axum::http::Response<Body> {
+    let router = app(
+        &ServerConfig::default(),
+        reqwest::Client::new(),
+        StubExtractor,
+        relay_config,
+    );
+    router
+        .oneshot(
+            Request::builder()
+                .uri(path)
+                .body(Body::empty())
+                .expect("request builds"),
+        )
+        .await
+        .expect("request succeeds")
+}
+
+/// Sends `path` to a router whose relay clients use `relay_config` and parses
+/// the JSON body into a value, keeping the status.
+pub async fn get_json_with_relay(
+    path: &str,
+    relay_config: RelayConfig,
+) -> (StatusCode, serde_json::Value) {
+    let response = get_with_relay(path, relay_config).await;
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body reads");
+    let value: serde_json::Value = serde_json::from_slice(&body).expect("the body is JSON");
+    (status, value)
+}
+
+/// Starts `app` on a random loopback port and returns its base URL.
+pub async fn serve(app: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("binds a local port");
+    let address = listener.local_addr().expect("bound address");
+    tokio::spawn(async move {
+        axum::serve(listener, app)
+            .await
+            .expect("the local test server runs");
+    });
+    format!("http://{address}")
+}
+
+/// A fake relay server: its `skipSegments` list has one segment for
+/// `dQw4w9WgXcQ`, its `branding` object one entry for the same id.
+pub fn relay_server() -> Router {
+    Router::new()
+        .route(
+            "/api/skipSegments/{*_path}",
+            axum::routing::get(|_: Path<String>| async move {
+                Json(json!([
+                    {"videoID": "abc", "segment": [0.0, 1.0], "category": "sponsor"},
+                    {"videoID": "dQw4w9WgXcQ", "segment": [5.0, 9.0], "category": "sponsor"},
+                ]))
+            }),
+        )
+        .route(
+            "/api/branding/{*_path}",
+            axum::routing::get(|_: Path<String>| async move {
+                Json(json!({
+                    "dQw4w9WgXcQ": {
+                        "titles": [{"text": "test", "start": 0.0, "end": 2.0}],
+                        "thumbnails": [
+                            {"timestamp": 5.0, "thumbnail": "ignored", "original": false},
+                            {"timestamp": 1.0, "thumbnail": "orig.jpg", "original": true}
+                        ],
+                        "randomTime": 42.0,
+                        "videoDuration": 200.0
+                    }
+                }))
+            }),
+        )
+}
+
+/// A `RelayConfig` whose relay clients point at `server`.
+pub fn relay_config(server: &str) -> RelayConfig {
+    RelayConfig {
+        sponsorblock_servers: vec![server.to_string()],
+        ..RelayConfig::default()
+    }
+}
+
+/// Sends `get` and parses the JSON body into a value, keeping the status.
+pub async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
+    let response = get(path).await;
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body reads");
+    let value: serde_json::Value = serde_json::from_slice(&body).expect("the body is JSON");
+    (status, value)
+}
+
+/// The `Cache-Control` header of a response, if the middleware set one.
+pub fn cache_control(response: &axum::http::Response<Body>) -> Option<String> {
+    response
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .map(|value| value.to_str().expect("cache-control is utf-8").to_owned())
+}

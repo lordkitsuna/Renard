@@ -13,14 +13,14 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - All workspace tests pass; all live (ignored) tests pass.
 
 ## Done
-- 3.7d3: inbound per-IP rate limits ([limits] TOML, governor limit middleware in api, ConnectInfo peer IP + trusted XFF, 429+Retry-After, healthcheck/proxy exempt; 7 integration + 3 unit tests)
-- 3.7d2: [cache]/[rate_limit]/[relay] TOML sections in server config (flat cache_section.rs etc.; *_secs→Duration in server crate); main.rs wiring; config.example.toml; 12 unit tests (defaults==runtime, overrides, unknown-key).
-- 3.7d1: Cache-Control headers on public API routes (api/cache_control.rs middleware, 2xx only) + housekeeping (AGENTS scout rule, PLAN bullet, vendor allow+PATCHES 5); unit + 6 integration tests.
-- 3.11a: relay crate (SponsorBlock + DeArrow clients): hash-prefix lookups (sha2 0.10, hex 0.4), alea PRNG (Java port), moka caches, server fall-through; 7 unit + 3 fallback + 2 live tests.
-- 3.9b: comment routes (comments + nextpage), api/comments.rs; stub + live tests; Step 0 playlist_convert wiring; vendor avatar fallback patch, 7 vendor src files differ from registry.
+- 3.12a: split app_routes.rs into tests/common/mod.rs + 8 topic route files (29–198 lines); 41 tests moved by line-range copy, no behaviour change (40 + 1 ignored live).
+- 3.7d3: inbound per-IP rate limits ([limits] TOML, governor middleware in api, peer IP + trusted XFF, 429+Retry-After, healthcheck/proxy exempt; 7 integration + 3 unit tests)
+- 3.7d2: [cache]/[rate_limit]/[relay] TOML sections (flat cache_section.rs; *_secs→Duration); main.rs wiring; config.example.toml; 12 unit tests.
+- 3.7d1: Cache-Control headers on public API routes (api/cache_control.rs, 2xx only) + housekeeping (AGENTS scout rule, PLAN bullet, vendor allow+PATCHES 5); unit + 6 integration tests.
+- 3.11a: relay crate (SponsorBlock + DeArrow): hash-prefix lookups (sha2 0.10), alea PRNG port, moka caches, server fall-through; 7+3+2 tests.
 
 ## Next
-- phase 4 (db + accounts) per PLAN.md.
+- 3.12b: shared image-proxy helper module in crates/api (PLAN.md), then phase 4 (db + accounts).
 
 ## Notes / gotchas
 - Builders reject `cargo search`/`cargo fetch` (Permission denied) — main agent runs those directly.
