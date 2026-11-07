@@ -102,11 +102,13 @@ impl Extractor for CountingExtractor {
         _query: &str,
         _filter: SearchFilter,
     ) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(empty_search_result())
     }
 
     async fn search_next(&self, _nextpage: &str) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(empty_search_result())
     }
 
     async fn music_search(
@@ -114,11 +116,13 @@ impl Extractor for CountingExtractor {
         _query: &str,
         _kind: MusicSearchKind,
     ) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(empty_search_result())
     }
 
     async fn music_search_next(&self, _nextpage: &str) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(empty_search_result())
     }
 
     async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
@@ -156,6 +160,16 @@ impl Extractor for CountingExtractor {
 
     async fn playlist_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
         Err(ExtractError::NotFound)
+    }
+}
+
+/// An empty successful search result for the counting stub.
+fn empty_search_result() -> SearchResult {
+    SearchResult {
+        items: Vec::new(),
+        nextpage: None,
+        suggestion: None,
+        corrected: false,
     }
 }
 
@@ -213,6 +227,64 @@ async fn concurrent_identical_calls_share_one_inner_call() {
         assert!(result.is_ok());
     }
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn music_search_caches_per_kind_and_query() {
+    let (extractor, _next, calls) = cached(Suggestion::Ok, CacheConfig::default());
+    assert!(
+        extractor
+            .music_search("q", MusicSearchKind::Songs)
+            .await
+            .is_ok()
+    );
+    assert!(
+        extractor
+            .music_search("q", MusicSearchKind::Songs)
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "same kind and query hit the cache"
+    );
+    assert!(
+        extractor
+            .music_search("q", MusicSearchKind::Albums)
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "same query, different kind misses"
+    );
+}
+
+#[tokio::test]
+async fn music_search_and_search_keys_never_collide() {
+    let (extractor, _next, calls) = cached(Suggestion::Ok, CacheConfig::default());
+    assert!(
+        extractor
+            .music_search("q", MusicSearchKind::Songs)
+            .await
+            .is_ok()
+    );
+    assert!(extractor.search("q", SearchFilter::All).await.is_ok());
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "music and normal search keys never collide"
+    );
+}
+
+#[tokio::test]
+async fn music_search_next_same_token_hits_cache() {
+    let (extractor, _next, calls) = cached(Suggestion::Ok, CacheConfig::default());
+    assert!(extractor.music_search_next("token").await.is_ok());
+    assert!(extractor.music_search_next("token").await.is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "same token hits the cache");
 }
 
 #[tokio::test]

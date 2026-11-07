@@ -26,8 +26,12 @@ pub struct CachedExtractor<E> {
     pub(in crate::cached_extractor) comments_next_stale: Cache<ChannelNextKey, CommentsPage>,
     pub(in crate::cached_extractor) search: Cache<SearchKey, SearchResult>,
     pub(in crate::cached_extractor) search_stale: Cache<SearchKey, SearchResult>,
+    pub(in crate::cached_extractor) music_search: Cache<String, SearchResult>,
+    pub(in crate::cached_extractor) music_search_stale: Cache<String, SearchResult>,
     pub(crate) search_next: Cache<String, SearchResult>,
     pub(crate) search_next_stale: Cache<String, SearchResult>,
+    pub(crate) music_search_next: Cache<String, SearchResult>,
+    pub(crate) music_search_next_stale: Cache<String, SearchResult>,
     pub(crate) suggestions: Cache<String, Vec<String>>,
     pub(crate) suggestions_stale: Cache<String, Vec<String>>,
     pub(crate) channel: Cache<String, Channel>,
@@ -72,11 +76,24 @@ impl<E> CachedExtractor<E> {
                 config.search_stale_ttl,
                 config.search_max,
             ),
+            music_search: super::cache_build::build_cache(config.search_ttl, config.search_max),
+            music_search_stale: super::cache_build::build_cache(
+                config.search_stale_ttl,
+                config.search_max,
+            ),
             search_next: super::cache_build::build_cache(
                 config.search_next_ttl,
                 config.search_next_max,
             ),
             search_next_stale: super::cache_build::build_cache(
+                config.search_next_stale_ttl,
+                config.search_next_max,
+            ),
+            music_search_next: super::cache_build::build_cache(
+                config.search_next_ttl,
+                config.search_next_max,
+            ),
+            music_search_next_stale: super::cache_build::build_cache(
                 config.search_next_stale_ttl,
                 config.search_next_max,
             ),

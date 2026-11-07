@@ -7,8 +7,8 @@ use rustypipe::model::paginator::{ContinuationEndpoint, Paginator};
 use rustypipe::model::{AlbumItem, ArtistItem, MusicPlaylistItem, TrackItem};
 
 use crate::extract_error::ExtractError;
+use crate::extract_error::map_error;
 use crate::music_search;
-use crate::rusty_pipe_extractor::map_error;
 use crate::search_convert;
 
 /// Fetches the first page of a music search for `query` of the given `kind`.

@@ -100,23 +100,39 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         }
     }
 
-    /// Fetches the first page of a music search of the given `kind`.
+    /// Fetches the first page of a music search of the given `kind`,
+    /// cached per kind and query.
     fn music_search(
         &self,
         query: &str,
         kind: MusicSearchKind,
     ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let fresh = &self.music_search;
+        let stale = &self.music_search_stale;
         let inner = &self.inner;
-        async move { inner.music_search(query, kind).await }
+        async move {
+            let key = format!("music:{}:{}", kind.as_filter(), query);
+            let query2 = query.to_owned();
+            let fetch = async move { inner.music_search(&query2, kind).await };
+            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+        }
     }
 
-    /// Fetches the next music search page encoded in `nextpage`.
+    /// Fetches the next music search page encoded in `nextpage`,
+    /// cached per token.
     fn music_search_next(
         &self,
         nextpage: &str,
     ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let fresh = &self.music_search_next;
+        let stale = &self.music_search_next_stale;
         let inner = &self.inner;
-        async move { inner.music_search_next(nextpage).await }
+        async move {
+            let key = format!("music:{}", nextpage);
+            let nextpage2 = nextpage.to_owned();
+            let fetch = async move { inner.music_search_next(&nextpage2).await };
+            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+        }
     }
 
     /// Returns YouTube search suggestions, cached per query.

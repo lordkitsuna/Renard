@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use rustypipe::error::{Error, ExtractionError};
 use thiserror::Error;
 
 /// A failure to fetch or convert stream metadata.
@@ -36,4 +37,16 @@ pub enum ExtractError {
     /// Any other failure (network, HTTP status, deobfuscation, ...).
     #[error(transparent)]
     Upstream(#[from] Arc<rustypipe::error::Error>),
+}
+
+/// Maps a rustypipe [`Error`] onto an [`ExtractError`].
+pub(crate) fn map_error(error: Error) -> ExtractError {
+    match error {
+        Error::Extraction(extraction) => match extraction {
+            ExtractionError::NotFound { .. } => ExtractError::NotFound,
+            ExtractionError::Unavailable { msg, .. } => ExtractError::Unavailable { reason: msg },
+            other => ExtractError::Upstream(Arc::new(Error::Extraction(other))),
+        },
+        other => ExtractError::Upstream(Arc::new(other)),
+    }
 }

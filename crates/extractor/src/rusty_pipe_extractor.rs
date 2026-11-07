@@ -11,7 +11,6 @@ use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
 use rustypipe::client::RustyPipe;
-use rustypipe::error::{Error, ExtractionError};
 use rustypipe::model::{PlaylistItem, UrlTarget, VideoItem, YouTubeItem};
 use rustypipe::param::ChannelVideoTab;
 use rustypipe::param::search_filter::{ItemType, SearchFilter as RustySearchFilter};
@@ -20,7 +19,7 @@ use tokio::try_join;
 use crate::channel_convert;
 use crate::comments_convert;
 use crate::convert;
-use crate::extract_error::ExtractError;
+use crate::extract_error::{ExtractError, map_error};
 use crate::extractor::Extractor;
 use crate::playlist_convert;
 use crate::search_convert;
@@ -286,17 +285,5 @@ impl Extractor for RustyPipeExtractor {
             .await
             .map_err(map_error)?;
         Ok(playlist_convert::playlist_page(&paginator, None))
-    }
-}
-
-/// Maps a rustypipe [`Error`] onto an [`ExtractError`].
-pub(crate) fn map_error(error: Error) -> ExtractError {
-    match error {
-        Error::Extraction(extraction) => match extraction {
-            ExtractionError::NotFound { .. } => ExtractError::NotFound,
-            ExtractionError::Unavailable { msg, .. } => ExtractError::Unavailable { reason: msg },
-            other => ExtractError::Upstream(Arc::new(Error::Extraction(other))),
-        },
-        other => ExtractError::Upstream(Arc::new(other)),
     }
 }
