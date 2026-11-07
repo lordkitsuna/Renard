@@ -10,6 +10,7 @@ use tokio::sync::Semaphore;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -159,6 +160,27 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let nextpage = nextpage.to_owned();
         let inner = self.inner.clone();
         self.guarded(async move { inner.search_next(&nextpage).await })
+    }
+
+    /// Fetches the first page of a music search of the given `kind`.
+    fn music_search(
+        &self,
+        query: &str,
+        kind: MusicSearchKind,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let query = query.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.music_search(&query, kind).await })
+    }
+
+    /// Fetches the next music search page encoded in `nextpage`.
+    fn music_search_next(
+        &self,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let nextpage = nextpage.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(async move { inner.music_search_next(&nextpage).await })
     }
 
     /// Returns YouTube search suggestions for the partial `query`.

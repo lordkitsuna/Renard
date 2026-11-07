@@ -4,6 +4,7 @@ use std::future::Future;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -42,6 +43,19 @@ pub trait Extractor {
 
     /// Fetches the next search page encoded in `nextpage`.
     fn search_next(
+        &self,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send;
+
+    /// Searches YouTube Music with `query`, restricted to `kind`.
+    fn music_search(
+        &self,
+        query: &str,
+        kind: MusicSearchKind,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send;
+
+    /// Fetches the next music search page encoded in `nextpage`.
+    fn music_search_next(
         &self,
         nextpage: &str,
     ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send;

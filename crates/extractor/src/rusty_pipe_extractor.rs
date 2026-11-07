@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -137,6 +138,18 @@ impl Extractor for RustyPipeExtractor {
         Ok(search_convert::search_result(
             &paginator, item_type, None, None,
         ))
+    }
+
+    async fn music_search(
+        &self,
+        query: &str,
+        kind: MusicSearchKind,
+    ) -> Result<SearchResult, ExtractError> {
+        crate::music_search_fetch::search(&self.client, query, kind).await
+    }
+
+    async fn music_search_next(&self, nextpage: &str) -> Result<SearchResult, ExtractError> {
+        crate::music_search_fetch::next(&self.client, nextpage).await
     }
 
     async fn suggestions(&self, query: &str) -> Result<Vec<String>, ExtractError> {
@@ -277,7 +290,7 @@ impl Extractor for RustyPipeExtractor {
 }
 
 /// Maps a rustypipe [`Error`] onto an [`ExtractError`].
-fn map_error(error: Error) -> ExtractError {
+pub(crate) fn map_error(error: Error) -> ExtractError {
     match error {
         Error::Extraction(extraction) => match extraction {
             ExtractionError::NotFound { .. } => ExtractError::NotFound,

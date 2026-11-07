@@ -2,6 +2,7 @@ use std::future::Future;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -97,6 +98,25 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let fetch = async move { inner.search_next(&key2).await };
             super::stale::fetch_or_stale(fresh, stale, key, fetch).await
         }
+    }
+
+    /// Fetches the first page of a music search of the given `kind`.
+    fn music_search(
+        &self,
+        query: &str,
+        kind: MusicSearchKind,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let inner = &self.inner;
+        async move { inner.music_search(query, kind).await }
+    }
+
+    /// Fetches the next music search page encoded in `nextpage`.
+    fn music_search_next(
+        &self,
+        nextpage: &str,
+    ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
+        let inner = &self.inner;
+        async move { inner.music_search_next(nextpage).await }
     }
 
     /// Returns YouTube search suggestions, cached per query.

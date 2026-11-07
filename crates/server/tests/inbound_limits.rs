@@ -11,6 +11,7 @@ use extractor::ExtractError;
 use extractor::Extractor;
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
@@ -49,6 +50,18 @@ impl Extractor for StubExtractor {
     }
 
     async fn search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn music_search(
+        &self,
+        _query: &str,
+        _kind: MusicSearchKind,
+    ) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn music_search_next(&self, _nextpage: &str) -> Result<SearchResult, ExtractError> {
         Err(ExtractError::NotFound)
     }
 

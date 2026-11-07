@@ -12,5 +12,5 @@ mod results;
 mod tests;
 
 pub use items::{playlist_item_to_content_item, video_item_to_content_item};
-pub use next_page::{decode_next, encode_next};
+pub use next_page::{decode_music_next, decode_next, encode_music_next, encode_next};
 pub use results::search_result;

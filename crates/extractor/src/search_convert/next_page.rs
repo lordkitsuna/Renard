@@ -1,3 +1,4 @@
+use model::music_search::MusicSearchKind;
 use rustypipe::model::paginator::{ContinuationEndpoint, Paginator};
 use rustypipe::param::search_filter::ItemType;
 use serde::Deserialize;
@@ -29,9 +30,55 @@ pub fn encode_next<T>(
 }
 
 /// Decodes a next-page token produced by [`encode_next`].
+///
+/// A music next-page token (see [`encode_music_next`]) is rejected with
+/// [`ExtractError::BadNextPage`].
 pub fn decode_next(nextpage: &str) -> Result<NextPage, ExtractError> {
     serde_json::from_str(nextpage).map_err(|_| ExtractError::BadNextPage)
 }
+
+/// Encodes the continuation of a music search page as a next-page token,
+/// carrying `kind` so the next page keeps the same filter.
+pub fn encode_music_next(
+    kind: MusicSearchKind,
+    ctoken: &str,
+    visitor_data: Option<&str>,
+) -> String {
+    let next = MusicNextPage {
+        kind: kind.as_filter().to_owned(),
+        ctoken: ctoken.to_owned(),
+        visitor_data: visitor_data.map(str::to_owned),
+    };
+    serde_json::to_string(&next).expect("MusicNextPage serializes to JSON")
+}
+
+/// Decodes a music next-page token produced by [`encode_music_next`].
+///
+/// Returns the kind, ctoken and visitor data; an unknown kind or a garbled
+/// token yields [`ExtractError::BadNextPage`].
+pub fn decode_music_next(
+    nextpage: &str,
+) -> Result<(MusicSearchKind, String, Option<String>), ExtractError> {
+    let next: MusicNextPage =
+        serde_json::from_str(nextpage).map_err(|_| ExtractError::BadNextPage)?;
+    let kind = MusicSearchKind::from_filter(&next.kind).ok_or(ExtractError::BadNextPage)?;
+    Ok((kind, next.ctoken, next.visitor_data))
+}
+
+/// A music search continuation token handed back to the client.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MusicNextPage {
+    /// The music search kind filter string, so the next page keeps the kind.
+    pub kind: String,
+    /// The continuation token to pass back to YouTube.
+    pub ctoken: String,
+    /// Visitor data to pass back to YouTube, if any.
+    pub visitor_data: Option<String>,
+}
+
+#[cfg(test)]
+#[path = "next_page_tests.rs"]
+mod tests;
 
 /// A search continuation token handed back to the client.
 #[derive(Debug, Serialize, Deserialize)]

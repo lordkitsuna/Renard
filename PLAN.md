@@ -93,6 +93,16 @@ Each sub-step fits one session.
         channel name/id or null, uploaderVerified false, videos = track_count or -1);
         music_artists -> channel item (url `/channel/<id>`, thumbnail = best avatar,
         description null, subscribers = subscriber_count or -1, videos -1, verified true).
+     - Note (3.5.1b, music search wiring): Extractor +2 RPITIT methods
+       `music_search(query, MusicSearchKind)` / `music_search_next(nextpage)` on every
+       implementor (cache + rate wrappers delegate directly, no music cache key yet);
+       `music_search_fetch.rs` per-kind arms over rustypipe `music_search_*` +
+       `continuation(MusicSearch, visitor_data)`, reusing the 3.5.1a converters; `NextPage`
+       gains a music token (`kind` filter string, cross-rejected both ways with the
+       normal search token, unknown/garbled → `ExtractError::BadNextPage`). Unit:
+       next_page round-trip ×5 kinds ±visitor_data + cross-reject. Live (ignored): songs
+       "aespa" ≥5 all `/watch?v=`, albums ≥5 ≥half `/playlist?list=OLAK5uy_`, songs
+       next page ≥1.
 - 3.6 channel + channel tabs + nextpage/channel.
   - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
   - [done] 3.6b extractor channel methods (from the inventory).
