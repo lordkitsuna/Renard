@@ -1,8 +1,10 @@
 //! The axum router of the server.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use api::ApiState;
+use api::InboundLimits;
 use api::router as api_router;
 use axum::Router;
 use axum::routing::get;
@@ -31,6 +33,10 @@ where
         hash_secret: config.proxy.hash_secret.clone(),
         ..ProxyConfig::default()
     };
+    let limits = InboundLimits::new(config.limits.to_limits_config());
+    if limits.enabled() {
+        tokio::spawn(limits_retention(limits.clone()));
+    }
     Router::new()
         .route("/healthcheck", get(|| async { "OK" }))
         .merge(api_router(ApiState {
@@ -40,6 +46,7 @@ where
             sponsorblock: Arc::new(SponsorBlockClient::new(relay_config.clone())),
             dearrow: Arc::new(DeArrowClient::new(relay_config.clone())),
             max_dearrow_ids: relay_config.max_dearrow_ids,
+            limits,
         }))
         .nest(
             "/proxy",
@@ -48,4 +55,14 @@ where
                 config: proxy_config,
             }),
         )
+}
+
+/// Periodically evicts the inbound-limiter entries of clients we have not
+/// seen recently.
+async fn limits_retention(limits: InboundLimits) {
+    let mut interval = tokio::time::interval(Duration::from_secs(60));
+    loop {
+        interval.tick().await;
+        limits.retain_recent();
+    }
 }

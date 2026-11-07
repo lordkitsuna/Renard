@@ -1,6 +1,7 @@
 //! The JSON error body returned by the public API on failure.
 
 use axum::http::StatusCode;
+use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Json;
 use axum::response::Response;
@@ -26,6 +27,20 @@ impl ApiError {
     /// A request for a video that does not exist.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", message)
+    }
+
+    /// The client is sending requests too fast; wait before retrying.
+    pub fn too_many_requests(retry_after: u64) -> Response {
+        let body = ErrorBody {
+            error: "too_many_requests",
+            message: "too many requests, slow down".to_string(),
+        };
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, retry_after.to_string())],
+            Json(body),
+        )
+            .into_response()
     }
 
     /// A video that exists but cannot be served.

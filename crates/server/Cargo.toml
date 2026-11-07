@@ -19,7 +19,7 @@ relay = { path = "../relay" }
 reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 toml.workspace = true
 url.workspace = true
 

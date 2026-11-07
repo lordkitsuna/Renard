@@ -1,6 +1,7 @@
 //! The `rustpiped` binary: config, wiring, startup.
 
 use std::fs;
+use std::net::SocketAddr;
 use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -111,10 +112,13 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                     source,
                 })?;
             eprintln!("rustpiped listening on {addr}");
-            axum::serve(listener, router)
-                .with_graceful_shutdown(shutdown_signal())
-                .await
-                .map_err(|source| ServerError::Serve { source })?;
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(shutdown_signal())
+            .await
+            .map_err(|source| ServerError::Serve { source })?;
         }
         ListenAddr::Unix(path) => {
             remove_stale_socket(&path)?;

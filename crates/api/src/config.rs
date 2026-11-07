@@ -16,6 +16,7 @@ use crate::cache_control::cache_control;
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
 use crate::dearrow::dearrow;
+use crate::inbound_limit::{InboundLimits, limit};
 use crate::playlist::{playlist, playlist_next};
 use crate::search::{search, search_next, suggestions};
 use crate::sponsors::sponsors;
@@ -36,6 +37,8 @@ pub struct ApiState<E> {
     pub dearrow: Arc<DeArrowClient>,
     /// The maximum video ids per /dearrow request.
     pub max_dearrow_ids: usize,
+    /// The inbound per-client rate limits.
+    pub limits: InboundLimits,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -47,6 +50,7 @@ impl<E> Clone for ApiState<E> {
             sponsorblock: Arc::clone(&self.sponsorblock),
             dearrow: Arc::clone(&self.dearrow),
             max_dearrow_ids: self.max_dearrow_ids,
+            limits: self.limits.clone(),
         }
     }
 }
@@ -96,6 +100,7 @@ pub fn router<E>(state: ApiState<E>) -> Router
 where
     E: Extractor + Send + Sync + 'static,
 {
+    let limits = state.limits.clone();
     Router::new()
         .route("/config", get(config))
         .route("/streams/{videoId}", get(streams))
@@ -115,6 +120,7 @@ where
         .route("/sponsors/{videoId}", get(sponsors))
         .route("/dearrow", get(dearrow))
         .layer(middleware::from_fn(cache_control))
+        .layer(middleware::from_fn_with_state(limits, limit))
         .with_state(state)
 }
 

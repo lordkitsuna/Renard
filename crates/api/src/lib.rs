@@ -9,6 +9,7 @@ mod channel;
 mod comments;
 mod config;
 mod dearrow;
+mod inbound_limit;
 mod playlist;
 mod search;
 mod sponsors;
@@ -18,3 +19,4 @@ mod trending;
 
 pub use crate::api_error::ApiError;
 pub use crate::config::{ApiState, ConfigResponse, router};
+pub use crate::inbound_limit::{InboundLimits, LimitsConfig};

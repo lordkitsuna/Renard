@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod cache_section;
+pub mod limits_section;
 pub mod listen_addr;
 pub mod public_url;
 pub mod rate_limit_section;

@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 axum.workspace = true
 extractor = { path = "../extractor" }
+governor.workspace = true
 model = { path = "../model" }
 proxy = { path = "../proxy" }
 relay = { path = "../relay" }

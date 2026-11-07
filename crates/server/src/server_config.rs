@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::cache_section::CacheSection;
+use crate::limits_section::LimitsSection;
 use crate::listen_addr::ListenAddr;
 use crate::public_url::PublicUrl;
 use crate::rate_limit_section::RateLimitSection;
@@ -35,6 +36,9 @@ pub struct ServerConfig {
     /// SponsorBlock/DeArrow relay settings.
     #[serde(default)]
     pub relay: RelaySection,
+    /// Inbound rate limit settings.
+    #[serde(default)]
+    pub limits: LimitsSection,
 }
 
 /// Proxy settings.
@@ -56,6 +60,7 @@ impl Default for ServerConfig {
             cache: CacheSection::default(),
             rate_limit: RateLimitSection::default(),
             relay: RelaySection::default(),
+            limits: LimitsSection::default(),
         }
     }
 }
