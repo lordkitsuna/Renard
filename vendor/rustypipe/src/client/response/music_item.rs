@@ -17,6 +17,7 @@ use crate::{
 use super::{
     url_endpoint::{
         BrowseEndpointWrap, MusicPage, MusicPageType, MusicVideoType, NavigationEndpoint, PageType,
+        WatchPlaylistEndpoint,
     },
     ContentsRenderer, ContinuationActionWrap, ContinuationEndpoint, MusicContinuationData,
     SimpleHeaderRenderer, Thumbnails, ThumbnailsWrap,
@@ -184,6 +185,40 @@ pub(crate) struct ListMusicItem {
     #[serde(default)]
     #[serde_as(deserialize_as = "VecSkipError<_>")]
     pub badges: Vec<TrackBadge>,
+    /// Play button overlay; carries the album's playlist ID (`OLAK5uy_...`)
+    #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnError")]
+    pub overlay: Option<MusicItemOverlay>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MusicItemOverlay {
+    pub music_item_thumbnail_overlay_renderer: MusicItemOverlayRenderer,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MusicItemOverlayRenderer {
+    pub content: MusicItemOverlayContent,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MusicItemOverlayContent {
+    pub music_play_button_renderer: MusicPlayButtonRenderer,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MusicPlayButtonRenderer {
+    pub play_navigation_endpoint: PlayNavigationEndpoint,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PlayNavigationEndpoint {
+    pub watch_playlist_endpoint: WatchPlaylistEndpoint,
 }
 
 #[derive(Default, Debug, Copy, Clone, Deserialize)]
@@ -860,6 +895,17 @@ impl MusicListMapper {
                         let year =
                             subtitle_p3.and_then(|st| util::parse_numeric(st.first_str()).ok());
 
+                        // The album's playlist ID (OLAK5uy_...) is needed to open
+                        // the album as a playlist (Piped/LibreTube use it)
+                        let playlist_id = item.overlay.map(|o| {
+                            o.music_item_thumbnail_overlay_renderer
+                                .content
+                                .music_play_button_renderer
+                                .play_navigation_endpoint
+                                .watch_playlist_endpoint
+                                .playlist_id
+                        });
+
                         self.items.push(MusicItem::Album(AlbumItem {
                             id,
                             name: title,
@@ -869,6 +915,7 @@ impl MusicListMapper {
                             album_type,
                             year,
                             by_va,
+                            playlist_id,
                         }));
                         Ok(Some(MusicItemType::Album))
                     }
@@ -1043,6 +1090,7 @@ impl MusicListMapper {
                         album_type,
                         year,
                         by_va,
+                        playlist_id: None,
                     }));
                     Ok(Some(MusicItemType::Album))
                 }
@@ -1122,6 +1170,7 @@ impl MusicListMapper {
                         album_type,
                         year: subtitle_p3.and_then(|y| util::parse_numeric(y.first_str()).ok()),
                         by_va,
+                        playlist_id: None,
                     }));
                     Some(MusicItemType::Album)
                 }

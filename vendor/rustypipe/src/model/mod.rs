@@ -1110,6 +1110,8 @@ pub struct AlbumItem {
     pub year: Option<u16>,
     /// Is the album by 'Various artists'?
     pub by_va: bool,
+    /// Playlist ID of the album (OLAK5uy_...), when the item provides it
+    pub playlist_id: Option<String>,
 }
 
 /// YouTube Music playlist list item

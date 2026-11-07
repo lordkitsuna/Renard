@@ -38,6 +38,16 @@ upstream bugs block the Piped API and no release fixes them yet:
 5. `silence upstream warnings`: added `#![allow(warnings)]` at the crate
    root so registry-era lints inside the vendor copy don't pollute our
    clippy runs. Lint-only change, no behaviour change.
+6. `music album playlist ID`: `AlbumItem` (model) now carries
+    `playlist_id: Option<String>`, the album's playlist ID (`OLAK5uy_...`),
+    because Piped/LibreTube open albums as `/playlist?list=<playlist id>`
+    while rustypipe only stored the browse ID (`MPREb_...`). In music search
+    list items the ID is read from
+    `overlay.musicItemThumbnailOverlayRenderer.content.
+    musicPlayButtonRenderer.playNavigationEndpoint.watchPlaylistEndpoint.
+    playlistId` (present on all 20 album items in 0.11.4
+    `testfiles/music_search/albums.json`); other `AlbumItem` construction
+    sites (album page) set `None`.
 
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
@@ -66,6 +76,13 @@ Changed files (vs. registry 0.11.4):
   `author.avatarThumbnailUrl` (one-element list, width = height = the `=s`
   size from the URL).
 - `src/lib.rs` — `#![allow(warnings)]` (lint-only, see patch 5).
+- `src/model/mod.rs` — `AlbumItem.playlist_id: Option<String>` field
+  (music album playlist ID, see patch 6).
+- `src/client/response/music_item.rs` — `ListMusicItem.overlay` field plus
+  `MusicItemOverlay`/`MusicItemOverlayRenderer`/`MusicItemOverlayContent`/
+  `MusicPlayButtonRenderer`/`PlayNavigationEndpoint` struct chain
+  (reusing existing `WatchPlaylistEndpoint`); the search album branch fills
+  `AlbumItem.playlist_id`, the two album-page sites set `None` (see patch 6).
 
 Both patches should go upstream to rustypipe later; delete this vendored copy
 once a release contains them.

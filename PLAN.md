@@ -60,6 +60,20 @@ Each sub-step fits one session.
   - [done] 3.4b extractor search/next/suggestions (`search`/`search_next`/`suggestions` on `Extractor`, rustypipe `search_filter`/`continuation`/`search_suggestion`, `search_convert` + next-page token; music filters return empty until 3.5.1).
 - [done] 3.5 API routes (search + suggestions): GET /search, GET /nextpage/search, GET /suggestions, every item's image proxied via `proxy_content_item`; Piped error messages; `From<ExtractError>` in api_error.
   - 3.5.1 music search (rustypipe `music_search_*`).
+    - Note (3.5.1p, music album playlist ID patch): Piped/LibreTube open
+      albums as `/playlist?list=<playlist id>`, so album search items must
+      carry the album's playlist ID (`OLAK5uy_...`), which rustypipe's
+      `AlbumItem` lacks (it only has the browse ID `MPREb_...`). Patch the
+      vendored rustypipe: `model/mod.rs` `AlbumItem` gains
+      `pub playlist_id: Option<String>` (last field); `client/response/
+      music_item.rs` `ListMusicItem` gains `overlay` (serde default +
+      `DefaultOnError`) mapped from
+      `overlay.musicItemThumbnailOverlayRenderer.content.
+      musicPlayButtonRenderer.playNavigationEndpoint.watchPlaylistEndpoint.
+      playlistId` (reusing existing `WatchPlaylistEndpoint`); the album
+      branch of `map_list_item` fills it, all other `AlbumItem` sites
+      pass `None`. Verified against 0.11.4 `testfiles/music_search/
+      albums.json` (all 20 album items have it).
 - 3.6 channel + channel tabs + nextpage/channel.
   - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
   - [done] 3.6b extractor channel methods (from the inventory).
