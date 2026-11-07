@@ -8,8 +8,8 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - proxy complete: videoplayback, images, HLS/DASH manifest rewriting, qhash/expire checks.
 - server: /healthcheck, /config, /proxy, TOML config (incl. [cache]/[rate_limit]/[relay]/[limits]), TCP+Unix listen, graceful shutdown.
 - api: all public routes (streams, search, channel, playlists, comments, suggestions, sponsors, dearrow, trending) proxied via `proxy_content_item`; inbound per-IP rate limits (429 + Retry-After).
-- extractor: streams/search/channel/comments via rustypipe; server wraps `RustyPipeExtractor` in `RateLimitedExtractor` (governor) then `CachedExtractor` (moka), both from config.
-- relay: SponsorBlock + DeArrow clients (hash-prefix lookups, alea PRNG port, moka caches), wired into api as /sponsors/{videoId} + /dearrow (RelayConfig → ApiState at startup).
+- extractor: streams/search/channel/comments via rustypipe; server wraps RustyPipeExtractor in RateLimited (governor) then Cached (moka), both from config.
+- relay: SponsorBlock + DeArrow clients (hash-prefix lookups, alea PRNG port, moka caches), wired into api as /sponsors/{videoId} + /dearrow.
 - All workspace tests pass; all live (ignored) tests pass.
 
 ## Done
