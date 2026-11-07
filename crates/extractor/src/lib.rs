@@ -9,6 +9,7 @@ mod comments_convert;
 mod convert;
 pub mod extract_error;
 pub mod extractor;
+pub mod music_search;
 mod playlist_convert;
 mod rate_limited_extractor;
 pub mod rusty_pipe_extractor;

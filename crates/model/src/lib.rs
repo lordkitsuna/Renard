@@ -6,6 +6,7 @@
 
 pub mod channel;
 pub mod comments;
+pub mod music_search;
 pub mod playlist;
 pub mod search;
 pub mod streams;

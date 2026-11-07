@@ -74,6 +74,25 @@ Each sub-step fits one session.
       branch of `map_list_item` fills it, all other `AlbumItem` sites
       pass `None`. Verified against 0.11.4 `testfiles/music_search/
       albums.json` (all 20 album items have it).
+    - 3.5.1a music search inventory (verified against rustypipe 0.11.4 + Piped-Backend):
+      - rustypipe: `query.music_search_tracks/videos(q)` -> `MusicSearchResult<TrackItem>`;
+        `music_search_albums(q)` -> `MusicSearchResult<AlbumItem>`; `music_search_artists(q)`
+        -> `MusicSearchResult<ArtistItem>`; `music_search_playlists(q, community=false)` ->
+        `MusicSearchResult<MusicPlaylistItem>`; next page
+        `query.continuation::<T,_>(ctoken, ContinuationEndpoint::MusicSearch, visitor_data)`;
+        `MusicSearchResult { items: Paginator<T>, corrected_query: Option<String> }`.
+      - Piped passes the filter straight to NewPipeExtractor; items come out as the normal
+        search item types: music_songs/music_videos -> stream item (url `/watch?v=<id>`, title
+        = name, thumbnail = best cover, uploaderName = FIRST artist's name, uploaderUrl =
+        `/channel/<that artist's id>` or null, avatar null, uploadedDate null,
+        shortDescription null, duration seconds or -1, views: -1 songs / count or -1 videos,
+        uploaded -1, uploaderVerified false, isShort false); music_albums -> playlist item
+        (url `/playlist?list=<album playlist_id OLAK5uy_...>`, albums WITHOUT a playlist_id
+        SKIPPED, thumbnail, uploader = first artist or null, uploaderVerified false, videos -1);
+        music_playlists -> playlist item (url `/playlist?list=<id>`, thumbnail, uploader =
+        channel name/id or null, uploaderVerified false, videos = track_count or -1);
+        music_artists -> channel item (url `/channel/<id>`, thumbnail = best avatar,
+        description null, subscribers = subscriber_count or -1, videos -1, verified true).
 - 3.6 channel + channel tabs + nextpage/channel.
   - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
   - [done] 3.6b extractor channel methods (from the inventory).
