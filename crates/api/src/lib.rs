@@ -11,6 +11,7 @@ mod config;
 mod dearrow;
 mod inbound_limit;
 mod playlist;
+mod proxy_images;
 mod search;
 mod sponsors;
 mod stream_urls;

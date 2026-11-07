@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (3.12b)
+
+- 3.11a: relay crate (SponsorBlock + DeArrow): hash-prefix lookups (sha2 0.10), alea PRNG port, moka caches, server fall-through; 7+3+2 tests.
+
 ## Archived from PROGRESS.md (3.12a)
 
 - 3.9b: comment routes (comments + nextpage), api/comments.rs; stub + live tests; Step 0 playlist_convert wiring; vendor avatar fallback patch, 7 vendor src files differ from registry.

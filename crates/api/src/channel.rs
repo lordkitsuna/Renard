@@ -7,13 +7,10 @@ use axum::extract::State;
 use axum::response::Json;
 use extractor::Extractor;
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
-use model::search::ContentItem;
-use proxy::proxied_url;
 use serde::Deserialize;
 
 use crate::api_error::ApiError;
 use crate::config::ApiState;
-use crate::stream_urls::proxy_content_item;
 
 /// The query parameters of GET /nextpage/channel/{id}; `None` when the
 /// parameter is missing.
@@ -59,7 +56,7 @@ where
         return Err(invalid_channel_id());
     }
     let channel = state.extractor.channel(&id).await?;
-    Ok(Json(proxy_channel(
+    Ok(Json(crate::proxy_images::proxy_channel(
         channel,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
@@ -75,7 +72,7 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let channel = state.extractor.channel_by_name(&name).await?;
-    Ok(Json(proxy_channel(
+    Ok(Json(crate::proxy_images::proxy_channel(
         channel,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
@@ -94,7 +91,7 @@ where
         .extractor
         .channel_by_name(&format!("@{handle}"))
         .await?;
-    Ok(Json(proxy_channel(
+    Ok(Json(crate::proxy_images::proxy_channel(
         channel,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
@@ -119,7 +116,7 @@ where
         .filter(|nextpage| !nextpage.is_empty())
         .ok_or_else(|| ApiError::invalid_request("nextpage is a required parameter"))?;
     let page = state.extractor.channel_next(&id, &nextpage).await?;
-    Ok(Json(proxy_page(
+    Ok(Json(crate::proxy_images::proxy_streams_page(
         page,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
@@ -144,60 +141,9 @@ where
         .extractor
         .channel_tab(&data, nextpage.as_deref())
         .await?;
-    Ok(Json(proxy_tab_page(
+    Ok(Json(crate::proxy_images::proxy_tab_page(
         page,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
     )))
-}
-
-/// Returns a copy of `channel` with its avatar and banner proxied and every
-/// related stream proxied.
-fn proxy_channel(channel: Channel, proxy_base: &str, hash_secret: Option<&str>) -> Channel {
-    let mut channel = channel;
-    channel.avatar_url = proxy_image(channel.avatar_url, proxy_base, hash_secret);
-    channel.banner_url = proxy_image(channel.banner_url, proxy_base, hash_secret);
-    channel.related_streams = proxy_items(channel.related_streams, proxy_base, hash_secret);
-    channel
-}
-
-/// Returns a copy of `image_url` rewritten to route through the proxy; a URL
-/// that `proxied_url` cannot rewrite is kept as-is.
-fn proxy_image(
-    image_url: Option<String>,
-    proxy_base: &str,
-    hash_secret: Option<&str>,
-) -> Option<String> {
-    let url = image_url?;
-    Some(proxied_url(proxy_base, &url, hash_secret).unwrap_or(url))
-}
-
-/// Returns a copy of `page` with every stream proxied.
-fn proxy_page(page: StreamsPage, proxy_base: &str, hash_secret: Option<&str>) -> StreamsPage {
-    let mut page = page;
-    page.related_streams = proxy_items(page.related_streams, proxy_base, hash_secret);
-    page
-}
-
-/// Returns a copy of `page` with every content item proxied.
-fn proxy_tab_page(
-    page: ChannelTabPage,
-    proxy_base: &str,
-    hash_secret: Option<&str>,
-) -> ChannelTabPage {
-    let mut page = page;
-    page.content = proxy_items(page.content, proxy_base, hash_secret);
-    page
-}
-
-/// Returns `items` with every item's image proxied.
-fn proxy_items(
-    items: Vec<ContentItem>,
-    proxy_base: &str,
-    hash_secret: Option<&str>,
-) -> Vec<ContentItem> {
-    items
-        .into_iter()
-        .map(|item| proxy_content_item(item, proxy_base, hash_secret))
-        .collect()
 }

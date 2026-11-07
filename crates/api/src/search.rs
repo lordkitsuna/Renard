@@ -11,7 +11,6 @@ use std::str::FromStr;
 
 use crate::api_error::ApiError;
 use crate::config::ApiState;
-use crate::stream_urls::proxy_content_item;
 
 /// The query parameters of GET /search; `None` when the parameter is missing.
 #[derive(Deserialize)]
@@ -55,7 +54,7 @@ where
     let filter =
         SearchFilter::from_str(&filter).map_err(|_| ApiError::invalid_request("invalid filter"))?;
     let result = state.extractor.search(&query, filter).await?;
-    Ok(Json(proxy_result(
+    Ok(Json(crate::proxy_images::proxy_result(
         result,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
@@ -79,7 +78,7 @@ where
         ));
     }
     let result = state.extractor.search_next(nextpage).await?;
-    Ok(Json(proxy_result(
+    Ok(Json(crate::proxy_images::proxy_result(
         result,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
@@ -104,15 +103,4 @@ where
     }
     let suggestions = state.extractor.suggestions(&query).await?;
     Ok(Json(suggestions))
-}
-
-/// Returns a copy of `result` with every item's image proxied.
-fn proxy_result(result: SearchResult, proxy_base: &str, hash_secret: Option<&str>) -> SearchResult {
-    let mut result = result;
-    result.items = result
-        .items
-        .into_iter()
-        .map(|item| proxy_content_item(item, proxy_base, hash_secret))
-        .collect();
-    result
 }
