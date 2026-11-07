@@ -13,14 +13,14 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - All workspace tests pass; all live (ignored) tests pass.
 
 ## Done
+- 3.12c: cache_section.rs unit tests (3 fns + assert_cache_eq) moved to sibling cache_section_tests.rs via #[path]; no behaviour change.
 - 3.12b: shared image-proxy helpers in crates/api/src/proxy_images.rs (10 fns, bodies copied by line range from channel/playlist/comments/search); call sites call crate::proxy_images::*; no behaviour change (215 pass, 30 live pass).
 - 3.12a: split app_routes.rs into tests/common/mod.rs + 8 topic route files (29–198 lines); 41 tests moved by line-range copy, no behaviour change (40 + 1 ignored live).
 - 3.7d3: inbound per-IP rate limits ([limits] TOML, governor middleware in api, peer IP + trusted XFF, 429+Retry-After, healthcheck/proxy exempt; 7 integration + 3 unit tests)
 - 3.7d2: [cache]/[rate_limit]/[relay] TOML sections (flat cache_section.rs; *_secs→Duration); main.rs wiring; config.example.toml; 12 unit tests.
-- 3.7d1: Cache-Control headers on public API routes (api/cache_control.rs, 2xx only) + housekeeping (AGENTS scout rule, PLAN bullet, vendor allow+PATCHES 5); unit + 6 integration tests.
 
 ## Next
-- Move cache_section.rs tests to a sibling tests.rs, then phase 4 (db + accounts).
+- 3.5.1 music search, then phase 4 (db + accounts).
 
 ## Notes / gotchas
 - Builders reject `cargo search`/`cargo fetch` (Permission denied) — main agent runs those directly.

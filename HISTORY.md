@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (3.12c)
+
+- 3.7d1: Cache-Control headers on public API routes (api/cache_control.rs, 2xx only) + housekeeping (AGENTS scout rule, PLAN bullet, vendor allow+PATCHES 5); unit + 6 integration tests.
+
 ## Archived from PROGRESS.md (3.12b)
 
 - 3.11a: relay crate (SponsorBlock + DeArrow): hash-prefix lookups (sha2 0.10), alea PRNG port, moka caches, server fall-through; 7+3+2 tests.
