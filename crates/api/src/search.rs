@@ -3,7 +3,9 @@
 use axum::extract::Query;
 use axum::extract::State;
 use axum::response::Json;
+use extractor::ExtractError;
 use extractor::Extractor;
+use model::music_search::MusicSearchKind;
 use model::search::SearchFilter;
 use model::search::SearchResult;
 use serde::Deserialize;
@@ -51,9 +53,14 @@ where
         .filter
         .filter(|filter| !filter.is_empty())
         .ok_or_else(|| ApiError::invalid_request("query and filter are required parameters"))?;
-    let filter =
-        SearchFilter::from_str(&filter).map_err(|_| ApiError::invalid_request("invalid filter"))?;
-    let result = state.extractor.search(&query, filter).await?;
+    let result = match MusicSearchKind::from_filter(&filter) {
+        Some(kind) => state.extractor.music_search(&query, kind).await?,
+        None => {
+            let filter = SearchFilter::from_str(&filter)
+                .map_err(|_| ApiError::invalid_request("invalid filter"))?;
+            state.extractor.search(&query, filter).await?
+        }
+    };
     Ok(Json(crate::proxy_images::proxy_result(
         result,
         &state.public_url_proxy_base,
@@ -62,7 +69,8 @@ where
 }
 
 /// The GET /nextpage/search handler: fetches the next search page encoded in
-/// `nextpage`, with every item's image proxied.
+/// `nextpage`, with every item's image proxied. The token may continue an
+/// ordinary or a music search; the extractor decides which.
 pub async fn search_next<E>(
     State(state): State<ApiState<E>>,
     Query(params): Query<NextSearchParams>,
@@ -77,7 +85,10 @@ where
             "query and nextpage are required parameter",
         ));
     }
-    let result = state.extractor.search_next(nextpage).await?;
+    let result = match state.extractor.search_next(nextpage).await {
+        Err(ExtractError::BadNextPage) => state.extractor.music_search_next(nextpage).await?,
+        other => other?,
+    };
     Ok(Json(crate::proxy_images::proxy_result(
         result,
         &state.public_url_proxy_base,

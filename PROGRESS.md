@@ -13,14 +13,14 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 - All workspace tests pass; all live (ignored) tests pass.
 
 ## Done
+- 3.5.1d: /search + /nextpage/search wire music filters (music_search kind; nextpage search_next → BadNextPage → music_search_next fallback); proxied items; 5 route tests + 1 live (aespa music_albums).
 - 3.5.1c: music layer — cache wired (music:<filter>:<query> / music:<token>, search TTLs); rate limiter already covered as of 3.5.1b; map_error → extract_error.rs (289 lines); 4 unit tests.
 - 3.5.1b: wire music search — Extractor music_search/music_search_next + all implementors; music_search_fetch.rs; music next-page token (cross-reject, BadNextPage); unit ×5 + 3 live (aespa).
 - 3.5.1a: MusicSearchKind (model) + 4 pure music search converters (extractor, pub fns, no wiring); 11 unit tests.
 - 3.5.1p: vendored rustypipe patch — AlbumItem.playlist_id (OLAK5uy_...) from search album overlay (musicPlayButtonRenderer/playNavigationEndpoint), 2 album-page sites None.
-- 3.12c: cache_section.rs unit tests (3 fns + assert_cache_eq) moved to sibling cache_section_tests.rs via #[path]; no behaviour change.
 
 ## Next
-- 3.5.1d: /search + /nextpage/search routes wiring music SearchFilter values + music next-page token; proxied items; stub + live tests; then phase 4.
+- Phase 4: 4.1 crates/db — pool + embedded migrations (port the liquibase schema), users table.
 
 ## Notes / gotchas
 - Builders reject `cargo search`/`cargo fetch` (Permission denied) — main agent runs those directly.

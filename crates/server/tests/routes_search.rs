@@ -61,3 +61,85 @@ async fn nextpage_search_requires_nextpage() {
         "the message matches Piped"
     );
 }
+
+#[tokio::test]
+async fn search_music_filters_reach_music_search_with_the_right_kind() {
+    for filter in [
+        "music_songs",
+        "music_videos",
+        "music_albums",
+        "music_playlists",
+        "music_artists",
+    ] {
+        let (status, value) = get_json(&format!("/search?q=x&filter={filter}")).await;
+        assert_eq!(status, StatusCode::OK, "{filter} is accepted with 200");
+        assert_eq!(
+            value["items"][0]["name"],
+            format!("music x {filter}"),
+            "{filter} reaches music_search with its kind"
+        );
+    }
+}
+
+#[tokio::test]
+async fn search_a_non_music_filter_still_uses_ordinary_search() {
+    let (status, value) = get_json("/search?q=x&filter=videos").await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the ordinary search is used with 200"
+    );
+    assert_eq!(
+        value["items"][0]["name"], "a stub search page",
+        "the ordinary page is returned, so the music path was not used"
+    );
+}
+
+#[tokio::test]
+async fn nextpage_search_falls_back_to_the_music_nextpage() {
+    let (status, value) = get_json("/nextpage/search?q=x&nextpage=music").await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the music token is accepted with 200"
+    );
+    assert_eq!(
+        value["items"][0]["name"], "a stub music nextpage",
+        "the music nextpage's page is returned"
+    );
+}
+
+#[tokio::test]
+async fn nextpage_search_rejects_a_token_neither_search_accepts() {
+    let (status, value) = get_json("/nextpage/search?q=x&nextpage=dead").await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a token rejected by both searches is rejected with 400"
+    );
+    assert_eq!(
+        value["message"], "invalid nextpage",
+        "the bad-nextpage message is kept"
+    );
+}
+
+#[tokio::test]
+async fn search_music_filter_gets_the_same_cache_control_as_ordinary_search() {
+    let music = common::get("/search?q=x&filter=music_songs").await;
+    let normal = common::get("/search?q=x&filter=videos").await;
+    assert_eq!(
+        music.status(),
+        StatusCode::OK,
+        "the music search returns 200"
+    );
+    let music_cache = common::cache_control(&music).expect("music /search sets cache-control");
+    let normal_cache = common::cache_control(&normal).expect("/search sets cache-control");
+    assert_eq!(
+        music_cache, normal_cache,
+        "music /search uses the ordinary /search cache-control"
+    );
+    assert_eq!(
+        music_cache, "public, max-age=600",
+        "the value matches the cache-control middleware mapping"
+    );
+}

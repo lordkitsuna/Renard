@@ -104,6 +104,7 @@ Each sub-step fits one session.
        "aespa" ≥5 all `/watch?v=`, albums ≥5 ≥half `/playlist?list=OLAK5uy_`, songs
        next page ≥1.
     - [done] 3.5.1c music layer fixes: cache layer now caches music_search/music_search_next (keys music:<filter>:<query> / music:<token>, search TTLs); rate limiter already covered music as of 3.5.1b; map_error moved rusty_pipe_extractor.rs → extract_error.rs; +4 unit tests.
+    - [done] 3.5.1d API routes: /search filter music_* → extractor music_search (right kind); /nextpage/search tries search_next, falls back to music_search_next on BadNextPage; proxied items via existing proxy_result; 5 stub tests + 1 ignored live (aespa music_albums → /playlist?list=OLAK5uy_).
 - 3.6 channel + channel tabs + nextpage/channel.
   - [done] 3.6a channel inventory ("Inventory: channel (rustypipe 0.11.4)") + channel JSON types (model crate).
   - [done] 3.6b extractor channel methods (from the inventory).

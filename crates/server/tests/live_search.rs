@@ -54,6 +54,41 @@ async fn live_search_is_proxied_and_pages_work() {
     let _ = std::fs::remove_dir_all(&storage_dir);
 }
 
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn live_music_album_search_returns_album_playlists() {
+    let storage_dir =
+        std::env::temp_dir().join(format!("rustpiped-live-music-{}", std::process::id()));
+    let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
+    let config = ServerConfig::default();
+    let router = app(
+        &config,
+        reqwest::Client::new(),
+        extractor,
+        RelayConfig::default(),
+    );
+
+    let (status, value) = get(&router, "/search?q=aespa&filter=music_albums").await;
+    assert_eq!(status, StatusCode::OK, "music_albums search returns 200");
+    let items = value["items"].as_array().expect("items is an array");
+    assert!(items.len() >= 5, "at least five albums: {}", items.len());
+    let album_playlists = items
+        .iter()
+        .filter(|item| {
+            item["url"]
+                .as_str()
+                .is_some_and(|url| url.starts_with("/playlist?list=OLAK5uy_"))
+        })
+        .count();
+    assert!(
+        album_playlists * 2 >= items.len(),
+        "at least half the items are album playlists: {album_playlists}/{}",
+        items.len()
+    );
+
+    let _ = std::fs::remove_dir_all(&storage_dir);
+}
+
 /// Sends a GET through `router` and parses the JSON body into a value,
 /// keeping the status.
 async fn get(router: &Router, path: &str) -> (StatusCode, serde_json::Value) {

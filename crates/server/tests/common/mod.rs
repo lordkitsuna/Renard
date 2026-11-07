@@ -14,8 +14,7 @@ use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
-use model::search::ContentItem;
-use model::search::{SearchFilter, SearchResult};
+use model::search::{ChannelItem, ContentItem, SearchFilter, SearchResult};
 use model::streams::{StreamItem, Streams};
 use model::video_id::VideoId;
 use relay::RelayConfig;
@@ -51,23 +50,27 @@ impl Extractor for StubExtractor {
         _query: &str,
         _filter: SearchFilter,
     ) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+        Ok(stub_search_page())
     }
 
     async fn search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+        Err(ExtractError::BadNextPage)
     }
 
     async fn music_search(
         &self,
-        _query: &str,
-        _kind: MusicSearchKind,
+        query: &str,
+        kind: MusicSearchKind,
     ) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+        Ok(stub_music_search_page(query, kind))
     }
 
-    async fn music_search_next(&self, _nextpage: &str) -> Result<SearchResult, ExtractError> {
-        Err(ExtractError::NotFound)
+    async fn music_search_next(&self, token: &str) -> Result<SearchResult, ExtractError> {
+        if token == "music" {
+            Ok(stub_music_search_next_page())
+        } else {
+            Err(ExtractError::BadNextPage)
+        }
     }
 
     async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
@@ -110,6 +113,48 @@ pub fn stub_stream(thumbnail: &str) -> ContentItem {
         thumbnail: Some(thumbnail.to_string()),
         ..StreamItem::default()
     })
+}
+
+/// The one-item page the stub's ordinary `search` returns.
+pub fn stub_search_page() -> SearchResult {
+    SearchResult {
+        items: vec![ContentItem::Channel(ChannelItem {
+            url: "/channel/stub-search".to_string(),
+            r#type: "channel".to_string(),
+            name: Some("a stub search page".to_string()),
+            ..Default::default()
+        })],
+        ..Default::default()
+    }
+}
+
+/// The one-item page the stub's `music_search` returns; the item's name
+/// carries the query and the kind's filter so a test can verify what the
+/// extractor received.
+pub fn stub_music_search_page(query: &str, kind: MusicSearchKind) -> SearchResult {
+    SearchResult {
+        items: vec![ContentItem::Channel(ChannelItem {
+            url: "/channel/stub-music".to_string(),
+            r#type: "channel".to_string(),
+            name: Some(format!("music {query} {}", kind.as_filter())),
+            ..Default::default()
+        })],
+        ..Default::default()
+    }
+}
+
+/// The one-item page the stub's `music_search_next` returns for token
+/// `"music"`.
+pub fn stub_music_search_next_page() -> SearchResult {
+    SearchResult {
+        items: vec![ContentItem::Channel(ChannelItem {
+            url: "/channel/stub-music-next".to_string(),
+            r#type: "channel".to_string(),
+            name: Some("a stub music nextpage".to_string()),
+            ..Default::default()
+        })],
+        ..Default::default()
+    }
 }
 
 /// The small fixed playlist the stub extractor returns for `/playlists`.
