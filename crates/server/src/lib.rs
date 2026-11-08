@@ -3,6 +3,7 @@
 pub mod accounts_config;
 pub mod app;
 pub mod cache_section;
+pub mod cli;
 pub mod db_config;
 pub mod limits_section;
 pub mod listen_addr;

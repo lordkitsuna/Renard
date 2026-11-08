@@ -6,7 +6,6 @@ use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use clap::Parser;
 use tokio::signal::unix::{SignalKind, signal};
 
 use extractor::CachedExtractor;
@@ -14,17 +13,10 @@ use extractor::ExtractError;
 use extractor::RateLimitedExtractor;
 use extractor::RustyPipeExtractor;
 use server::app::app_with_database;
+use server::cli;
 use server::db_config::DbConfig;
 use server::listen_addr::ListenAddr;
 use server::server_config::ServerConfig;
-
-/// The `rustpiped` binary: config, wiring, startup.
-#[derive(Debug, Parser)]
-struct Cli {
-    /// The path of the TOML config file.
-    #[arg(long)]
-    config: Option<PathBuf>,
-}
 
 /// Error starting or serving.
 #[derive(Debug, thiserror::Error)]
@@ -76,18 +68,54 @@ enum ServerError {
 
 #[tokio::main]
 async fn main() {
-    let cli = Cli::parse();
-    let config = match ServerConfig::load(cli.config.as_deref()) {
+    let args: Vec<String> = std::env::args().collect();
+    let command = match cli::parse_args(&args) {
+        Ok(command) => command,
+        Err(message) => {
+            eprintln!("rustpiped: {message}");
+            std::process::exit(2);
+        }
+    };
+    let config = match ServerConfig::load(command.config_path().map(|p| p.as_path())) {
         Ok(config) => config,
         Err(err) => {
             eprintln!("rustpiped: {err}");
             std::process::exit(2);
         }
     };
-    if let Err(err) = run(config).await {
-        eprintln!("rustpiped: {err}");
-        std::process::exit(1);
+    match command {
+        cli::Command::Serve { .. } => {
+            if let Err(err) = run(config).await {
+                eprintln!("rustpiped: {err}");
+                std::process::exit(1);
+            }
+        }
+        cli::Command::CreateUser {
+            username, admin, ..
+        } => {
+            if let Err(err) = create_user_command(&config, &username, admin).await {
+                eprintln!("rustpiped: {err}");
+                std::process::exit(1);
+            }
+        }
     }
+}
+
+/// Runs the `create-user` subcommand: connects the database, reads the
+/// password from stdin, stores the account, and prints one line naming the
+/// created user. Never prints the password, a hash, or a URL.
+async fn create_user_command(
+    config: &ServerConfig,
+    username: &str,
+    admin: bool,
+) -> Result<(), String> {
+    let Some(db) = connect_db(&config.db).await? else {
+        return Err("create-user needs a [db] database_url in the config".to_string());
+    };
+    let password = cli::read_password_line(std::io::BufReader::new(std::io::stdin()))?;
+    let created = cli::create_user(&db, username, &password, admin).await?;
+    println!("created user {created}");
+    Ok(())
 }
 
 async fn run(config: ServerConfig) -> Result<(), ServerError> {

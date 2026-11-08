@@ -680,3 +680,10 @@ cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split m
 - Account routes get no Cache-Control: the middleware only sets it on known public 2xx paths.
 - Tests: token_from_headers unit tests in crates/api/src/accounts_tests.rs; HTTP tests in crates/server/tests/accounts_routes.rs through the existing server::app::app_with_database (config-derived accounts settings + `Option<db::Db>`); ignored db tests use TestDb (`.agent-db-url`).
 - First-account bootstrap is 4.3c, not this step.
+
+## Phase 4 first account
+- The first account is created on the host with `rustpiped create-user <username> [--admin]`; the password is read from stdin (one line, trailing newline stripped) and is never accepted as an argument or env var.
+- It uses the same validation as /register (auth::validate_username/validate_password, error strings as is), lowercases the username, hashes with argon2id in spawn_blocking, and checks duplicates via db::create_user (UsernameTaken -> "username already taken"). It requires `[db] database_url` in the config; otherwise a short message and exit 1.
+- The subcommand does not start the server and never logs or prints the password, hash or a connection URL; the only stdout is `created user <name>`.
+- clap is already a workspace dependency (used by the binary), so cli::parse_args is built on clap::Command::try_get_matches_from over &[String] (pure, testable; the Err is the usage string). `--config` stays a global flag and works with the subcommand in either position.
+- The password is echoed when typed into a terminal (no echo-suppression dependency); piping (`printf '%s\n' "$PW" | rustpiped create-user alice --admin`) is the recommended way.
