@@ -78,6 +78,23 @@ async fn account_routes_are_disabled_without_database() {
 }
 
 #[tokio::test]
+async fn account_routes_without_database_carry_the_text_in_both_fields() {
+    let router = app(&ServerConfig::default(), None);
+    for path in ["/register", "/login", "/logout", "/user/delete"] {
+        let (status, value) = post(router.clone(), path, "{}", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path} is a 404");
+        assert_eq!(
+            value["error"], NOT_ENABLED,
+            "{path} error field carries the readable text"
+        );
+        assert_eq!(
+            value["message"], NOT_ENABLED,
+            "{path} message field carries the readable text"
+        );
+    }
+}
+
+#[tokio::test]
 #[ignore = "requires test database"]
 async fn register_creates_account_and_starts_session() {
     let test_db = TestDb::new().await;
@@ -109,6 +126,10 @@ async fn register_disabled_by_default() {
     let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
     let (status, value) = post(router, "/register", &body, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "registration is refused");
+    assert_eq!(
+        value["error"], "This instance has registrations disabled.",
+        "the error field carries the same text"
+    );
     assert_eq!(
         value["message"], "This instance has registrations disabled.",
         "the exact Piped message is returned"
@@ -207,6 +228,10 @@ async fn login_rejects_wrong_credentials() {
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{username} is a 401");
+        assert_eq!(
+            value["error"], BAD_CREDENTIALS,
+            "{username} error field carries the same text"
+        );
         assert_eq!(
             value["message"], BAD_CREDENTIALS,
             "{username} says the credentials are incorrect"

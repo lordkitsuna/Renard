@@ -16,6 +16,7 @@ pub struct ApiError {
     status: StatusCode,
     kind: &'static str,
     message: String,
+    user_facing: bool,
 }
 
 impl ApiError {
@@ -37,7 +38,7 @@ impl ApiError {
     /// The client is sending requests too fast; wait before retrying.
     pub fn too_many_requests(retry_after: u64) -> Response {
         let body = ErrorBody {
-            error: "too_many_requests",
+            error: "too_many_requests".to_string(),
             message: "too many requests, slow down".to_string(),
         };
         (
@@ -77,21 +78,34 @@ impl ApiError {
             status,
             kind,
             message: message.into(),
+            user_facing: false,
         }
+    }
+
+    /// Marks the error as shown to an end user (LibreTube-style): the JSON
+    /// body's `error` field carries the message text, not the kind.
+    pub fn user_facing(mut self) -> Self {
+        self.user_facing = true;
+        self
     }
 }
 
 /// The JSON body of an error response: the short kind and the human message.
 #[derive(Serialize)]
 struct ErrorBody {
-    error: &'static str,
+    error: String,
     message: String,
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        let error = if self.user_facing {
+            self.message.clone()
+        } else {
+            self.kind.to_string()
+        };
         let body = ErrorBody {
-            error: self.kind,
+            error,
             message: self.message,
         };
         (self.status, Json(body)).into_response()
@@ -119,5 +133,28 @@ impl From<ExtractError> for ApiError {
                 ApiError::throttled("YouTube is rate limiting this server; try again later")
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::to_bytes;
+    use axum::response::IntoResponse;
+
+    use super::ApiError;
+
+    /// The pre-account constructors must keep the `error` field as the short
+    /// kind (only the account routes set the readable text in both fields).
+    #[tokio::test]
+    async fn legacy_error_body_is_unchanged() {
+        let response = ApiError::invalid_request("video not found").into_response();
+        let bytes = to_bytes(response.into_body(), 4096)
+            .await
+            .expect("the body reads");
+        let body = std::str::from_utf8(&bytes).expect("the body is UTF-8");
+        assert_eq!(
+            body, r#"{"error":"invalid_request","message":"video not found"}"#,
+            "the legacy constructor keeps the kind in `error`"
+        );
     }
 }

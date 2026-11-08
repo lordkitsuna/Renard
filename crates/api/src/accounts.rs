@@ -80,16 +80,16 @@ pub(crate) fn token_from_headers(headers: &HeaderMap) -> Option<String> {
 /// The credentials of a request body; missing, blank or unparsable fields
 /// are a 400 "Invalid request sent."
 fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
-    let parsed: Credentials =
-        serde_json::from_slice(body).map_err(|_| ApiError::invalid_request(INVALID_REQUEST))?;
+    let parsed: Credentials = serde_json::from_slice(body)
+        .map_err(|_| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
     let username = parsed
         .username
         .filter(|name| !name.trim().is_empty())
-        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST))?;
+        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
     let password = parsed
         .password
         .filter(|password| !password.trim().is_empty())
-        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST))?;
+        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
     Ok((username, password))
 }
 
@@ -100,26 +100,27 @@ async fn authenticate<E>(
     headers: &HeaderMap,
 ) -> Result<(db::User, db::Session), ApiError> {
     let Some(db) = &state.db else {
-        return Err(ApiError::not_found(NOT_ENABLED));
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
     let Some(token) = token_from_headers(headers) else {
-        return Err(ApiError::unauthorized(INVALID_SESSION));
+        return Err(ApiError::unauthorized(INVALID_SESSION).user_facing());
     };
     let hash = auth::hash_token(&token);
     let session = db
         .session_user(&hash)
         .await
-        .map_err(|_| ApiError::unavailable("session lookup failed"))?
-        .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION))?;
+        .map_err(|_| ApiError::unavailable("session lookup failed").user_facing())?
+        .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
     Ok(session)
 }
 
 /// Start a session for the user and return its bearer token.
 async fn start_session(db: &db::Db, user: &db::User, ttl_secs: i64) -> Result<String, ApiError> {
-    let token = auth::new_token().map_err(|_| ApiError::unavailable("token generation failed"))?;
+    let token = auth::new_token()
+        .map_err(|_| ApiError::unavailable("token generation failed").user_facing())?;
     db.create_session(user.id, &token.hash, ttl_secs)
         .await
-        .map_err(|_| ApiError::unavailable("session storage failed"))?;
+        .map_err(|_| ApiError::unavailable("session storage failed").user_facing())?;
     Ok(token.token)
 }
 
@@ -129,23 +130,25 @@ pub(crate) async fn register<E>(
     body: Bytes,
 ) -> Result<Json<TokenResponse>, ApiError> {
     let Some(db) = &state.db else {
-        return Err(ApiError::not_found(NOT_ENABLED));
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
     if !state.accounts.registration_enabled {
-        return Err(ApiError::invalid_request(REGISTRATION_DISABLED));
+        return Err(ApiError::invalid_request(REGISTRATION_DISABLED).user_facing());
     }
     let (username, password) = credentials(&body)?;
-    auth::validate_username(&username).map_err(ApiError::invalid_request)?;
-    auth::validate_password(&password).map_err(ApiError::invalid_request)?;
+    auth::validate_username(&username).map_err(|e| ApiError::invalid_request(e).user_facing())?;
+    auth::validate_password(&password).map_err(|e| ApiError::invalid_request(e).user_facing())?;
     let name = username.to_lowercase();
     let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password))
         .await
         .expect("hash worker joined")
-        .map_err(|_| ApiError::unavailable("password hashing failed"))?;
+        .map_err(|_| ApiError::unavailable("password hashing failed").user_facing())?;
     let user = match db.create_user(&name, &hash, false).await {
         Ok(user) => user,
-        Err(db::DbError::UsernameTaken) => return Err(ApiError::invalid_request(USERNAME_TAKEN)),
-        Err(_) => return Err(ApiError::unavailable("user storage failed")),
+        Err(db::DbError::UsernameTaken) => {
+            return Err(ApiError::invalid_request(USERNAME_TAKEN).user_facing());
+        }
+        Err(_) => return Err(ApiError::unavailable("user storage failed").user_facing()),
     };
     let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
     Ok(Json(TokenResponse { token }))
@@ -157,27 +160,27 @@ pub(crate) async fn login<E>(
     body: Bytes,
 ) -> Result<Json<TokenResponse>, ApiError> {
     let Some(db) = &state.db else {
-        return Err(ApiError::not_found(NOT_ENABLED));
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
     let (username, password) = credentials(&body)?;
     let name = username.to_lowercase();
     let Some(user) = db
         .user_by_username(&name)
         .await
-        .map_err(|_| ApiError::unavailable("user lookup failed"))?
+        .map_err(|_| ApiError::unavailable("user lookup failed").user_facing())?
     else {
         // Keep the timing uniform with a wrong password.
         tokio::task::spawn_blocking(move || auth::dummy_verify(&password))
             .await
             .expect("verify worker joined");
-        return Err(ApiError::unauthorized(BAD_CREDENTIALS));
+        return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
     };
     let stored = user.password_hash.clone();
     let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
         .await
         .expect("verify worker joined");
     if !valid {
-        return Err(ApiError::unauthorized(BAD_CREDENTIALS));
+        return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
     }
     let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
     Ok(Json(TokenResponse { token }))
@@ -189,14 +192,14 @@ pub(crate) async fn logout<E>(
     headers: HeaderMap,
 ) -> Result<Json<MessageResponse>, ApiError> {
     let Some(db) = &state.db else {
-        return Err(ApiError::not_found(NOT_ENABLED));
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
     authenticate(&state, &headers).await?;
     let token = token_from_headers(&headers).expect("the token was just validated");
     let hash = auth::hash_token(&token);
     db.delete_session(&hash)
         .await
-        .map_err(|_| ApiError::unavailable("session deletion failed"))?;
+        .map_err(|_| ApiError::unavailable("session deletion failed").user_facing())?;
     Ok(Json(MessageResponse {
         message: "ok".to_string(),
     }))
@@ -209,25 +212,25 @@ pub(crate) async fn delete_user<E>(
     body: Bytes,
 ) -> Result<Json<UsernameResponse>, ApiError> {
     let Some(db) = &state.db else {
-        return Err(ApiError::not_found(NOT_ENABLED));
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
     let (user, _session) = authenticate(&state, &headers).await?;
-    let parsed: PasswordBody =
-        serde_json::from_slice(&body).map_err(|_| ApiError::invalid_request(INVALID_REQUEST))?;
+    let parsed: PasswordBody = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
     let password = parsed
         .password
         .filter(|password| !password.trim().is_empty())
-        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST))?;
+        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
     let stored = user.password_hash.clone();
     let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
         .await
         .expect("verify worker joined");
     if !valid {
-        return Err(ApiError::unauthorized(BAD_CREDENTIALS));
+        return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
     }
     db.delete_user(user.id)
         .await
-        .map_err(|_| ApiError::unavailable("user deletion failed"))?;
+        .map_err(|_| ApiError::unavailable("user deletion failed").user_facing())?;
     Ok(Json(UsernameResponse {
         username: user.username,
     }))
