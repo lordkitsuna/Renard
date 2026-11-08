@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (4.1)
+
+- 3.5.1a: MusicSearchKind (model) + 4 pure music search converters (extractor, pub fns, no wiring); 11 unit tests.
+
 ## Archived from PROGRESS.md (3.14a)
 
 - 3.5.1p: vendored rustypipe patch — AlbumItem.playlist_id (OLAK5uy_...) from search album overlay (musicPlayButtonRenderer/playNavigationEndpoint), 2 album-page sites None.

@@ -1,0 +1,75 @@
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::Db;
+use crate::DbError;
+
+/// A registered account.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct User {
+    pub id: Uuid,
+    pub username: String,
+    pub password_hash: String,
+    pub is_admin: bool,
+    pub history_enabled: bool,
+    pub created_at: OffsetDateTime,
+}
+
+impl Db {
+    /// Create an account. Fails with [`DbError::UsernameTaken`] when the
+    /// username is already registered (case-insensitive).
+    pub async fn create_user(
+        &self,
+        username: &str,
+        password_hash: &str,
+        is_admin: bool,
+    ) -> Result<User, DbError> {
+        let query = "INSERT INTO users (username, password_hash, is_admin) \
+                     VALUES ($1, $2, $3) RETURNING *";
+        let result = sqlx::query_as::<_, User>(query)
+            .bind(username)
+            .bind(password_hash)
+            .bind(is_admin)
+            .fetch_one(&self.pool)
+            .await;
+        match result {
+            Ok(user) => Ok(user),
+            Err(sqlx::Error::Database(detail)) if detail.is_unique_violation() => {
+                Err(DbError::UsernameTaken)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Look up an account by username, case-insensitively.
+    pub async fn user_by_username(&self, username: &str) -> Result<Option<User>, DbError> {
+        let user =
+            sqlx::query_as::<_, User>("SELECT * FROM users WHERE lower(username) = lower($1)")
+                .bind(username)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(user)
+    }
+
+    /// The number of registered accounts.
+    pub async fn user_count(&self) -> Result<i64, DbError> {
+        let row: (i64,) = sqlx::query_as("SELECT count(*) FROM users")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.0)
+    }
+
+    /// Turn per-user watch-history storage on or off.
+    pub async fn set_history_enabled(&self, user_id: Uuid, enabled: bool) -> Result<(), DbError> {
+        sqlx::query("UPDATE users SET history_enabled = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(enabled)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "users_tests.rs"]
+mod tests;

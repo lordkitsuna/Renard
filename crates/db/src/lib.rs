@@ -2,3 +2,19 @@
 //!
 //! Runtime queries only: `sqlx::query_as::<_, T>()` + `FromRow`, never the
 //! `query!` macros. Migrations are embedded with `sqlx::migrate!`.
+
+mod db;
+mod error;
+mod sessions;
+mod testing;
+mod users;
+
+pub use db::Db;
+pub use error::DbError;
+pub use sessions::Session;
+pub use testing::TestDb;
+pub use users::User;
+
+#[cfg(test)]
+#[path = "migrations_tests.rs"]
+mod tests;

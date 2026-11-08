@@ -25,6 +25,13 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - Workspace: edition 2024, `license = "AGPL-3.0-or-later"`, shared versions in `[workspace.dependencies]`.
 - Trending dropped (YouTube removed it 2025-07-21); /trending returns [] for legacy clients; fork removes the tab.
 - Per-playlist "Don't remember positions" (user's LibreTube fork 65d08142d): while playing from a flagged playlist, neither save nor restore watch positions (incl. auto-advance/shuffle). Phase 4: per-user table playlist_prefs(user_id, service, playlist_id, remember_positions); anonymous = browser storage; expose via /x/playlist-prefs for the fork; delete the row when an own playlist is deleted.
+- Registration is controlled by a config flag, default OFF; the first account is created through a one-time setup step.
+- Sessions: random opaque tokens stored HASHED (sha256) in Postgres with expiry and revocation; no JWT. Passwords: argon2id (4.2).
+- No import of any existing Piped database: own schema; only the HTTP API stays Piped-compatible.
+- Watch history is stored only for logged-in users, tied to the account, ON by default with a per-user switch to turn it off.
+- Every per-user content table carries a `service` text column (default 'youtube') for later Twitch support.
+- Tests that need Postgres are tagged `#[ignore = "requires test database"]` and run in the ignored run; the URL comes from the gitignored file `.agent-db-url` in the repo root (never edited, printed or copied by the agent).
+- db schema v1 (4.1): `users` (id uuid pk, username text unique-ci, password_hash, is_admin, history_enabled default true, created_at) + `sessions` (id uuid pk, user_id fk cascade, token_hash bytea unique, created_at, expires_at, last_used_at). Runtime queries only; `TestDb` helper creates a throwaway `t_<hex>` schema per test.
 
 # Phases
 
