@@ -32,6 +32,9 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - Every per-user content table carries a `service` text column (default 'youtube') for later Twitch support.
 - Tests that need Postgres are tagged `#[ignore = "requires test database"]` and run in the ignored run; the URL comes from the gitignored file `.agent-db-url` in the repo root (never edited, printed or copied by the agent).
 - db schema v1 (4.1): `users` (id uuid pk, username text unique-ci, password_hash, is_admin, history_enabled default true, created_at) + `sessions` (id uuid pk, user_id fk cascade, token_hash bytea unique, created_at, expires_at, last_used_at). Runtime queries only; `TestDb` helper creates a throwaway `t_<hex>` schema per test.
+- Passwords: argon2id via the RustCrypto `argon2` crate, default params (m=19456 KiB, t=2, p=1), PHC string stored in users.password_hash. Hashing is CPU-bound: callers run it in spawn_blocking.
+- Session tokens: 32 random bytes from the OS, hex-encoded (64 chars) as the bearer token; only sha256(token bytes) is stored (sessions.token_hash).
+- Unknown-user logins still run one dummy verification to keep timing similar.
 
 # Phases
 

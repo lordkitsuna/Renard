@@ -4,6 +4,7 @@ members = [
     "crates/model",
     "crates/extractor",
     "crates/db",
+    "crates/auth",
     "crates/api",
     "crates/proxy",
     "crates/web",
