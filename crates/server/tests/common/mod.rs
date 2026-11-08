@@ -27,6 +27,8 @@ use server::server_config::ServerConfig;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
+pub mod accounts;
+
 /// An extractor that returns `NotFound` for every video, so the `/streams`
 /// route tests need no network and no data directory.
 pub struct StubExtractor;

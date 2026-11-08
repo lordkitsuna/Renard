@@ -1,0 +1,155 @@
+use uuid::Uuid;
+
+use crate::Db;
+use crate::DbError;
+
+/// A channel subscription row: the channel id plus a lazily filled metadata
+/// snapshot (`name`, `avatar_url`, `verified`).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Subscription {
+    pub channel_id: String,
+    pub name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub verified: bool,
+}
+
+impl Db {
+    /// Subscribe the user to a channel; a second call is a no-op.
+    pub async fn subscribe(
+        &self,
+        user_id: Uuid,
+        service: &str,
+        channel_id: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "INSERT INTO subscriptions (user_id, service, channel_id) \
+             VALUES ($1, $2, $3) \
+             ON CONFLICT (user_id, service, channel_id) DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(service)
+        .bind(channel_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Unsubscribe the user from a channel; `true` when a row was removed.
+    pub async fn unsubscribe(
+        &self,
+        user_id: Uuid,
+        service: &str,
+        channel_id: &str,
+    ) -> Result<bool, DbError> {
+        let result = sqlx::query(
+            "DELETE FROM subscriptions WHERE user_id = $1 AND service = $2 AND channel_id = $3",
+        )
+        .bind(user_id)
+        .bind(service)
+        .bind(channel_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Whether the user is subscribed to the channel.
+    pub async fn is_subscribed(
+        &self,
+        user_id: Uuid,
+        service: &str,
+        channel_id: &str,
+    ) -> Result<bool, DbError> {
+        let row: (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = $1 AND service = $2 AND channel_id = $3)",
+        )
+        .bind(user_id)
+        .bind(service)
+        .bind(channel_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.0)
+    }
+
+    /// The user's subscriptions, in storage order.
+    pub async fn list_subscriptions(
+        &self,
+        user_id: Uuid,
+        service: &str,
+    ) -> Result<Vec<Subscription>, DbError> {
+        let rows = sqlx::query_as::<_, Subscription>(
+            "SELECT channel_id, name, avatar_url, verified FROM subscriptions \
+             WHERE user_id = $1 AND service = $2",
+        )
+        .bind(user_id)
+        .bind(service)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Store a batch of channel ids for the user, one transaction; with
+    /// `replace` the user's existing subscriptions are deleted first.
+    /// Returns the number of rows inserted.
+    pub async fn import_subscriptions(
+        &self,
+        user_id: Uuid,
+        service: &str,
+        channel_ids: &[String],
+        replace: bool,
+    ) -> Result<u64, DbError> {
+        let mut transaction = self.pool.begin().await?;
+        if replace {
+            sqlx::query("DELETE FROM subscriptions WHERE user_id = $1 AND service = $2")
+                .bind(user_id)
+                .bind(service)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        let inserted = if channel_ids.is_empty() {
+            0
+        } else {
+            sqlx::query(
+                "INSERT INTO subscriptions (user_id, service, channel_id) \
+                 SELECT $1, $2, unnest($3::text[]) \
+                 ON CONFLICT (user_id, service, channel_id) DO NOTHING",
+            )
+            .bind(user_id)
+            .bind(service)
+            .bind(channel_ids)
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected()
+        };
+        transaction.commit().await?;
+        Ok(inserted)
+    }
+
+    /// Store the metadata snapshot of one subscription row.
+    pub async fn set_subscription_meta(
+        &self,
+        user_id: Uuid,
+        service: &str,
+        channel_id: &str,
+        name: &str,
+        avatar_url: Option<&str>,
+        verified: bool,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE subscriptions SET name = $4, avatar_url = $5, verified = $6 \
+             WHERE user_id = $1 AND service = $2 AND channel_id = $3",
+        )
+        .bind(user_id)
+        .bind(service)
+        .bind(channel_id)
+        .bind(name)
+        .bind(avatar_url)
+        .bind(verified)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "subscriptions_tests.rs"]
+mod tests;

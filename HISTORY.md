@@ -126,3 +126,4 @@
 - 3.7d2: [cache]/[rate_limit]/[relay] TOML sections (flat cache_section.rs; *_secs→Duration); main.rs wiring; config.example.toml; 12 unit tests.
 - 3.5.1d: /search + /nextpage/search wire music filters (music_search kind; nextpage search_next → BadNextPage → music_search_next fallback); proxied items; 5 route tests + 1 live (aespa music_albums).
 - 3.5.1b: wire music search — Extractor music_search/music_search_next + all implementors; music_search_fetch.rs; music next-page token (cross-reject, BadNextPage); unit ×5 + 3 live (aespa).
+- 4.2: crates/auth — argon2id hash/verify (OnceLock dummy hash), 32-byte hex session tokens + sha256, username/password validators; 16 unit tests ok.

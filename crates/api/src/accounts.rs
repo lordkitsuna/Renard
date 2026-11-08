@@ -14,7 +14,7 @@ use serde::Serialize;
 use crate::api_error::ApiError;
 use crate::config::ApiState;
 
-const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
+pub(crate) const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const BAD_CREDENTIALS: &str = "The username or password you have entered is incorrect.";
 const INVALID_SESSION: &str = "An invalid Session ID was provided.";
@@ -43,7 +43,7 @@ pub(crate) struct TokenResponse {
 /// The response of /logout.
 #[derive(Serialize)]
 pub(crate) struct MessageResponse {
-    message: String,
+    pub(crate) message: String,
 }
 
 /// The response of /user/delete.
@@ -95,7 +95,7 @@ fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
 
 /// The user and session behind the request's bearer token; a missing,
 /// unknown or expired token is a 401 "An invalid Session ID was provided."
-async fn authenticate<E>(
+pub(crate) async fn authenticate<E>(
     state: &ApiState<E>,
     headers: &HeaderMap,
 ) -> Result<(db::User, db::Session), ApiError> {

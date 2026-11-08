@@ -22,6 +22,9 @@ only for deliberate alignment or generated code, never for taste).
 - Name a file/leaf module after its main type (`foo.rs` for `Foo`).
 - Non-leaf modules (`mod.rs`, `lib.rs` with submodules) only declare modules
   and re-export; no implementation there.
+- Keep files cohesive. About 300 lines is a soft target: split by
+  responsibility when a file covers more than one concern; do not split
+  purely for line count.
 
 ## Ownership
 - Prefer unique ownership and borrows; use `Rc`/`Arc` only when the

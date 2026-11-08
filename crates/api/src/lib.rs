@@ -17,6 +17,7 @@ mod search;
 mod sponsors;
 mod stream_urls;
 mod streams;
+mod subscriptions;
 mod trending;
 
 pub use crate::api_error::ApiError;

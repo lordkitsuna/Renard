@@ -24,6 +24,10 @@ use crate::playlist::{playlist, playlist_next};
 use crate::search::{search, search_next, suggestions};
 use crate::sponsors::sponsors;
 use crate::streams::streams;
+use crate::subscriptions::{
+    import, subscribe, subscribed, subscriptions, unauthenticated_get, unauthenticated_post,
+    unsubscribe,
+};
 use crate::trending::trending;
 
 /// The state of the public API, generic over the [`Extractor`] it hands out.
@@ -169,6 +173,15 @@ where
         .route("/login", post(login))
         .route("/logout", post(logout))
         .route("/user/delete", post(delete_user))
+        .route("/subscribe", post(subscribe))
+        .route("/unsubscribe", post(unsubscribe))
+        .route("/subscribed", get(subscribed))
+        .route("/subscriptions", get(subscriptions))
+        .route("/import", post(import))
+        .route(
+            "/subscriptions/unauthenticated",
+            get(unauthenticated_get).post(unauthenticated_post),
+        )
         .layer(middleware::from_fn(cache_control))
         .layer(middleware::from_fn_with_state(limits, limit))
         .with_state(state)
