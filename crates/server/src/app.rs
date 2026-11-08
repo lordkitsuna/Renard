@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use api::AccountsSettings;
 use api::ApiState;
 use api::InboundLimits;
 use api::router as api_router;
@@ -19,13 +20,30 @@ use relay::SponsorBlockClient;
 
 use crate::server_config::ServerConfig;
 
-/// The axum router of the server: `/healthcheck`, the public API and the
-/// proxy under `/proxy`.
+const SECONDS_PER_DAY: i64 = 86_400;
+
+/// The axum router of the server without an account database; startup calls
+/// [`app_with_database`] with the connected database instead.
 pub fn app<E>(
     config: &ServerConfig,
     client: reqwest::Client,
     extractor: E,
     relay_config: RelayConfig,
+) -> Router
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    app_with_database(config, client, extractor, relay_config, None)
+}
+
+/// The axum router of the server: `/healthcheck`, the public API and the
+/// proxy under `/proxy`; `database` attaches the account database.
+pub fn app_with_database<E>(
+    config: &ServerConfig,
+    client: reqwest::Client,
+    extractor: E,
+    relay_config: RelayConfig,
+    database: Option<db::Db>,
 ) -> Router
 where
     E: Extractor + Send + Sync + 'static,
@@ -40,16 +58,25 @@ where
     }
     Router::new()
         .route("/healthcheck", get(|| async { "OK" }))
-        .merge(api_router(ApiState {
-            extractor: Arc::new(extractor),
-            public_url_proxy_base: config.public_url.proxy_base(),
-            hash_secret: config.proxy.hash_secret.clone(),
-            sponsorblock: Arc::new(SponsorBlockClient::new(relay_config.clone())),
-            dearrow: Arc::new(DeArrowClient::new(relay_config.clone())),
-            ryd: Arc::new(RydClient::new(relay_config.clone())),
-            max_dearrow_ids: relay_config.max_dearrow_ids,
-            limits,
-        }))
+        .merge(api_router(
+            ApiState {
+                extractor: Arc::new(extractor),
+                public_url_proxy_base: config.public_url.proxy_base(),
+                hash_secret: config.proxy.hash_secret.clone(),
+                sponsorblock: Arc::new(SponsorBlockClient::new(relay_config.clone())),
+                dearrow: Arc::new(DeArrowClient::new(relay_config.clone())),
+                ryd: Arc::new(RydClient::new(relay_config.clone())),
+                max_dearrow_ids: relay_config.max_dearrow_ids,
+                limits,
+                db: None,
+                accounts: AccountsSettings::default(),
+            }
+            .with_db(database)
+            .with_accounts(AccountsSettings {
+                registration_enabled: config.accounts.registration_enabled,
+                session_ttl_secs: i64::from(config.accounts.session_ttl_days) * SECONDS_PER_DAY,
+            }),
+        ))
         .nest(
             "/proxy",
             proxy::router(ProxyState {

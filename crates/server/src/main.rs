@@ -13,7 +13,8 @@ use extractor::CachedExtractor;
 use extractor::ExtractError;
 use extractor::RateLimitedExtractor;
 use extractor::RustyPipeExtractor;
-use server::app::app;
+use server::app::app_with_database;
+use server::db_config::DbConfig;
 use server::listen_addr::ListenAddr;
 use server::server_config::ServerConfig;
 
@@ -64,6 +65,8 @@ enum ServerError {
         #[source]
         source: ExtractError,
     },
+    #[error("failed to open the database: {message}")]
+    Database { message: String },
     #[error("failed to serve: {source}")]
     Serve {
         #[source]
@@ -97,11 +100,20 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         .map_err(|source| ServerError::Extractor { source })?;
     let rate_limited = RateLimitedExtractor::new(inner, config.rate_limit.to_rate_config());
     let extractor = CachedExtractor::new(rate_limited, config.cache.to_cache_config());
-    let router = app(
+    let database = connect_db(&config.db)
+        .await
+        .map_err(|message| ServerError::Database { message })?;
+    if database.is_some() {
+        eprintln!("rustpiped database ready");
+    } else {
+        eprintln!("rustpiped accounts disabled (no database configured)");
+    }
+    let router = app_with_database(
         &config,
         reqwest::Client::new(),
         extractor,
         config.relay.to_relay_config(),
+        database,
     );
     match config.listen {
         ListenAddr::Tcp(addr) => {
@@ -145,6 +157,21 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     Ok(())
 }
 
+/// Opens and migrates the account database when a URL is configured. The
+/// error messages are fixed and never include the connection URL.
+async fn connect_db(config: &DbConfig) -> Result<Option<db::Db>, String> {
+    let Some(url) = config.database_url.as_deref() else {
+        return Ok(None);
+    };
+    let db = db::Db::connect(url, config.max_connections)
+        .await
+        .map_err(|_| "database connection failed".to_string())?;
+    db.migrate()
+        .await
+        .map_err(|_| "database migration failed".to_string())?;
+    Ok(Some(db))
+}
+
 /// Removes a stale Unix socket file; refuses to touch any other file type.
 fn remove_stale_socket(path: &Path) -> Result<(), ServerError> {
     match fs::symlink_metadata(path) {
@@ -185,5 +212,18 @@ async fn shutdown_signal() {
         Some(()) = terminate.recv() => {
             eprintln!("rustpiped shutting down (SIGTERM)");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn no_url_yields_no_database() {
+        let db = connect_db(&DbConfig::default())
+            .await
+            .expect("no URL is not an error");
+        assert!(db.is_none(), "no database without a configured URL");
     }
 }

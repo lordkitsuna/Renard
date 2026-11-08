@@ -19,5 +19,5 @@ mod streams;
 mod trending;
 
 pub use crate::api_error::ApiError;
-pub use crate::config::{ApiState, ConfigResponse, router};
+pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};

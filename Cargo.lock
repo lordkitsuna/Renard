@@ -93,6 +93,7 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "db",
  "extractor",
  "governor",
  "model",
@@ -2351,6 +2352,7 @@ dependencies = [
  "api",
  "axum",
  "clap",
+ "db",
  "extractor",
  "model",
  "proxy",

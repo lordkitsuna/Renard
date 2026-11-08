@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::accounts_config::AccountsConfig;
 use crate::cache_section::CacheSection;
+use crate::db_config::DbConfig;
 use crate::limits_section::LimitsSection;
 use crate::listen_addr::ListenAddr;
 use crate::public_url::PublicUrl;
@@ -39,6 +41,12 @@ pub struct ServerConfig {
     /// Inbound rate limit settings.
     #[serde(default)]
     pub limits: LimitsSection,
+    /// The account settings.
+    #[serde(default)]
+    pub accounts: AccountsConfig,
+    /// The optional account database.
+    #[serde(default)]
+    pub db: DbConfig,
 }
 
 /// Proxy settings.
@@ -61,6 +69,8 @@ impl Default for ServerConfig {
             rate_limit: RateLimitSection::default(),
             relay: RelaySection::default(),
             limits: LimitsSection::default(),
+            accounts: AccountsConfig::default(),
+            db: DbConfig::default(),
         }
     }
 }
@@ -98,9 +108,33 @@ pub enum ConfigError {
         #[source]
         source: toml::de::Error,
     },
+    /// A parsed value is out of range.
+    #[error("invalid config: {message}")]
+    Validation { message: String },
 }
 
 impl ServerConfig {
+    /// Validates the value ranges of the parsed config; `load` calls it.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if !(1..=100).contains(&self.db.max_connections) {
+            return Err(ConfigError::Validation {
+                message: format!(
+                    "[db] max_connections must be between 1 and 100, got {}",
+                    self.db.max_connections
+                ),
+            });
+        }
+        if !(1..=3650).contains(&self.accounts.session_ttl_days) {
+            return Err(ConfigError::Validation {
+                message: format!(
+                    "[accounts] session_ttl_days must be between 1 and 3650, got {}",
+                    self.accounts.session_ttl_days
+                ),
+            });
+        }
+        Ok(())
+    }
+
     /// Loads the config from `path`, or returns the defaults when `path`
     /// is `None`.
     pub fn load(path: Option<&Path>) -> Result<Self, ConfigError> {
@@ -111,10 +145,13 @@ impl ServerConfig {
                     path: path.to_path_buf(),
                     source,
                 })?;
-                toml::from_str(&text).map_err(|source| ConfigError::Parse {
-                    path: path.to_path_buf(),
-                    source,
-                })
+                let config: ServerConfig =
+                    toml::from_str(&text).map_err(|source| ConfigError::Parse {
+                        path: path.to_path_buf(),
+                        source,
+                    })?;
+                config.validate()?;
+                Ok(config)
             }
         }
     }
@@ -188,5 +225,44 @@ hash_secret = "secret"
             ListenAddr::Unix(PathBuf::from("/tmp/x.sock")),
             "unix listen address parses from the config"
         );
+    }
+
+    #[test]
+    fn max_connections_out_of_range_is_rejected() {
+        for value in [0, 101] {
+            let text = format!("[db]\nmax_connections = {value}\n");
+            let config: ServerConfig = toml::from_str(&text).expect("parses");
+            assert!(
+                config.validate().is_err(),
+                "max_connections {value} is rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn session_ttl_days_zero_is_rejected() {
+        let config: ServerConfig =
+            toml::from_str("[accounts]\nsession_ttl_days = 0\n").expect("parses");
+        assert!(
+            config.validate().is_err(),
+            "a zero session lifetime is rejected"
+        );
+    }
+
+    #[test]
+    fn db_and_accounts_sections_parse() {
+        let text = "[db]\ndatabase_url = \"postgres://u:fakepass@host/db\"\nmax_connections = 7\n[accounts]\nregistration_enabled = true\nsession_ttl_days = 120\n";
+        let config: ServerConfig = toml::from_str(text).expect("parses");
+        assert!(config.validate().is_ok(), "in-range values are accepted");
+        assert_eq!(
+            config.db.database_url.as_deref(),
+            Some("postgres://u:fakepass@host/db")
+        );
+        assert_eq!(config.db.max_connections, 7, "pool size parses");
+        assert!(
+            config.accounts.registration_enabled,
+            "registration flag parses"
+        );
+        assert_eq!(config.accounts.session_ttl_days, 120, "session TTL parses");
     }
 }

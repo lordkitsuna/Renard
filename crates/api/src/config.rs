@@ -42,6 +42,10 @@ pub struct ApiState<E> {
     pub max_dearrow_ids: usize,
     /// The inbound per-client rate limits.
     pub limits: InboundLimits,
+    /// The account database; `None` when accounts are disabled.
+    pub db: Option<db::Db>,
+    /// The account settings.
+    pub accounts: AccountsSettings,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -55,7 +59,43 @@ impl<E> Clone for ApiState<E> {
             ryd: Arc::clone(&self.ryd),
             max_dearrow_ids: self.max_dearrow_ids,
             limits: self.limits.clone(),
+            db: self.db.clone(),
+            accounts: self.accounts.clone(),
         }
+    }
+}
+
+/// The account settings of the running server.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AccountsSettings {
+    /// Whether new accounts can be registered.
+    pub registration_enabled: bool,
+    /// The lifetime of login sessions, in seconds.
+    pub session_ttl_secs: i64,
+}
+
+const SECONDS_PER_DAY: i64 = 86_400;
+
+impl Default for AccountsSettings {
+    fn default() -> Self {
+        Self {
+            registration_enabled: false,
+            session_ttl_secs: 90 * SECONDS_PER_DAY,
+        }
+    }
+}
+
+impl<E> ApiState<E> {
+    /// Attaches the account database.
+    pub fn with_db(mut self, db: Option<db::Db>) -> Self {
+        self.db = db;
+        self
+    }
+
+    /// Replaces the account settings.
+    pub fn with_accounts(mut self, accounts: AccountsSettings) -> Self {
+        self.accounts = accounts;
+        self
     }
 }
 

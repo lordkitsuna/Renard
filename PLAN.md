@@ -35,6 +35,9 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - Passwords: argon2id via the RustCrypto `argon2` crate, default params (m=19456 KiB, t=2, p=1), PHC string stored in users.password_hash. Hashing is CPU-bound: callers run it in spawn_blocking.
 - Session tokens: 32 random bytes from the OS, hex-encoded (64 chars) as the bearer token; only sha256(token bytes) is stored (sessions.token_hash).
 - Unknown-user logins still run one dummy verification to keep timing similar.
+- Accounts are optional: `[db] database_url` is unset by default; with no URL the server runs exactly as before and account routes (added in 4.3b) answer 404 with the Piped-style error body `{"error":"Accounts are not enabled on this instance."}`.
+- New config keys: `[db] database_url` (string, optional, secret: never logged, never in Debug output), `[db] max_connections` (default 10), `[accounts] registration_enabled` (default false), `[accounts] session_ttl_days` (default 90); validation rejects `max_connections` outside 1..=100 and `session_ttl_days` outside 1..=3650.
+- The database URL is read from the normal config sources only (file/env as the existing config loader already does); nothing in the repo ever contains a real URL, and startup error messages never contain it.
 
 # Phases
 
