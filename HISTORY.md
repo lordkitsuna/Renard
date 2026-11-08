@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (3.14a)
+
+- 3.5.1p: vendored rustypipe patch — AlbumItem.playlist_id (OLAK5uy_...) from search album overlay (musicPlayButtonRenderer/playNavigationEndpoint), 2 album-page sites None.
+
 ## Archived from PROGRESS.md (3.5.1d)
 
 - 3.12c: cache_section.rs unit tests (3 fns + assert_cache_eq) moved to sibling cache_section_tests.rs via #[path]; no behaviour change.
