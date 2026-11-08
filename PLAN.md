@@ -136,6 +136,7 @@ Each sub-step fits one session.
 - [done] 3.9 comments + nextpage: GET /comments/{videoId}, GET /nextpage/comments/{videoId} (comment thumbnails proxied; replies reuse the nextpage route; Step 0: playlist_convert tests wired + fixtures fixed).
 - [dropped] 3.10 trending (YouTube removed it 2025-07-21; /trending returns [], see Decisions).
 - [done] 3.11 sponsors + dearrow relays.
+- [done] 3.13a RYD relay in /streams: `RydClient` (GET {ryd_url}/votes?videoId=, query form) in api state; `dislikes_from_rating` (likes*(5-rating)/(rating-1), half-away-from-zero) applied after the extractor when dislikes<0 && likes>=0, run concurrently before the extractor await, never fails the route; [relay] ryd_url/ryd_enabled/ryd_timeout_ms.
 - fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).
 
 ## Split method (3.6r* file splits)

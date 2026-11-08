@@ -10,6 +10,7 @@ use axum::routing::get;
 
 use extractor::Extractor;
 use relay::DeArrowClient;
+use relay::RydClient;
 use relay::SponsorBlockClient;
 
 use crate::cache_control::cache_control;
@@ -35,6 +36,8 @@ pub struct ApiState<E> {
     pub sponsorblock: Arc<SponsorBlockClient>,
     /// The DeArrow relay client.
     pub dearrow: Arc<DeArrowClient>,
+    /// The Return YouTube Dislike relay client.
+    pub ryd: Arc<RydClient>,
     /// The maximum video ids per /dearrow request.
     pub max_dearrow_ids: usize,
     /// The inbound per-client rate limits.
@@ -49,6 +52,7 @@ impl<E> Clone for ApiState<E> {
             hash_secret: self.hash_secret.clone(),
             sponsorblock: Arc::clone(&self.sponsorblock),
             dearrow: Arc::clone(&self.dearrow),
+            ryd: Arc::clone(&self.ryd),
             max_dearrow_ids: self.max_dearrow_ids,
             limits: self.limits.clone(),
         }

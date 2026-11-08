@@ -16,6 +16,12 @@ pub struct RelaySection {
     pub max_entries: u64,
     /// Maximum video ids per DeArrow request; routes chunk to this.
     pub max_dearrow_ids: usize,
+    /// Base URL of the Return YouTube Dislike API.
+    pub ryd_url: String,
+    /// Whether the RYD rating lookup may run at all.
+    pub ryd_enabled: bool,
+    /// Maximum time to wait for the RYD rating, in milliseconds.
+    pub ryd_timeout_ms: u64,
 }
 
 impl Default for RelaySection {
@@ -25,6 +31,9 @@ impl Default for RelaySection {
             cache_ttl_secs: 60 * 60,
             max_entries: 10_000,
             max_dearrow_ids: 50,
+            ryd_url: "https://returnyoutubedislikeapi.com".to_string(),
+            ryd_enabled: true,
+            ryd_timeout_ms: 3000,
         }
     }
 }
@@ -44,6 +53,9 @@ impl RelaySection {
             cache_ttl: Duration::from_secs(self.cache_ttl_secs),
             max_entries: self.max_entries,
             max_dearrow_ids: self.max_dearrow_ids,
+            ryd_url: self.ryd_url.clone(),
+            ryd_enabled: self.ryd_enabled,
+            ryd_timeout: Duration::from_millis(self.ryd_timeout_ms),
         }
     }
 }
@@ -62,12 +74,17 @@ mod tests {
         assert_eq!(actual.cache_ttl, expected.cache_ttl);
         assert_eq!(actual.max_entries, expected.max_entries);
         assert_eq!(actual.max_dearrow_ids, expected.max_dearrow_ids);
+        assert_eq!(actual.ryd_url, expected.ryd_url);
+        assert_eq!(actual.ryd_enabled, expected.ryd_enabled);
+        assert_eq!(actual.ryd_timeout, expected.ryd_timeout);
     }
 
     #[test]
     fn relay_section_overrides_parse() {
-        let config: ServerConfig =
-            toml::from_str("[relay]\ncache_ttl_secs = 90\nmax_dearrow_ids = 10\n").expect("parses");
+        let config: ServerConfig = toml::from_str(
+            "[relay]\ncache_ttl_secs = 90\nmax_dearrow_ids = 10\nryd_url = \"http://127.0.0.1:9\"\nryd_enabled = false\nryd_timeout_ms = 250\n",
+        )
+        .expect("parses");
         assert_eq!(
             config.relay.to_relay_config().cache_ttl,
             Duration::from_secs(90),
@@ -82,6 +99,20 @@ mod tests {
             config.relay.to_relay_config().sponsorblock_servers,
             RelayConfig::default().sponsorblock_servers,
             "untouched fields keep their defaults"
+        );
+        assert_eq!(
+            config.relay.to_relay_config().ryd_url,
+            "http://127.0.0.1:9",
+            "overridden RYD URL parses"
+        );
+        assert!(
+            !config.relay.to_relay_config().ryd_enabled,
+            "overridden RYD flag parses"
+        );
+        assert_eq!(
+            config.relay.to_relay_config().ryd_timeout,
+            Duration::from_millis(250),
+            "overridden RYD timeout converts to a Duration"
         );
     }
 

@@ -1,10 +1,11 @@
-//! End-to-end test against the real SponsorBlock and DeArrow servers
+//! End-to-end test against the real SponsorBlock, DeArrow and RYD servers
 //! (network access required).
 //!
 //! Run with `cargo test -p relay -- --ignored`.
 
 use relay::DeArrowClient;
 use relay::RelayConfig;
+use relay::RydClient;
 use relay::SponsorBlockClient;
 use serde_json::Value;
 
@@ -60,5 +61,21 @@ async fn live_dearrow_lookup() {
     assert!(
         entry.get("thumbnails").is_some_and(Value::is_array),
         "thumbnails is an array, got {entry}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires network access to the Return YouTube Dislike API"]
+async fn live_ryd_rating() {
+    let client = RydClient::new(RelayConfig::default());
+
+    let rating = client
+        .rating("dQw4w9WgXcQ")
+        .await
+        .expect("the RYD rating is present");
+
+    assert!(
+        rating > 1.0 && rating <= 5.0,
+        "the RYD rating is in (1, 5], got {rating}"
     );
 }

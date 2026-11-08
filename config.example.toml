@@ -114,6 +114,13 @@ data_dir = "data"
 # sponsorblock_servers = ["https://sponsor.ajay.app", "https://sponsorblock.kavin.rocks"]
 # TTL for both relay caches, seconds.
 # cache_ttl_secs = 3600
+# Base URL of the official Return YouTube Dislike API.
+# ryd_url = "https://returnyoutubedislikeapi.com"
+# Whether the RYD rating lookup may run at all (used by /streams when the
+# extractor has no dislike count).
+# ryd_enabled = true
+# Maximum time to wait for the RYD rating, milliseconds.
+# ryd_timeout_ms = 3000
 # Maximum entries in each cache.
 # max_entries = 10000
 # Maximum video ids per DeArrow request.

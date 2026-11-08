@@ -14,6 +14,7 @@ proxy = { path = "../proxy" }
 relay = { path = "../relay" }
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -14,6 +14,7 @@ use proxy::ProxyConfig;
 use proxy::ProxyState;
 use relay::DeArrowClient;
 use relay::RelayConfig;
+use relay::RydClient;
 use relay::SponsorBlockClient;
 
 use crate::server_config::ServerConfig;
@@ -45,6 +46,7 @@ where
             hash_secret: config.proxy.hash_secret.clone(),
             sponsorblock: Arc::new(SponsorBlockClient::new(relay_config.clone())),
             dearrow: Arc::new(DeArrowClient::new(relay_config.clone())),
+            ryd: Arc::new(RydClient::new(relay_config.clone())),
             max_dearrow_ids: relay_config.max_dearrow_ids,
             limits,
         }))

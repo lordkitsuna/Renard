@@ -9,10 +9,13 @@ mod config;
 mod dearrow;
 mod error;
 mod hash;
+mod ryd;
 mod sponsorblock;
 
 pub use alea::alea;
 pub use config::RelayConfig;
 pub use dearrow::DeArrowClient;
 pub use error::RelayError;
+pub use ryd::RydClient;
+pub use ryd::dislikes_from_rating;
 pub use sponsorblock::SponsorBlockClient;

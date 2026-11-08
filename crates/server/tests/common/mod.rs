@@ -3,6 +3,9 @@
 
 #![allow(dead_code)]
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::Path;
@@ -336,4 +339,145 @@ pub fn cache_control(response: &axum::http::Response<Body>) -> Option<String> {
         .headers()
         .get(header::CACHE_CONTROL)
         .map(|value| value.to_str().expect("cache-control is utf-8").to_owned())
+}
+
+/// An extractor that returns a `Streams` with the given `likes` and `dislikes`;
+/// every other method mirrors `StubExtractor`.
+pub struct StreamsStubExtractor {
+    pub likes: i64,
+    pub dislikes: i64,
+}
+
+impl Extractor for StreamsStubExtractor {
+    async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+        Ok(Streams {
+            likes: self.likes,
+            dislikes: self.dislikes,
+            ..Default::default()
+        })
+    }
+
+    async fn comments(&self, _video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments_next(
+        &self,
+        _video_id: &VideoId,
+        _nextpage: &str,
+    ) -> Result<CommentsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn search(
+        &self,
+        _query: &str,
+        _filter: SearchFilter,
+    ) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::BadNextPage)
+    }
+
+    async fn music_search(
+        &self,
+        _query: &str,
+        _kind: MusicSearchKind,
+    ) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn music_search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::BadNextPage)
+    }
+
+    async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel(&self, _id: &str) -> Result<Channel, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_by_name(&self, _name: &str) -> Result<Channel, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_tab(
+        &self,
+        _data: &str,
+        _nextpage: Option<&str>,
+    ) -> Result<ChannelTabPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist(&self, _id: &str) -> Result<Playlist, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+}
+
+/// A fake RYD server that always answers `{"rating": rating}` and counts
+/// requests in `hits`.
+pub fn ryd_server(rating: f64, hits: Arc<AtomicUsize>) -> Router {
+    Router::new().route(
+        "/votes",
+        axum::routing::get(move |_: ()| {
+            let hits = Arc::clone(&hits);
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                Json(json!({"rating": rating}))
+            }
+        }),
+    )
+}
+
+/// A `RelayConfig` whose RYD client points at `server`.
+pub fn ryd_config(server: &str) -> RelayConfig {
+    RelayConfig {
+        ryd_url: server.to_string(),
+        ..RelayConfig::default()
+    }
+}
+
+/// Sends `path` to a router built with `extractor` and `relay_config`,
+/// parsing the JSON body and keeping the status.
+pub async fn get_json_with_relay_and_extractor<E>(
+    path: &str,
+    relay_config: RelayConfig,
+    extractor: E,
+) -> (StatusCode, serde_json::Value)
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let router = app(
+        &ServerConfig::default(),
+        reqwest::Client::new(),
+        extractor,
+        relay_config,
+    );
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri(path)
+                .body(Body::empty())
+                .expect("request builds"),
+        )
+        .await
+        .expect("request succeeds");
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body reads");
+    let value: serde_json::Value = serde_json::from_slice(&body).expect("the body is JSON");
+    (status, value)
 }

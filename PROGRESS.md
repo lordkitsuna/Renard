@@ -4,16 +4,11 @@
 Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public JSON API.
 
 ## State
-- Crates: model, extractor, proxy, api, server exist and work; db and web are stubs.
-- proxy complete: videoplayback, images, HLS/DASH manifest rewriting, qhash/expire checks.
-- server: /healthcheck, /config, /proxy, TOML config (incl. [cache]/[rate_limit]/[relay]/[limits]), TCP+Unix listen, graceful shutdown.
-- api: all public routes (streams, search, channel, playlists, comments, suggestions, sponsors, dearrow, trending) proxied via `proxy_content_item`; inbound per-IP rate limits (429 + Retry-After).
-- extractor: streams/search/channel/comments + music search (music_search/music_search_next) via rustypipe; server wraps RustyPipeExtractor in RateLimited (governor) then Cached (moka), both from config.
-- relay: SponsorBlock + DeArrow clients (hash-prefix lookups, alea PRNG port, moka caches), wired into api as /sponsors/{videoId} + /dearrow.
+- Phase 3 complete: all public API routes live (streams, search, channel, playlists, comments, suggestions, sponsors, dearrow, trending); cache + rate-limit + backoff decorators; SponsorBlock/DeArrow/RYD relays. db and web are stubs.
 - All workspace tests pass; all live (ignored) tests pass.
 
 ## Done
-- 3.5.1d: /search + /nextpage/search wire music filters (music_search kind; nextpage search_next → BadNextPage → music_search_next fallback); proxied items; 5 route tests + 1 live (aespa music_albums).
+- 3.13a: RYD relay in /streams: RydClient GET {ryd_url}/votes?videoId=, dislikes=likes*(5-rating)/(rating-1) when dislikes<0 && likes>=0; [relay] ryd_url/enabled/timeout_ms; unit 6 + client 4 + route 4 + live 1.
 - 3.5.1c: music layer — cache wired (music:<filter>:<query> / music:<token>, search TTLs); rate limiter already covered as of 3.5.1b; map_error → extract_error.rs (289 lines); 4 unit tests.
 - 3.5.1b: wire music search — Extractor music_search/music_search_next + all implementors; music_search_fetch.rs; music next-page token (cross-reject, BadNextPage); unit ×5 + 3 live (aespa).
 - 3.5.1a: MusicSearchKind (model) + 4 pure music search converters (extractor, pub fns, no wiring); 11 unit tests.
