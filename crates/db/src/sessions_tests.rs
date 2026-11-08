@@ -6,7 +6,7 @@ use crate::TestDb;
 #[ignore = "requires test database"]
 async fn session_roundtrip() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let user = db
         .create_user("alice", "hash", false)
@@ -33,7 +33,7 @@ async fn session_roundtrip() {
 #[ignore = "requires test database"]
 async fn expired_session_is_not_returned() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let user = db
         .create_user("alice", "hash", false)
@@ -53,7 +53,7 @@ async fn expired_session_is_not_returned() {
 #[ignore = "requires test database"]
 async fn delete_session_revokes() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let user = db
         .create_user("alice", "hash", false)
@@ -79,7 +79,7 @@ async fn delete_session_revokes() {
 #[ignore = "requires test database"]
 async fn delete_user_sessions_removes_only_that_users() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let alice = db
         .create_user("alice", "hash", false)
@@ -123,7 +123,7 @@ async fn delete_user_sessions_removes_only_that_users() {
 #[ignore = "requires test database"]
 async fn delete_expired_sessions_removes_only_expired() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let user = db
         .create_user("alice", "hash", false)
@@ -160,7 +160,7 @@ async fn delete_expired_sessions_removes_only_expired() {
 #[ignore = "requires test database"]
 async fn deleting_a_user_cascades_its_sessions() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let user = db
         .create_user("alice", "hash", false)

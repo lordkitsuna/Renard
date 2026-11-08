@@ -1,0 +1,238 @@
+//! The account routes: registration, login, logout and account deletion.
+//!
+//! The token travels raw in the `Authorization` header (Piped style); a
+//! leading "Bearer " prefix is also accepted.
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::http::header;
+use axum::response::Json;
+use serde::Deserialize;
+use serde::Serialize;
+
+use crate::api_error::ApiError;
+use crate::config::ApiState;
+
+const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
+const INVALID_REQUEST: &str = "Invalid request sent.";
+const BAD_CREDENTIALS: &str = "The username or password you have entered is incorrect.";
+const INVALID_SESSION: &str = "An invalid Session ID was provided.";
+const USERNAME_TAKEN: &str = "The username you have used is already taken.";
+const REGISTRATION_DISABLED: &str = "This instance has registrations disabled.";
+
+/// The JSON body of /register and /login.
+#[derive(Deserialize)]
+struct Credentials {
+    username: Option<String>,
+    password: Option<String>,
+}
+
+/// The JSON body of /user/delete.
+#[derive(Deserialize)]
+struct PasswordBody {
+    password: Option<String>,
+}
+
+/// The response of /register and /login.
+#[derive(Serialize)]
+pub(crate) struct TokenResponse {
+    token: String,
+}
+
+/// The response of /logout.
+#[derive(Serialize)]
+pub(crate) struct MessageResponse {
+    message: String,
+}
+
+/// The response of /user/delete.
+#[derive(Serialize)]
+pub(crate) struct UsernameResponse {
+    username: String,
+}
+
+/// The raw bearer token of the request: the `Authorization` header value,
+/// with an optional case-insensitive "Bearer " prefix; `None` when the
+/// header is missing, unparsable or empty.
+pub(crate) fn token_from_headers(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let trimmed = value.trim();
+    let bare_scheme = trimmed.len() == 6 && trimmed[..6].eq_ignore_ascii_case("bearer");
+    let prefixed = !bare_scheme
+        && trimmed.len() >= "bearer ".len()
+        && trimmed[..7].eq_ignore_ascii_case("bearer ");
+    let token = if bare_scheme {
+        ""
+    } else if prefixed {
+        &trimmed[7..]
+    } else {
+        trimmed
+    };
+    let token = token.trim();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_string())
+    }
+}
+
+/// The credentials of a request body; missing, blank or unparsable fields
+/// are a 400 "Invalid request sent."
+fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
+    let parsed: Credentials =
+        serde_json::from_slice(body).map_err(|_| ApiError::invalid_request(INVALID_REQUEST))?;
+    let username = parsed
+        .username
+        .filter(|name| !name.trim().is_empty())
+        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST))?;
+    let password = parsed
+        .password
+        .filter(|password| !password.trim().is_empty())
+        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST))?;
+    Ok((username, password))
+}
+
+/// The user and session behind the request's bearer token; a missing,
+/// unknown or expired token is a 401 "An invalid Session ID was provided."
+async fn authenticate<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+) -> Result<(db::User, db::Session), ApiError> {
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED));
+    };
+    let Some(token) = token_from_headers(headers) else {
+        return Err(ApiError::unauthorized(INVALID_SESSION));
+    };
+    let hash = auth::hash_token(&token);
+    let session = db
+        .session_user(&hash)
+        .await
+        .map_err(|_| ApiError::unavailable("session lookup failed"))?
+        .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION))?;
+    Ok(session)
+}
+
+/// Start a session for the user and return its bearer token.
+async fn start_session(db: &db::Db, user: &db::User, ttl_secs: i64) -> Result<String, ApiError> {
+    let token = auth::new_token().map_err(|_| ApiError::unavailable("token generation failed"))?;
+    db.create_session(user.id, &token.hash, ttl_secs)
+        .await
+        .map_err(|_| ApiError::unavailable("session storage failed"))?;
+    Ok(token.token)
+}
+
+/// Register a new account and start its session.
+pub(crate) async fn register<E>(
+    State(state): State<ApiState<E>>,
+    body: Bytes,
+) -> Result<Json<TokenResponse>, ApiError> {
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED));
+    };
+    if !state.accounts.registration_enabled {
+        return Err(ApiError::invalid_request(REGISTRATION_DISABLED));
+    }
+    let (username, password) = credentials(&body)?;
+    auth::validate_username(&username).map_err(ApiError::invalid_request)?;
+    auth::validate_password(&password).map_err(ApiError::invalid_request)?;
+    let name = username.to_lowercase();
+    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password))
+        .await
+        .expect("hash worker joined")
+        .map_err(|_| ApiError::unavailable("password hashing failed"))?;
+    let user = match db.create_user(&name, &hash, false).await {
+        Ok(user) => user,
+        Err(db::DbError::UsernameTaken) => return Err(ApiError::invalid_request(USERNAME_TAKEN)),
+        Err(_) => return Err(ApiError::unavailable("user storage failed")),
+    };
+    let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
+    Ok(Json(TokenResponse { token }))
+}
+
+/// Log in an account and start its session.
+pub(crate) async fn login<E>(
+    State(state): State<ApiState<E>>,
+    body: Bytes,
+) -> Result<Json<TokenResponse>, ApiError> {
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED));
+    };
+    let (username, password) = credentials(&body)?;
+    let name = username.to_lowercase();
+    let Some(user) = db
+        .user_by_username(&name)
+        .await
+        .map_err(|_| ApiError::unavailable("user lookup failed"))?
+    else {
+        // Keep the timing uniform with a wrong password.
+        tokio::task::spawn_blocking(move || auth::dummy_verify(&password))
+            .await
+            .expect("verify worker joined");
+        return Err(ApiError::unauthorized(BAD_CREDENTIALS));
+    };
+    let stored = user.password_hash.clone();
+    let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
+        .await
+        .expect("verify worker joined");
+    if !valid {
+        return Err(ApiError::unauthorized(BAD_CREDENTIALS));
+    }
+    let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
+    Ok(Json(TokenResponse { token }))
+}
+
+/// Log out the session behind the request's bearer token.
+pub(crate) async fn logout<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+) -> Result<Json<MessageResponse>, ApiError> {
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED));
+    };
+    authenticate(&state, &headers).await?;
+    let token = token_from_headers(&headers).expect("the token was just validated");
+    let hash = auth::hash_token(&token);
+    db.delete_session(&hash)
+        .await
+        .map_err(|_| ApiError::unavailable("session deletion failed"))?;
+    Ok(Json(MessageResponse {
+        message: "ok".to_string(),
+    }))
+}
+
+/// Delete the account behind the request's bearer token.
+pub(crate) async fn delete_user<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<UsernameResponse>, ApiError> {
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED));
+    };
+    let (user, _session) = authenticate(&state, &headers).await?;
+    let parsed: PasswordBody =
+        serde_json::from_slice(&body).map_err(|_| ApiError::invalid_request(INVALID_REQUEST))?;
+    let password = parsed
+        .password
+        .filter(|password| !password.trim().is_empty())
+        .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST))?;
+    let stored = user.password_hash.clone();
+    let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
+        .await
+        .expect("verify worker joined");
+    if !valid {
+        return Err(ApiError::unauthorized(BAD_CREDENTIALS));
+    }
+    db.delete_user(user.id)
+        .await
+        .map_err(|_| ApiError::unavailable("user deletion failed"))?;
+    Ok(Json(UsernameResponse {
+        username: user.username,
+    }))
+}
+
+#[cfg(test)]
+#[path = "accounts_tests.rs"]
+mod tests;

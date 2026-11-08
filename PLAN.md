@@ -670,3 +670,13 @@ cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split m
 
 ## Known issues
 - FIXED in 3.8p (vendored rustypipe patch, `vendor/rustypipe/PATCHES.md`): `playlist()` failed on ALL playlists with `InvalidData("itemSectionRenderer empty")` — now fixed by a fallback continuation request; channel playlists tab returned 0 items — fixed by the tab-rename patch; both sets of tests un-parked and passing live (regular playlist test data changed to PLbZIPy20-1pN7mqjckepWF78ndb6ci_qi, which has >= 101 items so a next page exists).
+
+## Phase 4 account routes
+- 4.3b routes (Piped-compatible): POST /register {username,password} -> {"token"}; POST /login same body -> {"token"}; POST /logout (token in Authorization header) -> {"message":"ok"}; POST /user/delete {password} + token -> {"username"}.
+- Token travels raw in the `Authorization` header; a leading "Bearer " prefix (case-insensitive) is also accepted; empty is rejected.
+- Usernames lowercased on register and login; db unique index is case-insensitive anyway.
+- Error bodies use the repo's ApiError shape {"error": kind, "message": text}; the exact Piped texts live in `message` (Piped puts them in `error`): 400 "This instance has registrations disabled."; 400 "The username you have used is already taken."; 400 "Invalid request sent." (missing/blank field or invalid JSON) or the crates/auth validation message; 401 "The username or password you have entered is incorrect." (login failure, wrong password on delete); 401 "An invalid Session ID was provided." (missing/unknown/expired token); 404 "Accounts are not enabled on this instance." on all four routes when no database is configured.
+- Login for an unknown user still runs auth::dummy_verify; all argon2 work runs in tokio::task::spawn_blocking.
+- Account routes get no Cache-Control: the middleware only sets it on known public 2xx paths.
+- Tests: token_from_headers unit tests in crates/api/src/accounts_tests.rs; HTTP tests in crates/server/tests/accounts_routes.rs through the existing server::app::app_with_database (config-derived accounts settings + `Option<db::Db>`); ignored db tests use TestDb (`.agent-db-url`).
+- First-account bootstrap is 4.3c, not this step.

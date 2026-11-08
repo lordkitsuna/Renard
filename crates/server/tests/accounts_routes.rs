@@ -1,0 +1,328 @@
+//! Route tests for the Piped-compatible account endpoints: registration,
+//! login, logout and account deletion.
+
+mod common;
+
+use axum::Router;
+use axum::body::to_bytes;
+use axum::http::Request;
+use axum::http::StatusCode;
+use axum::http::header;
+use common::StubExtractor;
+use db::TestDb;
+use relay::RelayConfig;
+use serde_json::json;
+use server::app::app_with_database;
+use server::server_config::ServerConfig;
+use tower::ServiceExt;
+
+const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
+const INVALID_REQUEST: &str = "Invalid request sent.";
+const BAD_CREDENTIALS: &str = "The username or password you have entered is incorrect.";
+const INVALID_SESSION: &str = "An invalid Session ID was provided.";
+
+/// The router of the server with the given config and database.
+fn app(config: &ServerConfig, database: Option<db::Db>) -> Router {
+    app_with_database(
+        config,
+        reqwest::Client::new(),
+        StubExtractor,
+        RelayConfig::default(),
+        database,
+    )
+}
+
+/// A router whose database allows new registrations.
+fn registration_app(test_db: &TestDb) -> Router {
+    let mut config = ServerConfig::default();
+    config.accounts.registration_enabled = true;
+    app(&config, Some(test_db.db().clone()))
+}
+
+/// Sends a JSON POST to the router and returns the status and the parsed
+/// body; `authorization` is sent as the raw `Authorization` header value.
+async fn post(
+    router: Router,
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, serde_json::Value) {
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder.body(body.to_string()).expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("the body reads");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    (status, value)
+}
+
+#[tokio::test]
+async fn account_routes_are_disabled_without_database() {
+    let router = app(&ServerConfig::default(), None);
+    for path in ["/register", "/login", "/logout", "/user/delete"] {
+        let (status, value) = post(router.clone(), path, "{}", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path} is a 404");
+        assert_eq!(
+            value["message"], NOT_ENABLED,
+            "{path} says accounts are disabled"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn register_creates_account_and_starts_session() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    let (status, value) = post(
+        router,
+        "/register",
+        &json!({"username": "Alice", "password": "correct horse battery"}).to_string(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "registration succeeds");
+    let token = value["token"].as_str().expect("a token is returned");
+    assert_eq!(token.len(), 64, "the token is 64 hex chars");
+    let user = test_db
+        .db()
+        .user_by_username("alice")
+        .await
+        .expect("the lookup succeeds");
+    assert!(user.is_some(), "the username is stored lowercased");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn register_disabled_by_default() {
+    let test_db = TestDb::new().await;
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, value) = post(router, "/register", &body, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "registration is refused");
+    assert_eq!(
+        value["message"], "This instance has registrations disabled.",
+        "the exact Piped message is returned"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn register_rejects_duplicate_username() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the first registration succeeds");
+    let (status, value) = post(
+        registration_app(&test_db),
+        "/register",
+        &json!({"username": "ALICE", "password": "correct horse battery"}).to_string(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "the duplicate is refused");
+    assert_eq!(
+        value["message"], "The username you have used is already taken.",
+        "the exact Piped message is returned"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn register_rejects_invalid_bodies() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    for body in [
+        r#"{"password": "correct horse battery"}"#,
+        r#"{"username": "alice", "password": "  "}"#,
+        "not json",
+    ] {
+        let (status, value) = post(router.clone(), "/register", body, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body} is a 400");
+        assert_eq!(
+            value["message"], INVALID_REQUEST,
+            "{body} says the request is invalid"
+        );
+    }
+    let (status, value) = post(
+        router,
+        "/register",
+        r#"{"username": "alice", "password": "short"}"#,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a short password is a 400");
+    assert_eq!(
+        value["message"], "password must be at least 8 characters",
+        "the validation message is returned"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn login_returns_token() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "Alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let (status, value) = post(
+        app(&ServerConfig::default(), Some(test_db.db().clone())),
+        "/login",
+        &json!({"username": "ALICE", "password": "correct horse battery"}).to_string(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "login succeeds");
+    let token = value["token"].as_str().expect("a token is returned");
+    assert_eq!(token.len(), 64, "the token is 64 hex chars");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn login_rejects_wrong_credentials() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    for username in ["alice", "nobody"] {
+        let (status, value) = post(
+            router.clone(),
+            "/login",
+            &json!({"username": username, "password": "wrong horse battery"}).to_string(),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{username} is a 401");
+        assert_eq!(
+            value["message"], BAD_CREDENTIALS,
+            "{username} says the credentials are incorrect"
+        );
+    }
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn logout_deletes_the_session() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let token = value["token"].as_str().expect("a token is returned");
+    let (status, value) = post(
+        app(&ServerConfig::default(), Some(test_db.db().clone())),
+        "/logout",
+        "",
+        Some(token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "logout succeeds");
+    assert_eq!(value["message"], "ok", "the Piped response is returned");
+    let (status, value) = post(
+        app(&ServerConfig::default(), Some(test_db.db().clone())),
+        "/logout",
+        "",
+        Some(token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "the session is gone");
+    assert_eq!(
+        value["message"], INVALID_SESSION,
+        "the invalid-session message is returned"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn logout_rejects_missing_or_unknown_tokens() {
+    let test_db = TestDb::new().await;
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    for authorization in [
+        None,
+        Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+    ] {
+        let (status, value) = post(router.clone(), "/logout", "", authorization).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "{authorization:?} is a 401"
+        );
+        assert_eq!(
+            value["message"], INVALID_SESSION,
+            "{authorization:?} says the session ID is invalid"
+        );
+    }
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn delete_user_deletes_the_account() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let token = value["token"].as_str().expect("a token is returned");
+    let (status, value) = post(
+        app(&ServerConfig::default(), Some(test_db.db().clone())),
+        "/user/delete",
+        r#"{"password": "correct horse battery"}"#,
+        Some(token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "deletion succeeds");
+    assert_eq!(value["username"], "alice", "the username is returned");
+    let (status, _value) = post(
+        app(&ServerConfig::default(), Some(test_db.db().clone())),
+        "/login",
+        &body,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "the account is gone");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn delete_user_rejects_wrong_password() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let token = value["token"].as_str().expect("a token is returned");
+    let (status, value) = post(
+        app(&ServerConfig::default(), Some(test_db.db().clone())),
+        "/user/delete",
+        r#"{"password": "wrong horse battery"}"#,
+        Some(token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "deletion is refused");
+    assert_eq!(
+        value["message"], BAD_CREDENTIALS,
+        "the credentials message is returned"
+    );
+    let user = test_db
+        .db()
+        .user_by_username("alice")
+        .await
+        .expect("the lookup succeeds");
+    assert!(user.is_some(), "the account still exists");
+    test_db.drop_schema().await;
+}

@@ -15,14 +15,17 @@ use crate::Db;
 /// Each test creates one with [`TestDb::new`], runs against `db`, then calls
 /// [`TestDb::drop_schema`] to clean up.
 pub struct TestDb {
-    // Read by the tests, which are excluded from a plain lib build.
-    #[allow(dead_code)]
-    pub(crate) db: Db,
+    db: Db,
     schema: String,
     admin: PgPool,
 }
 
 impl TestDb {
+    /// The database bound to this schema.
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+
     /// Create a fresh schema, migrate it, and return the bound database.
     ///
     /// # Panics

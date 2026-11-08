@@ -68,6 +68,16 @@ impl Db {
             .await?;
         Ok(())
     }
+
+    /// Delete the account with this id; its sessions are removed by cascade.
+    /// `true` when a row was deleted.
+    pub async fn delete_user(&self, user_id: Uuid) -> Result<bool, DbError> {
+        let result = sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
 }
 
 #[cfg(test)]

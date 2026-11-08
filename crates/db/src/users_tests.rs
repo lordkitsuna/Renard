@@ -7,7 +7,7 @@ use crate::TestDb;
 #[ignore = "requires test database"]
 async fn create_user_and_lookup() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let user = db
         .create_user("alice", "hash", true)
@@ -32,7 +32,7 @@ async fn create_user_and_lookup() {
 #[ignore = "requires test database"]
 async fn duplicate_username_is_rejected_case_insensitively() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     db.create_user("Alice", "hash", false)
         .await
@@ -50,7 +50,7 @@ async fn duplicate_username_is_rejected_case_insensitively() {
 #[ignore = "requires test database"]
 async fn user_count_counts() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     db.create_user("alice", "hash", false)
         .await
@@ -68,7 +68,7 @@ async fn user_count_counts() {
 #[ignore = "requires test database"]
 async fn set_history_enabled_toggles() {
     let test_db = TestDb::new().await;
-    let db = &test_db.db;
+    let db = test_db.db();
 
     let user = db
         .create_user("alice", "hash", false)
@@ -85,6 +85,40 @@ async fn set_history_enabled_toggles() {
         .expect("lookup succeeds")
         .expect("the user exists");
     assert!(!updated.history_enabled, "history is off after toggling");
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn delete_user_removes_user_and_sessions() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    let hash = [7u8; 32];
+    db.create_session(user.id, &hash, 3_600)
+        .await
+        .expect("session create succeeds");
+    let session = db
+        .session_user(&hash)
+        .await
+        .expect("session lookup succeeds");
+    assert!(session.is_some(), "the session exists before deletion");
+
+    let deleted = db.delete_user(user.id).await.expect("delete succeeds");
+    assert!(deleted, "an existing user is deleted");
+
+    let user = db.user_by_username("alice").await.expect("lookup succeeds");
+    assert!(user.is_none(), "the user is gone");
+    let session = db
+        .session_user(&hash)
+        .await
+        .expect("session lookup succeeds");
+    assert!(session.is_none(), "the session is gone with its user");
 
     test_db.drop_schema().await;
 }

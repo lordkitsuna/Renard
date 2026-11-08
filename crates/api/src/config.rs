@@ -7,12 +7,14 @@ use axum::extract::State;
 use axum::middleware;
 use axum::response::Json;
 use axum::routing::get;
+use axum::routing::post;
 
 use extractor::Extractor;
 use relay::DeArrowClient;
 use relay::RydClient;
 use relay::SponsorBlockClient;
 
+use crate::accounts::{delete_user, login, logout, register};
 use crate::cache_control::cache_control;
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
@@ -163,6 +165,10 @@ where
         .route("/trending", get(trending))
         .route("/sponsors/{videoId}", get(sponsors))
         .route("/dearrow", get(dearrow))
+        .route("/register", post(register))
+        .route("/login", post(login))
+        .route("/logout", post(logout))
+        .route("/user/delete", post(delete_user))
         .layer(middleware::from_fn(cache_control))
         .layer(middleware::from_fn_with_state(limits, limit))
         .with_state(state)
