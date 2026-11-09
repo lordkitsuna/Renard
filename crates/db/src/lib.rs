@@ -5,6 +5,7 @@
 
 mod db;
 mod error;
+mod playlists;
 mod sessions;
 mod subscriptions;
 mod testing;
@@ -12,6 +13,7 @@ mod users;
 
 pub use db::Db;
 pub use error::DbError;
+pub use playlists::{Playlist, PlaylistVideo, PlaylistVideoInput, PublicPlaylist};
 pub use sessions::Session;
 pub use subscriptions::Subscription;
 pub use testing::TestDb;

@@ -5,6 +5,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
+use common::accounts::NOT_ENABLED;
 use common::get_json;
 use server::server_config::ServerConfig;
 
@@ -48,8 +49,8 @@ async fn playlist_rejects_a_user_playlist_id() {
         "a UUID playlist ID is rejected with 404"
     );
     assert_eq!(
-        value["message"], "user playlists arrive with accounts",
-        "the message matches the plan"
+        value["error"], NOT_ENABLED,
+        "a UUID playlist ID answers the standard no-db error"
     );
 }
 

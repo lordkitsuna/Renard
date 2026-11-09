@@ -1,0 +1,260 @@
+use uuid::Uuid;
+
+use crate::Db;
+use crate::DbError;
+
+/// One playlist with its current video count and the first video's thumbnail.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Playlist {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub thumbnail: Option<String>,
+    pub video_count: i64,
+}
+
+/// A playlist owned by someone, for the public read endpoint.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct PublicPlaylist {
+    pub id: Uuid,
+    pub name: String,
+    pub description: String,
+    pub uploader: String,
+    pub video_count: i64,
+}
+
+/// A stored video snapshot row inside a playlist.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct PlaylistVideo {
+    pub position: i64,
+    pub video_id: String,
+    pub title: Option<String>,
+    pub uploader_name: Option<String>,
+    pub uploader_url: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub duration: Option<i64>,
+}
+
+/// A video to add to a playlist, with its best-effort metadata snapshot.
+#[derive(Debug, Clone)]
+pub struct PlaylistVideoInput {
+    pub video_id: String,
+    pub title: Option<String>,
+    pub uploader_name: Option<String>,
+    pub uploader_url: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub duration: Option<i64>,
+}
+
+impl Db {
+    /// Create a new empty playlist for the user; returns its id.
+    pub async fn create_playlist(&self, user_id: Uuid, name: &str) -> Result<Uuid, DbError> {
+        let row: (Uuid,) = sqlx::query_as(
+            "INSERT INTO playlists (user_id, service, name) VALUES ($1, 'youtube', $2) \
+             RETURNING id",
+        )
+        .bind(user_id)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.0)
+    }
+
+    /// The user's playlists, oldest first.
+    pub async fn list_playlists(&self, user_id: Uuid) -> Result<Vec<Playlist>, DbError> {
+        let rows = sqlx::query_as::<_, Playlist>(
+            "SELECT p.id, p.name, p.description, \
+                     (SELECT pv.thumbnail_url FROM playlist_videos pv \
+                        WHERE pv.playlist_id = p.id ORDER BY pv.position LIMIT 1) AS thumbnail, \
+                     (SELECT COUNT(*) FROM playlist_videos pv WHERE pv.playlist_id = p.id) AS video_count \
+             FROM playlists p WHERE p.user_id = $1 ORDER BY p.created_at",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Whether the playlist exists and belongs to the user.
+    pub async fn playlist_exists_for_user(
+        &self,
+        user_id: Uuid,
+        playlist_id: Uuid,
+    ) -> Result<bool, DbError> {
+        let row: (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM playlists WHERE id = $1 AND user_id = $2)",
+        )
+        .bind(playlist_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.0)
+    }
+
+    /// Number of videos stored in the playlist.
+    pub async fn playlist_video_count(&self, playlist_id: Uuid) -> Result<i64, DbError> {
+        let row: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM playlist_videos WHERE playlist_id = $1")
+                .bind(playlist_id)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(row.0)
+    }
+
+    /// Rename the user's playlist.
+    pub async fn rename_playlist(
+        &self,
+        user_id: Uuid,
+        playlist_id: Uuid,
+        name: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE playlists SET name = $3, updated_at = now() WHERE id = $1 AND user_id = $2",
+        )
+        .bind(playlist_id)
+        .bind(user_id)
+        .bind(name)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Set the description of the user's playlist.
+    pub async fn set_playlist_description(
+        &self,
+        user_id: Uuid,
+        playlist_id: Uuid,
+        description: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE playlists SET description = $3, updated_at = now() \
+             WHERE id = $1 AND user_id = $2",
+        )
+        .bind(playlist_id)
+        .bind(user_id)
+        .bind(description)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Delete the user's playlist and its videos.
+    pub async fn delete_playlist(&self, user_id: Uuid, playlist_id: Uuid) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM playlists WHERE id = $1 AND user_id = $2")
+            .bind(playlist_id)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Append a batch of videos to the playlist, one transaction, starting
+    /// positions after the current maximum. Returns the number inserted.
+    pub async fn add_playlist_videos(
+        &self,
+        playlist_id: Uuid,
+        videos: &[PlaylistVideoInput],
+    ) -> Result<u64, DbError> {
+        let mut transaction = self.pool.begin().await?;
+        let next: (Option<i64>,) =
+            sqlx::query_as("SELECT MAX(position) FROM playlist_videos WHERE playlist_id = $1")
+                .bind(playlist_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        let mut position = next.0.unwrap_or(-1);
+        for video in videos {
+            position += 1;
+            sqlx::query(
+                "INSERT INTO playlist_videos \
+                 (playlist_id, position, video_id, title, uploader_name, uploader_url, thumbnail_url, duration) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(playlist_id)
+            .bind(position)
+            .bind(&video.video_id)
+            .bind(&video.title)
+            .bind(&video.uploader_name)
+            .bind(&video.uploader_url)
+            .bind(&video.thumbnail_url)
+            .bind(video.duration)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(videos.len() as u64)
+    }
+
+    /// Remove the video at a 0-based position and renumber the rest dense in
+    /// one transaction; `true` when a row was removed.
+    pub async fn remove_playlist_video_at(
+        &self,
+        playlist_id: Uuid,
+        position: i64,
+    ) -> Result<bool, DbError> {
+        let mut transaction = self.pool.begin().await?;
+        let deleted =
+            sqlx::query("DELETE FROM playlist_videos WHERE playlist_id = $1 AND position = $2")
+                .bind(playlist_id)
+                .bind(position)
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected();
+        if deleted > 0 {
+            sqlx::query(
+                "UPDATE playlist_videos SET position = position - 1 \
+                 WHERE playlist_id = $1 AND position > $2",
+            )
+            .bind(playlist_id)
+            .bind(position)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+        Ok(deleted > 0)
+    }
+
+    /// Remove every video from the playlist.
+    pub async fn clear_playlist(&self, playlist_id: Uuid) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM playlist_videos WHERE playlist_id = $1")
+            .bind(playlist_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// A playlist by its id, with the owner's username, or `None` when absent.
+    pub async fn get_public_playlist(
+        &self,
+        playlist_id: Uuid,
+    ) -> Result<Option<PublicPlaylist>, DbError> {
+        let row = sqlx::query_as::<_, PublicPlaylist>(
+            "SELECT p.id, p.name, p.description, u.username AS uploader, \
+                     (SELECT COUNT(*) FROM playlist_videos pv WHERE pv.playlist_id = p.id) AS video_count \
+             FROM playlists p JOIN users u ON u.id = p.user_id \
+             WHERE p.id = $1",
+        )
+        .bind(playlist_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    /// The videos of a playlist in stored order.
+    pub async fn list_playlist_videos(
+        &self,
+        playlist_id: Uuid,
+    ) -> Result<Vec<PlaylistVideo>, DbError> {
+        let rows = sqlx::query_as::<_, PlaylistVideo>(
+            "SELECT position, video_id, title, uploader_name, uploader_url, thumbnail_url, duration \
+             FROM playlist_videos WHERE playlist_id = $1 ORDER BY position",
+        )
+        .bind(playlist_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+}
+
+#[cfg(test)]
+#[path = "playlists_tests.rs"]
+mod tests;

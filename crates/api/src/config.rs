@@ -7,6 +7,7 @@ use axum::extract::State;
 use axum::middleware;
 use axum::response::Json;
 use axum::routing::get;
+use axum::routing::patch;
 use axum::routing::post;
 
 use extractor::Extractor;
@@ -22,6 +23,10 @@ use crate::dearrow::dearrow;
 use crate::feed::{ChannelFeedCache, feed, feed_rss, unauthenticated, unauthenticated_rss};
 use crate::inbound_limit::{InboundLimits, limit};
 use crate::playlist::{playlist, playlist_next};
+use crate::playlists::{
+    add_videos, clear_playlist, create_playlist, delete_playlist, import_playlist, remove_video,
+    rename_playlist, set_description, user_playlists,
+};
 use crate::search::{search, search_next, suggestions};
 use crate::sponsors::sponsors;
 use crate::streams::streams;
@@ -182,6 +187,15 @@ where
         .route("/subscribed", get(subscribed))
         .route("/subscriptions", get(subscriptions))
         .route("/import", post(import))
+        .route("/import/playlist", post(import_playlist))
+        .route("/user/playlists", get(user_playlists))
+        .route("/user/playlists/create", post(create_playlist))
+        .route("/user/playlists/rename", post(rename_playlist))
+        .route("/user/playlists/delete", post(delete_playlist))
+        .route("/user/playlists/description", patch(set_description))
+        .route("/user/playlists/add", post(add_videos))
+        .route("/user/playlists/remove", post(remove_video))
+        .route("/user/playlists/clear", post(clear_playlist))
         .route(
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),

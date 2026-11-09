@@ -51,7 +51,7 @@ where
         ));
     }
     if is_user_playlist_id(&id) {
-        return Err(ApiError::not_found("user playlists arrive with accounts"));
+        return crate::playlists_public::playlist(State(state), Path(id)).await;
     }
     let playlist = state.extractor.playlist(&id).await?;
     Ok(Json(crate::proxy_images::proxy_playlist(
@@ -71,6 +71,9 @@ pub async fn playlist_next<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
+    if is_user_playlist_id(&id) {
+        return crate::playlists_public::playlist_next(State(state), Path(id), Query(params)).await;
+    }
     let nextpage = params
         .nextpage
         .filter(|nextpage| !nextpage.is_empty())

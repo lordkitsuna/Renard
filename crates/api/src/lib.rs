@@ -14,6 +14,8 @@ mod feed;
 mod feed_rss;
 mod inbound_limit;
 mod playlist;
+mod playlists;
+mod playlists_public;
 mod proxy_images;
 mod search;
 mod sponsors;
