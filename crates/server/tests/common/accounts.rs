@@ -157,6 +157,132 @@ pub async fn get_json(
     (status, value)
 }
 
+/// The status, the raw body text and the response content type of a request
+/// the JSON-parsing helpers above cannot serve (plain-text or empty bodies).
+async fn raw_response(
+    router: Router,
+    request: Request<Body>,
+) -> (StatusCode, String, Option<String>) {
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let bytes = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("the body reads");
+    let body = String::from_utf8_lossy(&bytes).into_owned();
+    (status, body, content_type)
+}
+
+/// Sends a GET to the router and returns the status, the raw body text and
+/// the response content type; `authorization` is sent as the raw
+/// `Authorization` header value.
+pub async fn get_text(
+    router: Router,
+    path: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, String, Option<String>) {
+    let mut builder = Request::builder().method("GET").uri(path);
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder.body(Body::empty()).expect("the request builds");
+    raw_response(router, request).await
+}
+
+/// Sends a POST to the router and returns the status, the raw body text and
+/// the response content type; `authorization` is sent as the raw
+/// `Authorization` header value.
+pub async fn post_text(
+    router: Router,
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, String, Option<String>) {
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder
+        .body(Body::from(body.to_string()))
+        .expect("the request builds");
+    raw_response(router, request).await
+}
+
+/// Sends a PATCH to the router and returns the status, the raw body text and
+/// the response content type; `authorization` is sent as the raw
+/// `Authorization` header value.
+pub async fn patch_text(
+    router: Router,
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, String, Option<String>) {
+    let mut builder = Request::builder()
+        .method("PATCH")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder
+        .body(Body::from(body.to_string()))
+        .expect("the request builds");
+    raw_response(router, request).await
+}
+
+/// Sends a PUT to the router and returns the status, the raw body text and
+/// the response content type; `authorization` is sent as the raw
+/// `Authorization` header value.
+pub async fn put_text(
+    router: Router,
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, String, Option<String>) {
+    let mut builder = Request::builder()
+        .method("PUT")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder
+        .body(Body::from(body.to_string()))
+        .expect("the request builds");
+    raw_response(router, request).await
+}
+
+/// Sends a DELETE with an optional JSON body to the router and returns the
+/// status, the raw body text and the response content type;
+/// `authorization` is sent as the raw `Authorization` header value.
+pub async fn delete_text(
+    router: Router,
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, String, Option<String>) {
+    let mut builder = Request::builder().method("DELETE").uri(path);
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = if body.is_empty() {
+        builder.body(Body::empty()).expect("the request builds")
+    } else {
+        builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("the request builds")
+    };
+    raw_response(router, request).await
+}
+
 /// Registers a new account on a registration-enabled router and returns the
 /// session token.
 pub async fn register(router: Router, username: &str) -> String {

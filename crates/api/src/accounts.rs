@@ -115,13 +115,53 @@ pub(crate) async fn authenticate<E>(
 }
 
 /// Start a session for the user and return its bearer token.
-async fn start_session(db: &db::Db, user: &db::User, ttl_secs: i64) -> Result<String, ApiError> {
+pub(crate) async fn start_session(
+    db: &db::Db,
+    user: &db::User,
+    ttl_secs: i64,
+) -> Result<String, ApiError> {
     let token = auth::new_token()
         .map_err(|_| ApiError::unavailable("token generation failed").user_facing())?;
     db.create_session(user.id, &token.hash, ttl_secs)
         .await
         .map_err(|_| ApiError::unavailable("session storage failed").user_facing())?;
     Ok(token.token)
+}
+
+/// The failure of creating an account row: the username is already taken,
+/// or a server-side failure hashing or storing the user.
+pub(crate) enum CreateAccountError {
+    UsernameTaken,
+    Storage,
+}
+
+/// Create the account row for a username and password (lowercased username,
+/// hashed password) and return the new user.
+pub(crate) async fn create_account(
+    db: &db::Db,
+    username: &str,
+    password: &str,
+) -> Result<db::User, CreateAccountError> {
+    let name = username.to_lowercase();
+    let password = password.to_string();
+    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password))
+        .await
+        .expect("hash worker joined")
+        .map_err(|_| CreateAccountError::Storage)?;
+    match db.create_user(&name, &hash, false).await {
+        Ok(user) => Ok(user),
+        Err(db::DbError::UsernameTaken) => Err(CreateAccountError::UsernameTaken),
+        Err(_) => Err(CreateAccountError::Storage),
+    }
+}
+
+/// Verify a password against its stored hash, off the async runtime.
+pub(crate) async fn check_password(password: &str, stored: &str) -> bool {
+    let password = password.to_string();
+    let stored = stored.to_string();
+    tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
+        .await
+        .expect("verify worker joined")
 }
 
 /// Register a new account and start its session.
@@ -138,17 +178,14 @@ pub(crate) async fn register<E>(
     let (username, password) = credentials(&body)?;
     auth::validate_username(&username).map_err(|e| ApiError::invalid_request(e).user_facing())?;
     auth::validate_password(&password).map_err(|e| ApiError::invalid_request(e).user_facing())?;
-    let name = username.to_lowercase();
-    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password))
-        .await
-        .expect("hash worker joined")
-        .map_err(|_| ApiError::unavailable("password hashing failed").user_facing())?;
-    let user = match db.create_user(&name, &hash, false).await {
+    let user = match create_account(db, &username, &password).await {
         Ok(user) => user,
-        Err(db::DbError::UsernameTaken) => {
+        Err(CreateAccountError::UsernameTaken) => {
             return Err(ApiError::invalid_request(USERNAME_TAKEN).user_facing());
         }
-        Err(_) => return Err(ApiError::unavailable("user storage failed").user_facing()),
+        Err(CreateAccountError::Storage) => {
+            return Err(ApiError::unavailable("user storage failed").user_facing());
+        }
     };
     let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
     Ok(Json(TokenResponse { token }))
@@ -175,11 +212,7 @@ pub(crate) async fn login<E>(
             .expect("verify worker joined");
         return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
     };
-    let stored = user.password_hash.clone();
-    let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
-        .await
-        .expect("verify worker joined");
-    if !valid {
+    if !check_password(&password, &user.password_hash).await {
         return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
     }
     let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
@@ -221,11 +254,7 @@ pub(crate) async fn delete_user<E>(
         .password
         .filter(|password| !password.trim().is_empty())
         .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
-    let stored = user.password_hash.clone();
-    let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
-        .await
-        .expect("verify worker joined");
-    if !valid {
+    if !check_password(&password, &user.password_hash).await {
         return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
     }
     db.delete_user(user.id)

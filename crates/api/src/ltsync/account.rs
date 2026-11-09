@@ -1,0 +1,139 @@
+//! The /v1/account routes: register, login and account deletion. They share
+//! the account rows of the Piped /register /login /user/delete routes but
+//! answer with the short plain-text errors of the /v1 routes.
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::response::Json;
+use serde::Deserialize;
+use serde::Serialize;
+
+use crate::accounts::{
+    CreateAccountError, NOT_ENABLED, check_password, create_account, start_session,
+};
+use crate::config::ApiState;
+use crate::ltsync::error::{LtError, authenticated};
+
+const INVALID_REQUEST: &str = "Invalid request sent.";
+const REGISTRATION_DISABLED: &str = "Registration is disabled on this instance.";
+const USERNAME_TAKEN: &str = "Username already taken.";
+const BAD_CREDENTIALS: &str = "Invalid username or password.";
+const INVALID_PASSWORD: &str = "Invalid password.";
+
+/// The body of POST /v1/account/register and /v1/account/login.
+#[derive(Deserialize)]
+struct NamePasswordBody {
+    name: Option<String>,
+    password: Option<String>,
+}
+
+/// The body of DELETE /v1/account/delete.
+#[derive(Deserialize)]
+struct PasswordBody {
+    password: Option<String>,
+}
+
+/// The response of register and login: the new session token.
+#[derive(Serialize)]
+pub(crate) struct JwtResponse {
+    jwt: String,
+}
+
+/// The name and password of the body; missing, blank or unparsable fields
+/// are a 400 "Invalid request sent."
+fn name_password(body: &Bytes) -> Result<(String, String), LtError> {
+    let parsed: NamePasswordBody =
+        serde_json::from_slice(body).map_err(|_| LtError::bad_request(INVALID_REQUEST))?;
+    let name = parsed
+        .name
+        .filter(|name| !name.trim().is_empty())
+        .ok_or_else(|| LtError::bad_request(INVALID_REQUEST))?;
+    let password = parsed
+        .password
+        .filter(|password| !password.trim().is_empty())
+        .ok_or_else(|| LtError::bad_request(INVALID_REQUEST))?;
+    Ok((name, password))
+}
+
+/// Register a new account and start its session.
+pub(crate) async fn ltsync_register<E>(
+    State(state): State<ApiState<E>>,
+    body: Bytes,
+) -> Result<Json<JwtResponse>, LtError> {
+    let Some(db) = state.db.as_ref() else {
+        return Err(LtError::not_found(NOT_ENABLED));
+    };
+    if !state.accounts.registration_enabled {
+        return Err(LtError::disabled(REGISTRATION_DISABLED));
+    }
+    let (name, password) = name_password(&body)?;
+    auth::validate_username(&name).map_err(LtError::bad_request)?;
+    auth::validate_password(&password).map_err(LtError::bad_request)?;
+    let user = match create_account(db, &name, &password).await {
+        Ok(user) => user,
+        Err(CreateAccountError::UsernameTaken) => {
+            return Err(LtError::conflict(USERNAME_TAKEN));
+        }
+        Err(CreateAccountError::Storage) => {
+            return Err(LtError::unavailable("user storage failed"));
+        }
+    };
+    let token = start_session(db, &user, state.accounts.session_ttl_secs)
+        .await
+        .map_err(LtError::from)?;
+    Ok(Json(JwtResponse { jwt: token }))
+}
+
+/// Log in an account and start its session; the same error for a wrong name
+/// and a wrong password.
+pub(crate) async fn ltsync_login<E>(
+    State(state): State<ApiState<E>>,
+    body: Bytes,
+) -> Result<Json<JwtResponse>, LtError> {
+    let Some(db) = state.db.as_ref() else {
+        return Err(LtError::not_found(NOT_ENABLED));
+    };
+    let (name, password) = name_password(&body)?;
+    let Some(user) = db
+        .user_by_username(&name.to_lowercase())
+        .await
+        .map_err(|_| LtError::unavailable("user lookup failed"))?
+    else {
+        // Keep the timing uniform with a wrong password.
+        tokio::task::spawn_blocking(move || auth::dummy_verify(&password))
+            .await
+            .expect("verify worker joined");
+        return Err(LtError::unauthorized(BAD_CREDENTIALS));
+    };
+    if !check_password(&password, &user.password_hash).await {
+        return Err(LtError::unauthorized(BAD_CREDENTIALS));
+    }
+    let token = start_session(db, &user, state.accounts.session_ttl_secs)
+        .await
+        .map_err(LtError::from)?;
+    Ok(Json(JwtResponse { jwt: token }))
+}
+
+/// Delete the account behind the request's bearer token, with its password
+/// in the body.
+pub(crate) async fn ltsync_delete<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(), LtError> {
+    let (db, user) = authenticated(&state, &headers).await?;
+    let parsed: PasswordBody =
+        serde_json::from_slice(&body).map_err(|_| LtError::bad_request(INVALID_REQUEST))?;
+    let password = parsed
+        .password
+        .filter(|password| !password.trim().is_empty())
+        .ok_or_else(|| LtError::bad_request(INVALID_REQUEST))?;
+    if !check_password(&password, &user.password_hash).await {
+        return Err(LtError::unauthorized(INVALID_PASSWORD));
+    }
+    db.delete_user(user.id)
+        .await
+        .map_err(|_| LtError::unavailable("user deletion failed"))?;
+    Ok(())
+}

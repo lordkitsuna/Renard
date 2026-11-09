@@ -232,8 +232,12 @@ async fn history_delete_one_and_clear() {
     let (status, _value) = record(router.clone(), &token, VIDEO_B, 10).await;
     assert_eq!(status, StatusCode::OK, "second recording succeeds");
 
-    let (status, value) =
-        delete(router.clone(), &format!("/x/history/{VIDEO_A}"), Some(&token)).await;
+    let (status, value) = delete(
+        router.clone(),
+        &format!("/x/history/{VIDEO_A}"),
+        Some(&token),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "deleting one watch succeeds");
     assert_eq!(value["message"], "ok", "deleting one is acknowledged");
     let (_status, value) = get_json(router.clone(), "/x/history", Some(&token)).await;

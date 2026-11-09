@@ -10,6 +10,7 @@ use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::patch;
 use axum::routing::post;
+use axum::routing::put;
 
 use extractor::Extractor;
 use relay::DeArrowClient;
@@ -27,6 +28,12 @@ use crate::history::{
     set_history_settings,
 };
 use crate::inbound_limit::{InboundLimits, limit};
+use crate::ltsync::{
+    ltsync_add_group_channel, ltsync_create_group, ltsync_delete, ltsync_delete_group,
+    ltsync_get_group, ltsync_get_subscription, ltsync_list_groups, ltsync_list_subscriptions,
+    ltsync_login, ltsync_meta, ltsync_register, ltsync_remove_group_channel, ltsync_rename_group,
+    ltsync_rename_subscription, ltsync_subscribe, ltsync_unsubscribe,
+};
 use crate::playlist::{playlist, playlist_next};
 use crate::playlists::{
     add_videos, clear_playlist, create_playlist, delete_playlist, import_playlist, remove_video,
@@ -167,6 +174,7 @@ where
     let limits = state.limits.clone();
     Router::new()
         .route("/config", get(config))
+        .route("/meta", get(ltsync_meta))
         .route("/streams/{videoId}", get(streams))
         .route("/search", get(search))
         .route("/nextpage/search", get(search_next))
@@ -191,6 +199,60 @@ where
         .route("/unsubscribe", post(unsubscribe))
         .route("/subscribed", get(subscribed))
         .route("/subscriptions", get(subscriptions))
+        .route("/v1/account/register", post(ltsync_register))
+        .route("/v1/account/register/", post(ltsync_register))
+        .route("/v1/account/login", post(ltsync_login))
+        .route("/v1/account/login/", post(ltsync_login))
+        .route("/v1/account/delete", delete(ltsync_delete))
+        .route("/v1/account/delete/", delete(ltsync_delete))
+        .route(
+            "/v1/subscriptions",
+            get(ltsync_list_subscriptions).post(ltsync_subscribe),
+        )
+        .route(
+            "/v1/subscriptions/",
+            get(ltsync_list_subscriptions).post(ltsync_subscribe),
+        )
+        .route(
+            "/v1/subscriptions/{channelId}",
+            get(ltsync_get_subscription)
+                .put(ltsync_rename_subscription)
+                .delete(ltsync_unsubscribe),
+        )
+        .route(
+            "/v1/subscriptions/{channelId}/",
+            get(ltsync_get_subscription)
+                .put(ltsync_rename_subscription)
+                .delete(ltsync_unsubscribe),
+        )
+        .route(
+            "/v1/subscriptions/groups",
+            post(ltsync_create_group).get(ltsync_list_groups),
+        )
+        .route(
+            "/v1/subscriptions/groups/",
+            post(ltsync_create_group).get(ltsync_list_groups),
+        )
+        .route(
+            "/v1/subscriptions/groups/{gid}",
+            get(ltsync_get_group)
+                .patch(ltsync_rename_group)
+                .delete(ltsync_delete_group),
+        )
+        .route(
+            "/v1/subscriptions/groups/{gid}/",
+            get(ltsync_get_group)
+                .patch(ltsync_rename_group)
+                .delete(ltsync_delete_group),
+        )
+        .route(
+            "/v1/subscriptions/groups/{gid}/channels/{channel_id}",
+            put(ltsync_add_group_channel).delete(ltsync_remove_group_channel),
+        )
+        .route(
+            "/v1/subscriptions/groups/{gid}/channels/{channel_id}/",
+            put(ltsync_add_group_channel).delete(ltsync_remove_group_channel),
+        )
         .route("/import", post(import))
         .route("/import/playlist", post(import_playlist))
         .route("/user/playlists", get(user_playlists))

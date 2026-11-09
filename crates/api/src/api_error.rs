@@ -20,6 +20,16 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    /// The HTTP status code the error maps to.
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    /// The human-readable message of the error.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     /// A request the server cannot act on (e.g. an invalid video ID).
     pub fn invalid_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)

@@ -1,0 +1,584 @@
+//! Integration tests for the LibreTube-compatible sync routes: /meta and the
+//! /v1/* account, subscription and group routes.
+//!
+//! /meta and the disabled responses need no database and always run; the
+//! account, subscription and group routes need the test database and are
+//! marked ignored.
+
+mod common;
+
+use axum::Router;
+use axum::http::StatusCode;
+use common::accounts::{
+    NOT_ENABLED, app, delete_text, get_json, get_text, patch, patch_text, post, post_text,
+    put_text, registration_app,
+};
+use db::TestDb;
+use serde_json::{Value, json};
+use server::server_config::ServerConfig;
+
+/// The fake password of the test accounts.
+const PASSWORD: &str = "correct horse battery";
+/// Fake channel ids: "UC" plus 22 characters, 24 in total.
+const CHANNEL_A: &str = "UCabcdefghijklmnopqrstuv";
+const CHANNEL_B: &str = "UCABCDEFGHIJKLMNOPQRSTUV";
+const CHANNEL_UNKNOWN: &str = "UC0000000000000000000000";
+
+/// The JWT of a successful register or login response.
+fn jwt(value: &Value) -> String {
+    value["jwt"].as_str().expect("a jwt is returned").to_owned()
+}
+
+/// Registers a new account on a /v1 route and returns its JWT.
+async fn v1_register(router: Router, name: &str) -> String {
+    let body = json!({"name": name, "password": PASSWORD}).to_string();
+    let (status, value) = post(router, "/v1/account/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "register succeeds");
+    jwt(&value)
+}
+
+/// True when the value is a UUID in its canonical hyphenated form.
+fn is_uuid(value: &str) -> bool {
+    let lengths = [8, 4, 4, 4, 12];
+    let parts: Vec<&str> = value.split('-').collect();
+    parts.len() == 5
+        && parts.iter().enumerate().all(|(index, part)| {
+            part.len() == lengths[index] && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
+#[tokio::test]
+async fn meta_reports_the_sync_api() {
+    let (status, value) = get_json(app(&ServerConfig::default(), None), "/meta", None).await;
+    assert_eq!(status, StatusCode::OK, "/meta is public");
+    assert_eq!(value["api"], json!({"libretube-sync": "1.0.0"}));
+    let version = value["version"].as_str().expect("a version string");
+    assert!(!version.is_empty(), "the version is a string");
+    assert_eq!(value["capabilities"], json!({"oidc": false}));
+}
+
+#[tokio::test]
+async fn v1_routes_are_disabled_without_database() {
+    let body = json!({"name": "x", "password": PASSWORD}).to_string();
+    let (status, text, content_type) = post_text(
+        app(&ServerConfig::default(), None),
+        "/v1/account/login",
+        &body,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "login is 404");
+    assert_eq!(text, NOT_ENABLED, "login is the plain-text notice");
+    assert!(
+        content_type.is_some_and(|value| value.starts_with("text/plain")),
+        "login is plain text"
+    );
+
+    for path in ["/v1/subscriptions/", "/v1/subscriptions/groups/"] {
+        let (status, text, content_type) =
+            get_text(app(&ServerConfig::default(), None), path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path} is 404");
+        assert_eq!(text, NOT_ENABLED, "{path} is the plain-text notice");
+        assert!(
+            content_type.is_some_and(|value| value.starts_with("text/plain")),
+            "{path} is plain text"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_register_login_delete() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncalice").await;
+
+    let body = json!({"name": "syncalice", "password": PASSWORD}).to_string();
+    let (status, value) = post(registration_app(&test_db), "/v1/account/login", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "login succeeds");
+    assert!(!jwt(&value).is_empty(), "login returns a jwt");
+
+    let wrong = json!({"name": "syncalice", "password": "wrong fake password"}).to_string();
+    let (status, text, content_type) = post_text(
+        registration_app(&test_db),
+        "/v1/account/login",
+        &wrong,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a wrong password is rejected"
+    );
+    assert_eq!(text, "Invalid username or password.");
+    assert!(
+        content_type.is_some_and(|value| value.starts_with("text/plain")),
+        "the login failure is plain text"
+    );
+
+    let (status, text, _) = post_text(
+        registration_app(&test_db),
+        "/v1/account/register",
+        &body,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "a duplicate register is rejected"
+    );
+    assert_eq!(text, "Username already taken.");
+
+    let wrong_password = r#"{"password": "wrong fake password"}"#;
+    let (status, text, _) = delete_text(
+        registration_app(&test_db),
+        "/v1/account/delete",
+        wrong_password,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a wrong password is rejected"
+    );
+    assert_eq!(text, "Invalid password.");
+
+    let right_password = json!({"password": PASSWORD}).to_string();
+    let (status, text, _) = delete_text(
+        registration_app(&test_db),
+        "/v1/account/delete",
+        &right_password,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "delete succeeds");
+    assert_eq!(text, "", "the success body is empty");
+
+    let (status, _, _) = get_text(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "the token no longer works"
+    );
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_shares_identity_with_piped() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncbob").await;
+
+    let (status, _) = get_json(registration_app(&test_db), "/subscriptions", Some(&token)).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the token works on the Piped routes"
+    );
+
+    let (status, value) = post(
+        registration_app(&test_db),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the Piped subscribe succeeds");
+    assert_eq!(value["message"], "ok");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the /v1 list succeeds");
+    let subs = value.as_array().expect("an array is returned");
+    assert_eq!(subs.len(), 1, "the Piped subscription is visible");
+    assert_eq!(subs[0]["url"], CHANNEL_A);
+    assert_eq!(subs[0]["name"], CHANNEL_A, "the name falls back to the id");
+    assert_eq!(subs[0]["verified"], false);
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_subscriptions_round_trip() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "synccarol").await;
+
+    let rename = json!({
+        "id": CHANNEL_A,
+        "name": "Renamed",
+        "avatar": "https://fake/avatar",
+        "verified": true
+    })
+    .to_string();
+    let (status, text, _) = put_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        &rename,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscribe/rename succeeds");
+    assert_eq!(text, "", "the success body is empty");
+
+    let second = json!({"name": "Second channel"}).to_string();
+    let (status, text, _) = put_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_B}"),
+        &second,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the second subscribe succeeds");
+    assert_eq!(text, "", "the success body is empty");
+
+    for path in ["/v1/subscriptions", "/v1/subscriptions/"] {
+        let (status, value) = get_json(registration_app(&test_db), path, Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "{path} lists");
+        let subs = value.as_array().expect("an array is returned");
+        assert_eq!(subs.len(), 2, "{path} lists both subscriptions");
+        let urls: Vec<&str> = subs.iter().filter_map(|sub| sub["url"].as_str()).collect();
+        assert!(
+            urls.contains(&CHANNEL_A) && urls.contains(&CHANNEL_B),
+            "{path}"
+        );
+    }
+
+    for path in [
+        format!("/v1/subscriptions/{CHANNEL_A}"),
+        format!("/v1/subscriptions/{CHANNEL_A}/"),
+    ] {
+        let (status, value) = get_json(registration_app(&test_db), &path, Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "{path} fetches");
+        assert_eq!(value["url"], CHANNEL_A, "{path}");
+        assert_eq!(value["name"], "Renamed", "{path} keeps the name");
+    }
+
+    let (status, text, content_type) = get_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_UNKNOWN}"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "an unknown channel is not found"
+    );
+    assert_eq!(text, "Not subscribed.");
+    assert!(
+        content_type.is_some_and(|value| value.starts_with("text/plain")),
+        "the failure is plain text"
+    );
+
+    let (status, text, _) = delete_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        "",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the unsubscribe succeeds");
+    assert_eq!(text, "", "the success body is empty");
+
+    let (status, text, _) = get_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the subscription is gone");
+    assert_eq!(text, "Not subscribed.");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the list succeeds");
+    let subs = value.as_array().expect("an array is returned");
+    assert_eq!(subs.len(), 1, "only the other channel remains");
+    assert_eq!(subs[0]["url"], CHANNEL_B);
+    assert_eq!(subs[0]["name"], "Second channel", "the rename is kept");
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_groups_lifecycle() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncdave").await;
+
+    let (status, value) = post(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        r#"{"id": "", "title": "Music"}"#,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the group is created");
+    let gid = value["id"].as_str().expect("an id is returned").to_string();
+    assert_eq!(value["title"], "Music");
+    assert!(is_uuid(&gid), "the id is a uuid");
+    assert!(!gid.is_empty(), "the id is fresh");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the list succeeds");
+    let entries = value.as_array().expect("an array is returned");
+    assert_eq!(entries.len(), 1, "one group is listed");
+    assert_eq!(entries[0]["group"]["id"], gid);
+    assert_eq!(entries[0]["group"]["title"], "Music");
+    assert_eq!(
+        entries[0]["channels"],
+        json!([]),
+        "the group has no channels"
+    );
+
+    let channel_path = format!("/v1/subscriptions/groups/{gid}/channels/{CHANNEL_A}");
+    let (status, text, _) =
+        put_text(registration_app(&test_db), &channel_path, "", Some(&token)).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "a channel the user does not subscribe is rejected"
+    );
+    assert_eq!(text, "Not subscribed.");
+
+    let (status, text, _) = post_text(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    assert_eq!(text, "", "the success body is empty");
+
+    let (status, text, _) =
+        put_text(registration_app(&test_db), &channel_path, "", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "the channel joins the group");
+    assert_eq!(text, "", "the success body is empty");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let entries = value.as_array().expect("an array is returned");
+    let channels = &entries[0]["channels"];
+    assert_eq!(channels.as_array().expect("a channel array").len(), 1);
+    assert_eq!(channels[0]["id"], CHANNEL_A);
+    assert_eq!(
+        channels[0]["name"], CHANNEL_A,
+        "the name falls back to the id"
+    );
+    assert_eq!(channels[0]["verified"], false);
+
+    let (status, value) = patch(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/groups/{gid}/"),
+        r#"{"title": "Music mix"}"#,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the rename succeeds");
+    assert_eq!(value["id"], gid);
+    assert_eq!(value["title"], "Music mix");
+
+    let (status, text, _) =
+        delete_text(registration_app(&test_db), &channel_path, "", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "the channel leaves the group");
+    assert_eq!(text, "", "the success body is empty");
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value[0]["channels"], json!([]), "the group is empty again");
+
+    let (status, _, _) =
+        put_text(registration_app(&test_db), &channel_path, "", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "the channel joins again");
+    let (status, text, _) = delete_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        "",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the unsubscribe succeeds");
+    assert_eq!(text, "", "the success body is empty");
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        value[0]["channels"],
+        json!([]),
+        "the unsubscribe removed the group channel"
+    );
+
+    let (status, text, _) = delete_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/groups/{gid}/"),
+        "",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the group is deleted");
+    assert_eq!(text, "", "the success body is empty");
+
+    let (status, text, _) = get_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/groups/{gid}/"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the group is gone");
+    assert_eq!(text, "Group not found.");
+
+    let (status, text, _) = get_text(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/not-a-uuid/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a non-uuid is not found");
+    assert_eq!(text, "Group not found.");
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_groups_are_isolated_between_users() {
+    let test_db = TestDb::new().await;
+    let alice = v1_register(registration_app(&test_db), "syncea").await;
+    let bob = v1_register(registration_app(&test_db), "synceb").await;
+
+    let (status, value) = post(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        r#"{"id": "", "title": "Alice only"}"#,
+        Some(&alice),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let gid = value["id"].as_str().expect("an id is returned").to_string();
+
+    let (status, text, content_type) = get_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/groups/{gid}"),
+        Some(&bob),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "the foreign group is not found"
+    );
+    assert_eq!(text, "Group not found.");
+    assert!(
+        content_type.is_some_and(|value| value.starts_with("text/plain")),
+        "the failure is plain text"
+    );
+
+    let (status, text, content_type) = patch_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/groups/{gid}/"),
+        r#"{"title": "Bob's"}"#,
+        Some(&bob),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "the foreign group is not found"
+    );
+    assert_eq!(text, "Group not found.");
+    assert!(
+        content_type.is_some_and(|value| value.starts_with("text/plain")),
+        "the failure is plain text"
+    );
+
+    let (status, text, _) = delete_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/groups/{gid}/"),
+        "",
+        Some(&bob),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "the foreign group is not found"
+    );
+    assert_eq!(text, "Group not found.");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        Some(&bob),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value, json!([]), "the foreign group is not listed");
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_requires_token() {
+    let test_db = TestDb::new().await;
+
+    for path in ["/v1/subscriptions/", "/v1/subscriptions/groups/"] {
+        let (status, text, content_type) = get_text(registration_app(&test_db), path, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "{path} without a token is 401"
+        );
+        assert!(!text.is_empty(), "{path} has a body");
+        assert!(
+            content_type.is_some_and(|value| value.starts_with("text/plain")),
+            "{path} is plain text"
+        );
+
+        let (status, _, _) =
+            get_text(registration_app(&test_db), path, Some("not a real jwt")).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "{path} with a bogus token is 401"
+        );
+    }
+
+    test_db.drop_schema().await;
+}
