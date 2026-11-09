@@ -17,7 +17,7 @@ use crate::config::ApiState;
 pub(crate) const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const BAD_CREDENTIALS: &str = "The username or password you have entered is incorrect.";
-const INVALID_SESSION: &str = "An invalid Session ID was provided.";
+pub(crate) const INVALID_SESSION: &str = "An invalid Session ID was provided.";
 const USERNAME_TAKEN: &str = "The username you have used is already taken.";
 const REGISTRATION_DISABLED: &str = "This instance has registrations disabled.";
 

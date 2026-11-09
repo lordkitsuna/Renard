@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use api::AccountsSettings;
 use api::ApiState;
+use api::ChannelFeedCache;
 use api::InboundLimits;
 use api::router as api_router;
 use axum::Router;
@@ -70,6 +71,7 @@ where
                 limits,
                 db: None,
                 accounts: AccountsSettings::default(),
+                feed_cache: ChannelFeedCache::new(),
             }
             .with_db(database)
             .with_accounts(AccountsSettings {

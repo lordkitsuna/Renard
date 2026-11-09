@@ -1,0 +1,95 @@
+//! Unit tests for the feed's Atom variant: escaping, the content filter and
+//! the feed document.
+
+use axum::body::to_bytes;
+use axum::http::{StatusCode, header};
+use model::streams::StreamItem;
+
+use crate::feed_rss::{apply_filter, atom_feed, escape_xml};
+
+fn item(title: &str, is_short: bool) -> StreamItem {
+    StreamItem {
+        title: Some(title.to_owned()),
+        is_short,
+        ..Default::default()
+    }
+}
+
+fn titles(items: &[StreamItem]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| item.title.clone().unwrap_or_default())
+        .collect()
+}
+
+async fn feed_body(response: axum::http::Response<axum::body::Body>) -> String {
+    let bytes = to_bytes(response.into_body(), 1 << 20)
+        .await
+        .expect("the body reads");
+    String::from_utf8(bytes.to_vec()).expect("the body is utf-8")
+}
+
+#[test]
+fn escape_xml_escapes_all_special_characters() {
+    assert_eq!(
+        escape_xml("a&b<c>d\"e'f"),
+        "a&amp;b&lt;c&gt;d&quot;e&apos;f"
+    );
+}
+
+#[test]
+fn apply_filter_keeps_videos_shorts_or_all() {
+    let items = vec![item("video", false), item("short", true)];
+    let filtered = |filter: Option<&str>| {
+        let kept: Vec<StreamItem> = apply_filter(items.clone(), filter).collect();
+        titles(&kept)
+    };
+    assert_eq!(filtered(Some("videos")), vec!["video".to_owned()]);
+    assert_eq!(filtered(Some("shorts")), vec!["short".to_owned()]);
+    assert_eq!(
+        filtered(Some("everything")),
+        vec!["video".to_owned(), "short".to_owned()]
+    );
+    assert_eq!(filtered(None), vec!["video".to_owned(), "short".to_owned()]);
+}
+
+#[tokio::test]
+async fn atom_feed_renders_entries_with_escaping() {
+    let entry = StreamItem {
+        title: Some("Fish & Chips <grill> \"best\" 'ever'".to_owned()),
+        url: Some("/watch?v=abc".to_owned()),
+        uploaded_date: Some("2026-11-01".to_owned()),
+        short_description: Some("a & b".to_owned()),
+        ..Default::default()
+    };
+    let response = atom_feed("rustpiped feed".to_owned(), vec![entry]);
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .expect("a content type is set")
+            .to_str()
+            .expect("the content type is utf-8"),
+        "application/atom+xml"
+    );
+    let body = feed_body(response).await;
+    assert!(
+        body.contains(
+            "<title>Fish &amp; Chips &lt;grill&gt; &quot;best&quot; &apos;ever&apos;</title>"
+        ),
+        "the title is escaped: {body}"
+    );
+    assert!(body.contains("<entry>"));
+    assert!(body.contains("</feed>"));
+}
+
+#[tokio::test]
+async fn atom_feed_with_no_entries_is_a_valid_feed() {
+    let response = atom_feed("rustpiped feed".to_owned(), Vec::new());
+    let body = feed_body(response).await;
+    assert!(body.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+    assert!(body.contains("<title>rustpiped feed</title>"));
+    assert!(!body.contains("<entry>"));
+    assert!(body.trim_end().ends_with("</feed>"));
+}

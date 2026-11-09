@@ -19,6 +19,7 @@ use crate::cache_control::cache_control;
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
 use crate::dearrow::dearrow;
+use crate::feed::{ChannelFeedCache, feed, feed_rss, unauthenticated, unauthenticated_rss};
 use crate::inbound_limit::{InboundLimits, limit};
 use crate::playlist::{playlist, playlist_next};
 use crate::search::{search, search_next, suggestions};
@@ -52,6 +53,8 @@ pub struct ApiState<E> {
     pub db: Option<db::Db>,
     /// The account settings.
     pub accounts: AccountsSettings,
+    /// The per-channel upload cache of the feed routes.
+    pub feed_cache: ChannelFeedCache,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -67,6 +70,7 @@ impl<E> Clone for ApiState<E> {
             limits: self.limits.clone(),
             db: self.db.clone(),
             accounts: self.accounts.clone(),
+            feed_cache: self.feed_cache.clone(),
         }
     }
 }
@@ -182,6 +186,13 @@ where
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),
         )
+        .route("/feed", get(feed))
+        .route("/feed/rss", get(feed_rss))
+        .route(
+            "/feed/unauthenticated",
+            get(unauthenticated).post(unauthenticated),
+        )
+        .route("/feed/unauthenticated/rss", get(unauthenticated_rss))
         .layer(middleware::from_fn(cache_control))
         .layer(middleware::from_fn_with_state(limits, limit))
         .with_state(state)

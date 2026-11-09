@@ -12,6 +12,7 @@ db = { path = "../db" }
 extractor = { path = "../extractor" }
 governor.workspace = true
 model = { path = "../model" }
+moka.workspace = true
 proxy = { path = "../proxy" }
 relay = { path = "../relay" }
 serde.workspace = true

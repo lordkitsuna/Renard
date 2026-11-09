@@ -694,3 +694,10 @@ cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split m
 - Item shape {"url": "/channel/<id>", "name", "avatar" or null, "verified"}; list sorted by name case-insensitively, stable.
 - Lazy metadata snapshot: rows with a NULL name are resolved through the cached channel fetch (concurrency 4, 3 s timeout each); success is persisted to the row; a failed fetch only affects that one response (name = channel id, verified false) and is retried on the next call. /subscribe does not fetch; /import stores ids only; the unauthenticated variant uses the same resolver without persistence.
 - Channel id validation is a pure function: 24 chars, starts "UC", then [A-Za-z0-9_-]; reused by both subscribe and import paths.
+
+# Phase 4 feed (4a-2)
+
+- Feed is generated on demand per request: each subscribed channel's uploads are fetched through the extractor (first page of the channel's Videos tab) and cached per channel in a moka future cache held in ApiState (key = channel id, TTL 15 min, max 5000); failures are skipped per channel, all failed → 200 `[]`.
+- Fetching: per-channel timeout 4 s, concurrency 6, single-flight coalescing via the cache's `try_get_with`; durable per-channel refresh is deferred to 4c.
+- Routes: GET /feed?authToken= (Authorization header fallback), GET /feed/rss?authToken=&filter=, GET+POST /feed/unauthenticated (?channels= comma list or JSON array body; max 500 ids, invalid skipped), GET /feed/unauthenticated/rss?channels=&filter=; filter "videos" (not shorts) / "shorts" (only) / anything else = all; JSON caps at 500 items, RSS at the newest 100.
+- Items reuse the model StreamItem with thumbnails/avatars proxy-rewritten like other lists; Cache-Control private (auth) / public, s-maxage=120 (unauth); RSS is hand-built Atom (application/atom+xml) with a pure XML escaping function.
