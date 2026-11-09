@@ -90,6 +90,52 @@ pub async fn patch(
     (status, value)
 }
 
+/// Sends a JSON PUT to the router and returns the status and the parsed
+/// body; `authorization` is sent as the raw `Authorization` header value.
+pub async fn put(
+    router: Router,
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, serde_json::Value) {
+    let mut builder = Request::builder()
+        .method("PUT")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder.body(body.to_string()).expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("the body reads");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    (status, value)
+}
+
+/// Sends a DELETE to the router and returns the status and the parsed JSON
+/// body; `authorization` is sent as the raw `Authorization` header value.
+pub async fn delete(
+    router: Router,
+    path: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, serde_json::Value) {
+    let mut builder = Request::builder().method("DELETE").uri(path);
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder.body(Body::empty()).expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("the body reads");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    (status, value)
+}
+
 /// Sends a GET to the router and returns the status and the parsed JSON body;
 /// `authorization` is sent as the raw `Authorization` header value.
 pub async fn get_json(

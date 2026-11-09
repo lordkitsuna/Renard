@@ -1,0 +1,179 @@
+//! Tests for the watch history repository (require a test database).
+
+use std::time::Duration;
+
+use crate::TestDb;
+
+/// Upserts, ordering, paging, clamping, deletion and the per-user switch
+/// round-trip without SQL errors.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn watch_history_round_trip() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create alice succeeds");
+    let bob = db
+        .create_user("bob", "hash", false)
+        .await
+        .expect("create bob succeeds");
+
+    // One row per video, newest watched_at first.
+    db.record_watch(
+        alice.id,
+        "aBcDeFgHiJk",
+        10,
+        Some(100),
+        Some("A title"),
+        Some("An uploader"),
+        Some("/channel/a"),
+        Some("https://example.com/a.png"),
+    )
+    .await
+    .expect("record a succeeds");
+    std::thread::sleep(Duration::from_millis(5));
+    db.record_watch(
+        alice.id,
+        "kLmNoPqRsTu",
+        -5,
+        Some(120),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("record b succeeds");
+    std::thread::sleep(Duration::from_millis(5));
+    db.record_watch(
+        alice.id,
+        "xYzAbCdEfGh",
+        500,
+        Some(60),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("record c succeeds");
+
+    let all = db
+        .list_history(alice.id, 10, None)
+        .await
+        .expect("list succeeds");
+    assert_eq!(all.len(), 3, "one row per video");
+    assert_eq!(all[0].video_id, "xYzAbCdEfGh", "newest watch first");
+    assert_eq!(all[1].video_id, "kLmNoPqRsTu");
+    assert_eq!(all[2].video_id, "aBcDeFgHiJk");
+    assert_eq!(all[0].position_seconds, 60, "position clamps to duration");
+    assert_eq!(all[1].position_seconds, 0, "negative position clamps to 0");
+    assert_eq!(all[2].title.as_deref(), Some("A title"));
+
+    let page = db
+        .list_history(alice.id, 2, None)
+        .await
+        .expect("page succeeds");
+    assert_eq!(page.len(), 2, "limit caps the page");
+    let before = page[1].watched_at;
+    let older = db
+        .list_history(alice.id, 10, Some(before))
+        .await
+        .expect("paged list succeeds");
+    assert_eq!(older.len(), 1, "before excludes the newer rows");
+    assert_eq!(older[0].video_id, "aBcDeFgHiJk");
+
+    // Upsert keeps one row and refreshes position and metadata.
+    db.record_watch(
+        alice.id,
+        "aBcDeFgHiJk",
+        42,
+        None,
+        Some("New title"),
+        None,
+        None,
+        None,
+    )
+    .await
+    .expect("re-record succeeds");
+    let again = db
+        .list_history(alice.id, 10, None)
+        .await
+        .expect("list succeeds");
+    assert_eq!(again.len(), 3, "upsert does not duplicate");
+    let updated = again
+        .iter()
+        .find(|row| row.video_id == "aBcDeFgHiJk")
+        .expect("the row still exists");
+    assert_eq!(updated.position_seconds, 42, "latest watch wins");
+    assert_eq!(
+        updated.title.as_deref(),
+        Some("New title"),
+        "new metadata wins"
+    );
+    assert_eq!(updated.duration, Some(100), "old metadata is kept");
+
+    // Deleting one row, twice, and the whole history.
+    let removed = db
+        .delete_watch(alice.id, "kLmNoPqRsTu")
+        .await
+        .expect("delete succeeds");
+    assert!(removed, "the row was removed");
+    let gone = db
+        .get_watch(alice.id, "kLmNoPqRsTu")
+        .await
+        .expect("get succeeds");
+    assert!(gone.is_none(), "the row is gone");
+    let absent = db
+        .delete_watch(alice.id, "kLmNoPqRsTu")
+        .await
+        .expect("second delete succeeds");
+    assert!(!absent, "deleting twice reports no row");
+
+    // The per-user switch defaults to enabled and toggles.
+    let user = db
+        .user_by_username("alice")
+        .await
+        .expect("user lookup succeeds")
+        .expect("alice exists");
+    assert!(user.history_enabled, "history defaults to enabled");
+    db.set_history_enabled(alice.id, false)
+        .await
+        .expect("switch off succeeds");
+    let user = db
+        .user_by_username("alice")
+        .await
+        .expect("user lookup succeeds")
+        .expect("alice exists");
+    assert!(!user.history_enabled, "history is switched off");
+    db.set_history_enabled(alice.id, true)
+        .await
+        .expect("switch on succeeds");
+
+    // Users never see each other's watches.
+    let other = db
+        .list_history(bob.id, 10, None)
+        .await
+        .expect("bob list succeeds");
+    assert!(other.is_empty(), "bob has no watches");
+
+    // Deleting the user removes their rows via the foreign key.
+    let carol = db
+        .create_user("carol", "hash", false)
+        .await
+        .expect("create carol succeeds");
+    db.record_watch(carol.id, "aBcDeFgHiJk", 1, None, None, None, None, None)
+        .await
+        .expect("carol record succeeds");
+    let deleted = db.delete_user(carol.id).await.expect("delete succeeds");
+    assert!(deleted, "the user was removed");
+    let gone = db
+        .list_history(carol.id, 10, None)
+        .await
+        .expect("carol list succeeds");
+    assert!(gone.is_empty(), "cascade removed the rows");
+
+    test_db.drop_schema().await;
+}

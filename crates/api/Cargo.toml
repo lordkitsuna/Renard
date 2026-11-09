@@ -17,6 +17,7 @@ proxy = { path = "../proxy" }
 relay = { path = "../relay" }
 serde.workspace = true
 serde_json.workspace = true
+time.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 uuid = { workspace = true, features = ["serde"] }
 

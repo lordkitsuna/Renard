@@ -275,7 +275,10 @@ fn valid_video_ids(raw: &[String]) -> Result<Vec<VideoId>, ApiError> {
     Ok(ids)
 }
 
-async fn snapshot_videos<E>(extractor: &Arc<E>, video_ids: &[VideoId]) -> Vec<PlaylistVideoInput>
+pub(crate) async fn snapshot_videos<E>(
+    extractor: &Arc<E>,
+    video_ids: &[VideoId],
+) -> Vec<PlaylistVideoInput>
 where
     E: Extractor + Send + Sync + 'static,
 {

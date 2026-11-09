@@ -6,6 +6,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::middleware;
 use axum::response::Json;
+use axum::routing::delete;
 use axum::routing::get;
 use axum::routing::patch;
 use axum::routing::post;
@@ -21,6 +22,10 @@ use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
 use crate::dearrow::dearrow;
 use crate::feed::{ChannelFeedCache, feed, feed_rss, unauthenticated, unauthenticated_rss};
+use crate::history::{
+    clear_history, delete_watch, get_history_settings, list_history, record_watch,
+    set_history_settings,
+};
 use crate::inbound_limit::{InboundLimits, limit};
 use crate::playlist::{playlist, playlist_next};
 use crate::playlists::{
@@ -196,6 +201,15 @@ where
         .route("/user/playlists/add", post(add_videos))
         .route("/user/playlists/remove", post(remove_video))
         .route("/user/playlists/clear", post(clear_playlist))
+        .route(
+            "/x/history",
+            get(list_history).post(record_watch).delete(clear_history),
+        )
+        .route(
+            "/x/history/settings",
+            get(get_history_settings).put(set_history_settings),
+        )
+        .route("/x/history/{videoId}", delete(delete_watch))
         .route(
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),

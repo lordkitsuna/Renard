@@ -12,6 +12,7 @@ mod config;
 mod dearrow;
 mod feed;
 mod feed_rss;
+mod history;
 mod inbound_limit;
 mod playlist;
 mod playlists;

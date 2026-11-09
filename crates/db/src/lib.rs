@@ -5,6 +5,7 @@
 
 mod db;
 mod error;
+mod history;
 mod playlists;
 mod sessions;
 mod subscriptions;
@@ -13,6 +14,7 @@ mod users;
 
 pub use db::Db;
 pub use error::DbError;
+pub use history::{HistoryRow, clamp_position};
 pub use playlists::{Playlist, PlaylistVideo, PlaylistVideoInput, PublicPlaylist};
 pub use sessions::Session;
 pub use subscriptions::Subscription;
