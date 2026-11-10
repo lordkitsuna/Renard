@@ -31,13 +31,14 @@ use crate::inbound_limit::{InboundLimits, limit};
 use crate::ltsync::{
     ltsync_add_group_channel, ltsync_add_playlist_videos, ltsync_clear_watch_history,
     ltsync_create_group, ltsync_create_playlist, ltsync_delete, ltsync_delete_group,
-    ltsync_delete_playlist, ltsync_delete_watch_history, ltsync_get_group, ltsync_get_playlist,
-    ltsync_get_subscription, ltsync_get_watch_history, ltsync_list_groups, ltsync_list_playlists,
-    ltsync_list_subscriptions, ltsync_list_watch_history, ltsync_login, ltsync_meta,
-    ltsync_patch_watch_history, ltsync_put_watch_history, ltsync_register,
+    ltsync_delete_playlist, ltsync_delete_playlist_bookmark, ltsync_delete_watch_history,
+    ltsync_get_group, ltsync_get_playlist, ltsync_get_playlist_bookmark, ltsync_get_subscription,
+    ltsync_get_watch_history, ltsync_list_groups, ltsync_list_playlist_bookmarks,
+    ltsync_list_playlists, ltsync_list_subscriptions, ltsync_list_watch_history, ltsync_login,
+    ltsync_meta, ltsync_patch_watch_history, ltsync_put_watch_history, ltsync_register,
     ltsync_remove_group_channel, ltsync_remove_playlist_video, ltsync_rename_group,
     ltsync_rename_subscription, ltsync_subscribe, ltsync_unsubscribe, ltsync_update_playlist,
-    ltsync_upsert_subscription,
+    ltsync_upsert_playlist_bookmark, ltsync_upsert_subscription,
 };
 use crate::playlist::{playlist, playlist_next};
 use crate::playlists::{
@@ -321,6 +322,22 @@ where
             get(ltsync_get_watch_history)
                 .patch(ltsync_patch_watch_history)
                 .delete(ltsync_delete_watch_history),
+        )
+        .route(
+            "/v1/playlist_bookmarks",
+            get(ltsync_list_playlist_bookmarks).post(ltsync_upsert_playlist_bookmark),
+        )
+        .route(
+            "/v1/playlist_bookmarks/",
+            get(ltsync_list_playlist_bookmarks).post(ltsync_upsert_playlist_bookmark),
+        )
+        .route(
+            "/v1/playlist_bookmarks/{publicPlaylistId}",
+            get(ltsync_get_playlist_bookmark).delete(ltsync_delete_playlist_bookmark),
+        )
+        .route(
+            "/v1/playlist_bookmarks/{publicPlaylistId}/",
+            get(ltsync_get_playlist_bookmark).delete(ltsync_delete_playlist_bookmark),
         )
         .route("/import", post(import))
         .route("/import/playlist", post(import_playlist))

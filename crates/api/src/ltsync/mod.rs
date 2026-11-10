@@ -6,6 +6,7 @@ use axum::response::Json;
 use serde::Serialize;
 
 mod account;
+mod bookmarks;
 mod error;
 mod groups;
 mod playlists;
@@ -13,6 +14,10 @@ mod subscriptions;
 mod watch_history;
 
 pub(crate) use account::{ltsync_delete, ltsync_login, ltsync_register};
+pub(crate) use bookmarks::{
+    ltsync_delete_playlist_bookmark, ltsync_get_playlist_bookmark, ltsync_list_playlist_bookmarks,
+    ltsync_upsert_playlist_bookmark,
+};
 pub(crate) use groups::{
     ltsync_add_group_channel, ltsync_create_group, ltsync_delete_group, ltsync_get_group,
     ltsync_list_groups, ltsync_remove_group_channel, ltsync_rename_group,
