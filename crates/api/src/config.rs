@@ -29,10 +29,13 @@ use crate::history::{
 };
 use crate::inbound_limit::{InboundLimits, limit};
 use crate::ltsync::{
-    ltsync_add_group_channel, ltsync_create_group, ltsync_delete, ltsync_delete_group,
-    ltsync_get_group, ltsync_get_subscription, ltsync_list_groups, ltsync_list_subscriptions,
-    ltsync_login, ltsync_meta, ltsync_register, ltsync_remove_group_channel, ltsync_rename_group,
-    ltsync_rename_subscription, ltsync_subscribe, ltsync_unsubscribe, ltsync_upsert_subscription,
+    ltsync_add_group_channel, ltsync_add_playlist_videos, ltsync_create_group,
+    ltsync_create_playlist, ltsync_delete, ltsync_delete_group, ltsync_delete_playlist,
+    ltsync_get_group, ltsync_get_playlist, ltsync_get_subscription, ltsync_list_groups,
+    ltsync_list_playlists, ltsync_list_subscriptions, ltsync_login, ltsync_meta, ltsync_register,
+    ltsync_remove_group_channel, ltsync_remove_playlist_video, ltsync_rename_group,
+    ltsync_rename_subscription, ltsync_subscribe, ltsync_unsubscribe, ltsync_update_playlist,
+    ltsync_upsert_subscription,
 };
 use crate::playlist::{playlist, playlist_next};
 use crate::playlists::{
@@ -256,6 +259,42 @@ where
         .route(
             "/v1/subscriptions/groups/{gid}/channels/{channel_id}/",
             put(ltsync_add_group_channel).delete(ltsync_remove_group_channel),
+        )
+        .route(
+            "/v1/playlists",
+            get(ltsync_list_playlists).post(ltsync_create_playlist),
+        )
+        .route(
+            "/v1/playlists/",
+            get(ltsync_list_playlists).post(ltsync_create_playlist),
+        )
+        .route(
+            "/v1/playlists/{playlistId}",
+            get(ltsync_get_playlist)
+                .patch(ltsync_update_playlist)
+                .delete(ltsync_delete_playlist),
+        )
+        .route(
+            "/v1/playlists/{playlistId}/",
+            get(ltsync_get_playlist)
+                .patch(ltsync_update_playlist)
+                .delete(ltsync_delete_playlist),
+        )
+        .route(
+            "/v1/playlists/{playlistId}/videos",
+            post(ltsync_add_playlist_videos),
+        )
+        .route(
+            "/v1/playlists/{playlistId}/videos/",
+            post(ltsync_add_playlist_videos),
+        )
+        .route(
+            "/v1/playlists/{playlistId}/videos/{videoId}",
+            delete(ltsync_remove_playlist_video),
+        )
+        .route(
+            "/v1/playlists/{playlistId}/videos/{videoId}/",
+            delete(ltsync_remove_playlist_video),
         )
         .route("/import", post(import))
         .route("/import/playlist", post(import_playlist))

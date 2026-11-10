@@ -143,3 +143,9 @@
 ## Archived from PROGRESS.md (4b-1)
 
 - 4a-4: watch history — watch_history table (bigint, one row per user+video upsert, position clamped to 0..=duration); 6 routes /x/history GET+POST+DELETE, /x/history/settings GET+PUT, /x/history/{videoId} DELETE; per-user switch (default on, no-op when off); pure unit tests + no-db 404 + 6 ignored DB route tests + ignored db round trip; all checks green.
+
+## Archived from PROGRESS.md (4b-2-b)
+
+- 4a-2: feed routes — /feed, /feed/rss + unauth json/rss (GET list or POST); moka 15 min cache per channel, conc 6, 4 s timeout; Cache-Control private/s-maxage=120; hand-built Atom + escaping; 17 tests (4 ignored).
+- 4a-1: subscriptions — db table + 7 routes (auth 404 w/o db, caps 10000/500) + lazy resolver (conc 4, 3 s, id fallback), name sort; shared test helper common/accounts.rs; 15 route tests (10 ignored).
+- 4.3d: account route errors carry the readable text in both error and message — ApiError.user_facing builder; legacy JSON unit test + plain no-db route test + both-field assertions on 2 ignored tests.

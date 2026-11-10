@@ -20,7 +20,7 @@ const INVALID_REQUEST: &str = "Invalid request sent.";
 const PLAYLIST_NOT_FOUND: &str = "Playlist not found.";
 const MAX_NAME_LENGTH: usize = 100;
 const MAX_DESCRIPTION_LENGTH: usize = 1000;
-const MAX_PLAYLIST_VIDEOS: i64 = 5000;
+pub(crate) const MAX_PLAYLIST_VIDEOS: i64 = 5000;
 const SNAPSHOT_CONCURRENCY: usize = 6;
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -51,7 +51,7 @@ async fn owned_playlist_id(
     Ok(playlist_id)
 }
 
-fn playlist_name(name: &Option<String>) -> Option<String> {
+pub(crate) fn playlist_name(name: &Option<String>) -> Option<String> {
     name.as_ref().and_then(|name| {
         let name = name.trim();
         (1..=MAX_NAME_LENGTH)
@@ -60,7 +60,7 @@ fn playlist_name(name: &Option<String>) -> Option<String> {
     })
 }
 
-fn playlist_description(description: &Option<String>) -> Option<String> {
+pub(crate) fn playlist_description(description: &Option<String>) -> Option<String> {
     description
         .as_deref()
         .map(str::trim)
@@ -267,7 +267,7 @@ fn add_video_ids(body: &AddVideosRequest) -> Vec<String> {
     ids
 }
 
-fn valid_video_ids(raw: &[String]) -> Result<Vec<VideoId>, ApiError> {
+pub(crate) fn valid_video_ids(raw: &[String]) -> Result<Vec<VideoId>, ApiError> {
     let mut ids = Vec::with_capacity(raw.len());
     for id in raw {
         ids.push(VideoId::try_new(id).map_err(|_| invalid_request())?);

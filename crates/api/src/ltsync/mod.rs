@@ -8,12 +8,18 @@ use serde::Serialize;
 mod account;
 mod error;
 mod groups;
+mod playlists;
 mod subscriptions;
 
 pub(crate) use account::{ltsync_delete, ltsync_login, ltsync_register};
 pub(crate) use groups::{
     ltsync_add_group_channel, ltsync_create_group, ltsync_delete_group, ltsync_get_group,
     ltsync_list_groups, ltsync_remove_group_channel, ltsync_rename_group,
+};
+pub(crate) use playlists::{
+    ltsync_add_playlist_videos, ltsync_create_playlist, ltsync_delete_playlist,
+    ltsync_get_playlist, ltsync_list_playlists, ltsync_remove_playlist_video,
+    ltsync_update_playlist,
 };
 pub(crate) use subscriptions::{
     ltsync_get_subscription, ltsync_list_subscriptions, ltsync_rename_subscription,
