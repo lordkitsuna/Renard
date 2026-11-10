@@ -2,8 +2,8 @@
 //! the list window.
 
 use super::{
-    LtChannel, LtCreateVideo, LtWatchEntry, LtWatchHistoryItem, entry_to_watch, page_window,
-    valid_watched_state, watch_to_entry,
+    LtChannel, LtCreateVideo, LtWatchEntry, LtWatchHistoryItem, MAX_ADDED_DATE_MS, entry_to_watch,
+    page_window, valid_added_date, valid_watched_state, watch_to_entry,
 };
 
 /// The metadata of the entry helpers.
@@ -89,6 +89,38 @@ fn page_window_clamps_page_size() {
         (0, 20),
         "a negative page size is the default"
     );
+}
+
+#[test]
+fn page_window_huge_page_does_not_overflow() {
+    assert_eq!(
+        page_window(Some(i64::MAX), Some(100)),
+        (i64::MAX, 100),
+        "a huge page saturates the offset instead of overflowing"
+    );
+    assert_eq!(
+        page_window(Some(0), Some(100)),
+        (0, 100),
+        "page zero starts at offset zero"
+    );
+    assert_eq!(
+        page_window(Some(-7), Some(100)),
+        (0, 100),
+        "a negative page starts at offset zero"
+    );
+}
+
+#[test]
+fn added_date_limit_accepts_max_rejects_above() {
+    assert!(
+        valid_added_date(MAX_ADDED_DATE_MS),
+        "the maximum instant is accepted"
+    );
+    assert!(
+        !valid_added_date(MAX_ADDED_DATE_MS + 1),
+        "one millisecond past the maximum is rejected"
+    );
+    assert!(!valid_added_date(-1), "a negative value is rejected");
 }
 
 #[test]

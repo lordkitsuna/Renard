@@ -919,3 +919,103 @@ async fn ltsync_history_reject_overlong_video_fields() {
 
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_history_huge_page_returns_empty_list() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "synchp").await;
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/watch_history/?page=9223372036854775807",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "a page beyond the i64 range still succeeds"
+    );
+    assert!(
+        value.as_array().is_some_and(|entries| entries.is_empty()),
+        "the huge page holds no entries"
+    );
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_history_rejects_out_of_range_added_date() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "synchd").await;
+
+    let (status, text, _) = put_text(
+        registration_app(&test_db),
+        "/v1/watch_history/",
+        &entry(VIDEO_A, i64::MAX, "watching"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a too-large added_date is 400 on the upsert"
+    );
+    assert_eq!(
+        text, "Invalid request sent.",
+        "the upsert failure has the same body"
+    );
+
+    let (status, value) = put(
+        registration_app(&test_db),
+        "/v1/watch_history/",
+        &entry(VIDEO_A, 253_402_300_799_000, "watching"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the maximum instant is accepted on the upsert"
+    );
+    assert_eq!(
+        value["metadata"]["added_date"], 253_402_300_799_000i64,
+        "the maximum instant round-trips"
+    );
+
+    let patch =
+        json!({"added_date": i64::MAX, "watched_state": "watching", "position_millis": 1000})
+            .to_string();
+    let (status, text, _) = patch_text(
+        registration_app(&test_db),
+        &format!("/v1/watch_history/{VIDEO_A}/"),
+        &patch,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a too-large added_date is 400 on the patch"
+    );
+    assert_eq!(
+        text, "Invalid request sent.",
+        "the patch failure has the same body"
+    );
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        &format!("/v1/watch_history/{VIDEO_A}/"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the stored entry still exists");
+    assert_eq!(
+        value["metadata"]["added_date"], 253_402_300_799_000i64,
+        "the stored entry is unchanged by the rejected patch"
+    );
+
+    test_db.drop_schema().await;
+}

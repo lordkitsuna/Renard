@@ -161,6 +161,13 @@ impl Db {
             return Ok(());
         }
         let mut transaction = self.pool.begin().await?;
+        // Lock the playlist row so a concurrent append re-reads the position
+        // after this transaction commits.
+        let _: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM playlists WHERE id = $1 FOR UPDATE")
+                .bind(playlist_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
         let next: (Option<i64>,) =
             sqlx::query_as("SELECT MAX(position) FROM playlist_videos WHERE playlist_id = $1")
                 .bind(playlist_id)

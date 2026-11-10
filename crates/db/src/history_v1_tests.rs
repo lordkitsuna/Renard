@@ -1,6 +1,6 @@
 //! Tests for the v1 watch-history repository (require a test database).
 
-use crate::{TestDb, WatchV1};
+use crate::{DbError, TestDb, WatchV1};
 
 /// Every input field round-trips, including the exact added_date epoch millis.
 #[tokio::test]
@@ -514,4 +514,36 @@ async fn v1_watch_deleted_by_existing_delete_and_clear() {
         .await
         .expect("list succeeds");
     assert!(listed.is_empty(), "the clear removes every row");
+}
+
+/// An `added_date` outside the timestamp range is an error, not a panic.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn at_epoch_millis_out_of_range_is_error_not_panic() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create alice succeeds");
+
+    let watch = WatchV1 {
+        video_id: "dQw4w9WgXcQ".to_string(),
+        title: Some("A title".to_string()),
+        thumbnail_url: None,
+        duration: None,
+        upload_date: None,
+        uploader_channel_id: None,
+        uploader_name: None,
+        uploader_avatar: None,
+        uploader_verified: false,
+        watched_state: "watching".to_string(),
+        position_millis: None,
+        added_date: i64::MAX,
+    };
+    let result = db.upsert_watch_v1(alice.id, &watch).await;
+    assert!(
+        matches!(result, Err(DbError::InvalidInput("added_date"))),
+        "the out-of-range value is an error, not a panic"
+    );
 }

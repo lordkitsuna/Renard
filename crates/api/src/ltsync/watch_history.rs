@@ -21,6 +21,7 @@ const VIDEO_NOT_FOUND: &str = "Video not found.";
 const WATCHED_STATES: [&str; 4] = ["planned", "watching", "completed", "dropped"];
 const DEFAULT_PAGE_SIZE: i64 = 20;
 const MAX_PAGE_SIZE: i64 = 100;
+const MAX_ADDED_DATE_MS: i64 = 253_402_300_799_000;
 
 /// The v1 metadata of one watch-history entry.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -54,7 +55,13 @@ pub(crate) fn page_window(page: Option<i64>, page_size: Option<i64>) -> (i64, i6
         Some(size) if size > 0 => size.min(MAX_PAGE_SIZE),
         _ => DEFAULT_PAGE_SIZE,
     };
-    ((page - 1) * limit, limit)
+    ((page - 1).saturating_mul(limit), limit)
+}
+
+/// Whether `added_date` is a non-negative epoch-millis value inside the
+/// range the database stores (9999-12-31T23:59:59Z at most).
+pub(crate) fn valid_added_date(added_date: i64) -> bool {
+    (0..=MAX_ADDED_DATE_MS).contains(&added_date)
 }
 
 /// Whether `state` is one of the four v1 watched states.
@@ -74,7 +81,7 @@ fn valid_entry(body: &LtWatchEntry) -> Result<(LtWatchHistoryItem, LtCreateVideo
     if !valid_watched_state(&metadata.watched_state) {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
-    if metadata.added_date < 0 {
+    if !valid_added_date(metadata.added_date) {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
     if metadata
@@ -169,7 +176,9 @@ pub(crate) async fn ltsync_patch_watch_history<E>(
     if !valid_watched_state(&parsed.watched_state) {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
-    if parsed.added_date < 0 || parsed.position_millis.is_some_and(|position| position < 0) {
+    if !valid_added_date(parsed.added_date)
+        || parsed.position_millis.is_some_and(|position| position < 0)
+    {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
     let updated = db

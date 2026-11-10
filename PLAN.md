@@ -752,3 +752,4 @@ Auth: header `Authorization: <token>` (raw token; also accept "Bearer <token>").
 - The LtChannel type (id/name/avatar/verified) is defined once in subscriptions.rs and shared by the subscription, playlist, watch-history and bookmark routes; its JSON is unchanged.
 - Subscription extras beyond the 4b-1 contract: POST /v1/subscriptions/ {channelId} subscribes, PUT /v1/subscriptions/{channelId} {name} renames (keeps avatar/verified); list/get return both the bare id and the legacy url form (url = "UC...").
 - Compatibility policy: additive-only — 4b-2 reuses the stored rows of the Piped routes (playlist_v1_videos, watch_history) and never changes the Piped JSON shapes or behaviour.
+- The added_date field on the watch-history PUT and PATCH routes is bounded to 0..=253402300799000 ms (epoch millis through 9999-12-31); values outside the range get a 400 "Invalid request sent."

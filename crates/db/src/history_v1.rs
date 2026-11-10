@@ -55,7 +55,7 @@ impl RowV1 {
             uploader_verified: self.uploader_verified,
             watched_state: self.watched_state,
             position_millis: self.position_millis,
-            added_date: self.watched_at.unix_timestamp_nanos() as i64 / 1_000_000,
+            added_date: (self.watched_at.unix_timestamp_nanos() / 1_000_000) as i64,
         }
     }
 }
@@ -68,9 +68,11 @@ const WATCH_V1_COLUMNS: &str = "video_id, title, thumbnail_url, duration, upload
 
 const WATCH_V1_FROM: &str = "FROM watch_history WHERE service = 'youtube'";
 
-fn at_epoch_millis(added_date: i64) -> OffsetDateTime {
+/// The epoch-millis as a timestamp; an error when the value is outside the
+/// range the timestamp type stores.
+fn at_epoch_millis(added_date: i64) -> Result<OffsetDateTime, DbError> {
     OffsetDateTime::from_unix_timestamp_nanos(added_date as i128 * 1_000_000)
-        .expect("epoch millis are a valid timestamp")
+        .map_err(|_| DbError::InvalidInput("added_date"))
 }
 
 impl Db {
@@ -112,7 +114,7 @@ impl Db {
         .bind(&watch.watched_state)
         .bind(watch.position_millis)
         .bind(position_seconds)
-        .bind(at_epoch_millis(watch.added_date))
+        .bind(at_epoch_millis(watch.added_date)?)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -151,7 +153,7 @@ impl Db {
         .bind(watched_state)
         .bind(position_millis)
         .bind(position_seconds)
-        .bind(at_epoch_millis(added_date))
+        .bind(at_epoch_millis(added_date)?)
         .execute(&self.pool)
         .await?;
         Ok(result.rows_affected() > 0)

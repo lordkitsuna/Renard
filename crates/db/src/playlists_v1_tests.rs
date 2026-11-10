@@ -364,3 +364,44 @@ async fn v1_playlist_delete_cascades_videos() {
         "deleting the playlist removes its videos"
     );
 }
+
+/// Two appends to the same playlist, started at the same time, both succeed
+/// and the videos land on distinct positions.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn concurrent_playlist_appends_both_succeed() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create succeeds");
+    let id = db
+        .create_playlist_v1(user.id, "Shared", "", None)
+        .await
+        .expect("create succeeds");
+
+    let first = [video("aBcDeFgHiJk")];
+    let second = [video("kLmNoPqRsTu")];
+    let (left, right) = tokio::join!(
+        db.append_playlist_videos_v1(id, &first),
+        db.append_playlist_videos_v1(id, &second),
+    );
+    assert!(left.is_ok(), "the first append succeeds");
+    assert!(right.is_ok(), "the concurrent append succeeds");
+
+    let got = db
+        .get_playlist_v1(user.id, id)
+        .await
+        .expect("get succeeds")
+        .expect("the playlist exists");
+    assert_eq!(got.video_count, 2, "both videos are stored");
+    let listed = db.list_playlist_videos_v1(id).await.expect("list succeeds");
+    let mut ids: Vec<_> = listed.iter().map(|video| video.video_id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        ["aBcDeFgHiJk", "kLmNoPqRsTu"],
+        "the two distinct videos are on distinct positions"
+    );
+}
