@@ -10,6 +10,7 @@ mod error;
 mod groups;
 mod playlists;
 mod subscriptions;
+mod watch_history;
 
 pub(crate) use account::{ltsync_delete, ltsync_login, ltsync_register};
 pub(crate) use groups::{
@@ -24,6 +25,10 @@ pub(crate) use playlists::{
 pub(crate) use subscriptions::{
     ltsync_get_subscription, ltsync_list_subscriptions, ltsync_rename_subscription,
     ltsync_subscribe, ltsync_unsubscribe, ltsync_upsert_subscription,
+};
+pub(crate) use watch_history::{
+    ltsync_clear_watch_history, ltsync_delete_watch_history, ltsync_get_watch_history,
+    ltsync_list_watch_history, ltsync_patch_watch_history, ltsync_put_watch_history,
 };
 
 /// The `api` section of /meta.

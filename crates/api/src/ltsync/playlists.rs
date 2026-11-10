@@ -38,22 +38,22 @@ pub(crate) struct LtPlaylistDetail {
 /// The channel of a v1 playlist video.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub(crate) struct LtChannel {
-    id: String,
-    name: String,
-    avatar: Option<String>,
-    verified: bool,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) avatar: Option<String>,
+    pub(crate) verified: bool,
 }
 
 /// A playlist video of the v1 sync API, for the append input and the get
 /// output.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub(crate) struct LtCreateVideo {
-    id: String,
-    title: String,
-    thumbnail_url: String,
-    duration: i64,
-    upload_date: i64,
-    uploader: LtChannel,
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) thumbnail_url: String,
+    pub(crate) duration: i64,
+    pub(crate) upload_date: i64,
+    pub(crate) uploader: LtChannel,
 }
 
 /// The body of POST /v1/playlists and PATCH /v1/playlists/{id}.
