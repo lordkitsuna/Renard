@@ -858,3 +858,64 @@ async fn ltsync_history_require_token() {
 
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_history_reject_overlong_video_fields() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "synchover").await;
+
+    let body = |video: Value| {
+        json!({
+            "metadata": {"added_date": 1, "watched_state": "watching", "position_millis": 1000},
+            "video": video
+        })
+        .to_string()
+    };
+
+    let mut over_title = video(VIDEO_A);
+    over_title["title"] = Value::String("t".repeat(1001));
+    let mut over_thumb = video(VIDEO_A);
+    over_thumb["thumbnail_url"] = Value::String("x".repeat(2049));
+    let mut over_name = video(VIDEO_A);
+    over_name["uploader"]["name"] = Value::String("n".repeat(201));
+    for (mutated, what) in [
+        (over_title, "an over-long title"),
+        (over_thumb, "an over-long thumbnail"),
+        (over_name, "an over-long uploader name"),
+    ] {
+        let (status, text, _) = put_text(
+            registration_app(&test_db),
+            "/v1/watch_history/",
+            &body(mutated),
+            Some(&token),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{what} is 400");
+        assert_eq!(text, "Invalid request sent.");
+    }
+
+    let mut at_limit = video(VIDEO_A);
+    at_limit["title"] = Value::String("t".repeat(1000));
+    at_limit["thumbnail_url"] = Value::String("x".repeat(2048));
+    at_limit["uploader"]["name"] = Value::String("n".repeat(200));
+    at_limit["uploader"]["id"] = Value::String(format!("UC{}", "c".repeat(62)));
+    let (status, value) = put(
+        registration_app(&test_db),
+        "/v1/watch_history/",
+        &body(at_limit),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "values exactly at the limit are accepted"
+    );
+    assert_eq!(
+        value["video"]["id"], VIDEO_A,
+        "the at-limit video is stored"
+    );
+
+    test_db.drop_schema().await;
+}

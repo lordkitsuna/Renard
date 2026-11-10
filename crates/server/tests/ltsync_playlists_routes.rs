@@ -797,3 +797,77 @@ async fn ltsync_playlists_share_data_with_piped() {
 
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_playlists_reject_overlong_video_fields() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncovl").await;
+
+    let (status, value) = post(
+        registration_app(&test_db),
+        "/v1/playlists",
+        &json!({"title": "Videos"}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "create succeeds");
+    let id = value["id"].as_str().expect("the playlist id");
+
+    let mut over_title = video(VIDEO_A);
+    over_title["title"] = Value::String("t".repeat(1001));
+    let mut over_thumb = video(VIDEO_A);
+    over_thumb["thumbnail_url"] = Value::String("x".repeat(2049));
+    let mut over_name = video(VIDEO_A);
+    over_name["uploader"]["name"] = Value::String("n".repeat(201));
+    for (mutated, what) in [
+        (over_title, "an over-long title"),
+        (over_thumb, "an over-long thumbnail"),
+        (over_name, "an over-long uploader name"),
+    ] {
+        let body = json!([mutated]).to_string();
+        let (status, text, _) = post_text(
+            registration_app(&test_db),
+            &format!("/v1/playlists/{id}/videos"),
+            &body,
+            Some(&token),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{what} is 400");
+        assert_eq!(text, "Invalid request sent.");
+    }
+
+    let mut at_limit = video(VIDEO_A);
+    at_limit["title"] = Value::String("t".repeat(1000));
+    at_limit["thumbnail_url"] = Value::String("x".repeat(2048));
+    at_limit["uploader"]["name"] = Value::String("n".repeat(200));
+    at_limit["uploader"]["id"] = Value::String(format!("UC{}", "c".repeat(62)));
+    let body = json!([at_limit]).to_string();
+    let (status, _, _) = post_text(
+        registration_app(&test_db),
+        &format!("/v1/playlists/{id}/videos"),
+        &body,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "values exactly at the limit are accepted"
+    );
+
+    let (status, _, _) = delete_text(
+        registration_app(&test_db),
+        &format!("/v1/playlists/{id}/videos/{VIDEO_A}"),
+        "",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the at-limit video is stored (the delete finds it)"
+    );
+
+    test_db.drop_schema().await;
+}

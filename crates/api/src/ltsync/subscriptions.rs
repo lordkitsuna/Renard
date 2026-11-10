@@ -28,14 +28,14 @@ pub(crate) struct LtSubscription {
     verified: bool,
 }
 
-/// The response of PUT /v1/subscriptions and the Channel objects of the
-/// group responses: the stored channel.
-#[derive(Serialize, Clone)]
+/// The Channel objects of the v1 sync routes: the stored channel, shared by
+/// the subscription, playlist, watch-history and bookmark responses.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub(crate) struct LtChannel {
-    id: String,
-    name: String,
-    avatar: Option<String>,
-    verified: bool,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) avatar: Option<String>,
+    pub(crate) verified: bool,
 }
 
 /// The body of POST /v1/subscriptions.

@@ -11,13 +11,12 @@ use serde::Serialize;
 
 use crate::config::ApiState;
 use crate::ltsync::error::{LtError, authenticated};
-use crate::ltsync::playlists::LtChannel;
+use crate::ltsync::playlists::{MAX_NAME_LEN, MAX_URL_LEN};
+use crate::ltsync::subscriptions::LtChannel;
 use crate::playlists::{playlist_description, playlist_name};
 
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const BOOKMARK_NOT_FOUND: &str = "Bookmark not found.";
-const MAX_URL_LENGTH: usize = 2048;
-const MAX_UPLOADER_NAME_LENGTH: usize = 200;
 const MAX_PLAYLIST_ID_LENGTH: usize = 128;
 
 /// The playlist part of one v1 playlist bookmark.
@@ -61,14 +60,13 @@ fn valid_bookmark(bookmark: &LtBookmark) -> Result<(), LtError> {
     if playlist_description(&Some(playlist.description.clone())).is_none() {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
-    let overlong_url =
-        |url: Option<&str>| url.is_some_and(|url| url.chars().count() > MAX_URL_LENGTH);
+    let overlong_url = |url: Option<&str>| url.is_some_and(|url| url.chars().count() > MAX_URL_LEN);
     if overlong_url(playlist.thumbnail_url.as_deref())
         || overlong_url(bookmark.uploader.avatar.as_deref())
     {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
-    if bookmark.uploader.name.chars().count() > MAX_UPLOADER_NAME_LENGTH {
+    if bookmark.uploader.name.chars().count() > MAX_NAME_LEN {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
     if playlist.video_count.is_some_and(|count| count < 0) {

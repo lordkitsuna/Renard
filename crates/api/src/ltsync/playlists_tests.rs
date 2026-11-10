@@ -1,6 +1,9 @@
 //! Unit tests for the v1 playlist mappings and the reused validation.
 
-use super::{LtChannel, LtCreateVideo, create_video_to_v1, v1_video_to_create_video};
+use super::{
+    LtChannel, LtCreateVideo, MAX_ID_LEN, MAX_NAME_LEN, MAX_TITLE_LEN, MAX_URL_LEN,
+    check_video_limits, create_video_to_v1, v1_video_to_create_video,
+};
 use crate::playlists::{playlist_name, valid_video_ids};
 
 /// A v1 video with every field set, for the mapping tests.
@@ -89,6 +92,83 @@ fn blank_title_is_rejected_by_the_shared_validator() {
         playlist_name(&Some("  A title  ".to_owned())).as_deref(),
         Some("A title"),
         "a title is trimmed"
+    );
+}
+
+#[test]
+fn lt_channel_json_has_exactly_id_name_avatar_verified() {
+    let channel = LtChannel {
+        id: "UCabcdefghijklmnopqrstuv".to_owned(),
+        name: "A channel".to_owned(),
+        avatar: None,
+        verified: true,
+    };
+    let value = serde_json::to_value(&channel).expect("the channel serializes");
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("an object is returned")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["avatar", "id", "name", "verified"],
+        "the keys are exactly the contract's four"
+    );
+    assert!(value["avatar"].is_null(), "a missing avatar is null");
+    assert_eq!(value["verified"], true);
+}
+
+#[test]
+fn video_limits_accept_values_exactly_at_the_limit() {
+    let video = LtCreateVideo {
+        id: "abcdefghijk".to_owned(),
+        title: "t".repeat(MAX_TITLE_LEN),
+        thumbnail_url: "x".repeat(MAX_URL_LEN),
+        duration: -1,
+        upload_date: 0,
+        uploader: LtChannel {
+            id: "c".repeat(MAX_ID_LEN),
+            name: "n".repeat(MAX_NAME_LEN),
+            avatar: Some("x".repeat(MAX_URL_LEN)),
+            verified: false,
+        },
+    };
+    assert!(
+        check_video_limits(&video).is_ok(),
+        "values exactly at the limit are accepted"
+    );
+}
+
+/// The limits check with one field of `video` pushed one past its limit.
+fn one_over(apply: fn(&mut LtCreateVideo)) -> bool {
+    let mut video = full_create_video();
+    apply(&mut video);
+    check_video_limits(&video).is_err()
+}
+
+#[test]
+fn video_limits_reject_one_over() {
+    assert!(
+        one_over(|video| video.title = "t".repeat(MAX_TITLE_LEN + 1)),
+        "a title one over the limit is rejected"
+    );
+    assert!(
+        one_over(|video| video.thumbnail_url = "x".repeat(MAX_URL_LEN + 1)),
+        "a thumbnail one over the limit is rejected"
+    );
+    assert!(
+        one_over(|video| video.uploader.avatar = Some("x".repeat(MAX_URL_LEN + 1))),
+        "an avatar one over the limit is rejected"
+    );
+    assert!(
+        one_over(|video| video.uploader.name = "n".repeat(MAX_NAME_LEN + 1)),
+        "an uploader name one over the limit is rejected"
+    );
+    assert!(
+        one_over(|video| video.uploader.id = "c".repeat(MAX_ID_LEN + 1)),
+        "an uploader id one over the limit is rejected"
     );
 }
 

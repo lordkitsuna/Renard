@@ -12,7 +12,8 @@ use serde::Serialize;
 
 use crate::config::ApiState;
 use crate::ltsync::error::{LtError, authenticated};
-use crate::ltsync::playlists::{LtChannel, LtCreateVideo};
+use crate::ltsync::playlists::{LtCreateVideo, check_video_limits};
+use crate::ltsync::subscriptions::LtChannel;
 use crate::playlists::valid_video_ids;
 
 const INVALID_REQUEST: &str = "Invalid request sent.";
@@ -84,6 +85,7 @@ fn valid_entry(body: &LtWatchEntry) -> Result<(LtWatchHistoryItem, LtCreateVideo
     }
     valid_video_ids(std::slice::from_ref(&video.id))
         .map_err(|_| LtError::bad_request(INVALID_REQUEST))?;
+    check_video_limits(video)?;
     Ok((metadata.clone(), video.clone()))
 }
 

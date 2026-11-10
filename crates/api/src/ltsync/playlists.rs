@@ -12,11 +12,17 @@ use uuid::Uuid;
 
 use crate::config::ApiState;
 use crate::ltsync::error::{LtError, authenticated};
+use crate::ltsync::subscriptions::LtChannel;
 use crate::playlists::{MAX_PLAYLIST_VIDEOS, playlist_description, playlist_name, valid_video_ids};
 
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const PLAYLIST_NOT_FOUND: &str = "Playlist not found.";
 const VIDEO_NOT_FOUND: &str = "Video not found.";
+/// The maximum lengths, in chars, of the fields of an incoming v1 video.
+pub(crate) const MAX_URL_LEN: usize = 2048;
+pub(crate) const MAX_NAME_LEN: usize = 200;
+pub(crate) const MAX_TITLE_LEN: usize = 1000;
+pub(crate) const MAX_ID_LEN: usize = 64;
 
 /// One playlist of the user as shown by the v1 sync API.
 #[derive(Serialize)]
@@ -33,15 +39,6 @@ pub(crate) struct LtPlaylist {
 pub(crate) struct LtPlaylistDetail {
     playlist: LtPlaylist,
     videos: Vec<LtCreateVideo>,
-}
-
-/// The channel of a v1 playlist video.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-pub(crate) struct LtChannel {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) avatar: Option<String>,
-    pub(crate) verified: bool,
 }
 
 /// A playlist video of the v1 sync API, for the append input and the get
@@ -76,6 +73,24 @@ fn playlist_fields(body: &PlaylistBody) -> Result<(String, String, Option<String
         None => String::new(),
     };
     Ok((title, description, body.thumbnail_url.clone()))
+}
+
+/// The shared limit check for one incoming v1 video; 400 when a field is
+/// longer than its limit, values exactly at the limit are accepted.
+pub(crate) fn check_video_limits(video: &LtCreateVideo) -> Result<(), LtError> {
+    if video.title.chars().count() > MAX_TITLE_LEN
+        || video.thumbnail_url.chars().count() > MAX_URL_LEN
+        || video
+            .uploader
+            .avatar
+            .as_deref()
+            .is_some_and(|avatar| avatar.chars().count() > MAX_URL_LEN)
+        || video.uploader.name.chars().count() > MAX_NAME_LEN
+        || video.uploader.id.chars().count() > MAX_ID_LEN
+    {
+        return Err(LtError::bad_request(INVALID_REQUEST));
+    }
+    Ok(())
 }
 
 /// The stored form of an incoming v1 video.
@@ -261,6 +276,9 @@ pub(crate) async fn ltsync_add_playlist_videos<E>(
     }
     let ids: Vec<String> = videos.iter().map(|video| video.id.clone()).collect();
     valid_video_ids(&ids).map_err(LtError::from)?;
+    for video in &videos {
+        check_video_limits(video)?;
+    }
     let stored: Vec<db::V1Video> = videos.iter().map(create_video_to_v1).collect();
     db.append_playlist_videos_v1(owned.id, &stored)
         .await

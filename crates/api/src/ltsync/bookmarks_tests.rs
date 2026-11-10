@@ -84,14 +84,14 @@ fn bookmark_title_is_trimmed() {
 #[test]
 fn limits_reject_overlong_url_and_name() {
     let mut bookmark = test_bookmark();
-    bookmark.playlist.thumbnail_url = Some("x".repeat(MAX_URL_LENGTH));
+    bookmark.playlist.thumbnail_url = Some("x".repeat(MAX_URL_LEN));
     assert!(valid_bookmark(&bookmark).is_ok());
-    bookmark.playlist.thumbnail_url = Some("x".repeat(MAX_URL_LENGTH + 1));
+    bookmark.playlist.thumbnail_url = Some("x".repeat(MAX_URL_LEN + 1));
     assert!(valid_bookmark(&bookmark).is_err());
     bookmark.playlist.thumbnail_url = None;
-    bookmark.uploader.name = "n".repeat(MAX_UPLOADER_NAME_LENGTH);
+    bookmark.uploader.name = "n".repeat(MAX_NAME_LEN);
     assert!(valid_bookmark(&bookmark).is_ok());
-    bookmark.uploader.name = "n".repeat(MAX_UPLOADER_NAME_LENGTH + 1);
+    bookmark.uploader.name = "n".repeat(MAX_NAME_LEN + 1);
     assert!(valid_bookmark(&bookmark).is_err());
 }
 
