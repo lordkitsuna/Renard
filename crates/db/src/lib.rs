@@ -3,21 +3,25 @@
 //! Runtime queries only: `sqlx::query_as::<_, T>()` + `FromRow`, never the
 //! `query!` macros. Migrations are embedded with `sqlx::migrate!`.
 
+mod bookmarks;
 mod db;
 mod error;
 mod groups;
 mod history;
 mod playlists;
+mod playlists_v1;
 mod sessions;
 mod subscriptions;
 mod testing;
 mod users;
 
+pub use bookmarks::Bookmark;
 pub use db::Db;
 pub use error::DbError;
 pub use groups::SubscriptionGroup;
 pub use history::{HistoryRow, clamp_position};
 pub use playlists::{Playlist, PlaylistVideo, PlaylistVideoInput, PublicPlaylist};
+pub use playlists_v1::{V1Playlist, V1Video};
 pub use sessions::Session;
 pub use subscriptions::Subscription;
 pub use testing::TestDb;
