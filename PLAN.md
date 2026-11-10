@@ -24,7 +24,7 @@ Single binary `rustpiped` + PostgreSQL (the only external service).
 - sqlx with Postgres, runtime queries only (`sqlx::query_as::<_, T>()` + `FromRow`, never the `query!` macros), migrations embedded with `sqlx::migrate!`.
 - Workspace: edition 2024, `license = "AGPL-3.0-or-later"`, shared versions in `[workspace.dependencies]`.
 - Trending dropped (YouTube removed it 2025-07-21); /trending returns [] for legacy clients; fork removes the tab.
-- Per-playlist "Don't remember positions" (user's LibreTube fork 65d08142d): while playing from a flagged playlist, neither save nor restore watch positions (incl. auto-advance/shuffle). Phase 4: per-user table playlist_prefs(user_id, service, playlist_id, remember_positions); anonymous = browser storage; expose via /x/playlist-prefs for the fork; delete the row when an own playlist is deleted.
+- Per-playlist "Don't remember positions" (user's LibreTube fork 65d08142d): while playing from a flagged playlist, neither save nor restore watch positions (incl. auto-advance/shuffle). Phase 4: per-user table playlist_prefs(user_id, service, playlist_id, remember_positions); anonymous = browser storage; expose via /x/playlist-prefs for the fork; delete the row when an own playlist is deleted. The table stores playlist_id as text (own uuid string or external id) and the row is removed when an own playlist is deleted.
 - Registration is controlled by a config flag, default OFF; the first account is created through a one-time setup step.
 - Sessions: random opaque tokens stored HASHED (sha256) in Postgres with expiry and revocation; no JWT. Passwords: argon2id (4.2).
 - No import of any existing Piped database: own schema; only the HTTP API stays Piped-compatible.

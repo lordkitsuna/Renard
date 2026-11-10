@@ -138,13 +138,18 @@ impl Db {
         Ok(())
     }
 
-    /// Delete the user's playlist and its videos.
+    /// Delete the user's playlist, its videos and its pref.
     pub async fn delete_playlist(&self, user_id: Uuid, playlist_id: Uuid) -> Result<(), DbError> {
-        sqlx::query("DELETE FROM playlists WHERE id = $1 AND user_id = $2")
+        let deleted = sqlx::query("DELETE FROM playlists WHERE id = $1 AND user_id = $2")
             .bind(playlist_id)
             .bind(user_id)
             .execute(&self.pool)
-            .await?;
+            .await?
+            .rows_affected();
+        if deleted > 0 {
+            self.delete_playlist_pref(user_id, &playlist_id.to_string())
+                .await?;
+        }
         Ok(())
     }
 
