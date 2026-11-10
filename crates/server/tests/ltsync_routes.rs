@@ -857,3 +857,112 @@ async fn ltsync_subscription_rename_keeps_avatar() {
 
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_channel_objects_have_id() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncjordan").await;
+
+    let body = json!({
+        "id": CHANNEL_A,
+        "name": "Id channel"
+    })
+    .to_string();
+    let (status, value) = put(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &body,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the upsert succeeds");
+    let id = value["id"].as_str().expect("the id is a string");
+    assert_eq!(id.len(), 24, "the id is 24 characters");
+    assert!(id.starts_with("UC"), "the id starts with UC");
+    assert_eq!(value["id"], CHANNEL_A, "the PUT response carries the id");
+    assert_eq!(value["name"], "Id channel");
+    assert!(value["avatar"].is_null(), "no avatar is stored");
+    assert_eq!(value["verified"], false);
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the list succeeds");
+    let subs = value.as_array().expect("an array is returned");
+    assert_eq!(subs.len(), 1, "only the new subscription exists");
+    assert_eq!(subs[0]["id"], CHANNEL_A, "the list entry carries the id");
+    assert_eq!(subs[0]["url"], CHANNEL_A, "the legacy url is kept");
+    assert_eq!(subs[0]["name"], "Id channel");
+    assert!(subs[0]["avatar"].is_null(), "no avatar is stored");
+    assert_eq!(subs[0]["verified"], false);
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the single get succeeds");
+    assert_eq!(value["id"], CHANNEL_A, "the single entry carries the id");
+    assert_eq!(value["name"], "Id channel");
+    assert!(value["avatar"].is_null(), "no avatar is stored");
+    assert_eq!(value["verified"], false);
+
+    let (status, value) = post(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        r#"{"id": "", "title": "Id group"}"#,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the group is created");
+    let gid = value["id"].as_str().expect("an id is returned").to_string();
+    assert!(is_uuid(&gid), "the id is a uuid");
+
+    let channel_path = format!("/v1/subscriptions/groups/{gid}/channels/{CHANNEL_A}");
+    let (status, text, _) =
+        put_text(registration_app(&test_db), &channel_path, "", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "the channel joins the group");
+    assert_eq!(text, "", "the success body is empty");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions/groups/",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the group list succeeds");
+    let entries = value.as_array().expect("an array is returned");
+    let channels = &entries[0]["channels"];
+    assert_eq!(channels.as_array().expect("a channel array").len(), 1);
+    assert_eq!(
+        channels[0]["id"], CHANNEL_A,
+        "the group list channel carries the id"
+    );
+    assert_eq!(channels[0]["name"], "Id channel");
+    assert!(channels[0]["avatar"].is_null(), "no avatar is stored");
+    assert_eq!(channels[0]["verified"], false);
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/groups/{gid}/"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the single group succeeds");
+    let channels = value["channels"].as_array().expect("a channel array");
+    assert_eq!(channels.len(), 1);
+    assert_eq!(
+        channels[0]["id"], CHANNEL_A,
+        "the single group channel carries the id"
+    );
+    assert_eq!(channels[0]["name"], "Id channel");
+    assert!(channels[0]["avatar"].is_null(), "no avatar is stored");
+    assert_eq!(channels[0]["verified"], false);
+
+    test_db.drop_schema().await;
+}

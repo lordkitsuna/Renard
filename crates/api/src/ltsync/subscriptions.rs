@@ -17,17 +17,20 @@ const SERVICE: &str = "youtube";
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const NOT_SUBSCRIBED: &str = "Not subscribed.";
 
-/// One entry of the GET /v1/subscriptions response.
+/// One entry of the GET /v1/subscriptions response; the bare channel id and
+/// its legacy url form.
 #[derive(Serialize)]
 pub(crate) struct LtSubscription {
+    id: String,
     url: String,
     name: String,
     avatar: Option<String>,
     verified: bool,
 }
 
-/// The response of PUT /v1/subscriptions: the stored channel.
-#[derive(Serialize)]
+/// The response of PUT /v1/subscriptions and the Channel objects of the
+/// group responses: the stored channel.
+#[derive(Serialize, Clone)]
 pub(crate) struct LtChannel {
     id: String,
     name: String,
@@ -222,6 +225,7 @@ fn stored_name(row: &db::Subscription) -> String {
 /// The /v1 view of a stored subscription row.
 fn to_response(row: &db::Subscription) -> LtSubscription {
     LtSubscription {
+        id: row.channel_id.clone(),
         url: row.channel_id.clone(),
         name: stored_name(row),
         avatar: row.avatar_url.clone(),
@@ -229,8 +233,9 @@ fn to_response(row: &db::Subscription) -> LtSubscription {
     }
 }
 
-/// The Channel view of a stored subscription row.
-fn to_channel(row: &db::Subscription) -> LtChannel {
+/// The Channel view of a stored subscription row, shared by the PUT
+/// response and the group channel arrays.
+pub(crate) fn to_channel(row: &db::Subscription) -> LtChannel {
     LtChannel {
         id: row.channel_id.clone(),
         name: stored_name(row),

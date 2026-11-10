@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use crate::config::ApiState;
 use crate::ltsync::error::{LtError, authenticated};
+use crate::ltsync::subscriptions::{LtChannel, to_channel};
 
 const SERVICE: &str = "youtube";
 const INVALID_TITLE: &str = "Title must be 1 to 100 characters.";
@@ -25,20 +26,11 @@ pub(crate) struct GroupResponse {
     title: String,
 }
 
-/// One member channel of a group.
-#[derive(Serialize, Clone)]
-pub(crate) struct LtGroupChannel {
-    id: String,
-    name: String,
-    avatar: Option<String>,
-    verified: bool,
-}
-
 /// One entry of the GET list response.
 #[derive(Serialize)]
 pub(crate) struct GroupEntry {
     group: GroupResponse,
-    channels: Vec<LtGroupChannel>,
+    channels: Vec<LtChannel>,
 }
 
 /// The body of POST/PATCH group routes; the client id is ignored.
@@ -219,22 +211,14 @@ async fn subscribed(db: &db::Db, user_id: uuid::Uuid, channel_id: &str) -> Resul
 async fn subscription_channels(
     db: &db::Db,
     user_id: uuid::Uuid,
-) -> Result<HashMap<String, LtGroupChannel>, LtError> {
+) -> Result<HashMap<String, LtChannel>, LtError> {
     let rows = db
         .list_subscriptions(user_id, SERVICE)
         .await
         .map_err(|_| LtError::unavailable("subscription lookup failed"))?;
     let mut channels = HashMap::with_capacity(rows.len());
     for row in &rows {
-        channels.insert(
-            row.channel_id.clone(),
-            LtGroupChannel {
-                id: row.channel_id.clone(),
-                name: row.name.clone().unwrap_or_else(|| row.channel_id.clone()),
-                avatar: row.avatar_url.clone(),
-                verified: row.verified,
-            },
-        );
+        channels.insert(row.channel_id.clone(), to_channel(row));
     }
     Ok(channels)
 }
@@ -243,7 +227,7 @@ async fn subscription_channels(
 async fn group_channels(
     db: &db::Db,
     user_id: uuid::Uuid,
-) -> Result<(Vec<db::SubscriptionGroup>, HashMap<String, LtGroupChannel>), LtError> {
+) -> Result<(Vec<db::SubscriptionGroup>, HashMap<String, LtChannel>), LtError> {
     let groups = db
         .list_groups_with_channels(user_id)
         .await
