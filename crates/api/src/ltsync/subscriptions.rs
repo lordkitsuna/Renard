@@ -26,6 +26,15 @@ pub(crate) struct LtSubscription {
     verified: bool,
 }
 
+/// The response of PUT /v1/subscriptions: the stored channel.
+#[derive(Serialize)]
+pub(crate) struct LtChannel {
+    id: String,
+    name: String,
+    avatar: Option<String>,
+    verified: bool,
+}
+
 /// The body of POST /v1/subscriptions.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +46,15 @@ struct ChannelIdBody {
 #[derive(Deserialize)]
 struct NameBody {
     name: Option<String>,
+}
+
+/// The body of PUT /v1/subscriptions: a full channel.
+#[derive(Deserialize)]
+struct ChannelBody {
+    id: Option<String>,
+    name: Option<String>,
+    avatar: Option<Option<String>>,
+    verified: Option<bool>,
 }
 
 /// The user's subscriptions, in storage order; the stored name falls back
@@ -76,6 +94,45 @@ pub(crate) async fn ltsync_subscribe<E>(
     Ok(())
 }
 
+/// Subscribe the user to a channel and store its name, avatar and verified
+/// flag, updating them when the user is already subscribed.
+pub(crate) async fn ltsync_upsert_subscription<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<LtChannel>, LtError> {
+    let (db, user) = authenticated(&state, &headers).await?;
+    let parsed: ChannelBody =
+        serde_json::from_slice(&body).map_err(|_| LtError::bad_request(INVALID_REQUEST))?;
+    let channel_id = parsed
+        .id
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| LtError::bad_request(INVALID_REQUEST))?;
+    if !is_valid_channel_id(&channel_id) {
+        return Err(LtError::bad_request(INVALID_REQUEST));
+    }
+    let name = parsed.name.unwrap_or_default();
+    let avatar = parsed.avatar.unwrap_or(None);
+    let verified = parsed.verified.unwrap_or(false);
+    db.subscribe(user.id, SERVICE, &channel_id)
+        .await
+        .map_err(|_| LtError::unavailable("subscription storage failed"))?;
+    db.set_subscription_meta(
+        user.id,
+        SERVICE,
+        &channel_id,
+        &name,
+        avatar.as_deref(),
+        verified,
+    )
+    .await
+    .map_err(|_| LtError::unavailable("subscription storage failed"))?;
+    let Some(row) = find_subscribed(db, user.id, &channel_id).await? else {
+        return Err(LtError::unavailable("subscription storage failed"));
+    };
+    Ok(Json(to_channel(&row)))
+}
+
 /// The single subscription of the user; 404 when not subscribed.
 pub(crate) async fn ltsync_get_subscription<E>(
     State(state): State<ApiState<E>>,
@@ -92,7 +149,7 @@ pub(crate) async fn ltsync_get_subscription<E>(
     Ok(Json(to_response(&row)))
 }
 
-/// Rename the subscription (setting its name) and keep it subscribed.
+/// Rename the subscription, keeping its stored avatar and verified flag.
 pub(crate) async fn ltsync_rename_subscription<E>(
     State(state): State<ApiState<E>>,
     headers: HeaderMap,
@@ -109,12 +166,22 @@ pub(crate) async fn ltsync_rename_subscription<E>(
         .name
         .filter(|name| !name.trim().is_empty())
         .ok_or_else(|| LtError::bad_request(INVALID_REQUEST))?;
+    let existing = find_subscribed(db, user.id, &channel_id).await?;
+    let avatar = existing.as_ref().and_then(|row| row.avatar_url.clone());
+    let verified = existing.is_some_and(|row| row.verified);
     db.subscribe(user.id, SERVICE, &channel_id)
         .await
         .map_err(|_| LtError::unavailable("subscription storage failed"))?;
-    db.set_subscription_meta(user.id, SERVICE, &channel_id, &name, None, false)
-        .await
-        .map_err(|_| LtError::unavailable("subscription storage failed"))?;
+    db.set_subscription_meta(
+        user.id,
+        SERVICE,
+        &channel_id,
+        &name,
+        avatar.as_deref(),
+        verified,
+    )
+    .await
+    .map_err(|_| LtError::unavailable("subscription storage failed"))?;
     Ok(())
 }
 
@@ -147,11 +214,26 @@ async fn find_subscribed(
     Ok(rows.into_iter().find(|row| row.channel_id == channel_id))
 }
 
+/// The stored name of the row, falling back to the channel id.
+fn stored_name(row: &db::Subscription) -> String {
+    row.name.clone().unwrap_or_else(|| row.channel_id.clone())
+}
+
 /// The /v1 view of a stored subscription row.
 fn to_response(row: &db::Subscription) -> LtSubscription {
     LtSubscription {
         url: row.channel_id.clone(),
-        name: row.name.clone().unwrap_or_else(|| row.channel_id.clone()),
+        name: stored_name(row),
+        avatar: row.avatar_url.clone(),
+        verified: row.verified,
+    }
+}
+
+/// The Channel view of a stored subscription row.
+fn to_channel(row: &db::Subscription) -> LtChannel {
+    LtChannel {
+        id: row.channel_id.clone(),
+        name: stored_name(row),
         avatar: row.avatar_url.clone(),
         verified: row.verified,
     }

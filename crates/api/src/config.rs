@@ -32,7 +32,7 @@ use crate::ltsync::{
     ltsync_add_group_channel, ltsync_create_group, ltsync_delete, ltsync_delete_group,
     ltsync_get_group, ltsync_get_subscription, ltsync_list_groups, ltsync_list_subscriptions,
     ltsync_login, ltsync_meta, ltsync_register, ltsync_remove_group_channel, ltsync_rename_group,
-    ltsync_rename_subscription, ltsync_subscribe, ltsync_unsubscribe,
+    ltsync_rename_subscription, ltsync_subscribe, ltsync_unsubscribe, ltsync_upsert_subscription,
 };
 use crate::playlist::{playlist, playlist_next};
 use crate::playlists::{
@@ -207,11 +207,15 @@ where
         .route("/v1/account/delete/", delete(ltsync_delete))
         .route(
             "/v1/subscriptions",
-            get(ltsync_list_subscriptions).post(ltsync_subscribe),
+            get(ltsync_list_subscriptions)
+                .post(ltsync_subscribe)
+                .put(ltsync_upsert_subscription),
         )
         .route(
             "/v1/subscriptions/",
-            get(ltsync_list_subscriptions).post(ltsync_subscribe),
+            get(ltsync_list_subscriptions)
+                .post(ltsync_subscribe)
+                .put(ltsync_upsert_subscription),
         )
         .route(
             "/v1/subscriptions/{channelId}",

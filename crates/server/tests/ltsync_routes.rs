@@ -10,7 +10,7 @@ mod common;
 use axum::Router;
 use axum::http::StatusCode;
 use common::accounts::{
-    NOT_ENABLED, app, delete_text, get_json, get_text, patch, patch_text, post, post_text,
+    NOT_ENABLED, app, delete_text, get_json, get_text, patch, patch_text, post, post_text, put,
     put_text, registration_app,
 };
 use db::TestDb;
@@ -579,6 +579,281 @@ async fn ltsync_requires_token() {
             "{path} with a bogus token is 401"
         );
     }
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_subscription_put_upserts() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncdave").await;
+
+    let body = json!({
+        "id": CHANNEL_A,
+        "name": "Upserted",
+        "avatar": "https://fake/avatar",
+        "verified": true
+    })
+    .to_string();
+    let (status, value) = put(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &body,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the upsert succeeds");
+    assert_eq!(value["id"], CHANNEL_A, "the response is the stored channel");
+    assert_eq!(value["name"], "Upserted");
+    assert_eq!(value["avatar"], "https://fake/avatar");
+    assert_eq!(value["verified"], true);
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the single get succeeds");
+    assert_eq!(value["url"], CHANNEL_A);
+    assert_eq!(value["name"], "Upserted", "the stored name is kept");
+    assert_eq!(
+        value["avatar"], "https://fake/avatar",
+        "the stored avatar is kept"
+    );
+    assert_eq!(value["verified"], true, "the stored flag is kept");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the list succeeds");
+    let subs = value.as_array().expect("an array is returned");
+    assert_eq!(subs.len(), 1, "only the new subscription exists");
+    assert_eq!(subs[0]["url"], CHANNEL_A);
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_subscription_put_updates_existing() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "synceve").await;
+
+    let first = json!({
+        "id": CHANNEL_A,
+        "name": "First name",
+        "avatar": "https://fake/avatar",
+        "verified": true
+    })
+    .to_string();
+    let (status, _) = put(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &first,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the first upsert succeeds");
+
+    let second = json!({
+        "id": CHANNEL_A,
+        "name": "Second name",
+        "avatar": Value::Null,
+        "verified": false
+    })
+    .to_string();
+    let (status, value) = put(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &second,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the second upsert succeeds");
+    assert_eq!(
+        value["name"], "Second name",
+        "the response shows the new name"
+    );
+    assert!(value["avatar"].is_null(), "the response shows no avatar");
+    assert_eq!(value["verified"], false, "the response shows the new flag");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the single get succeeds");
+    assert_eq!(value["name"], "Second name", "the stored name is updated");
+    assert!(value["avatar"].is_null(), "the stored avatar is cleared");
+    assert_eq!(value["verified"], false, "the stored flag is updated");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the list succeeds");
+    let subs = value.as_array().expect("an array is returned");
+    let mine: Vec<&Value> = subs.iter().filter(|sub| sub["url"] == CHANNEL_A).collect();
+    assert_eq!(
+        mine.len(),
+        1,
+        "the list has exactly one entry for the channel"
+    );
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_subscription_put_both_slash_forms() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncfrank").await;
+
+    let first = json!({"id": CHANNEL_A, "name": "No slash"}).to_string();
+    let (status, value) = put(
+        registration_app(&test_db),
+        "/v1/subscriptions",
+        &first,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "/v1/subscriptions upserts");
+    assert_eq!(value["id"], CHANNEL_A);
+
+    let second = json!({"id": CHANNEL_B, "name": "With slash"}).to_string();
+    let (status, value) = put(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &second,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "/v1/subscriptions/ upserts");
+    assert_eq!(value["id"], CHANNEL_B);
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        "/v1/subscriptions",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the list succeeds");
+    let subs = value.as_array().expect("an array is returned");
+    let urls: Vec<&str> = subs.iter().filter_map(|sub| sub["url"].as_str()).collect();
+    assert_eq!(subs.len(), 2, "both channels are stored");
+    assert!(urls.contains(&CHANNEL_A) && urls.contains(&CHANNEL_B));
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_subscription_put_invalid_id() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncgrace").await;
+
+    let body = json!({"id": "not a channel id", "name": "Whatever"}).to_string();
+    let (status, text, content_type) = put_text(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &body,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "an invalid id is rejected");
+    assert_eq!(text, "Invalid request sent.");
+    assert!(
+        content_type.is_some_and(|value| value.starts_with("text/plain")),
+        "the failure is plain text"
+    );
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_subscription_put_requires_token() {
+    let test_db = TestDb::new().await;
+
+    let body = json!({"id": CHANNEL_A}).to_string();
+    let (status, text, content_type) = put_text(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &body,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a missing token is rejected"
+    );
+    assert!(!text.is_empty(), "the failure has a body");
+    assert!(
+        content_type.is_some_and(|value| value.starts_with("text/plain")),
+        "the failure is plain text"
+    );
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ltsync_subscription_rename_keeps_avatar() {
+    let test_db = TestDb::new().await;
+    let token = v1_register(registration_app(&test_db), "syncirene").await;
+
+    let body = json!({
+        "id": CHANNEL_A,
+        "name": "Original",
+        "avatar": "https://fake/avatar",
+        "verified": true
+    })
+    .to_string();
+    let (status, _) = put(
+        registration_app(&test_db),
+        "/v1/subscriptions/",
+        &body,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the upsert succeeds");
+
+    let rename = json!({"name": "New"}).to_string();
+    let (status, text, _) = put_text(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        &rename,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the rename succeeds");
+    assert_eq!(text, "", "the success body is empty");
+
+    let (status, value) = get_json(
+        registration_app(&test_db),
+        &format!("/v1/subscriptions/{CHANNEL_A}"),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the single get succeeds");
+    assert_eq!(value["name"], "New", "the rename is stored");
+    assert_eq!(
+        value["avatar"], "https://fake/avatar",
+        "the rename keeps the avatar"
+    );
+    assert_eq!(
+        value["verified"], true,
+        "the rename keeps the verified flag"
+    );
 
     test_db.drop_schema().await;
 }

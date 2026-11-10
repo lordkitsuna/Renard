@@ -17,7 +17,7 @@ pub(crate) use groups::{
 };
 pub(crate) use subscriptions::{
     ltsync_get_subscription, ltsync_list_subscriptions, ltsync_rename_subscription,
-    ltsync_subscribe, ltsync_unsubscribe,
+    ltsync_subscribe, ltsync_unsubscribe, ltsync_upsert_subscription,
 };
 
 /// The `api` section of /meta.
