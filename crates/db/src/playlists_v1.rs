@@ -55,7 +55,7 @@ impl Db {
                         ORDER BY pv.position LIMIT 1)) AS thumbnail_url, \
                      (SELECT COUNT(*) FROM playlist_videos pv \
                         WHERE pv.playlist_id = p.id) AS video_count \
-             FROM playlists p WHERE p.user_id = $1 ORDER BY p.created_at DESC",
+             FROM playlists p WHERE p.user_id = $1 ORDER BY p.created_at",
         )
         .bind(user_id)
         .fetch_all(&self.pool)

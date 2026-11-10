@@ -59,6 +59,23 @@ async fn v1_playlist_round_trip() {
     assert_eq!(listed.len(), 1, "the playlist is listed");
     assert_eq!(listed[0].id, id, "the listed id round-trips");
 
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let newer = db
+        .create_playlist_v1(user.id, "Newer", "", None)
+        .await
+        .expect("create succeeds");
+    let listed = db.list_playlists_v1(user.id).await.expect("list succeeds");
+    assert_eq!(
+        listed.first().map(|p| p.id),
+        Some(id),
+        "the older playlist comes first, same order as list_playlists"
+    );
+    assert_eq!(
+        listed.get(1).map(|p| p.id),
+        Some(newer),
+        "the newer playlist follows"
+    );
+
     assert!(
         db.update_playlist_v1(user.id, id, "Renamed", "updated", None)
             .await
