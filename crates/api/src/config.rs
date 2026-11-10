@@ -41,6 +41,7 @@ use crate::ltsync::{
     ltsync_upsert_playlist_bookmark, ltsync_upsert_subscription,
 };
 use crate::playlist::{playlist, playlist_next};
+use crate::playlist_prefs::{delete_playlist_pref, list_playlist_prefs, set_playlist_pref};
 use crate::playlists::{
     add_videos, clear_playlist, create_playlist, delete_playlist, import_playlist, remove_video,
     rename_playlist, set_description, user_playlists,
@@ -358,6 +359,11 @@ where
             get(get_history_settings).put(set_history_settings),
         )
         .route("/x/history/{videoId}", delete(delete_watch))
+        .route("/x/playlist-prefs", get(list_playlist_prefs))
+        .route(
+            "/x/playlist-prefs/{playlistId}",
+            put(set_playlist_pref).delete(delete_playlist_pref),
+        )
         .route(
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),

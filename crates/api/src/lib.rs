@@ -16,6 +16,7 @@ mod history;
 mod inbound_limit;
 mod ltsync;
 mod playlist;
+mod playlist_prefs;
 mod playlists;
 mod playlists_public;
 mod proxy_images;
