@@ -26,6 +26,8 @@ mod search;
 mod sponsors;
 mod stream_urls;
 mod streams;
+// The routes using this module land in 4d-3b.
+pub mod sub_formats;
 mod subscriptions;
 mod trending;
 

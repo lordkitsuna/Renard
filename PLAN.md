@@ -186,8 +186,9 @@ Piped's error body is a single JSON field `error` (String), serialized from an `
 - [done] 4.3 subscriptions: /user/subscriptions + local (unauthenticated) subscriptions.
 - [done] 4.4 /feed + background refresh thread.
 - [done] 4.5 user playlists: CRUD + add/remove videos.
-- 4.6 cleanup timers: feed retention, orphaned playlist entries.
-- 4.7 subscription import/export (Google Takeout, NewPipe, Piped formats; Inventory: config & jobs).
+- [done] 4.6 cleanup timers: feed retention (30-day prune in maintain_once); orphaned playlist entries — no FK orphans possible (all child tables cascade); remaining idea: purge playlist entries whose video disappeared upstream needs an extractor probe, deferred.
+- [done] 4.7a subscription import/export formats (Google Takeout, NewPipe, Piped formats; Inventory: config & jobs).
+  Supported import formats (auto-detected): plain id list (JSON array of channel-id/url strings or objects with url/id), Piped export ({"subscriptions": [...]}), NewPipe ({"channels": [...]}), FreeTube (JSON or .db CSV lines), Google Takeout CSV (channel url column, with fallback). Export formats: Piped, NewPipe, FreeTube, Takeout CSV. Limits: ≤2 MB body, ≤5000 channels, names ≤200 chars. 4.7b routes are next.
 - [done] 4d-2 login rate limiting (per account name and per client address; additive 429, existing success/error shapes unchanged).
 
 ## 5 — web frontend
