@@ -73,6 +73,8 @@ pub struct ApiState<E> {
     pub max_dearrow_ids: usize,
     /// The inbound per-client rate limits.
     pub limits: InboundLimits,
+    /// The failed-login counter shared by all account requests.
+    pub login_limiter: Arc<crate::login_limit::LoginLimiter>,
     /// The account database; `None` when accounts are disabled.
     pub db: Option<db::Db>,
     /// The account settings.
@@ -92,6 +94,7 @@ impl<E> Clone for ApiState<E> {
             ryd: Arc::clone(&self.ryd),
             max_dearrow_ids: self.max_dearrow_ids,
             limits: self.limits.clone(),
+            login_limiter: Arc::clone(&self.login_limiter),
             db: self.db.clone(),
             accounts: self.accounts.clone(),
             feed_cache: self.feed_cache.clone(),

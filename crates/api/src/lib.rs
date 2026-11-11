@@ -15,6 +15,7 @@ mod feed_rss;
 mod feed_stored;
 mod history;
 mod inbound_limit;
+mod login_limit;
 mod ltsync;
 mod playlist;
 mod playlist_prefs;

@@ -5,6 +5,7 @@ mod common;
 
 use axum::Router;
 use axum::body::to_bytes;
+use axum::http::HeaderMap;
 use axum::http::Request;
 use axum::http::StatusCode;
 use axum::http::header;
@@ -62,6 +63,31 @@ async fn post(
         .expect("the body reads");
     let value: serde_json::Value = serde_json::from_slice(&bytes).expect("the body is JSON");
     (status, value)
+}
+
+/// Sends a JSON POST to the router and returns the status, the response
+/// headers and the parsed body; `authorization` is sent as the raw
+/// `Authorization` header value.
+async fn post_with_headers(
+    router: Router,
+    path: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, HeaderMap, serde_json::Value) {
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = authorization {
+        builder = builder.header(header::AUTHORIZATION, token);
+    }
+    let request = builder.body(body.to_string()).expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    let (parts, body) = response.into_parts();
+    let status = parts.status;
+    let bytes = to_bytes(body, 4096).await.expect("the body reads");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    (status, parts.headers, value)
 }
 
 #[tokio::test]
@@ -349,5 +375,210 @@ async fn delete_user_rejects_wrong_password() {
         .await
         .expect("the lookup succeeds");
     assert!(user.is_some(), "the account still exists");
+    test_db.drop_schema().await;
+}
+
+const LIMITED_MESSAGE: &str = "Too many login attempts. Try again later.";
+
+/// The body of a wrong login for the given username.
+fn wrong_login(username: &str) -> String {
+    json!({"username": username, "password": "wrong horse battery"}).to_string()
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn login_is_blocked_after_ten_failures_with_429_and_retry_after() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    let failures = wrong_login("alice");
+    for attempt in 1..=10 {
+        let (status, value) = post(router.clone(), "/login", &failures, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "failure {attempt} is a 401"
+        );
+        assert_eq!(
+            value["error"], BAD_CREDENTIALS,
+            "failure {attempt} keeps the usual text"
+        );
+    }
+    let (status, headers, value) = post_with_headers(router, "/login", &failures, None).await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the eleventh attempt is limited"
+    );
+    let retry_after = headers
+        .get(header::RETRY_AFTER)
+        .expect("the Retry-After header is present");
+    let retry_after = retry_after
+        .to_str()
+        .expect("the header is text")
+        .parse::<u64>()
+        .expect("the header is a number");
+    assert!(retry_after >= 1, "the retry time is at least one second");
+    assert_eq!(
+        value["error"], LIMITED_MESSAGE,
+        "the error field carries the limit text"
+    );
+    assert_eq!(
+        value["message"], LIMITED_MESSAGE,
+        "the message field carries the limit text"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn login_correct_password_is_still_blocked_while_limited() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    let failures = wrong_login("alice");
+    for _ in 0..10 {
+        let (status, _value) = post(router.clone(), "/login", &failures, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "the failures are 401s");
+    }
+    let correct = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _headers, value) = post_with_headers(router, "/login", &correct, None).await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the correct password does not help while limited"
+    );
+    assert!(
+        value.get("token").is_none(),
+        "no token is issued while limited"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn login_success_clears_name_counter() {
+    let test_db = TestDb::new().await;
+    let correct = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &correct, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    let failures = wrong_login("alice");
+    for _ in 0..5 {
+        let (status, _value) = post(router.clone(), "/login", &failures, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "the failures are 401s");
+    }
+    let (status, _value) = post(router.clone(), "/login", &correct, None).await;
+    assert_eq!(status, StatusCode::OK, "the login succeeds");
+    for attempt in 6..=15 {
+        let (status, _value) = post(router.clone(), "/login", &failures, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "failure {attempt} after the success is a 401, not a 429"
+        );
+    }
+    let (status, _headers, _value) = post_with_headers(router, "/login", &failures, None).await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the counter restarted at the success"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn login_unknown_account_counts_and_looks_the_same() {
+    let test_db = TestDb::new().await;
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    let failures = wrong_login("nobody");
+    for attempt in 1..=10 {
+        let (status, value) = post(router.clone(), "/login", &failures, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "failure {attempt} is a 401"
+        );
+        assert_eq!(
+            value["error"], BAD_CREDENTIALS,
+            "failure {attempt} is indistinguishable from a wrong password"
+        );
+        assert_eq!(
+            value["message"], BAD_CREDENTIALS,
+            "failure {attempt} is indistinguishable from a wrong password"
+        );
+    }
+    let (status, _headers, _value) = post_with_headers(router, "/login", &failures, None).await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "unknown names count towards the name limit"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn login_name_limit_is_case_insensitive_and_per_account() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    for attempt in 1..=10 {
+        let name = if attempt <= 5 { "Alice" } else { "alice" };
+        let (status, _value) = post(router.clone(), "/login", &wrong_login(name), None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "failure {attempt} ({name}) is a 401"
+        );
+    }
+    let (status, _headers, _value) =
+        post_with_headers(router.clone(), "/login", &wrong_login("Alice"), None).await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the case-insensitive name is blocked"
+    );
+    let (status, _value) = post(router, "/login", &wrong_login("bob"), None).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "another account is not affected by alice's failures"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn register_and_other_routes_unchanged_without_peer_address() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    // The in-process router carries no peer address, so the per-address
+    // limits do not apply: registering more accounts than the register
+    // address limit still succeeds.
+    let mut last_token: Option<String> = None;
+    for number in 1..=25 {
+        let name = format!("user{number:02}");
+        let body = json!({"username": name, "password": "correct horse battery"}).to_string();
+        let (status, value) = post(router.clone(), "/register", &body, None).await;
+        assert_eq!(status, StatusCode::OK, "registering {name} succeeds");
+        last_token = Some(
+            value["token"]
+                .as_str()
+                .expect("a token is returned")
+                .to_string(),
+        );
+    }
+    let token = last_token.expect("a token was returned");
+    let (status, value) = post(router, "/logout", "", Some(token.as_str())).await;
+    assert_eq!(status, StatusCode::OK, "logout still works");
+    assert_eq!(value["message"], "ok", "the Piped response is returned");
     test_db.drop_schema().await;
 }

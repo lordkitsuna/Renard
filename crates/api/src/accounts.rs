@@ -3,16 +3,27 @@
 //! The token travels raw in the `Authorization` header (Piped style); a
 //! leading "Bearer " prefix is also accepted.
 
+use std::net::IpAddr;
+use std::time::Instant;
+
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::StatusCode;
 use axum::http::header;
+use axum::response::IntoResponse;
 use axum::response::Json;
+use axum::response::Response;
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::json;
 
 use crate::api_error::ApiError;
 use crate::config::ApiState;
+use crate::login_limit::PeerAddr;
+use crate::login_limit::{
+    ADDR_LIMIT, NAME_LIMIT, REGISTER_ADDR_LIMIT, addr_key, is_public_addr, name_key,
+};
 
 pub(crate) const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
@@ -93,6 +104,31 @@ fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
     Ok((username, password))
 }
 
+/// The 429 answer of a rate-limited login or register attempt.
+fn login_limited(retry_after: u64) -> Response {
+    let message = "Too many login attempts. Try again later.";
+    let body = Json(json!({"error": message, "message": message}));
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(header::RETRY_AFTER, retry_after.to_string())],
+        body,
+    )
+        .into_response()
+}
+
+/// The key of a register attempt, when the peer address is known and
+/// public: `reg:<address>`.
+fn register_key(peer: &PeerAddr) -> Option<String> {
+    public_peer(peer).map(|ip| format!("reg:{ip}"))
+}
+
+/// The peer address of the request, when connect info is present and the
+/// address is public: behind a reverse proxy the peers are the proxy's
+/// private addresses, and limiting those would lock out everybody.
+fn public_peer(peer: &PeerAddr) -> Option<IpAddr> {
+    peer.0.filter(|ip| is_public_addr(*ip))
+}
+
 /// The user and session behind the request's bearer token; a missing,
 /// unknown or expired token is a 401 "An invalid Session ID was provided."
 pub(crate) async fn authenticate<E>(
@@ -167,56 +203,126 @@ pub(crate) async fn check_password(password: &str, stored: &str) -> bool {
 /// Register a new account and start its session.
 pub(crate) async fn register<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
     body: Bytes,
-) -> Result<Json<TokenResponse>, ApiError> {
+) -> Response {
     let Some(db) = &state.db else {
-        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
+        return ApiError::not_found(NOT_ENABLED)
+            .user_facing()
+            .into_response();
     };
     if !state.accounts.registration_enabled {
-        return Err(ApiError::invalid_request(REGISTRATION_DISABLED).user_facing());
+        return ApiError::invalid_request(REGISTRATION_DISABLED)
+            .user_facing()
+            .into_response();
     }
-    let (username, password) = credentials(&body)?;
-    auth::validate_username(&username).map_err(|e| ApiError::invalid_request(e).user_facing())?;
-    auth::validate_password(&password).map_err(|e| ApiError::invalid_request(e).user_facing())?;
+    // Every register attempt from a public address counts, success or not.
+    let now = Instant::now();
+    if let Some(key) = register_key(&peer) {
+        if let Err(retry_after) = state.login_limiter.check(&key, REGISTER_ADDR_LIMIT, now) {
+            return login_limited(retry_after);
+        }
+        state.login_limiter.record_failure(&key, now);
+    }
+    let (username, password) = match credentials(&body) {
+        Ok(credentials) => credentials,
+        Err(error) => return error.into_response(),
+    };
+    if let Err(error) =
+        auth::validate_username(&username).map_err(|e| ApiError::invalid_request(e).user_facing())
+    {
+        return error.into_response();
+    }
+    if let Err(error) =
+        auth::validate_password(&password).map_err(|e| ApiError::invalid_request(e).user_facing())
+    {
+        return error.into_response();
+    }
     let user = match create_account(db, &username, &password).await {
         Ok(user) => user,
         Err(CreateAccountError::UsernameTaken) => {
-            return Err(ApiError::invalid_request(USERNAME_TAKEN).user_facing());
+            return ApiError::invalid_request(USERNAME_TAKEN)
+                .user_facing()
+                .into_response();
         }
         Err(CreateAccountError::Storage) => {
-            return Err(ApiError::unavailable("user storage failed").user_facing());
+            return ApiError::unavailable("user storage failed")
+                .user_facing()
+                .into_response();
         }
     };
-    let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
-    Ok(Json(TokenResponse { token }))
+    let token = match start_session(db, &user, state.accounts.session_ttl_secs).await {
+        Ok(token) => token,
+        Err(error) => return error.into_response(),
+    };
+    Json(TokenResponse { token }).into_response()
 }
 
 /// Log in an account and start its session.
 pub(crate) async fn login<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
     body: Bytes,
-) -> Result<Json<TokenResponse>, ApiError> {
+) -> Response {
     let Some(db) = &state.db else {
-        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
+        return ApiError::not_found(NOT_ENABLED)
+            .user_facing()
+            .into_response();
     };
-    let (username, password) = credentials(&body)?;
+    let (username, password) = match credentials(&body) {
+        Ok(credentials) => credentials,
+        Err(error) => return error.into_response(),
+    };
+    // Failed attempts are limited per account name and, for public peers,
+    // per address; a blocked request answers before any lookup or hashing.
+    let now = Instant::now();
+    let name_key = name_key(&username);
+    let addr_key = public_peer(&peer).map(addr_key);
+    if let Err(retry_after) = state.login_limiter.check(&name_key, NAME_LIMIT, now) {
+        return login_limited(retry_after);
+    }
+    if let Some(key) = &addr_key
+        && let Err(retry_after) = state.login_limiter.check(key, ADDR_LIMIT, now)
+    {
+        return login_limited(retry_after);
+    }
     let name = username.to_lowercase();
-    let Some(user) = db
-        .user_by_username(&name)
-        .await
-        .map_err(|_| ApiError::unavailable("user lookup failed").user_facing())?
-    else {
+    let user = match db.user_by_username(&name).await {
+        Ok(user) => user,
+        Err(_) => {
+            return ApiError::unavailable("user lookup failed")
+                .user_facing()
+                .into_response();
+        }
+    };
+    let Some(user) = user else {
         // Keep the timing uniform with a wrong password.
         tokio::task::spawn_blocking(move || auth::dummy_verify(&password))
             .await
             .expect("verify worker joined");
-        return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
+        state.login_limiter.record_failure(&name_key, now);
+        if let Some(key) = &addr_key {
+            state.login_limiter.record_failure(key, now);
+        }
+        return ApiError::unauthorized(BAD_CREDENTIALS)
+            .user_facing()
+            .into_response();
     };
     if !check_password(&password, &user.password_hash).await {
-        return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
+        state.login_limiter.record_failure(&name_key, now);
+        if let Some(key) = &addr_key {
+            state.login_limiter.record_failure(key, now);
+        }
+        return ApiError::unauthorized(BAD_CREDENTIALS)
+            .user_facing()
+            .into_response();
     }
-    let token = start_session(db, &user, state.accounts.session_ttl_secs).await?;
-    Ok(Json(TokenResponse { token }))
+    state.login_limiter.clear(&name_key);
+    let token = match start_session(db, &user, state.accounts.session_ttl_secs).await {
+        Ok(token) => token,
+        Err(error) => return error.into_response(),
+    };
+    Json(TokenResponse { token }).into_response()
 }
 
 /// Log out the session behind the request's bearer token.

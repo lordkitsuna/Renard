@@ -69,6 +69,7 @@ where
                 ryd: Arc::new(RydClient::new(relay_config.clone())),
                 max_dearrow_ids: relay_config.max_dearrow_ids,
                 limits,
+                login_limiter: Arc::new(Default::default()),
                 db: None,
                 accounts: AccountsSettings::default(),
                 feed_cache: ChannelFeedCache::new(),
