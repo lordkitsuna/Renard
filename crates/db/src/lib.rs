@@ -24,7 +24,7 @@ pub use db::Db;
 pub use error::DbError;
 pub use feed_store::{
     DueChannel, FEED_INTERVAL_INITIAL_SECS, FEED_INTERVAL_MAX_SECS, FEED_INTERVAL_MIN_SECS,
-    next_interval_secs,
+    FeedItemRow, StoredFeedItem, next_interval_secs,
 };
 pub use groups::SubscriptionGroup;
 pub use history::{HistoryRow, clamp_position};

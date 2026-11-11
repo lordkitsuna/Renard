@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (4c-4b)
+
+- 4c-4a: migration 20261110000003_feed_store.sql (channel_feed_state + feed_items, service default 'youtube', bigint ms epochs) + feed_store.rs state fns (list_subscribed_channel_ids, ensure_channel_feed_state spread first refresh, claim_due_channels 10-min lease SKIP LOCKED, finish_channel_refresh SQL interval rule == next_interval_secs + 20% jitter, delete_unsubscribed_feed_state); pure next_interval_secs (min 900 / max 21600 / initial 1800); 3 unit + 9 ignored db tests.
+
 ## Archived from PROGRESS.md (4c-3c)
 
 - 4b-2-e2: review fixes — page_window saturating_mul (overflow), added_date bound 0..=253402300799000 ms (shared valid_added_date, 400), at_epoch_millis Result/DbError::InvalidInput (no panic), append playlist lock FOR UPDATE; 2 unit + 2 ignored route + 2 ignored db tests.

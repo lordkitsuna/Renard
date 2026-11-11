@@ -2,6 +2,7 @@
 //! which subscribed channels have a state row, when each next refresh
 //! is due, and the channel's current refresh interval.
 
+use serde_json::Value;
 use sqlx::FromRow;
 
 use crate::Db;
@@ -19,6 +20,10 @@ const CLAIM_LEASE_SECS: i64 = 600;
 const MAX_CHANNEL_IDS: usize = 5000;
 /// Bound on the channel count one claim call may return.
 const MAX_CLAIM_LIMIT: i64 = 500;
+/// Bound on the feed items one upsert call may write.
+const MAX_FEED_ITEMS: usize = 200;
+/// Bound on the channel ids one latest-items call may handle.
+const MAX_LATEST_CHANNELS: usize = 500;
 
 /// A channel whose feed refresh is due, claimed for exclusive refresh.
 #[derive(Debug, Clone, PartialEq, FromRow)]
@@ -27,6 +32,32 @@ pub struct DueChannel {
     pub channel_id: String,
     /// The channel's interval in seconds before this refresh.
     pub interval_secs: i64,
+}
+
+/// A stored feed item: one video of a channel's feed. The payload is
+/// the item exactly as the feed renders it; the db layer treats it
+/// as opaque JSON.
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct FeedItemRow {
+    /// The video the feed item is about.
+    pub video_id: String,
+    /// The video's upload time in epoch milliseconds (0 if unknown).
+    pub uploaded_ms: i64,
+    /// The item's payload as the feed renders it (opaque JSON).
+    pub payload: Value,
+}
+
+/// A stored feed item read back from the store, with its channel.
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct StoredFeedItem {
+    /// The channel the item belongs to.
+    pub channel_id: String,
+    /// The video the feed item is about.
+    pub video_id: String,
+    /// The video's upload time in epoch milliseconds (0 if unknown).
+    pub uploaded_ms: i64,
+    /// The item's payload as the feed renders it (opaque JSON).
+    pub payload: Value,
 }
 
 /// The interval to schedule the next refresh after one refresh round:
@@ -158,8 +189,127 @@ impl Db {
         .await?;
         Ok(result.rows_affected())
     }
+
+    /// Store or update the channel's feed items in one transaction:
+    /// every item is upserted (replacing its upload time, payload and
+    /// fetched_at) and the channel is then trimmed to its newest 50
+    /// rows (by uploaded_ms DESC, video_id ASC). Returns the number
+    /// of items written (not trimmed); an empty list writes nothing;
+    /// more than 200 items is rejected.
+    pub async fn upsert_feed_items(
+        &self,
+        channel_id: &str,
+        items: &[FeedItemRow],
+    ) -> Result<u64, DbError> {
+        if items.is_empty() {
+            return Ok(0);
+        }
+        if items.len() > MAX_FEED_ITEMS {
+            return Err(DbError::InvalidInput("too many feed items"));
+        }
+        let mut transaction = self.pool.begin().await?;
+        for item in items {
+            sqlx::query(
+                "INSERT INTO feed_items (service, channel_id, video_id, uploaded_ms, payload) \
+                 VALUES ('youtube', $1, $2, $3, $4) \
+                 ON CONFLICT (service, channel_id, video_id) DO UPDATE \
+                 SET uploaded_ms = EXCLUDED.uploaded_ms, \
+                     payload = EXCLUDED.payload, \
+                     fetched_at = now()",
+            )
+            .bind(channel_id)
+            .bind(&item.video_id)
+            .bind(item.uploaded_ms)
+            .bind(&item.payload)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        sqlx::query(
+            "DELETE FROM feed_items \
+             WHERE service = 'youtube' AND channel_id = $1 \
+               AND ctid NOT IN ( \
+                   SELECT ctid FROM feed_items \
+                   WHERE service = 'youtube' AND channel_id = $1 \
+                   ORDER BY uploaded_ms DESC, video_id ASC LIMIT 50)",
+        )
+        .bind(channel_id)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(items.len() as u64)
+    }
+
+    /// The stored video ids of a channel, in video_id order.
+    pub async fn list_feed_video_ids(&self, channel_id: &str) -> Result<Vec<String>, DbError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT video_id \
+             FROM feed_items \
+             WHERE service = 'youtube' AND channel_id = $1 \
+             ORDER BY video_id ASC",
+        )
+        .bind(channel_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(video_id,)| video_id).collect())
+    }
+
+    /// The newest `per_channel` feed items (clamped into 1..=100) for
+    /// each of the given channels, at most 500 ids per call; the
+    /// result is ordered by uploaded_ms DESC, then channel_id, then
+    /// video_id. An empty id list reads nothing.
+    pub async fn latest_feed_items(
+        &self,
+        channel_ids: &[String],
+        per_channel: i64,
+    ) -> Result<Vec<StoredFeedItem>, DbError> {
+        if channel_ids.is_empty() {
+            return Ok(vec![]);
+        }
+        if channel_ids.len() > MAX_LATEST_CHANNELS {
+            return Err(DbError::InvalidInput("too many channel ids"));
+        }
+        let per_channel = per_channel.clamp(1, 100);
+        let ids: Vec<&str> = channel_ids.iter().map(String::as_str).collect();
+        let rows: Vec<StoredFeedItem> = sqlx::query_as(
+            "WITH ranked AS ( \
+                 SELECT channel_id, video_id, uploaded_ms, payload, \
+                        row_number() OVER ( \
+                            PARTITION BY channel_id \
+                            ORDER BY uploaded_ms DESC, video_id ASC) AS row_rank \
+                 FROM feed_items \
+                 WHERE service = 'youtube' AND channel_id = ANY($1)) \
+             SELECT channel_id, video_id, uploaded_ms, payload \
+             FROM ranked WHERE row_rank <= $2 \
+             ORDER BY uploaded_ms DESC, channel_id ASC, video_id ASC",
+        )
+        .bind(&ids)
+        .bind(per_channel)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Delete feed items fetched more than `max_age_secs` ago; the
+    /// number of rows removed. A non-positive age removes nothing.
+    pub async fn delete_feed_items_older_than(&self, max_age_secs: i64) -> Result<u64, DbError> {
+        if max_age_secs <= 0 {
+            return Ok(0);
+        }
+        let result = sqlx::query(
+            "DELETE FROM feed_items \
+             WHERE service = 'youtube' AND fetched_at < now() - ($1 * interval '1 second')",
+        )
+        .bind(max_age_secs)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
 }
 
 #[cfg(test)]
 #[path = "feed_store_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "feed_items_tests.rs"]
+mod feed_items_tests;
