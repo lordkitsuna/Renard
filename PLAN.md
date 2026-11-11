@@ -193,16 +193,24 @@ Piped's error body is a single JSON field `error` (String), serialized from an `
 - [done] 4d-2 login rate limiting (per account name and per client address; additive 429, existing success/error shapes unchanged).
 
 ## 5 — web frontend
-- 5.0 note: Ios client returns no muxed streams (spike 1.0), so the no-JS fallback must come from HLS or a different client; decide in 5.2.
-- 5.1 maud layout, embedded assets, page router.
-- 5.2 watch page + video player (DASH, then SABR adapter, then HLS live).
-  - SABR note: the Streams model already has `serverAbrStreamingUrl`/`videoPlaybackUstreamerConfig` (always null) — fill when rustypipe is patched.
-- 5.3 home/trending + search results.
-- 5.4 channel page.
-- 5.5 login/register/preferences pages.
-- 5.6 feed + subscriptions + history pages.
-- 5.7 playlist + import pages.
-- 5.8 404.
+Decisions (owner, 2026-11-11):
+1. Rendering: server-rendered HTML from the axum server (module in the web crate) with htmx; a small JS island only for the player and a persistent mini-player. No WASM SPA. Topcoat: a time-boxed spike for templating only; adopt only if clearly better, otherwise plain Rust templates.
+2. Features in the first UI: browse and watch (search, channel pages, video page with player and comments); accounts, subscriptions and feed, including subscription import/export UI over /x/import/subscriptions and /x/export/subscriptions. Playlists, history and an admin page are later.
+3. Auth UX: login form with an HttpOnly, SameSite session cookie plus CSRF protection, built on the existing account system. Needs an additive backend change (cookie session endpoints); existing API token auth stays unchanged. Needs its own contract and security review before coding.
+4. Look: close to the existing Piped interface, dark-first, plus a light theme. Quality-of-life polish: remember playback position and preferences (quality, volume, theme); keyboard shortcuts; persistent mini-player; feed options (hide watched, new-since-last-visit marker, group by channel); skeleton states and lazy thumbnails; good small-screen layout; SponsorBlock controls; readable comment threads.
+5. Twitch readiness: live streams pinned at the top of the feed and channel pages, VODs ordered by post date. No special design, but use one source-agnostic item card with a kind (video, live, vod) so Twitch slots in later.
+
+Sub-steps (one session each):
+- 5a cookie-session backend: additive cookie-session endpoints (login/logout, current session) with CSRF protection, built on the existing account system; API token auth stays unchanged — only after its own contract and security review.
+- 5b templating/layout skeleton + static assets embedded in the binary: layout shell (dark-first + light theme), htmx wiring, source-agnostic item card, page router, 404 page; Topcoat templating spike here, adopt only if clearly better.
+- 5c browse/watch pages: home/trending, search results, channel pages, video page with player mount point and comments.
+- 5d player island: small JS player (DASH, then SABR adapter, then HLS live) plus the persistent mini-player.
+- 5e account/feed pages: login form, register/preferences, subscriptions with import/export UI over /x/import/subscriptions and /x/export/subscriptions, feed page.
+- 5f polish: remember playback position and preferences (quality, volume, theme), keyboard shortcuts, feed options (hide watched, new-since-last-visit, group by channel), skeleton states and lazy thumbnails, good small-screen layout, SponsorBlock controls, readable comment threads.
+
+Notes:
+- No-JS fallback: the Ios client returns no muxed streams (spike 1.0), so it must come from HLS or a different client.
+- SABR: the Streams model already has `serverAbrStreamingUrl`/`videoPlaybackUstreamerConfig` (always null) — fill when rustypipe is patched.
 
 ## 6 — import + packaging
 - 6.1 import tool from an old Piped database.
