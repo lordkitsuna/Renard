@@ -5,6 +5,8 @@
 mod common;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Router;
 use axum::body::to_bytes;
@@ -31,10 +33,11 @@ const CHANNEL_B: &str = "UC5432109876543210AB12CD";
 
 /// An extractor whose `channel` returns the configured uploads for each
 /// channel id; failing ids answer `NotFound`. Every other method mirrors
-/// `StubExtractor`.
+/// `StubExtractor`. `channel_calls` counts the `channel` invocations.
 pub struct FeedStubExtractor {
     pub uploads: HashMap<String, Vec<StreamItem>>,
     pub failing: HashSet<String>,
+    pub channel_calls: Arc<AtomicUsize>,
 }
 
 impl Extractor for FeedStubExtractor {
@@ -83,6 +86,7 @@ impl Extractor for FeedStubExtractor {
     }
 
     async fn channel(&self, id: &str) -> Result<Channel, ExtractError> {
+        self.channel_calls.fetch_add(1, Ordering::SeqCst);
         if self.failing.contains(id) {
             return Err(ExtractError::NotFound);
         }
@@ -136,7 +140,18 @@ fn feed_extractor_with_failures(
     uploads: &[(&str, Vec<StreamItem>)],
     failing: &[&str],
 ) -> FeedStubExtractor {
-    FeedStubExtractor {
+    let (extractor, _channel_calls) = feed_extractor_counting_with_failures(uploads, failing);
+    extractor
+}
+
+/// Like `feed_extractor_with_failures`, but also hands back the
+/// channel-call counter.
+fn feed_extractor_counting_with_failures(
+    uploads: &[(&str, Vec<StreamItem>)],
+    failing: &[&str],
+) -> (FeedStubExtractor, Arc<AtomicUsize>) {
+    let channel_calls = Arc::new(AtomicUsize::new(0));
+    let extractor = FeedStubExtractor {
         uploads: uploads
             .iter()
             .map(|(channel_id, items)| (channel_id.to_string(), items.clone()))
@@ -145,7 +160,16 @@ fn feed_extractor_with_failures(
             .iter()
             .map(|channel_id| channel_id.to_string())
             .collect(),
-    }
+        channel_calls: Arc::clone(&channel_calls),
+    };
+    (extractor, channel_calls)
+}
+
+/// A stub extractor that also hands back its channel-call counter.
+fn feed_extractor_counting(
+    uploads: &[(&str, Vec<StreamItem>)],
+) -> (FeedStubExtractor, Arc<AtomicUsize>) {
+    feed_extractor_counting_with_failures(uploads, &[])
 }
 
 /// Sends a request to a router built with `extractor` and returns the status,
@@ -495,5 +519,234 @@ async fn feed_rss_authenticated_contains_entries() {
     let body = String::from_utf8_lossy(&bytes).into_owned();
     assert!(body.contains("<entry>"));
     assert!(body.contains("<title>rustpiped feed for alice</title>"));
+    test_db.drop_schema().await;
+}
+
+/// Inserts a `channel_feed_state` row marked as refreshed just now and one
+/// `feed_items` row per item. Raw SQL: the payloads are built locally from
+/// `item(...)` and contain no quotes.
+async fn store_channel_feed(test_db: &TestDb, channel_id: &str, items: &[StreamItem]) {
+    let db = test_db.db();
+    let sql = format!(
+        "INSERT INTO channel_feed_state (service, channel_id, last_refresh_at) \
+         VALUES ('youtube', '{channel_id}', now())"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(db.pool())
+        .await
+        .expect("the state row inserts");
+    for (index, item) in items.iter().enumerate() {
+        let payload = serde_json::to_string(item)
+            .expect("the item serializes")
+            .replace('\'', "''");
+        let uploaded = item.uploaded;
+        let sql = format!(
+            "INSERT INTO feed_items (service, channel_id, video_id, uploaded_ms, payload) \
+             VALUES ('youtube', '{channel_id}', '{channel_id}-v{index}', {uploaded}, '{payload}')"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(db.pool())
+            .await
+            .expect("the item row inserts");
+    }
+}
+
+/// Backdates the channel's feed state so the read path no longer treats it
+/// as refreshed within the last day.
+async fn backdate_feed_state(test_db: &TestDb, channel_id: &str, days: i64) {
+    let sql = format!(
+        "UPDATE channel_feed_state SET last_refresh_at = now() - INTERVAL '{days} days' \
+         WHERE channel_id = '{channel_id}'"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(test_db.db().pool())
+        .await
+        .expect("the state row backdates");
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_serves_stored_items_without_extractor_calls() {
+    let test_db = TestDb::new().await;
+    store_channel_feed(&test_db, CHANNEL_A, &[item("a-1", 100), item("a-2", 300)]).await;
+    store_channel_feed(&test_db, CHANNEL_B, &[item("b-1", 200)]).await;
+
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    let uploads = &[
+        (CHANNEL_A, vec![item("s-a", 1)]),
+        (CHANNEL_B, vec![item("s-b", 1)]),
+    ];
+    for channel_id in [CHANNEL_A, CHANNEL_B] {
+        let (status, _value) = subscribe(
+            db_app(&test_db, feed_extractor(uploads)),
+            &token,
+            channel_id,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    }
+
+    let (extractor, channel_calls) = feed_extractor_counting(&[]);
+    let path = format!("/feed?authToken={token}");
+    let (status, body) = common::accounts::get_json(db_app(&test_db, extractor), &path, None).await;
+    assert_eq!(status, StatusCode::OK, "the feed succeeds");
+    assert_eq!(
+        titles(&body),
+        vec!["a-2", "b-1", "a-1"],
+        "the stored items are served newest first"
+    );
+    assert_eq!(
+        channel_calls.load(Ordering::SeqCst),
+        0,
+        "no live fetch for recently refreshed channels"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_stale_or_unrefreshed_channel_uses_live_path() {
+    let test_db = TestDb::new().await;
+    store_channel_feed(&test_db, CHANNEL_A, &[item("a-stored", 100)]).await;
+    backdate_feed_state(&test_db, CHANNEL_A, 2).await;
+    // CHANNEL_B never refreshed: no channel_feed_state row at all.
+
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    let uploads = &[
+        (CHANNEL_A, vec![item("s-a", 1)]),
+        (CHANNEL_B, vec![item("s-b", 1)]),
+    ];
+    for channel_id in [CHANNEL_A, CHANNEL_B] {
+        let (status, _value) = subscribe(
+            db_app(&test_db, feed_extractor(uploads)),
+            &token,
+            channel_id,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    }
+
+    let (extractor, channel_calls) = feed_extractor_counting(&[
+        (CHANNEL_A, vec![item("a-live", 100)]),
+        (CHANNEL_B, vec![item("b-live", 200)]),
+    ]);
+    let path = format!("/feed?authToken={token}");
+    let (status, body) = common::accounts::get_json(db_app(&test_db, extractor), &path, None).await;
+    assert_eq!(status, StatusCode::OK, "the feed succeeds");
+    assert_eq!(
+        titles(&body),
+        vec!["b-live", "a-live"],
+        "only the live items are served"
+    );
+    assert_eq!(
+        channel_calls.load(Ordering::SeqCst),
+        2,
+        "both channels fell back to the live path"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_mixed_stored_and_live_channels_merge_in_one_feed() {
+    let test_db = TestDb::new().await;
+    store_channel_feed(&test_db, CHANNEL_A, &[item("a-1", 100), item("a-2", 300)]).await;
+    // CHANNEL_B has no state row, so it is served live.
+
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    let uploads = &[
+        (CHANNEL_A, vec![item("s-a", 1)]),
+        (CHANNEL_B, vec![item("s-b", 1)]),
+    ];
+    for channel_id in [CHANNEL_A, CHANNEL_B] {
+        let (status, _value) = subscribe(
+            db_app(&test_db, feed_extractor(uploads)),
+            &token,
+            channel_id,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    }
+
+    let (extractor, channel_calls) =
+        feed_extractor_counting(&[(CHANNEL_B, vec![item("b-1", 200)])]);
+    let path = format!("/feed?authToken={token}");
+    let (status, body) = common::accounts::get_json(db_app(&test_db, extractor), &path, None).await;
+    assert_eq!(status, StatusCode::OK, "the feed succeeds");
+    assert_eq!(
+        titles(&body),
+        vec!["a-2", "b-1", "a-1"],
+        "stored and live items merge newest first"
+    );
+    assert_eq!(
+        channel_calls.load(Ordering::SeqCst),
+        1,
+        "only the unrefreshed channel is fetched live"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_rss_uses_stored_items_too() {
+    let test_db = TestDb::new().await;
+    store_channel_feed(&test_db, CHANNEL_A, &[item("stored rss entry", 100)]).await;
+
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    let (status, _value) = subscribe(
+        db_app(
+            &test_db,
+            feed_extractor(&[(CHANNEL_A, vec![item("s-a", 1)])]),
+        ),
+        &token,
+        CHANNEL_A,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+
+    let (extractor, channel_calls) = feed_extractor_counting(&[]);
+    let path = format!("/feed/rss?authToken={token}");
+    let router = db_app(&test_db, extractor);
+    let request = Request::builder()
+        .method("GET")
+        .uri(&path)
+        .body(axum::body::Body::empty())
+        .expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    assert_eq!(response.status(), StatusCode::OK, "the rss feed succeeds");
+    let bytes = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("the body reads");
+    let body = String::from_utf8_lossy(&bytes).into_owned();
+    assert!(body.contains("<entry>"), "the rss feed has entries");
+    assert!(
+        body.contains("stored rss entry"),
+        "the stored item appears in the rss feed"
+    );
+    assert_eq!(channel_calls.load(Ordering::SeqCst), 0, "no live fetch");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_unauthenticated_ignores_stored_items() {
+    let test_db = TestDb::new().await;
+    store_channel_feed(&test_db, CHANNEL_A, &[item("a-stored", 100)]).await;
+
+    let (extractor, channel_calls) =
+        feed_extractor_counting(&[(CHANNEL_A, vec![item("a-live", 100)])]);
+    let path = format!("/feed/unauthenticated?channels={CHANNEL_A}");
+    let (status, _headers, body) = call("GET", &path, None, extractor).await;
+    assert_eq!(status, StatusCode::OK, "the feed succeeds");
+    assert_eq!(
+        titles(&serde_json::from_str(&body).expect("the body is JSON")),
+        vec!["a-live"],
+        "the unauthenticated feed is live-only"
+    );
+    assert_eq!(
+        channel_calls.load(Ordering::SeqCst),
+        1,
+        "the channel is fetched live"
+    );
     test_db.drop_schema().await;
 }

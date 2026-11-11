@@ -113,6 +113,16 @@ async fn collect_feed<E>(state: &ApiState<E>, channel_ids: Vec<String>) -> Vec<S
 where
     E: Extractor + Send + Sync + 'static,
 {
+    merge_and_sort(fetch_live_pages(state, channel_ids).await, MAX_FEED_ITEMS)
+}
+
+/// One page of uploads per successfully fetched channel, in the order of
+/// `channel_ids`: concurrent fetches through the shared feed cache, bounded
+/// by `FETCH_CONCURRENCY` and `FETCH_TIMEOUT` each.
+async fn fetch_live_pages<E>(state: &ApiState<E>, channel_ids: Vec<String>) -> Vec<Vec<StreamItem>>
+where
+    E: Extractor + Send + Sync + 'static,
+{
     let semaphore = Arc::new(tokio::sync::Semaphore::new(FETCH_CONCURRENCY));
     let mut handles = Vec::new();
     for channel_id in channel_ids {
@@ -133,7 +143,7 @@ where
             pages.push(items);
         }
     }
-    merge_and_sort(pages, MAX_FEED_ITEMS)
+    pages
 }
 
 /// The merged feed: `pages` concatenated in order and stably sorted by
@@ -229,6 +239,38 @@ where
     )
 }
 
+/// The items of the user's feed: the stored items of the channels refreshed
+/// within the store window plus the live items of every other channel, then
+/// the same merge, sort and limit as an all-live feed. Any database error
+/// keeps the complete live path.
+async fn authenticated_feed_items<E>(
+    state: &ApiState<E>,
+    db: &db::Db,
+    ids: Vec<String>,
+) -> Vec<StreamItem>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let mut pages: Vec<Vec<StreamItem>> = Vec::new();
+    let live_ids: Vec<String> =
+        match crate::feed_stored::stored_channel_items(db, &ids, MAX_FEED_ITEMS as i64).await {
+            Some(feed) => {
+                pages.extend(feed.groups.into_iter().map(|group| group.items));
+                feed.unserved
+            }
+            None => ids,
+        };
+    if !live_ids.is_empty() {
+        pages.extend(fetch_live_pages(state, live_ids).await);
+    }
+    let items = merge_and_sort(pages, MAX_FEED_ITEMS);
+    proxy_stream_items(
+        items,
+        &state.public_url_proxy_base,
+        state.hash_secret.as_deref(),
+    )
+}
+
 /// `GET /feed`: the JSON feed of the user's subscribed channels.
 pub(crate) async fn feed<E>(
     State(state): State<ApiState<E>>,
@@ -243,7 +285,7 @@ where
     };
     let user = session_user(&state, params.auth_token.as_deref(), &headers).await?;
     let ids = subscription_ids(db, &user).await?;
-    let items = feed_items(&state, ids).await;
+    let items = authenticated_feed_items(&state, db, ids).await;
     let mut response = Json(items).into_response();
     response
         .headers_mut()
@@ -268,7 +310,7 @@ where
     if ids.is_empty() {
         return Err(ApiError::invalid_request("No valid channel IDs provided").user_facing());
     }
-    let items = feed_items(&state, ids).await;
+    let items = authenticated_feed_items(&state, db, ids).await;
     let entries: Vec<StreamItem> = apply_filter(items, params.filter.as_deref())
         .take(MAX_ATOM_ENTRIES)
         .collect();
