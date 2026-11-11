@@ -181,13 +181,14 @@ Piped's error body is a single JSON field `error` (String), serialized from an `
 - rustpiped mapping (3.3): invalid video ID → 400, not found → 404, unavailable → 500 (body message = the reason), upstream → 502; body `{"error": <kind>, "message": <text>}` (Piped's body is `{"error": <text>}` only).
 
 ## 4 — db + accounts
-- 4.1 crates/db: pool + migrations (port the liquibase schema), users.
-- 4.2 register/login/logout + session auth.
-- 4.3 subscriptions: /user/subscriptions + local (unauthenticated) subscriptions.
-- 4.4 /feed + background refresh thread.
-- 4.5 user playlists: CRUD + add/remove videos.
+- [done] 4.1 crates/db: pool + migrations (port the liquibase schema), users.
+- [done] 4.2 register/login/logout + session auth.
+- [done] 4.3 subscriptions: /user/subscriptions + local (unauthenticated) subscriptions.
+- [done] 4.4 /feed + background refresh thread.
+- [done] 4.5 user playlists: CRUD + add/remove videos.
 - 4.6 cleanup timers: feed retention, orphaned playlist entries.
 - 4.7 subscription import/export (Google Takeout, NewPipe, Piped formats; Inventory: config & jobs).
+- 4d-2 login rate limiting (per account name and per client address; additive 429, existing success/error shapes unchanged).
 
 ## 5 — web frontend
 - 5.0 note: Ios client returns no muxed streams (spike 1.0), so the no-JS fallback must come from HLS or a different client; decide in 5.2.
@@ -653,7 +654,7 @@ cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split m
 - Phase 7: optional native TLS + HTTP/2, then optional HTTP/3 (quinn/h3) behind a cargo feature.
 
 ## Phase 4 additions
-- A `service` column (youtube now, twitch later) on subscriptions, caches and history from the start.
+- [done] A `service` column (youtube now, twitch later) on subscriptions, caches and history from the start.
 - Encrypted per-user token storage (Twitch chat token, Twitch session token).
 
 ## Player and site features (phase 5)
@@ -737,11 +738,11 @@ Auth: header `Authorization: <token>` (raw token; also accept "Bearer <token>").
 - Subscriptions: GET /v1/subscriptions/ -> [Channel]; GET /v1/subscriptions/{channel_id} -> Channel (404 when not subscribed); PUT /v1/subscriptions/ with body Channel (upsert); DELETE /v1/subscriptions/{channel_id}. Channel = {id (UC...),name,avatar (nullable),verified (bool)}. The implementation also keeps POST /v1/subscriptions/ {channelId} (subscribe) and PUT /v1/subscriptions/{channelId} {name} (rename, keeps avatar/verified) as additional routes; PUT /v1/subscriptions/ is the contract's upsert.
 - Groups: POST /v1/subscriptions/groups/ {id:"",title} -> {id,title} (server generates the uuid); GET /v1/subscriptions/groups/ -> [{"group":{id,title},"channels":[Channel]}]; GET /v1/subscriptions/groups/{gid} -> same shape for one; PATCH /v1/subscriptions/groups/{gid} {id,title} -> {id,title}; DELETE /v1/subscriptions/groups/{gid}; PUT /v1/subscriptions/groups/{gid}/channels/{channel_id} (channel must be one of the user's subscriptions, else 404); DELETE /v1/subscriptions/groups/{gid}/channels/{channel_id}. Unsubscribing removes the channel from all groups (cascade).
 
-### 4b-2 contract (planned, NOT in this step)
+### 4b-2 contract (done)
 - Playlists: GET /v1/playlists/ -> [Playlist]; POST /v1/playlists/ {description,title,thumbnail_url?} -> Playlist; GET /v1/playlists/{id} -> {"playlist":Playlist,"videos":[CreateVideo]}; PATCH /v1/playlists/{id}; DELETE /v1/playlists/{id}; POST /v1/playlists/{id}/videos (body = JSON ARRAY of CreateVideo, appends); DELETE /v1/playlists/{id}/videos/{video_id} (first occurrence). Playlist = {id,title,description,thumbnail_url (nullable),video_count}. CreateVideo = {id (11 chars),title,thumbnail_url,duration (seconds, -1 if unknown),upload_date (epoch millis),uploader:Channel}.
 - Watch history: PUT /v1/watch_history/ {"metadata":WatchHistoryItem,"video":CreateVideo} (upsert by video id; no-op returning the body when the user's history_enabled is off); PATCH /v1/watch_history/{video_id} body WatchHistoryItem -> 200; GET /v1/watch_history/{video_id} -> {"metadata","video"} (404 if absent); GET /v1/watch_history/?page=&page_size=&state= newest first by added_date (offset=(max(page,1)-1)*page_size; default page_size 20, max 100); DELETE /v1/watch_history/{video_id}; DELETE /v1/watch_history/ (clear all). WatchHistoryItem = {added_date (epoch millis), watched_state ("planned"|"watching"|"completed"|"dropped"), position_millis (nullable)}.
 - Playlist bookmarks: GET /v1/playlist_bookmarks/; GET /v1/playlist_bookmarks/{public_playlist_id}; POST /v1/playlist_bookmarks/ body ExtendedPublicPlaylist; DELETE /v1/playlist_bookmarks/{public_playlist_id}. ExtendedPublicPlaylist = {"playlist":{id,title,description,thumbnail_url?,video_count?},"uploader":Channel}.
-- TODO: schema extensions needed for 4b-2 — playlist videos need uploader channel id/name/avatar/verified and upload_date (epoch millis); watch history needs watched_state, position in milliseconds and added_date; a new playlist_bookmarks table; the v1 watch-history PUT must respect users.history_enabled.
+- [done] schema extensions for 4b-2 (4b-2a): playlist videos carry uploader channel id/name/avatar/verified and upload_date (epoch millis); watch history carries watched_state, position in milliseconds and added_date; playlist_bookmarks table; the v1 watch-history PUT respects users.history_enabled.
 
 ## Phase 4 LibreTube sync API (4b-2)
 - Migration 20261109000004 extends the existing Piped tables plus one new table: `playlists` gains thumbnail_url; `playlist_videos` gains uploader_channel_id/uploader_avatar/uploader_verified + upload_date (bigint); `watch_history` gains watched_state (check over the four states, default 'watching'), position_millis (bigint), uploader_channel_id/uploader_avatar/uploader_verified + upload_date; new `playlist_bookmarks` table (user, service, playlist_id pk; title/description/thumbnail_url/video_count, uploader fields, added_at with a per-user desc index).
@@ -757,3 +758,6 @@ Auth: header `Authorization: <token>` (raw token; also accept "Bearer <token>").
 - Subscription extras beyond the 4b-1 contract: POST /v1/subscriptions/ {channelId} subscribes, PUT /v1/subscriptions/{channelId} {name} renames (keeps avatar/verified); list/get return both the bare id and the legacy url form (url = "UC...").
 - Compatibility policy: additive-only — 4b-2 reuses the stored rows of the Piped routes (playlist_v1_videos, watch_history) and never changes the Piped JSON shapes or behaviour.
 - The added_date field on the watch-history PUT and PATCH routes is bounded to 0..=253402300799000 ms (epoch millis through 9999-12-31); values outside the range get a 400 "Invalid request sent."
+
+## Feed refresh (4c-4) as built
+- RSS is only a change detector; the full feed items come from the extractor's channel page. The background refresher ticks every 60 s, claims up to 50 channels per cycle, refreshes at most 4 concurrently with a 60 s per-channel timeout, and runs only when a database is configured. Per-channel refresh interval: 30 min initial, halving to 15 min when a new video was found, otherwise growing x1.5 up to 6 h, with 0-20% jitter. Maintenance runs about every 10 minutes: ensure feed state for subscribed channels, prune unsubscribed state, keep feed items 30 days, cap 50 items per channel. Read path: authenticated /feed and /feed/rss serve stored items for channels refreshed within 24 hours, the unchanged live path otherwise and on any database error; unauthenticated feeds are unchanged; the read path never writes.

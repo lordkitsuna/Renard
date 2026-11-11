@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (4d-1)
+
+- 4c-4c: feed_rss.rs — roxmltree 0.20 dep; parse_channel_feed (Atom, valid ids, cap 100), feed_url (local id, max 64), fetch_channel_feed (30 s timeout, 2 MiB TooLarge); 14 unit tests (4 vs local listener).
+
 ## Archived from PROGRESS.md (4c-4d-2a)
 
 - 4c-4d-1: feed_refresh.rs refresh_channel — RSS feed only detects new video ids, extractor channel page fetched at most once when any is new, videos stored as JSON feed rows newest-first (cap 200); 2 pure + 6 ignored db tests (local RSS listener + TestDb + counting StubExtractor).
