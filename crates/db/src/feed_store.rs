@@ -1,0 +1,165 @@
+//! Per-channel state for the background subscription-feed refresher:
+//! which subscribed channels have a state row, when each next refresh
+//! is due, and the channel's current refresh interval.
+
+use sqlx::FromRow;
+
+use crate::Db;
+use crate::DbError;
+
+/// Initial refresh interval for a channel, in seconds.
+pub const FEED_INTERVAL_INITIAL_SECS: i64 = 1800;
+/// Smallest refresh interval for a channel, in seconds.
+pub const FEED_INTERVAL_MIN_SECS: i64 = 900;
+/// Largest refresh interval for a channel, in seconds.
+pub const FEED_INTERVAL_MAX_SECS: i64 = 21600;
+/// Lease added to `next_refresh_at` when a channel is claimed, in seconds.
+const CLAIM_LEASE_SECS: i64 = 600;
+/// Bound on the number of channel ids one call may handle.
+const MAX_CHANNEL_IDS: usize = 5000;
+/// Bound on the channel count one claim call may return.
+const MAX_CLAIM_LIMIT: i64 = 500;
+
+/// A channel whose feed refresh is due, claimed for exclusive refresh.
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct DueChannel {
+    /// The channel to refresh.
+    pub channel_id: String,
+    /// The channel's interval in seconds before this refresh.
+    pub interval_secs: i64,
+}
+
+/// The interval to schedule the next refresh after one refresh round:
+/// a found new video halves the interval (with a floor), a refresh
+/// without new video grows it by half (with a cap); the result is
+/// always clamped into `[FEED_INTERVAL_MIN_SECS, FEED_INTERVAL_MAX_SECS]`,
+/// even for out-of-range input.
+pub fn next_interval_secs(current: i64, found_new: bool) -> i64 {
+    let next = if found_new {
+        current / 2
+    } else {
+        current.saturating_add(current / 2)
+    };
+    next.clamp(FEED_INTERVAL_MIN_SECS, FEED_INTERVAL_MAX_SECS)
+}
+
+impl Db {
+    /// The subscribed channel ids (service youtube), distinct and sorted,
+    /// at most `limit` of them (`limit` is clamped into 1..=5000).
+    pub async fn list_subscribed_channel_ids(&self, limit: i64) -> Result<Vec<String>, DbError> {
+        let limit = limit.clamp(1, MAX_CHANNEL_IDS as i64);
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT DISTINCT channel_id \
+             FROM subscriptions \
+             WHERE service = 'youtube' \
+             ORDER BY channel_id LIMIT $1",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(channel_id,)| channel_id).collect())
+    }
+
+    /// Insert a feed-state row for every channel id that has none,
+    /// spreading the first refresh over the initial interval at random.
+    /// Returns the number of rows inserted; at most 5000 ids per call.
+    pub async fn ensure_channel_feed_state(&self, channel_ids: &[String]) -> Result<u64, DbError> {
+        if channel_ids.is_empty() {
+            return Ok(0);
+        }
+        if channel_ids.len() > MAX_CHANNEL_IDS {
+            return Err(DbError::InvalidInput("too many channel ids"));
+        }
+        let ids: Vec<&str> = channel_ids.iter().map(String::as_str).collect();
+        let result = sqlx::query(
+            "INSERT INTO channel_feed_state (service, channel_id, next_refresh_at) \
+             SELECT 'youtube', channel_id, \
+                    now() + random() * $2::bigint * interval '1 second' \
+             FROM unnest($1::text[]) AS channel_id \
+             ON CONFLICT (service, channel_id) DO NOTHING",
+        )
+        .bind(&ids)
+        .bind(FEED_INTERVAL_INITIAL_SECS)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
+
+    /// Claim the due channels for refresh: sets each claimed row's
+    /// `next_refresh_at` 10 minutes ahead as a lease (a crashed refresh
+    /// retries after it) and returns the claimed channels in
+    /// `channel_id` order, at most `limit` of them (clamped into 1..=500).
+    pub async fn claim_due_channels(&self, limit: i64) -> Result<Vec<DueChannel>, DbError> {
+        let limit = limit.clamp(1, MAX_CLAIM_LIMIT);
+        let due: Vec<DueChannel> = sqlx::query_as(
+            "UPDATE channel_feed_state \
+             SET next_refresh_at = now() + $2::bigint * interval '1 second' \
+             WHERE (service, channel_id) IN ( \
+                 SELECT service, channel_id \
+                 FROM channel_feed_state \
+                 WHERE service = 'youtube' AND next_refresh_at <= now() \
+                 ORDER BY next_refresh_at LIMIT $1 FOR UPDATE SKIP LOCKED) \
+             RETURNING channel_id, interval_secs",
+        )
+        .bind(limit)
+        .bind(CLAIM_LEASE_SECS)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut channels = due;
+        channels.sort_by(|a, b| a.channel_id.cmp(&b.channel_id));
+        Ok(channels)
+    }
+
+    /// Finish one refresh round for a channel: advance the interval by
+    /// the same rule as [`next_interval_secs`], stamp the refresh (and,
+    /// when a new video was found, that time), and schedule the next
+    /// refresh with up to 20% positive jitter. Returns whether a row
+    /// was updated.
+    pub async fn finish_channel_refresh(
+        &self,
+        channel_id: &str,
+        found_new: bool,
+    ) -> Result<bool, DbError> {
+        let result = sqlx::query(
+            "WITH next_interval AS ( \
+                 SELECT CASE WHEN $2 \
+                            THEN GREATEST(900, interval_secs / 2) \
+                            ELSE LEAST(21600, interval_secs + interval_secs / 2) \
+                       END AS secs \
+                 FROM channel_feed_state \
+                 WHERE service = 'youtube' AND channel_id = $1) \
+             UPDATE channel_feed_state \
+             SET interval_secs = n.secs, \
+                 last_refresh_at = now(), \
+                 last_new_video_at = CASE WHEN $2 THEN now() ELSE last_new_video_at END, \
+                 next_refresh_at = now() \
+                     + (n.secs * (1 + random() * 0.2))::bigint * interval '1 second' \
+             FROM next_interval AS n \
+             WHERE channel_feed_state.service = 'youtube' \
+               AND channel_feed_state.channel_id = $1",
+        )
+        .bind(channel_id)
+        .bind(found_new)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Delete the feed-state rows (service youtube) whose channel is no
+    /// longer subscribed by anyone; returns the number of rows deleted.
+    pub async fn delete_unsubscribed_feed_state(&self) -> Result<u64, DbError> {
+        let result = sqlx::query(
+            "DELETE FROM channel_feed_state \
+             WHERE service = 'youtube' \
+               AND channel_id NOT IN ( \
+                   SELECT channel_id FROM subscriptions WHERE service = 'youtube')",
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
+}
+
+#[cfg(test)]
+#[path = "feed_store_tests.rs"]
+mod tests;

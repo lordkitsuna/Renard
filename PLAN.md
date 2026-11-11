@@ -643,7 +643,7 @@ cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split m
 - On 429 / bot-check / login-required: exponential backoff, short circuit breaker, serve stale cache (stale-if-error).
 - One stable client identity: one shared HTTP client (HTTP/2, connection reuse), rustypipe storage in data_dir, no user-agent rotation.
 - Inbound: per-IP limits in a [limits] config section, strictest on search; optional concurrent-stream cap per IP in the proxy.
-- Phase 4: durable metadata cache in Postgres; subscription feed via channel RSS (/feeds/videos.xml?channel_id=) for subscribed channels only, with jitter and activity-based cadence.
+- Phase 4: durable metadata cache in Postgres; subscription feed via channel RSS (/feeds/videos.xml?channel_id=) for subscribed channels only, with jitter and activity-based cadence. 4c-4a added the `channel_feed_state` and `feed_items` tables (jsonb payload, bigint millisecond epochs) plus the per-channel refresh-state functions (list/ensure/claim/finish/delete); the refresher follows.
   - 4c-3a: added the metadata_cache table (service, kind, cache_key, payload jsonb, fetched_at) for streams, channels, channels-by-name and playlists; wiring follows in 4c-3b.
   - 4c-3b: wired the optional Postgres L2 behind CachedExtractor for stream/channel/channel_by_name/playlist: fresh row served on L1 miss, stale row (up to 7 days) on Upstream/Throttled, db failures never fail or slow a request.
   - 4c-3c: prunes metadata_cache rows older than 7 days at startup and every 6 hours when a database is configured.
