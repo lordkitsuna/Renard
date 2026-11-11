@@ -5,6 +5,7 @@
 use crate::DbError;
 use crate::TestDb;
 use crate::feed_store::FeedItemRow;
+use crate::feed_store::recently_refreshed_channel_ids;
 
 fn item(video_id: &str, uploaded_ms: i64) -> FeedItemRow {
     FeedItemRow {
@@ -413,4 +414,106 @@ async fn feed_items_service_defaults_to_youtube_and_filters() {
     .await
     .expect("count succeeds");
     assert_eq!(other_count, 1, "the other-service row is not trimmed");
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn recently_refreshed_channel_ids_returns_only_recent() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let ids = vec![
+        "ch-rec-a".to_string(),
+        "ch-rec-b".to_string(),
+        "ch-rec-c".to_string(),
+        "ch-rec-d".to_string(),
+    ];
+    db.ensure_channel_feed_state(&ids)
+        .await
+        .expect("ensure state succeeds");
+    db.finish_channel_refresh("ch-rec-a", true)
+        .await
+        .expect("refreshing A succeeds");
+    sqlx::query(
+        "UPDATE channel_feed_state \
+         SET last_refresh_at = now() - interval '2 days' \
+         WHERE service = 'youtube' AND channel_id = 'ch-rec-b'",
+    )
+    .execute(db.pool())
+    .await
+    .expect("raw backdate succeeds");
+    sqlx::query(
+        "DELETE FROM channel_feed_state \
+         WHERE service = 'youtube' AND channel_id = 'ch-rec-d'",
+    )
+    .execute(db.pool())
+    .await
+    .expect("deleting D's state succeeds");
+
+    let asked = vec![
+        "ch-rec-a".to_string(),
+        "ch-rec-b".to_string(),
+        "ch-rec-c".to_string(),
+        "ch-rec-d".to_string(),
+        "ch-rec-never".to_string(),
+    ];
+    let fresh = recently_refreshed_channel_ids(db.pool(), &asked, 86400)
+        .await
+        .expect("the one-day query succeeds");
+    assert_eq!(
+        fresh,
+        vec!["ch-rec-a".to_string()],
+        "only the just-refreshed channel is recent"
+    );
+
+    let older = recently_refreshed_channel_ids(db.pool(), &asked, 3 * 86400)
+        .await
+        .expect("the three-day query succeeds");
+    assert_eq!(
+        older,
+        vec!["ch-rec-a".to_string(), "ch-rec-b".to_string()],
+        "the two-day-old refresh counts at a three-day window, sorted"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn recently_refreshed_channel_ids_edge_cases() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let pool = db.pool();
+
+    let none = recently_refreshed_channel_ids(pool, &[], 86400)
+        .await
+        .expect("the empty query succeeds");
+    assert!(none.is_empty(), "empty input returns no ids");
+
+    let too_many: Vec<String> = (0..501).map(|i| format!("ch-rec-many-{i}")).collect();
+    let result = recently_refreshed_channel_ids(pool, &too_many, 86400).await;
+    assert!(
+        matches!(result, Err(DbError::InvalidInput(_))),
+        "over 500 ids is rejected"
+    );
+
+    let zero = recently_refreshed_channel_ids(pool, &["ch-rec-a".to_string()], 0)
+        .await
+        .expect("the zero-age query succeeds");
+    assert!(zero.is_empty(), "zero age returns no ids");
+
+    let negative = recently_refreshed_channel_ids(pool, &["ch-rec-a".to_string()], -1)
+        .await
+        .expect("the negative-age query succeeds");
+    assert!(negative.is_empty(), "negative age returns no ids");
+
+    sqlx::query(
+        "INSERT INTO channel_feed_state \
+            (service, channel_id, next_refresh_at, interval_secs, last_refresh_at) \
+         VALUES ('other', 'ch-rec-other', now(), 1800, now())",
+    )
+    .execute(pool)
+    .await
+    .expect("raw insert succeeds");
+    let other = recently_refreshed_channel_ids(pool, &["ch-rec-other".to_string()], 86400)
+        .await
+        .expect("the other-service query succeeds");
+    assert!(other.is_empty(), "non-youtube state is never returned");
 }

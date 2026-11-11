@@ -4,6 +4,7 @@
 
 use serde_json::Value;
 use sqlx::FromRow;
+use sqlx::PgPool;
 
 use crate::Db;
 use crate::DbError;
@@ -304,6 +305,42 @@ impl Db {
         .await?;
         Ok(result.rows_affected())
     }
+}
+
+/// The subset of `channel_ids` whose `channel_feed_state` row (service
+/// youtube) has a `last_refresh_at` within the last `max_age_secs`
+/// seconds, i.e. the channels whose stored feed the read path may
+/// trust, in ascending channel-id order. Empty input or a non-positive
+/// `max_age_secs` returns empty; at most 500 ids per call.
+pub async fn recently_refreshed_channel_ids(
+    pool: &PgPool,
+    channel_ids: &[String],
+    max_age_secs: i64,
+) -> Result<Vec<String>, DbError> {
+    if channel_ids.is_empty() {
+        return Ok(vec![]);
+    }
+    if channel_ids.len() > MAX_LATEST_CHANNELS {
+        return Err(DbError::InvalidInput("too many channel ids"));
+    }
+    if max_age_secs <= 0 {
+        return Ok(vec![]);
+    }
+    let ids: Vec<&str> = channel_ids.iter().map(String::as_str).collect();
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT channel_id \
+         FROM channel_feed_state \
+         WHERE service = 'youtube' \
+           AND channel_id = ANY($1) \
+           AND last_refresh_at IS NOT NULL \
+           AND last_refresh_at > now() - ($2 * interval '1 second') \
+         ORDER BY channel_id ASC",
+    )
+    .bind(&ids)
+    .bind(max_age_secs)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(channel_id,)| channel_id).collect())
 }
 
 #[cfg(test)]
