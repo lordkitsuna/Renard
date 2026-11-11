@@ -18,6 +18,7 @@ mod search_convert;
 
 pub use cached_extractor::CacheConfig;
 pub use cached_extractor::CachedExtractor;
+pub use cached_extractor::PERSISTENT_MAX_AGE_SECS;
 pub use cached_extractor::PersistedEntry;
 pub use cached_extractor::PersistentCache;
 pub use extract_error::ExtractError;

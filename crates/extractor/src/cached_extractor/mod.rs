@@ -22,3 +22,8 @@ pub use cache_config::CacheConfig;
 pub use cache_store::CachedExtractor;
 pub use persistent::PersistedEntry;
 pub use persistent::PersistentCache;
+
+/// Seven-day fallback age for cached rows, in seconds; the same value as
+/// `persistent::PERSISTENT_MAX_AGE_SECS`, aliased because that constant is
+/// module-private.
+pub const PERSISTENT_MAX_AGE_SECS: i64 = persistent::PERSISTENT_MAX_AGE_SECS;

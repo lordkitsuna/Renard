@@ -133,6 +133,9 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     } else {
         eprintln!("rustpiped accounts disabled (no database configured)");
     }
+    if let Some(db) = database.as_ref() {
+        server::cache_sweep::spawn_cache_sweep(db.clone());
+    }
     let inner = RustyPipeExtractor::new(&storage_dir)
         .map_err(|source| ServerError::Extractor { source })?;
     let rate_limited = RateLimitedExtractor::new(inner, config.rate_limit.to_rate_config());
