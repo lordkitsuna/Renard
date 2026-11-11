@@ -30,4 +30,6 @@ mod trending;
 pub use crate::api_error::ApiError;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::feed::ChannelFeedCache;
+pub use crate::feed::items_from_channel;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
+pub use model::streams::StreamItem;

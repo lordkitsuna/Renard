@@ -97,7 +97,7 @@ impl Default for ChannelFeedCache {
 
 /// The first page of `channel`'s video list as stream items (other content
 /// kinds are skipped).
-fn items_from_channel(channel: Channel) -> Arc<Vec<StreamItem>> {
+pub fn items_from_channel(channel: Channel) -> Arc<Vec<StreamItem>> {
     let mut items = Vec::new();
     for content in channel.related_streams {
         if let ContentItem::Stream(item) = content {
