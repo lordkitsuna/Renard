@@ -8,6 +8,9 @@ pub mod cache_sweep;
 mod cache_sweep_tests;
 pub mod cli;
 pub mod db_config;
+pub mod feed_rss;
+#[cfg(test)]
+mod feed_rss_tests;
 pub mod limits_section;
 pub mod listen_addr;
 pub mod persistent_cache;

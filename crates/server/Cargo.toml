@@ -19,9 +19,11 @@ extractor = { path = "../extractor" }
 proxy = { path = "../proxy" }
 relay = { path = "../relay" }
 reqwest.workspace = true
+roxmltree = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+time = { workspace = true, features = ["parsing"] }
 tokio = { workspace = true, features = ["time"] }
 toml.workspace = true
 url.workspace = true

@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (4c-4c)
+
+- 4c-2: /x/playlist-prefs routes (GET list, PUT upsert, DELETE idempotent) in crates/api/src/playlist_prefs.rs, camelCase {playlistId,rememberPositions}, local id rule [A-Za-z0-9_-] 1..=128, reuses authenticate/ApiError/no-db guard from history.rs; 3 unit + 1 no-db + 6 ignored route tests.
+
 ## Archived from PROGRESS.md (4c-4b)
 
 - 4c-4a: migration 20261110000003_feed_store.sql (channel_feed_state + feed_items, service default 'youtube', bigint ms epochs) + feed_store.rs state fns (list_subscribed_channel_ids, ensure_channel_feed_state spread first refresh, claim_due_channels 10-min lease SKIP LOCKED, finish_channel_refresh SQL interval rule == next_interval_secs + 20% jitter, delete_unsubscribed_feed_state); pure next_interval_secs (min 900 / max 21600 / initial 1800); 3 unit + 9 ignored db tests.
