@@ -26,10 +26,10 @@ use crate::feed_refresh::{RefreshError, refresh_channel, to_feed_row};
 
 /// An extractor whose `channel` returns the configured uploads, counting its
 /// calls; failing stubs answer `NotFound`. Every other method errors.
-struct StubExtractor {
+pub(crate) struct StubExtractor {
     uploads: HashMap<String, Vec<StreamItem>>,
     failing: bool,
-    channel_calls: Arc<AtomicU32>,
+    pub(crate) channel_calls: Arc<AtomicU32>,
 }
 
 impl Extractor for StubExtractor {
@@ -116,7 +116,7 @@ impl Extractor for StubExtractor {
     }
 }
 
-fn stub(uploads: &[(&str, Vec<StreamItem>)], failing: bool) -> StubExtractor {
+pub(crate) fn stub(uploads: &[(&str, Vec<StreamItem>)], failing: bool) -> StubExtractor {
     StubExtractor {
         uploads: uploads
             .iter()
@@ -127,7 +127,7 @@ fn stub(uploads: &[(&str, Vec<StreamItem>)], failing: bool) -> StubExtractor {
     }
 }
 
-fn item(url: &str, uploaded: i64) -> StreamItem {
+pub(crate) fn item(url: &str, uploaded: i64) -> StreamItem {
     StreamItem {
         url: Some(url.to_owned()),
         uploaded,
@@ -378,7 +378,7 @@ async fn refresh_channel_empty_extractor_result_stores_nothing() {
 
 // Local HTTP test server helpers, copied from `feed_rss_tests`.
 
-async fn read_one_request(stream: &mut TcpStream) -> String {
+pub(crate) async fn read_one_request(stream: &mut TcpStream) -> String {
     let mut buffer = vec![0_u8; 4096];
     let mut request = String::new();
     loop {
@@ -397,7 +397,7 @@ async fn read_one_request(stream: &mut TcpStream) -> String {
     request
 }
 
-async fn serve_raw_response(listener: TcpListener, response: String) -> String {
+pub(crate) async fn serve_raw_response(listener: TcpListener, response: String) -> String {
     let (stream, _addr) = listener.accept().await.expect("a test client connects");
     let mut stream = stream;
     let request = read_one_request(&mut stream).await;
@@ -415,11 +415,11 @@ async fn serve_body(listener: TcpListener, body: String) -> String {
     serve_raw_response(listener, response).await
 }
 
-fn http_error_response(status: u16, reason: &str) -> String {
+pub(crate) fn http_error_response(status: u16, reason: &str) -> String {
     format!("HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
-async fn bind_listener() -> (TcpListener, String) {
+pub(crate) async fn bind_listener() -> (TcpListener, String) {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("the test server binds");

@@ -139,18 +139,28 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     let inner = RustyPipeExtractor::new(&storage_dir)
         .map_err(|source| ServerError::Extractor { source })?;
     let rate_limited = RateLimitedExtractor::new(inner, config.rate_limit.to_rate_config());
-    let extractor = match database.clone() {
+    let extractor = std::sync::Arc::new(match database.clone() {
         Some(db) => CachedExtractor::new(rate_limited, config.cache.to_cache_config())
             .with_persistent(std::sync::Arc::new(PersistentCache::new(db))),
         None => CachedExtractor::new(rate_limited, config.cache.to_cache_config()),
-    };
+    });
+    let client = reqwest::Client::new();
+    let feed_db = database.clone();
     let router = app_with_database(
         &config,
-        reqwest::Client::new(),
-        extractor,
+        client.clone(),
+        std::sync::Arc::clone(&extractor),
         config.relay.to_relay_config(),
         database,
     );
+    if let Some(db) = feed_db {
+        let _refresher = server::feed_refresh_loop::spawn_feed_refresh(
+            db,
+            extractor,
+            client,
+            server::feed_rss::RSS_BASE_URL.to_string(),
+        );
+    }
     match config.listen {
         ListenAddr::Tcp(addr) => {
             let listener = tokio::net::TcpListener::bind(addr)
