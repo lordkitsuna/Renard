@@ -53,6 +53,7 @@ use crate::subscriptions::{
     import, subscribe, subscribed, subscriptions, unauthenticated_get, unauthenticated_post,
     unsubscribe,
 };
+use crate::subscriptions_io::{export_subscriptions, import_subscriptions};
 use crate::trending::trending;
 
 /// The state of the public API, generic over the [`Extractor`] it hands out.
@@ -367,6 +368,8 @@ where
             "/x/playlist-prefs/{playlistId}",
             put(set_playlist_pref).delete(delete_playlist_pref),
         )
+        .route("/x/import/subscriptions", post(import_subscriptions))
+        .route("/x/export/subscriptions", get(export_subscriptions))
         .route(
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),

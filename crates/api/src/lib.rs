@@ -29,6 +29,7 @@ mod streams;
 // The routes using this module land in 4d-3b.
 pub mod sub_formats;
 mod subscriptions;
+mod subscriptions_io;
 mod trending;
 
 pub use crate::api_error::ApiError;
