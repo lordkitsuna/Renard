@@ -18,6 +18,8 @@ mod search_convert;
 
 pub use cached_extractor::CacheConfig;
 pub use cached_extractor::CachedExtractor;
+pub use cached_extractor::PersistedEntry;
+pub use cached_extractor::PersistentCache;
 pub use extract_error::ExtractError;
 pub use extractor::Extractor;
 pub use rate_limited_extractor::RateLimitConfig;

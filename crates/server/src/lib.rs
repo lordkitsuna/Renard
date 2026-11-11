@@ -7,6 +7,7 @@ pub mod cli;
 pub mod db_config;
 pub mod limits_section;
 pub mod listen_addr;
+pub mod persistent_cache;
 pub mod public_url;
 pub mod rate_limit_section;
 pub mod relay_section;

@@ -11,6 +11,7 @@ use model::video_id::VideoId;
 
 use crate::cached_extractor::cache_config::CacheConfig;
 use crate::cached_extractor::cache_keys::{ChannelNextKey, ChannelTabKey, SearchKey};
+use crate::cached_extractor::persistent::PersistentCache;
 
 /// A caching decorator: each [`Extractor`] method is backed by its own
 /// moka cache, so repeated calls for the same arguments hit the cache;
@@ -46,6 +47,8 @@ pub struct CachedExtractor<E> {
     pub(crate) playlist_stale: Cache<String, Playlist>,
     pub(in crate::cached_extractor) playlist_next: Cache<ChannelNextKey, StreamsPage>,
     pub(in crate::cached_extractor) playlist_next_stale: Cache<ChannelNextKey, StreamsPage>,
+    pub(crate) config: CacheConfig,
+    pub(crate) persistent: Option<Arc<dyn PersistentCache>>,
 }
 
 impl<E> CachedExtractor<E> {
@@ -147,6 +150,16 @@ impl<E> CachedExtractor<E> {
                 config.playlist_next_stale_ttl,
                 config.playlist_next_max,
             ),
+            config,
+            persistent: None,
         }
+    }
+
+    /// Also consults the persistent (second-level) cache behind the
+    /// in-memory ones for streams, channels and playlists.
+    #[must_use]
+    pub fn with_persistent(mut self, persistent: Arc<dyn PersistentCache>) -> Self {
+        self.persistent = Some(persistent);
+        self
     }
 }

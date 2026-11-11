@@ -22,11 +22,31 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         let fresh = &self.streams;
         let stale = &self.streams_stale;
         let inner = &self.inner;
+        let config = &self.config;
+        let persistent = self.persistent.clone();
         async move {
             let key = video_id.clone();
             let key2 = key.clone();
-            let fetch = async move { inner.streams(&key2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            let l2_key = video_id.as_str();
+            let persistent_ref = persistent.as_ref();
+            let fetch = async move {
+                super::persistent::fetch_with_persistent(
+                    persistent_ref,
+                    super::persistent::KIND_STREAM,
+                    l2_key,
+                    config.streams_ttl,
+                    async move { inner.streams(&key2).await },
+                )
+                .await
+            };
+            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            super::persistent::fallback_or_error(
+                result,
+                persistent_ref,
+                super::persistent::KIND_STREAM,
+                l2_key,
+            )
+            .await
         }
     }
 
@@ -156,11 +176,31 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         let fresh = &self.channel;
         let stale = &self.channel_stale;
         let inner = &self.inner;
+        let config = &self.config;
+        let persistent = self.persistent.clone();
         async move {
             let key = id.to_owned();
             let key2 = key.clone();
-            let fetch = async move { inner.channel(&key2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            let l2_key = id;
+            let persistent_ref = persistent.as_ref();
+            let fetch = async move {
+                super::persistent::fetch_with_persistent(
+                    persistent_ref,
+                    super::persistent::KIND_CHANNEL,
+                    l2_key,
+                    config.channel_ttl,
+                    async move { inner.channel(&key2).await },
+                )
+                .await
+            };
+            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            super::persistent::fallback_or_error(
+                result,
+                persistent_ref,
+                super::persistent::KIND_CHANNEL,
+                l2_key,
+            )
+            .await
         }
     }
 
@@ -172,11 +212,31 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         let fresh = &self.channel_by_name;
         let stale = &self.channel_by_name_stale;
         let inner = &self.inner;
+        let config = &self.config;
+        let persistent = self.persistent.clone();
         async move {
             let key = name.to_owned();
             let key2 = key.clone();
-            let fetch = async move { inner.channel_by_name(&key2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            let l2_key = name;
+            let persistent_ref = persistent.as_ref();
+            let fetch = async move {
+                super::persistent::fetch_with_persistent(
+                    persistent_ref,
+                    super::persistent::KIND_CHANNEL_BY_NAME,
+                    l2_key,
+                    config.channel_by_name_ttl,
+                    async move { inner.channel_by_name(&key2).await },
+                )
+                .await
+            };
+            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            super::persistent::fallback_or_error(
+                result,
+                persistent_ref,
+                super::persistent::KIND_CHANNEL_BY_NAME,
+                l2_key,
+            )
+            .await
         }
     }
 
@@ -223,11 +283,31 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         let fresh = &self.playlist;
         let stale = &self.playlist_stale;
         let inner = &self.inner;
+        let config = &self.config;
+        let persistent = self.persistent.clone();
         async move {
             let key = id.to_owned();
             let key2 = key.clone();
-            let fetch = async move { inner.playlist(&key2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            let l2_key = id;
+            let persistent_ref = persistent.as_ref();
+            let fetch = async move {
+                super::persistent::fetch_with_persistent(
+                    persistent_ref,
+                    super::persistent::KIND_PLAYLIST,
+                    l2_key,
+                    config.playlist_ttl,
+                    async move { inner.playlist(&key2).await },
+                )
+                .await
+            };
+            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            super::persistent::fallback_or_error(
+                result,
+                persistent_ref,
+                super::persistent::KIND_PLAYLIST,
+                l2_key,
+            )
+            .await
         }
     }
 

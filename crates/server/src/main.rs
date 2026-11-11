@@ -16,6 +16,7 @@ use server::app::app_with_database;
 use server::cli;
 use server::db_config::DbConfig;
 use server::listen_addr::ListenAddr;
+use server::persistent_cache::PersistentCache;
 use server::server_config::ServerConfig;
 
 /// Error starting or serving.
@@ -124,10 +125,6 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         path: storage_dir.clone(),
         source,
     })?;
-    let inner = RustyPipeExtractor::new(&storage_dir)
-        .map_err(|source| ServerError::Extractor { source })?;
-    let rate_limited = RateLimitedExtractor::new(inner, config.rate_limit.to_rate_config());
-    let extractor = CachedExtractor::new(rate_limited, config.cache.to_cache_config());
     let database = connect_db(&config.db)
         .await
         .map_err(|message| ServerError::Database { message })?;
@@ -136,6 +133,14 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     } else {
         eprintln!("rustpiped accounts disabled (no database configured)");
     }
+    let inner = RustyPipeExtractor::new(&storage_dir)
+        .map_err(|source| ServerError::Extractor { source })?;
+    let rate_limited = RateLimitedExtractor::new(inner, config.rate_limit.to_rate_config());
+    let extractor = match database.clone() {
+        Some(db) => CachedExtractor::new(rate_limited, config.cache.to_cache_config())
+            .with_persistent(std::sync::Arc::new(PersistentCache::new(db))),
+        None => CachedExtractor::new(rate_limited, config.cache.to_cache_config()),
+    };
     let router = app_with_database(
         &config,
         reqwest::Client::new(),

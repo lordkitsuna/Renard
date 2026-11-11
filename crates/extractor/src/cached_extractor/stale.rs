@@ -43,6 +43,6 @@ where
 /// Whether a stale value is preferable to failing with `error`: only when
 /// the upstream refused (rate limit, circuit breaker, upstream error),
 /// never for "not found" or invalid-input errors.
-fn is_stale_eligible(error: &ExtractError) -> bool {
+pub(super) fn is_stale_eligible(error: &ExtractError) -> bool {
     matches!(error, ExtractError::Upstream(_) | ExtractError::Throttled)
 }

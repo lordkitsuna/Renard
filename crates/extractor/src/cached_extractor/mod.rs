@@ -10,10 +10,15 @@ mod cache_config;
 mod cache_keys;
 mod cache_layer;
 mod cache_store;
+mod persistent;
 mod stale;
 
+#[cfg(test)]
+mod persistent_tests;
 #[cfg(test)]
 mod tests;
 
 pub use cache_config::CacheConfig;
 pub use cache_store::CachedExtractor;
+pub use persistent::PersistedEntry;
+pub use persistent::PersistentCache;
