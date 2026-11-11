@@ -4,11 +4,11 @@
 Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public JSON API.
 
 ## State
-- 4c-4d-1 done (refresh_channel: RSS detects, extractor fills in); next 4c-4d-2 refresher loop.
+- 4c-4d-2a done (Extractor for Arc<E>); next 4c-4d-2 refresher loop.
 - All workspace checks pass, incl. ignored db tests.
 
 ## Done
-- 4c-4d-1: feed_refresh.rs refresh_channel — RSS feed only detects new video ids, extractor channel page fetched at most once when any is new, videos stored as JSON feed rows newest-first (cap 200); 2 pure + 6 ignored db tests (local RSS listener + TestDb + counting StubExtractor).
+- 4c-4d-2a: shared_arc.rs — `impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E>`, all 14 methods pure delegation to (**self); 3 unit tests (delegation counters, Arc clones share one counter, usable as generic E).
 - 4c-4c: feed_rss.rs — roxmltree 0.20 dep; parse_channel_feed (Atom, valid ids, cap 100), feed_url (local id, max 64), fetch_channel_feed (30 s timeout, 2 MiB TooLarge); 14 unit tests (4 vs local listener).
 - 4c-4b: feed_items fns in feed_store.rs: upsert_feed_items (1 tx, ON CONFLICT update + trim newest 50, >200 InvalidInput), list_feed_video_ids, latest_feed_items (per-channel rank, clamp 1..=100, >500 InvalidInput), delete_feed_items_older_than; re-exports; 9 ignored db tests.
 - 4c-3c: periodic metadata cache cleanup — cache_sweep.rs (sweep_once silent 0-on-error, spawn_cache_sweep: immediate + every 6 h, MissedTickBehavior::Delay) started in main.rs only when db Some; PERSISTENT_MAX_AGE_SECS aliased pub in extractor (pub(super) not re-exportable); sqlx added as server dev-dep (owner ruling) for raw backdate UPDATEs; 2 unit + 3 ignored db tests.

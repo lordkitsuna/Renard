@@ -15,6 +15,7 @@ mod playlist_convert;
 mod rate_limited_extractor;
 pub mod rusty_pipe_extractor;
 mod search_convert;
+mod shared_arc;
 
 pub use cached_extractor::CacheConfig;
 pub use cached_extractor::CachedExtractor;
