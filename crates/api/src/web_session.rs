@@ -52,8 +52,9 @@ where
 }
 
 /// The web-UI security headers on every `/ui` response; later steps may
-/// loosen the CSP per page.
-async fn security_headers(request: Request, next: Next) -> Response {
+/// loosen the CSP per page. A `Cache-Control` header set by the handler
+/// (e.g. the static-asset routes) is kept, not replaced by `no-store`.
+pub async fn security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(
@@ -69,7 +70,9 @@ async fn security_headers(request: Request, next: Next) -> Response {
         header::REFERRER_POLICY,
         HeaderValue::from_static("same-origin"),
     );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     response
 }
 

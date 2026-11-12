@@ -6,3 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+api = { path = "../api" }
+auth = { path = "../auth" }
+axum.workspace = true
+extractor = { path = "../extractor" }
+maud.workspace = true

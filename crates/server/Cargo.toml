@@ -27,6 +27,7 @@ time = { workspace = true, features = ["parsing"] }
 tokio = { workspace = true, features = ["time"] }
 toml.workspace = true
 url.workspace = true
+web = { path = "../web" }
 
 [dev-dependencies]
 model = { path = "../model" }

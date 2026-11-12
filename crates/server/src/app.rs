@@ -57,29 +57,29 @@ where
     if limits.enabled() {
         tokio::spawn(limits_retention(limits.clone()));
     }
+    let state = ApiState {
+        extractor: Arc::new(extractor),
+        public_url_proxy_base: config.public_url.proxy_base(),
+        hash_secret: config.proxy.hash_secret.clone(),
+        sponsorblock: Arc::new(SponsorBlockClient::new(relay_config.clone())),
+        dearrow: Arc::new(DeArrowClient::new(relay_config.clone())),
+        ryd: Arc::new(RydClient::new(relay_config.clone())),
+        max_dearrow_ids: relay_config.max_dearrow_ids,
+        limits,
+        login_limiter: Arc::new(Default::default()),
+        db: None,
+        accounts: AccountsSettings::default(),
+        feed_cache: ChannelFeedCache::new(),
+    }
+    .with_db(database)
+    .with_accounts(AccountsSettings {
+        registration_enabled: config.accounts.registration_enabled,
+        session_ttl_secs: i64::from(config.accounts.session_ttl_days) * SECONDS_PER_DAY,
+    });
     Router::new()
         .route("/healthcheck", get(|| async { "OK" }))
-        .merge(api_router(
-            ApiState {
-                extractor: Arc::new(extractor),
-                public_url_proxy_base: config.public_url.proxy_base(),
-                hash_secret: config.proxy.hash_secret.clone(),
-                sponsorblock: Arc::new(SponsorBlockClient::new(relay_config.clone())),
-                dearrow: Arc::new(DeArrowClient::new(relay_config.clone())),
-                ryd: Arc::new(RydClient::new(relay_config.clone())),
-                max_dearrow_ids: relay_config.max_dearrow_ids,
-                limits,
-                login_limiter: Arc::new(Default::default()),
-                db: None,
-                accounts: AccountsSettings::default(),
-                feed_cache: ChannelFeedCache::new(),
-            }
-            .with_db(database)
-            .with_accounts(AccountsSettings {
-                registration_enabled: config.accounts.registration_enabled,
-                session_ttl_secs: i64::from(config.accounts.session_ttl_days) * SECONDS_PER_DAY,
-            }),
-        ))
+        .merge(api_router(state.clone()))
+        .merge(web::router(state))
         .nest(
             "/proxy",
             proxy::router(ProxyState {
