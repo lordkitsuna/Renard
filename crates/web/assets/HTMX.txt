@@ -1,0 +1,5 @@
+htmx.org 2.0.4
+file: dist/htmx.min.js (copied unchanged)
+source: npm pack htmx.org@2.0.4 (registry mirror)
+sha256: e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447
+license: BSD Zero-Clause (0BSD)

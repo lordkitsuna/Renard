@@ -5,11 +5,17 @@
 
 mod assets;
 mod card;
+mod format;
 mod layout;
 mod pages;
+mod search;
+mod urlenc;
 
-pub use assets::{css_hash, static_css};
-pub use card::{CardItem, ItemKind, item_card, safe_href};
+pub use assets::{css_hash, htmx_hash, static_css, static_htmx};
+pub use card::{
+    CardItem, ChannelCard, ItemKind, PlaylistCard, channel_card, item_card, playlist_card,
+    safe_href,
+};
 pub use layout::{SessionView, layout};
 pub use pages::router;
 
@@ -22,5 +28,17 @@ mod assets_tests;
 mod card_tests;
 
 #[cfg(test)]
+#[path = "format_tests.rs"]
+mod format_tests;
+
+#[cfg(test)]
 #[path = "layout_tests.rs"]
 mod layout_tests;
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod search_tests;
+
+#[cfg(test)]
+#[path = "urlenc_tests.rs"]
+mod urlenc_tests;

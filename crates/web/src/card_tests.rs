@@ -87,3 +87,13 @@ fn safe_href_rejects_javascript_and_data_schemes() {
     assert_eq!(safe_href("javascript:alert(1)"), None);
     assert_eq!(safe_href("data:text/html,xx"), None);
 }
+
+#[test]
+fn safe_href_rejects_protocol_relative() {
+    assert_eq!(safe_href("//example.com"), None);
+    assert_eq!(safe_href("//example.com/v"), None);
+    assert_eq!(safe_href("/\\/example.com"), None);
+    // A single leading slash not followed by `/` or `\` is still allowed.
+    assert_eq!(safe_href("/video/abc"), Some("/video/abc"));
+    assert_eq!(safe_href("/"), Some("/"));
+}

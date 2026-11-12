@@ -38,37 +38,47 @@ pub struct CardItem {
     pub live_viewers: Option<u64>,
 }
 
-/// The URL for an href attribute: only a same-site path starting with `/`
-/// or an absolute `https://` URL; everything else is refused.
+/// The URL for an href attribute: only a same-site path with a single
+/// leading `/` not followed by `/` or `\`, or an absolute `https://` URL;
+/// everything else (including the protocol-relative `//host`) is refused.
 pub fn safe_href(url: &str) -> Option<&str> {
-    if url.starts_with('/') || url.starts_with("https://") {
+    let same_site = url.starts_with('/')
+        && (url.len() == 1 || !matches!(url.as_bytes()[1], b'/' | b'\\'));
+    if url.starts_with("https://") || same_site {
         Some(url)
     } else {
         None
     }
 }
 
-/// The badge text of a duration in seconds: `M:SS` or `H:MM:SS`.
-fn duration_text(secs: u64) -> String {
-    let hours = secs / 3600;
-    let minutes = secs % 3600 / 60;
-    let seconds = secs % 60;
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
+/// One channel as shown in the search results, source-agnostic.
+#[derive(Debug, Clone)]
+pub struct ChannelCard {
+    /// The channel name.
+    pub name: String,
+    /// The avatar image.
+    pub avatar: Option<String>,
+    /// The subscriber count; -1 when unknown.
+    pub subscribers: i64,
+    /// Whether the channel has the verified mark.
+    pub verified: bool,
+    /// The channel page.
+    pub url: Option<String>,
 }
 
-/// The short text of a count: `123`, `12.3K`, or `12.3M`.
-fn count_text(count: u64) -> String {
-    if count >= 1_000_000 {
-        format!("{:.1}M", count as f64 / 1_000_000.0)
-    } else if count >= 1_000 {
-        format!("{:.1}K", count as f64 / 1_000.0)
-    } else {
-        count.to_string()
-    }
+/// One playlist as shown in the search results, source-agnostic.
+#[derive(Debug, Clone)]
+pub struct PlaylistCard {
+    /// The playlist title.
+    pub title: String,
+    /// The thumbnail image.
+    pub thumbnail: Option<String>,
+    /// The name of the uploader.
+    pub uploader: Option<String>,
+    /// The number of videos; -1 when unknown.
+    pub videos: i64,
+    /// The playlist page.
+    pub url: Option<String>,
 }
 
 /// The HTML of one card: a lazy 16:9 thumbnail, the title as a link, and a
@@ -99,13 +109,13 @@ pub fn item_card(item: &CardItem) -> Markup {
         }),
         ItemKind::Video => item.duration_secs.map(|secs| {
             html! {
-                span class="badge" { (duration_text(secs)) }
+                span class="badge" { (crate::format::format_duration(secs)) }
             }
         }),
     };
     let live_viewers: Option<Markup> = item.live_viewers.map(|count| {
         html! {
-            span class="card-viewers" { (count_text(count)) " watching" }
+            span class="card-viewers" { (crate::format::format_count(count)) " watching" }
         }
     });
     let channel: Option<Markup> = item.channel_name.as_deref().map(|name| {
@@ -120,7 +130,7 @@ pub fn item_card(item: &CardItem) -> Markup {
     });
     let views: Option<Markup> = item.views.map(|count| {
         html! {
-            span { (count_text(count)) " views" }
+            span { (crate::format::format_count(count)) " views" }
         }
     });
     let published: Option<Markup> = item.published_text.as_deref().map(|text| {
@@ -152,6 +162,99 @@ pub fn item_card(item: &CardItem) -> Markup {
                     }
                     @if let Some(views) = views {
                         (views)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The HTML of one channel card: a round avatar, the name as a link, the
+/// subscriber count and the verified mark.
+pub fn channel_card(item: &ChannelCard) -> Markup {
+    let avatar: Option<Markup> = item.avatar.as_deref().and_then(safe_href).map(|src| {
+        html! {
+            img class="card-avatar" src=(src) alt="" width="80" height="80" loading="lazy" ;
+        }
+    });
+    let name_html: Markup = match item.url.as_deref().and_then(safe_href) {
+        Some(href) => html! {
+            a href=(href) { (item.name) }
+        },
+        None => html! {
+            (item.name)
+        },
+    };
+    let subscribers: Option<Markup> = (item.subscribers > 0).then(|| {
+        html! {
+            span class="card-subscribers" {
+                (crate::format::format_count(item.subscribers as u64)) " subscribers"
+            }
+        }
+    });
+    let verified: Option<Markup> = (item.verified).then(|| {
+        html! {
+            span class="card-verified" title="Verified" { "✔" }
+        }
+    });
+    html! {
+        article class="card card-channel" {
+            @if let Some(avatar) = avatar {
+                (avatar)
+            }
+            div class="card-body" {
+                h2 class="card-title" {
+                    (name_html)
+                    @if let Some(verified) = verified {
+                        (verified)
+                    }
+                }
+                @if let Some(subscribers) = subscribers {
+                    div class="card-meta" { (subscribers) }
+                }
+            }
+        }
+    }
+}
+
+/// The HTML of one playlist card: a lazy 16:9 thumbnail, the title as a
+/// link, the uploader and the video count.
+pub fn playlist_card(item: &PlaylistCard) -> Markup {
+    let thumb: Option<Markup> = item.thumbnail.as_deref().and_then(safe_href).map(|src| {
+        html! {
+            div class="card-thumb" {
+                img src=(src) alt="" width="640" height="360" loading="lazy" ;
+            }
+        }
+    });
+    let title_html: Markup = match item.url.as_deref().and_then(safe_href) {
+        Some(href) => html! {
+            a href=(href) { (item.title) }
+        },
+        None => html! {
+            (item.title)
+        },
+    };
+    let videos: Option<Markup> = (item.videos > 0).then(|| {
+        html! {
+            span { (crate::format::format_count(item.videos as u64)) " videos" }
+        }
+    });
+    html! {
+        article class="card card-playlist" {
+            @if let Some(thumb) = thumb {
+                (thumb)
+            }
+            div class="card-body" {
+                h2 class="card-title" {
+                    (title_html)
+                }
+                div class="card-meta" {
+                    @if let Some(uploader) = item.uploader.as_deref() {
+                        span class="card-channel" { (uploader) }
+                    }
+                    @if let Some(videos) = videos {
+                        (videos)
                     }
                 }
             }

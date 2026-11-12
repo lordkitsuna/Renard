@@ -23,11 +23,12 @@ impl SessionView {
     }
 }
 
-/// The full page shell: the doctype, the head with the embedded stylesheet,
-/// the site header with the navigation, and the given `body` inside
-/// `<main id="content">`. Signed-in users see their name and the logout
-/// form in the header.
-pub fn layout(title: &str, session: Option<&SessionView>, body: Markup) -> Markup {
+/// The full page shell: the doctype, the head with the embedded stylesheet
+/// and the vendored htmx, the site header with the navigation and the
+/// search form, and the given `body` inside `<main id="content">`.
+/// Signed-in users see their name and the logout form in the header.
+/// `search_q` is the query pre-filled into the header search form.
+pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: Markup) -> Markup {
     let nav = match session {
         Some(view) => {
             html! {
@@ -56,12 +57,24 @@ pub fn layout(title: &str, session: Option<&SessionView>, body: Markup) -> Marku
                         "/ui/static/app.css?v={}",
                         crate::assets::css_hash()
                     )) ;
+                meta name="htmx-config"
+                    content=r#"{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"historyCacheSize":0}"# ;
+                script src=(format!(
+                    "/ui/static/htmx.min.js?v={}",
+                    crate::assets::htmx_hash()
+                )) defer { }
                 title { (title) }
             }
             body {
                 a class="skip-link" href="#content" { "Skip to content" }
                 header class="site-header" {
                     a class="site-name" href="/ui/" { "rustpiped" }
+                    form class="site-search" method="get" action="/ui/search" {
+                        label class="visually-hidden" for="site-search" { "Search" }
+                        input id="site-search" type="search" name="q"
+                            value=(search_q) placeholder="Search" ;
+                        button type="submit" { "Search" }
+                    }
                     nav {
                         a href="/ui/" { "Home" }
                         (nav)

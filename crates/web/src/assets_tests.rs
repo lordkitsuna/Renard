@@ -25,3 +25,24 @@ fn css_asset_is_non_empty_and_has_no_external_urls() {
     assert!(!css.contains("@import"), "no @import");
     assert!(!css.contains("url("), "no url()");
 }
+
+#[test]
+fn htmx_asset_has_known_hash_and_licence_sidecar_exists() {
+    let hash = crate::assets::htmx_hash();
+    assert_eq!(hash, "e209dda5c8235479", "known htmx 2.0.4 digest prefix");
+    assert!(!crate::assets::HTMX.trim().is_empty(), "non-empty");
+    assert!(crate::assets::HTMX.contains("htmx"), "htmx source present");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/HTMX.txt");
+    let sidecar =
+        std::fs::read_to_string(path).expect("the HTMX.txt sidecar next to the vendored file");
+    assert!(sidecar.contains("2.0.4"), "version: {sidecar}");
+    assert!(
+        sidecar.contains("e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"),
+        "sha256: {sidecar}"
+    );
+    let lower = sidecar.to_lowercase();
+    assert!(
+        lower.contains("0bsd") || lower.contains("zero-clause"),
+        "licence: {sidecar}"
+    );
+}

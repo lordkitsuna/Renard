@@ -11,3 +11,4 @@ auth = { path = "../auth" }
 axum.workspace = true
 extractor = { path = "../extractor" }
 maud.workspace = true
+model = { path = "../model" }

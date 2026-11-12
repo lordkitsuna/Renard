@@ -19,7 +19,7 @@ fn view() -> SessionView {
 
 #[test]
 fn layout_has_doctype_lang_viewport_and_stylesheet_link() {
-    let page = layout("Title", None, body()).into_string();
+    let page = layout("Title", None, "", body()).into_string();
     let lower = page.to_lowercase();
     assert!(lower.starts_with("<!doctype html>"), "doctype: {page}");
     assert!(page.contains("lang=\"en\""), "lang: {page}");
@@ -32,8 +32,19 @@ fn layout_has_doctype_lang_viewport_and_stylesheet_link() {
 
 #[test]
 fn layout_contains_no_inline_script_style_or_event_attributes() {
-    let page = layout("Title", Some(&view()), body()).into_string();
-    assert!(!page.contains("<script"), "no <script: {page}");
+    let page = layout("Title", Some(&view()), "", body()).into_string();
+    // One external htmx tag is allowed; nothing else may appear.
+    let start = page
+        .find("<script")
+        .expect("the external script tag: {page}");
+    let end = page.find("</script>").expect("the script end tag: {page}");
+    let tag = &page[start..end];
+    assert!(tag.contains("src=\""), "the script tag is external: {tag}");
+    let open_end = tag.find('>').expect("the open tag end: {tag}");
+    assert!(
+        tag[open_end + 1..].is_empty(),
+        "no inline script content: {page}"
+    );
     assert!(!page.contains("<style"), "no <style: {page}");
     for attribute in ["onclick", "onload", "onerror", "onsubmit", "onfocus"] {
         assert!(
@@ -44,8 +55,39 @@ fn layout_contains_no_inline_script_style_or_event_attributes() {
 }
 
 #[test]
+fn layout_has_htmx_script_and_config_meta_and_no_inline_script() {
+    let page = layout("Title", Some(&view()), "rust", body()).into_string();
+    let script = format!(
+        "<script src=\"/ui/static/htmx.min.js?v={}\" defer>",
+        crate::assets::htmx_hash()
+    );
+    assert!(page.contains(&script), "htmx script tag: {page}");
+    assert!(page.contains("htmx-config"), "htmx-config meta: {page}");
+    for key in [
+        "allowEval",
+        "allowScriptTags",
+        "includeIndicatorStyles",
+        "historyCacheSize",
+    ] {
+        assert!(page.contains(key), "htmx-config key {key}: {page}");
+    }
+    assert!(
+        page.contains("form class=\"site-search\""),
+        "search form: {page}"
+    );
+    assert!(
+        page.contains(r#"name="q""#),
+        "the form posts the q parameter: {page}"
+    );
+    assert!(
+        page.contains(r#"value="rust""#),
+        "the form preserves the current query: {page}"
+    );
+}
+
+#[test]
 fn layout_shows_logout_form_with_csrf_when_signed_in() {
-    let page = layout("Title", Some(&view()), body()).into_string();
+    let page = layout("Title", Some(&view()), "", body()).into_string();
     assert!(
         page.contains(r#"action="/ui/logout""#),
         "logout form: {page}"

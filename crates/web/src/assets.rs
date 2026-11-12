@@ -1,4 +1,5 @@
-//! The embedded stylesheet and its static-asset handler.
+//! The embedded stylesheet, the vendored htmx, and their static-asset
+//! handlers.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -10,19 +11,34 @@ use axum::response::{IntoResponse, Response};
 /// The embedded stylesheet, served at `/ui/static/app.css`.
 pub const CSS: &str = include_str!("../assets/app.css");
 
+/// The vendored htmx 2.0.4 (`0BSD`, see `assets/HTMX.txt`), served at
+/// `/ui/static/htmx.min.js`.
+pub const HTMX: &str = include_str!("../assets/htmx.min.js");
+
 /// The stylesheet version hash for the `?v=` query parameter: the first 16
 /// hex characters of the sha256 of [`CSS`], computed once at startup with
 /// [`auth::hash_token`], the same sha256 helper the account system uses.
 pub fn css_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| {
-        let digest = auth::hash_token(CSS);
-        let mut hex = String::with_capacity(16);
-        for byte in digest.iter().take(8) {
-            hex.push_str(&format!("{byte:02x}"));
-        }
-        hex
-    })
+    HASH.get_or_init(|| first16(CSS))
+}
+
+/// The htmx version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`HTMX`].
+pub fn htmx_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(HTMX))
+}
+
+/// The first 16 hex characters of the sha256 of `content`, computed with
+/// [`auth::hash_token`], the same sha256 helper the account system uses.
+fn first16(content: &str) -> String {
+    let digest = auth::hash_token(content);
+    let mut hex = String::with_capacity(16);
+    for byte in digest.iter().take(8) {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    hex
 }
 
 /// `GET /ui/static/app.css`: the embedded stylesheet; `Cache-Control` is
@@ -40,6 +56,25 @@ pub async fn static_css(query: Query<HashMap<String, String>>) -> Response {
             (header::CACHE_CONTROL, cache),
         ],
         CSS,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/htmx.min.js`: the vendored htmx; `Cache-Control` is
+/// immutable only when the `?v=` parameter matches [`htmx_hash`].
+pub async fn static_htmx(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == htmx_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        HTMX,
     )
         .into_response()
 }

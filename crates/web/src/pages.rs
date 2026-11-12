@@ -25,7 +25,10 @@ where
     Router::new()
         .route("/ui/", get(home))
         .route("/ui/login", get(login))
+        .route("/ui/search", get(crate::search::search_page))
+        .route("/ui/search/more", get(crate::search::search_more))
         .route("/ui/static/app.css", get(crate::assets::static_css))
+        .route("/ui/static/htmx.min.js", get(crate::assets::static_htmx))
         .layer(from_fn(security_headers))
         .with_state(state)
 }
@@ -38,7 +41,7 @@ fn redirect(target: &str) -> Response {
 /// The page of a signed-in user in the layout shell.
 fn signed_page(body: Markup, session: WebSession, title: &str) -> Response {
     let view = SessionView::from_session(&session);
-    Html(layout(title, Some(&view), body).into_string()).into_response()
+    Html(layout(title, Some(&view), "", body).into_string()).into_response()
 }
 
 /// `GET /ui/`: the home page of a signed-in user, the 404 of an instance
@@ -102,5 +105,5 @@ async fn login(
             (error_line)
         }
     };
-    Html(layout("Sign in", None, body).into_string()).into_response()
+    Html(layout("Sign in", None, "", body).into_string()).into_response()
 }

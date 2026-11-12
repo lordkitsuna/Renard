@@ -220,6 +220,62 @@ button:hover {
   color: #ffffff;
 }
 
+/* Search */
+
+.site-search {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+}
+
+.site-search input {
+  flex: 1;
+  margin: 0;
+  width: auto;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.search-hint {
+  color: var(--text-muted);
+}
+
+.results {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@media (min-width: 600px) {
+  .results {
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+}
+
+.load-more {
+  display: block;
+  margin: 1.5rem auto;
+}
+
+.error {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--live);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.htmx-request {
+  opacity: 0.6;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
