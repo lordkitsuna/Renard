@@ -34,6 +34,7 @@ mod trending;
 mod web_session;
 
 pub use crate::api_error::ApiError;
+pub use crate::channel::valid_channel_id;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::feed::ChannelFeedCache;
 pub use crate::feed::items_from_channel;

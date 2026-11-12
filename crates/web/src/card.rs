@@ -42,8 +42,8 @@ pub struct CardItem {
 /// leading `/` not followed by `/` or `\`, or an absolute `https://` URL;
 /// everything else (including the protocol-relative `//host`) is refused.
 pub fn safe_href(url: &str) -> Option<&str> {
-    let same_site = url.starts_with('/')
-        && (url.len() == 1 || !matches!(url.as_bytes()[1], b'/' | b'\\'));
+    let same_site =
+        url.starts_with('/') && (url.len() == 1 || !matches!(url.as_bytes()[1], b'/' | b'\\'));
     if url.starts_with("https://") || same_site {
         Some(url)
     } else {

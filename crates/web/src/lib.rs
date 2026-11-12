@@ -5,6 +5,7 @@
 
 mod assets;
 mod card;
+mod channel;
 mod format;
 mod layout;
 mod pages;
@@ -34,6 +35,10 @@ mod format_tests;
 #[cfg(test)]
 #[path = "layout_tests.rs"]
 mod layout_tests;
+
+#[cfg(test)]
+#[path = "channel_tests.rs"]
+mod channel_tests;
 
 #[cfg(test)]
 #[path = "search_tests.rs"]

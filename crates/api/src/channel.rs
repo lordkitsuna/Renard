@@ -29,7 +29,7 @@ pub struct ChannelTabParams {
 
 /// Checks that `id` looks like a YouTube channel ID: "UC" followed by 22
 /// alphanumeric or `-`/`_` characters, for 24 characters total.
-fn valid_channel_id(id: &str) -> bool {
+pub fn valid_channel_id(id: &str) -> bool {
     id.len() == 24
         && id.starts_with("UC")
         && id

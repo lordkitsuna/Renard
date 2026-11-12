@@ -27,6 +27,8 @@ where
         .route("/ui/login", get(login))
         .route("/ui/search", get(crate::search::search_page))
         .route("/ui/search/more", get(crate::search::search_more))
+        .route("/ui/channel/{id}", get(crate::channel::channel_page))
+        .route("/ui/channel/{id}/more", get(crate::channel::channel_more))
         .route("/ui/static/app.css", get(crate::assets::static_css))
         .route("/ui/static/htmx.min.js", get(crate::assets::static_htmx))
         .layer(from_fn(security_headers))
