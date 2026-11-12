@@ -45,6 +45,13 @@ where
 
 const SECONDS: u64 = 1;
 
+/// Elapsed time between two instants, saturating to zero when the clock
+/// moved backwards (`now` before `window_start`), so the window counts as
+/// just started.
+fn elapsed_since(window_start: Instant, now: Instant) -> Duration {
+    now.checked_duration_since(window_start).unwrap_or_default()
+}
+
 /// One tracked key: failed attempts inside its current window.
 #[derive(Debug)]
 struct Entry {
@@ -72,10 +79,11 @@ impl LoginLimiter {
         let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         match entries.get(key) {
             Some(entry)
-                if now - entry.window_start < Duration::from_secs(WINDOW_SECS)
+                if elapsed_since(entry.window_start, now) < Duration::from_secs(WINDOW_SECS)
                     && entry.failures >= limit =>
             {
-                let left = entry.window_start + Duration::from_secs(WINDOW_SECS) - now;
+                let window_end = entry.window_start + Duration::from_secs(WINDOW_SECS);
+                let left = window_end.checked_duration_since(now).unwrap_or_default();
                 Err((left.as_secs().div_ceil(SECONDS)).max(SECONDS))
             }
             _ => Ok(()),
@@ -90,7 +98,9 @@ impl LoginLimiter {
     pub fn record_failure(&self, key: &str, now: Instant) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if entries.len() >= MAX_KEYS && !entries.contains_key(key) {
-            entries.retain(|_, entry| now - entry.window_start < Duration::from_secs(WINDOW_SECS));
+            entries.retain(|_, entry| {
+                elapsed_since(entry.window_start, now) < Duration::from_secs(WINDOW_SECS)
+            });
             if entries.len() >= MAX_KEYS {
                 let oldest = entries
                     .iter()
@@ -105,7 +115,7 @@ impl LoginLimiter {
             failures: 0,
             window_start: now,
         });
-        if now - entry.window_start >= Duration::from_secs(WINDOW_SECS) {
+        if elapsed_since(entry.window_start, now) >= Duration::from_secs(WINDOW_SECS) {
             entry.failures = 0;
             entry.window_start = now;
         }

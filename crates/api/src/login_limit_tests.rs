@@ -201,3 +201,27 @@ fn is_public_addr_classifies_ranges() {
         Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1).into()
     ));
 }
+
+#[test]
+fn limiter_elapsed_saturates_when_clock_goes_backwards() {
+    let start = Instant::now();
+    assert_eq!(
+        elapsed_since(start, start + Duration::from_secs(5)),
+        Duration::from_secs(5)
+    );
+    assert_eq!(
+        elapsed_since(start, start - Duration::from_secs(2)),
+        Duration::ZERO,
+        "a clock that moved backwards counts as the window just started"
+    );
+    // The limiter itself must not panic and must keep the failures in
+    // play when the clock jumps backwards.
+    let limiter = LoginLimiter::new();
+    for _ in 0..NAME_LIMIT {
+        limiter.record_failure("name:alice", start);
+    }
+    match limiter.check("name:alice", NAME_LIMIT, start - Duration::from_secs(2)) {
+        Err(retry_after) => assert!(retry_after >= 1, "the window just started"),
+        Ok(()) => panic!("failures inside the window must still block"),
+    }
+}

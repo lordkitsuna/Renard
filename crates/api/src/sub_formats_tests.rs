@@ -404,6 +404,151 @@ fn export_takeout_round_trip_with_comma_quote_and_unicode_names() {
 }
 
 #[test]
+fn csv_export_defuses_formula_names() {
+    let list = vec![
+        named(41, "=SUM(A1)"),
+        named(42, "+value"),
+        named(43, "plain"),
+    ];
+    let exported = export_takeout_csv(&list);
+    let lines: Vec<&str> = exported.lines().collect();
+    assert_eq!(
+        lines[1],
+        format!(
+            "{},https://www.youtube.com/channel/{},\"'=SUM(A1)\"",
+            id(41),
+            id(41)
+        ),
+        "a formula name is defused with a leading ' and quoted"
+    );
+    assert_eq!(
+        lines[2],
+        format!(
+            "{},https://www.youtube.com/channel/{},\"'+value\"",
+            id(42),
+            id(42)
+        )
+    );
+    assert_eq!(
+        lines[3],
+        format!(
+            "{},https://www.youtube.com/channel/{},plain",
+            id(43),
+            id(43)
+        ),
+        "a plain name stays unquoted"
+    );
+}
+
+#[test]
+fn csv_export_quotes_carriage_return() {
+    let exported = export_takeout_csv(&[named(44, "first\rsecond")]);
+    let field = exported
+        .lines()
+        .nth(1)
+        .expect("a data line")
+        .split(',')
+        .nth(2)
+        .unwrap();
+    assert_eq!(
+        field, "\"first\rsecond\"",
+        "a CR in the name forces quoting without needing a comma"
+    );
+}
+
+#[test]
+fn csv_export_import_round_trip_keeps_ids() {
+    let list = vec![
+        named(45, "plain"),
+        named(46, "Comma, and \"quote\""),
+        named(47, "=SUM(A1)"),
+        named(48, "line one\nline two"),
+    ];
+    let exported = export_takeout_csv(&list);
+    let parsed = parse_subscription_import(&exported).expect("the export reparses");
+    assert_eq!(parsed.format, ImportFormat::TakeoutCsv);
+    assert_eq!(
+        parsed
+            .channels
+            .iter()
+            .map(|c| c.channel_id.clone())
+            .collect::<Vec<_>>(),
+        list.iter()
+            .map(|c| c.channel_id.clone())
+            .collect::<Vec<_>>(),
+        "every channel id survives the round trip"
+    );
+    assert_eq!(
+        parsed.skipped, 0,
+        "no line of the export looks like an extra channel"
+    );
+}
+
+#[test]
+fn takeout_import_handles_quoted_multiline_title() {
+    let body = format!(
+        "Channel Id,Channel Url,Channel Title\n{a},,Plain\n{b},,\"multi\n{fake},https://www.youtube.com/channel/{fake},X\"\n{c},,Last\n",
+        a = id(1),
+        b = id(2),
+        c = id(3),
+        fake = id(4)
+    );
+    let parsed = parse_subscription_import(&body).expect("a Takeout CSV parses");
+    assert_eq!(parsed.format, ImportFormat::TakeoutCsv);
+    assert_eq!(
+        parsed.channels.len(),
+        3,
+        "the second line stays inside the quoted title"
+    );
+    assert!(
+        !parsed.channels.iter().any(|c| c.channel_id == id(4)),
+        "the id inside a quoted title is not imported as a channel"
+    );
+    assert_eq!(
+        parsed
+            .channels
+            .iter()
+            .map(|c| c.channel_id.clone())
+            .collect::<Vec<_>>(),
+        vec![id(1), id(2), id(3)]
+    );
+    assert_eq!(parsed.skipped, 0);
+}
+
+#[test]
+fn takeout_import_handles_escaped_quotes() {
+    let body = format!(
+        "Channel Id,Channel Url,Channel Title\n{one},,\"Say \"\"hi\"\" and go\"\n",
+        one = id(7)
+    );
+    let parsed = parse_subscription_import(&body).expect("a Takeout CSV parses");
+    assert_eq!(parsed.channels.len(), 1);
+    assert_eq!(
+        parsed.channels[0].name.as_deref(),
+        Some("Say \"hi\" and go"),
+        "a doubled quote inside a quoted field is a literal quote"
+    );
+    assert_eq!(parsed.skipped, 0);
+}
+
+#[test]
+fn takeout_import_unterminated_quote_does_not_panic() {
+    let body = format!(
+        "Channel Id,Channel Url,Channel Title\n{one},,\"never closed\n",
+        one = id(8)
+    );
+    let parsed = parse_subscription_import(&body).expect("the body parses");
+    assert_eq!(parsed.channels.len(), 1);
+    assert_eq!(parsed.channels[0].channel_id, id(8));
+    assert_eq!(
+        parsed.channels[0].name.as_deref(),
+        Some("never closed"),
+        "an unterminated quote runs to the end of the body"
+    );
+    assert_eq!(parsed.skipped, 0);
+}
+
+#[test]
 fn export_of_empty_list_is_valid_and_reparses_to_zero_channels() {
     let empty: Vec<ExportChannel> = Vec::new();
     for exported in [

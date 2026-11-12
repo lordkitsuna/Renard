@@ -175,14 +175,26 @@ pub fn export_takeout_csv(channels: &[ExportChannel]) -> String {
     out
 }
 
-/// Quote a CSV field when it contains a comma, a quote or a newline; inner
-/// quotes are doubled, per RFC 4180.
+/// Quote a CSV field, per RFC 4180, when it contains a quote, a comma or a
+/// line break; inner quotes are doubled. A field starting with a character
+/// spreadsheets treat as a formula (`=`, `+`, `-`, `@`, tab or CR) is
+/// prefixed with `'` before quoting, so it imports as plain text.
 fn csv_field(field: &str) -> String {
-    if field.contains(['"', ',', '\n']) {
-        format!("\"{}\"", field.replace('"', "\"\""))
-    } else {
-        field.to_string()
+    let starts_formula = matches!(
+        field.chars().next(),
+        Some('=') | Some('+') | Some('-') | Some('@') | Some('\t') | Some('\r')
+    );
+    let needs_quote = field.contains(['"', ',', '\n', '\r']);
+    if !starts_formula && !needs_quote {
+        return field.to_string();
     }
+    let escaped = field.replace('"', "\"\"");
+    let inner = if starts_formula {
+        format!("'{escaped}")
+    } else {
+        escaped
+    };
+    format!("\"{inner}\"")
 }
 
 /// Collect valid channels with the common rules: first occurrence wins,
@@ -345,78 +357,89 @@ fn parse_freetube_db(body: &str) -> Result<ParsedImport, FormatError> {
 /// non-empty line has a `channel id` column (quotes honoured, case
 /// insensitive), otherwise an unrecognized format.
 fn parse_takeout_or_unknown(body: &str) -> Result<ParsedImport, FormatError> {
-    let first_line = body
-        .lines()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or("");
-    let is_takeout = split_csv_fields(first_line)
+    let records = split_csv_records(body);
+    let header = records
         .iter()
-        .any(|field| field.eq_ignore_ascii_case("channel id"));
-    if !is_takeout {
-        return Err(FormatError::Unrecognized);
-    }
+        .position(|record| is_nonempty_record(record))
+        .filter(|&i| {
+            records[i]
+                .iter()
+                .any(|field| field.eq_ignore_ascii_case("channel id"))
+        })
+        .ok_or(FormatError::Unrecognized)?;
     let mut builder = ImportBuilder::new();
-    let mut header_seen = false;
     let mut id_col: Option<usize> = None;
     let mut url_col: Option<usize> = None;
     let mut title_col: Option<usize> = None;
-    for line in body.lines() {
-        if line.trim().is_empty() {
-            continue;
+    for (i, field) in records[header].iter().enumerate() {
+        match field.trim().to_ascii_lowercase().as_str() {
+            "channel id" => id_col = Some(i),
+            "channel url" => url_col = Some(i),
+            "channel title" => title_col = Some(i),
+            _ => {}
         }
-        let fields = split_csv_fields(line);
-        if !header_seen {
-            header_seen = true;
-            for (i, field) in fields.iter().enumerate() {
-                match field.trim().to_ascii_lowercase().as_str() {
-                    "channel id" => id_col = Some(i),
-                    "channel url" => url_col = Some(i),
-                    "channel title" => title_col = Some(i),
-                    _ => {}
-                }
+    }
+    for record in &records[header + 1..] {
+        if is_nonempty_record(record) {
+            let id = column(record, id_col)
+                .and_then(channel_id_from_url)
+                .or_else(|| column(record, url_col).and_then(channel_id_from_url));
+            let title = title_col
+                .and_then(|i| record.get(i))
+                .map(|field| field.to_string());
+            match id {
+                Some(id) => builder.add(&id, title),
+                None => builder.skipped += 1,
             }
-            continue;
-        }
-        let column = |col: Option<usize>| col.and_then(|i| fields.get(i)).map(|field| field.trim());
-        let id = column(id_col)
-            .and_then(channel_id_from_url)
-            .or_else(|| column(url_col).and_then(channel_id_from_url));
-        let title = title_col
-            .and_then(|i| fields.get(i))
-            .map(|field| field.to_string());
-        match id {
-            Some(id) => builder.add(&id, title),
-            None => builder.skipped += 1,
         }
     }
     Ok(builder.finish(ImportFormat::TakeoutCsv))
 }
 
-/// Split one CSV line on commas, honouring quoted fields (a `"` toggles,
-/// a doubled `""` inside quotes is a literal quote); a `\r` ends the line.
-fn split_csv_fields(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut current = String::new();
+/// A record with visible content: not a single field that is blank.
+fn is_nonempty_record(record: &[String]) -> bool {
+    !(record.len() == 1 && record[0].trim().is_empty())
+}
+
+/// The trimmed value of one column of a record.
+fn column(record: &[String], col: Option<usize>) -> Option<&str> {
+    col.and_then(|i| record.get(i)).map(|field| field.trim())
+}
+
+/// Split a CSV body into records of fields, honouring quoted fields (a `"`
+/// toggles, a doubled `""` inside quotes is a literal quote). The quote
+/// state carries across physical lines, so a quoted field may contain a
+/// line break; a line break outside quotes ends the record, as does a `\r`.
+/// An unterminated quote runs to the end of the body and never panics.
+fn split_csv_records(body: &str) -> Vec<Vec<String>> {
+    let mut records: Vec<Vec<String>> = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
+    let mut field: String = String::new();
     let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
+    let mut chars = body.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '"' if !in_quotes => in_quotes = true,
-            '"' if in_quotes => {
-                if chars.peek() == Some(&'"') {
+            '"' if in_quotes => match chars.peek() {
+                Some('"') => {
                     chars.next();
-                    current.push('"');
-                } else {
-                    in_quotes = false;
+                    field.push('"');
                 }
+                _ => in_quotes = false,
+            },
+            '"' => in_quotes = true,
+            ',' if !in_quotes => fields.push(std::mem::take(&mut field)),
+            '\r' | '\n' if !in_quotes => {
+                fields.push(std::mem::take(&mut field));
+                records.push(std::mem::take(&mut fields));
             }
-            ',' if !in_quotes => fields.push(std::mem::take(&mut current)),
-            '\r' => break,
-            _ => current.push(c),
+            _ => field.push(c),
         }
     }
-    fields.push(current);
-    fields
+    if in_quotes || !field.is_empty() || !fields.is_empty() {
+        fields.push(field);
+        records.push(fields);
+    }
+    records
 }
 
 #[cfg(test)]
