@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use db::CLAIM_LEASE_SECS;
 use db::Db;
 use db::FeedItemRow;
 use db::TestDb;
@@ -19,7 +20,9 @@ use model::video_id::VideoId;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
-use crate::feed_refresh_loop::{maintain_once, refresh_once};
+use crate::feed_refresh_loop::{
+    CHANNEL_TIMEOUT_SECS, CLAIM_LIMIT, CONCURRENCY, maintain_once, refresh_once,
+};
 use crate::feed_refresh_tests::{
     bind_listener, http_error_response, item, read_one_request, serve_raw_response, stub,
 };
@@ -183,6 +186,22 @@ async fn channel_state_row(db: &Db, channel_id: &str) -> (bool, bool, bool, i64)
     .fetch_one(db.pool())
     .await
     .expect("the state row reads")
+}
+
+/// The claim lease outlives the worst-case tick: the slowest cycle runs
+/// `ceil(CLAIM_LIMIT / CONCURRENCY)` channels back to back at the full
+/// per-channel timeout; a crashed refresh must not release its lease
+/// before that.
+#[test]
+fn claim_lease_outlasts_worst_case_tick() {
+    let limit = CLAIM_LIMIT;
+    let concurrency = CONCURRENCY as i64;
+    let batches = (limit + concurrency - 1) / concurrency;
+    let worst_case_secs = batches as u64 * CHANNEL_TIMEOUT_SECS + 60;
+    assert!(
+        CLAIM_LEASE_SECS as u64 >= worst_case_secs,
+        "the lease must outlast the worst-case tick (lease {CLAIM_LEASE_SECS} s < {worst_case_secs} s)"
+    );
 }
 
 #[tokio::test]

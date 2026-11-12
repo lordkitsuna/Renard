@@ -70,9 +70,20 @@ pub async fn stored_channel_items(
     channel_ids: &[String],
     per_channel: i64,
 ) -> Option<StoredFeed> {
-    let recent = recently_refreshed_channel_ids(db.pool(), channel_ids, STORE_MAX_AGE_SECS)
-        .await
-        .ok()?;
+    let mut recent: Vec<String> = Vec::new();
+    for chunk in channel_ids.chunks(MAX_IDS_PER_QUERY) {
+        let chunk: Vec<String> = chunk.to_vec();
+        recent.extend(
+            recently_refreshed_channel_ids(db.pool(), &chunk, STORE_MAX_AGE_SECS)
+                .await
+                .ok()?,
+        );
+    }
+    let recent: Vec<String> = channel_ids
+        .iter()
+        .filter(|channel_id| recent.iter().any(|fresh| fresh == *channel_id))
+        .cloned()
+        .collect();
     let mut rows: Vec<StoredFeedItem> = Vec::new();
     for chunk in recent.chunks(MAX_IDS_PER_QUERY) {
         let chunk: Vec<String> = chunk.to_vec();

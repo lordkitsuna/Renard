@@ -16,7 +16,10 @@ pub const FEED_INTERVAL_MIN_SECS: i64 = 900;
 /// Largest refresh interval for a channel, in seconds.
 pub const FEED_INTERVAL_MAX_SECS: i64 = 21600;
 /// Lease added to `next_refresh_at` when a channel is claimed, in seconds.
-const CLAIM_LEASE_SECS: i64 = 600;
+/// It must outlast the worst-case tick: `ceil(CLAIM_LIMIT / CONCURRENCY)`
+/// channels times the per-channel timeout, plus margin, so a crashed
+/// refresh cannot hand a channel to another instance mid-tick.
+pub const CLAIM_LEASE_SECS: i64 = 900;
 /// Bound on the number of channel ids one call may handle.
 const MAX_CHANNEL_IDS: usize = 5000;
 /// Bound on the channel count one claim call may return.
@@ -118,7 +121,7 @@ impl Db {
     }
 
     /// Claim the due channels for refresh: sets each claimed row's
-    /// `next_refresh_at` 10 minutes ahead as a lease (a crashed refresh
+    /// `next_refresh_at` 15 minutes ahead as a lease (a crashed refresh
     /// retries after it) and returns the claimed channels in
     /// `channel_id` order, at most `limit` of them (clamped into 1..=500).
     pub async fn claim_due_channels(&self, limit: i64) -> Result<Vec<DueChannel>, DbError> {

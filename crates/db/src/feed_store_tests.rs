@@ -181,14 +181,14 @@ async fn feed_state_claim_due_returns_only_due_and_leases_them() {
     );
 
     let leased = sqlx::query_scalar::<_, bool>(
-        "SELECT next_refresh_at >= now() + interval '9 minutes' \
-         AND next_refresh_at <= now() + interval '11 minutes' \
+        "SELECT next_refresh_at >= now() + interval '14 minutes' \
+         AND next_refresh_at <= now() + interval '16 minutes' \
          FROM channel_feed_state WHERE channel_id = 'ch-due'",
     )
     .fetch_one(&db.pool)
     .await
     .expect("lease check succeeds");
-    assert!(leased, "the lease moves the claim about 10 minutes ahead");
+    assert!(leased, "the lease moves the claim about 15 minutes ahead");
 }
 
 #[tokio::test]

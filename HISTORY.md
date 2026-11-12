@@ -230,3 +230,7 @@
 
 - 4c-4d-2: feed_refresh_loop.rs — maintain_once (ensure state for subscribed, delete unsubscribed state, 30-day retention prune), refresh_once (claim 50 due, ≤4 concurrent, 60 s per-channel timeout, always finish), spawn_feed_refresh (60 s tick, maintenance every 10th tick) started in main.rs only when db present; 8 ignored db tests.
 - 4c-4e-1: feed_store.rs — recently_refreshed_channel_ids(pool, ids, max_age_secs): channels with a youtube channel_feed_state row refreshed within max_age_secs (age compared in SQL), ASC order, empty/non-positive age -> empty, >500 -> InvalidInput; re-export; 2 ignored db tests.
+
+## Archived from PROGRESS.md (4-review-5)
+
+- 4-review-1: review fixes — csv_field quotes CR + defuses =,+,-,@,tab,CR with ' ; record-based CSV import (quote state across lines, "" escapes, unterminated quote safe) ; login_limit elapsed_since (checked_duration_since) ; 7 unit tests.

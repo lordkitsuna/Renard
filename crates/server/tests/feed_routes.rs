@@ -750,3 +750,57 @@ async fn feed_unauthenticated_ignores_stored_items() {
     );
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn stored_channel_items_chunks_over_500_subscriptions() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    for index in 0..600 {
+        let channel_id = format!("UC{:022}", index);
+        store_channel_feed(
+            &test_db,
+            &channel_id,
+            &[item(&format!("v-{index}"), 1000 + index)],
+        )
+        .await;
+        let (status, _value) =
+            subscribe(db_app(&test_db, feed_extractor(&[])), &token, &channel_id).await;
+        assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    }
+
+    let (extractor, channel_calls) = feed_extractor_counting(&[]);
+    let path = format!("/feed?authToken={token}");
+    let request = Request::builder()
+        .method("GET")
+        .uri(&path)
+        .body(axum::body::Body::empty())
+        .expect("the request builds");
+    let response = db_app(&test_db, extractor)
+        .oneshot(request)
+        .await
+        .expect("the request succeeds");
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1 << 20)
+        .await
+        .expect("the body reads");
+    let body: serde_json::Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    assert_eq!(status, StatusCode::OK, "the feed succeeds");
+    let mut served: Vec<String> = titles(&body)
+        .into_iter()
+        .map(|title| title.to_string())
+        .collect();
+    served.sort();
+    let mut expected: Vec<String> = (100..600).map(|index| format!("v-{index}")).collect();
+    expected.sort();
+    assert_eq!(
+        served, expected,
+        "the newest 500 of the 600 stored items reach the feed, so every chunk past the 500-id cap was served from the store"
+    );
+    assert_eq!(
+        channel_calls.load(Ordering::SeqCst),
+        0,
+        "no live fetch for recently refreshed channels"
+    );
+    test_db.drop_schema().await;
+}
