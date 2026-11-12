@@ -14,6 +14,7 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Json;
 use axum::response::Response;
+use extractor::Extractor;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::json;
@@ -258,45 +259,57 @@ pub(crate) async fn register<E>(
     Json(TokenResponse { token }).into_response()
 }
 
-/// Log in an account and start its session.
-pub(crate) async fn login<E>(
-    State(state): State<ApiState<E>>,
-    peer: PeerAddr,
-    body: Bytes,
-) -> Response {
-    let Some(db) = &state.db else {
-        return ApiError::not_found(NOT_ENABLED)
-            .user_facing()
-            .into_response();
-    };
-    let (username, password) = match credentials(&body) {
-        Ok(credentials) => credentials,
-        Err(error) => return error.into_response(),
-    };
+/// The result of a login attempt, shared by the JSON /login and the web
+/// /ui/login routes.
+pub(crate) enum LoginOutcome {
+    /// The session token of the signed-in user.
+    Success(String),
+    /// The username or password is wrong, existing or not.
+    Invalid,
+    /// The limiter blocked the attempt, with the seconds to wait.
+    Limited(u64),
+    /// A server-side failure, ready to answer.
+    Failure(ApiError),
+}
+
+/// The shared login logic of /login and /ui/login: the limiter runs before
+/// any lookup or hashing, an unknown user gets a dummy verify, and a
+/// success clears the name counter. The caller checks the database.
+pub(crate) async fn perform_login<E>(
+    state: &ApiState<E>,
+    peer: &PeerAddr,
+    username: &str,
+    password: &str,
+) -> LoginOutcome
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let db = state.db.as_ref().expect("the caller checked the database");
     // Failed attempts are limited per account name and, for public peers,
     // per address; a blocked request answers before any lookup or hashing.
     let now = Instant::now();
-    let name_key = name_key(&username);
-    let addr_key = public_peer(&peer).map(addr_key);
+    let name_key = name_key(username);
+    let addr_key = public_peer(peer).map(addr_key);
     if let Err(retry_after) = state.login_limiter.check(&name_key, NAME_LIMIT, now) {
-        return login_limited(retry_after);
+        return LoginOutcome::Limited(retry_after);
     }
     if let Some(key) = &addr_key
         && let Err(retry_after) = state.login_limiter.check(key, ADDR_LIMIT, now)
     {
-        return login_limited(retry_after);
+        return LoginOutcome::Limited(retry_after);
     }
     let name = username.to_lowercase();
     let user = match db.user_by_username(&name).await {
         Ok(user) => user,
         Err(_) => {
-            return ApiError::unavailable("user lookup failed")
-                .user_facing()
-                .into_response();
+            return LoginOutcome::Failure(
+                ApiError::unavailable("user lookup failed").user_facing(),
+            );
         }
     };
     let Some(user) = user else {
         // Keep the timing uniform with a wrong password.
+        let password = password.to_owned();
         tokio::task::spawn_blocking(move || auth::dummy_verify(&password))
             .await
             .expect("verify worker joined");
@@ -304,25 +317,48 @@ pub(crate) async fn login<E>(
         if let Some(key) = &addr_key {
             state.login_limiter.record_failure(key, now);
         }
-        return ApiError::unauthorized(BAD_CREDENTIALS)
-            .user_facing()
-            .into_response();
+        return LoginOutcome::Invalid;
     };
-    if !check_password(&password, &user.password_hash).await {
+    if !check_password(password, &user.password_hash).await {
         state.login_limiter.record_failure(&name_key, now);
         if let Some(key) = &addr_key {
             state.login_limiter.record_failure(key, now);
         }
-        return ApiError::unauthorized(BAD_CREDENTIALS)
+        return LoginOutcome::Invalid;
+    };
+    state.login_limiter.clear(&name_key);
+    match start_session(db, &user, state.accounts.session_ttl_secs).await {
+        Ok(token) => LoginOutcome::Success(token),
+        Err(error) => LoginOutcome::Failure(error),
+    }
+}
+
+/// Log in an account and start its session.
+pub(crate) async fn login<E>(
+    State(state): State<ApiState<E>>,
+    peer: PeerAddr,
+    body: Bytes,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if state.db.is_none() {
+        return ApiError::not_found(NOT_ENABLED)
             .user_facing()
             .into_response();
     }
-    state.login_limiter.clear(&name_key);
-    let token = match start_session(db, &user, state.accounts.session_ttl_secs).await {
-        Ok(token) => token,
+    let (username, password) = match credentials(&body) {
+        Ok(credentials) => credentials,
         Err(error) => return error.into_response(),
     };
-    Json(TokenResponse { token }).into_response()
+    match perform_login(&state, &peer, &username, &password).await {
+        LoginOutcome::Success(token) => Json(TokenResponse { token }).into_response(),
+        LoginOutcome::Invalid => ApiError::unauthorized(BAD_CREDENTIALS)
+            .user_facing()
+            .into_response(),
+        LoginOutcome::Limited(retry_after) => login_limited(retry_after),
+        LoginOutcome::Failure(error) => error.into_response(),
+    }
 }
 
 /// Log out the session behind the request's bearer token.

@@ -55,6 +55,7 @@ use crate::subscriptions::{
 };
 use crate::subscriptions_io::{export_subscriptions, import_subscriptions};
 use crate::trending::trending;
+use crate::web_session::ui_router;
 
 /// The state of the public API, generic over the [`Extractor`] it hands out.
 pub struct ApiState<E> {
@@ -381,6 +382,9 @@ where
             get(unauthenticated).post(unauthenticated),
         )
         .route("/feed/unauthenticated/rss", get(unauthenticated_rss))
+        // The web-UI routes of phase 5a; their own security-header layer
+        // lives inside `ui_router`, merged in before the shared layers.
+        .merge(ui_router())
         .layer(middleware::from_fn(cache_control))
         .layer(middleware::from_fn_with_state(limits, limit))
         .with_state(state)

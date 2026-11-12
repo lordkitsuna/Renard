@@ -234,3 +234,7 @@
 ## Archived from PROGRESS.md (4-review-5)
 
 - 4-review-1: review fixes — csv_field quotes CR + defuses =,+,-,@,tab,CR with ' ; record-based CSV import (quote state across lines, "" escapes, unterminated quote safe) ; login_limit elapsed_since (checked_duration_since) ; 7 unit tests.
+
+## Archived from PROGRESS.md (4d-3b)
+
+- 4d-3b: /x/import/subscriptions + /x/export/subscriptions routes (auto-detect import incl. FreeTube .db; piped/newpipe/freetube/takeout export; override flag; 404 no-db); 12 ignored + 1 route tests.

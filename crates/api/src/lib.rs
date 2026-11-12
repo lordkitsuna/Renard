@@ -31,6 +31,7 @@ pub mod sub_formats;
 mod subscriptions;
 mod subscriptions_io;
 mod trending;
+mod web_session;
 
 pub use crate::api_error::ApiError;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
