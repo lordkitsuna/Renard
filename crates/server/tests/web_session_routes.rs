@@ -21,7 +21,7 @@ const TOO_LARGE: &str = "The request body is too large.";
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
 const WRONG_LOGIN: &str = "username=alice&password=wrong+horse+battery";
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
-                   media-src 'self' https:; frame-ancestors 'none'; \
+                   media-src 'self' blob: https:; frame-ancestors 'none'; \
                    base-uri 'none'; form-action 'self'";
 
 /// Sends the request to the router with a `Host: localhost` header, the

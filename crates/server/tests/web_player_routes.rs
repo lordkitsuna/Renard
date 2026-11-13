@@ -1,6 +1,7 @@
 //! Route tests for the player island asset and its watch-page wiring
 //! (phase 5d-1): the hashed static script, the cache headers, the security
-//! headers, the script tag on the watch page only, and the unchanged CSP.
+//! headers, the script tags on the watch page only, and the CSP with
+//! `blob:` media for the Shaka Player.
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -18,13 +19,13 @@ use relay::RelayConfig;
 use server::app::app;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
-use web::player_hash;
+use web::{player_hash, shaka_hash};
 
 const ID: &str = "aaaaaaaaaaa";
 const CHANNEL_ID: &str = "UCaaaaaaaaaaaaaaaaaaaaaa";
 
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
-                    media-src 'self' https:; frame-ancestors 'none'; \
+                    media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 
 /// The player double for these tests: `[ID]` has streams, the search always
@@ -161,7 +162,7 @@ async fn send(router: Router, path: &str) -> (StatusCode, HeaderMap, String) {
     let response = router.oneshot(request).await.expect("the request succeeds");
     let status = response.status();
     let headers = response.headers().clone();
-    let bytes = to_bytes(response.into_body(), 64 * 1024)
+    let bytes = to_bytes(response.into_body(), 1024 * 1024)
         .await
         .expect("the body reads");
     (
@@ -290,15 +291,84 @@ async fn player_js_carries_security_headers() {
 }
 
 #[tokio::test]
-async fn csp_header_unchanged_and_blocks_blob() {
+async fn csp_allows_blob_media_only() {
     let (_, headers, _) = send(router(PlayerTestExtractor), "/ui/static/player.js").await;
     let csp = headers
         .get(header::CONTENT_SECURITY_POLICY)
         .and_then(|v| v.to_str().ok())
         .expect("the CSP is set");
-    assert_eq!(csp, CSP, "the CSP is unchanged by the player island");
+    assert_eq!(csp, CSP, "the CSP is the expected value");
     assert!(
-        !csp.contains("blob:"),
-        "the CSP still does not allow blob: media"
+        csp.contains("media-src 'self' blob: https:"),
+        "media may load from self, blob or https"
+    );
+    assert_eq!(
+        csp.matches("blob:").count(),
+        1,
+        "blob: appears only in the media-src directive"
+    );
+}
+
+#[tokio::test]
+async fn shaka_js_served_with_content_type_and_immutable_cache_when_hash_matches() {
+    let (status, headers, body) = send(
+        router(PlayerTestExtractor),
+        &format!("/ui/static/shaka.js?v={}", shaka_hash()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the asset is served");
+    assert_eq!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("text/javascript; charset=utf-8"),
+        "the content type is JavaScript"
+    );
+    assert_eq!(
+        headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, max-age=31536000, immutable"),
+        "a matching version is immutable"
+    );
+    assert!(!body.trim().is_empty(), "the body is the embedded script");
+}
+
+#[tokio::test]
+async fn search_page_does_not_load_shaka() {
+    let (status, _, body) = send(router(PlayerTestExtractor), "/ui/search?q=test").await;
+    assert_eq!(status, StatusCode::OK, "the search page renders");
+    assert!(
+        !body.contains("shaka.js"),
+        "Shaka is only for the watch page"
+    );
+}
+
+#[tokio::test]
+async fn channel_page_does_not_load_shaka() {
+    let (status, _, body) = send(
+        router(PlayerTestExtractor),
+        &format!("/ui/channel/{CHANNEL_ID}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the channel page renders");
+    assert!(
+        !body.contains("shaka.js"),
+        "Shaka is only for the watch page"
+    );
+}
+
+#[tokio::test]
+async fn watch_page_csp_has_blob_media_src() {
+    let (status, headers, _) =
+        send(router(PlayerTestExtractor), &format!("/ui/watch?v={ID}")).await;
+    assert_eq!(status, StatusCode::OK, "the watch page renders");
+    let csp = headers
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .expect("the CSP is set");
+    assert!(
+        csp.contains("media-src 'self' blob: https:"),
+        "the watch page CSP allows blob media"
     );
 }

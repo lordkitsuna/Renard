@@ -1,8 +1,9 @@
-/* The watch-page player island (phase 5d-1): fills the #player-slot with a
-   native <video> playing the best muxed progressive stream through our own
-   proxy, plus a quality picker, subtitles, resume position, saved prefs and
-   keyboard shortcuts. Plain ES2017, no modules, no dependencies. Live and
-   adaptive-HD playback arrive in 5d-2.
+/* The watch-page player island (phases 5d-1/5d-2b): fills the #player-slot.
+   Adaptive HD (DASH) and live (HLS) go through the vendored Shaka Player
+   when the browser supports it; everything else is a native <video> on the
+   best muxed progressive stream through our own proxy. Both paths get a
+   quality picker, subtitles, resume position, saved prefs and keyboard
+   shortcuts. Plain ES2017, no modules.
    Security: the slot and all of its children are built with DOM APIs only
    (createElement / textContent / setAttribute); no HTML is ever parsed from
    strings, and every media URL passes the same-origin check below before it
@@ -28,6 +29,9 @@
   var positionKey = "rp:pos:" + videoId;
   var prefsKey = "rp:prefs";
   var video = null;
+  var shakaPlayer = null;
+  var shakaTried = false;
+  var polyfillInstalled = false;
   var qualities = [];
   var autoRetries = 0;
   var lastSavedAt = -Infinity;
@@ -120,6 +124,19 @@
     while (slot.firstChild) {
       slot.removeChild(slot.firstChild);
     }
+  }
+
+  /* The bare <video> with the player attributes; the poster is only set
+     when its URL passes the same-origin check. */
+  function makeVideo() {
+    var media = document.createElement("video");
+    media.setAttribute("controls", "");
+    media.setAttribute("playsinline", "");
+    media.setAttribute("preload", "metadata");
+    if (safeMediaUrl(poster)) {
+      media.setAttribute("poster", poster);
+    }
+    return media;
   }
 
   /* The poster image (or null when the URL is not one of the allowed forms). */
@@ -282,13 +299,7 @@
     var start = initialPosition();
     var prefs = savedPrefs();
 
-    video = document.createElement("video");
-    video.setAttribute("controls", "");
-    video.setAttribute("playsinline", "");
-    video.setAttribute("preload", "metadata");
-    if (safeMediaUrl(poster)) {
-      video.setAttribute("poster", poster);
-    }
+    video = makeVideo();
 
     var index = defaultIndex(qualities);
     if (index < 0) {
@@ -344,6 +355,264 @@
     errorMessage(true);
   }
 
+  /* The Shaka path (5d-2b): DASH manifest for VOD, HLS playlist for live.
+     A source URL is only accepted in one of the safe forms. */
+  function safeHlsUrl(url) {
+    if (typeof url !== "string" || !url) {
+      return false;
+    }
+    if (url.indexOf("/") === 0 && url.indexOf("//") !== 0) {
+      return true; // a same-origin relative path
+    }
+    if (url.indexOf("https://") === 0) {
+      try {
+        return url.indexOf(window.location.origin + "/") === 0;
+      } catch (err) {
+        return false;
+      }
+    }
+    return false;
+  }
+  function shakaSource(payload, id) {
+    if (payload.livestream === true) {
+      var hls = payload.hls;
+      return safeHlsUrl(hls) ? hls : null;
+    }
+    return "/x/dash/" + id + ".mpd";
+  }
+
+  /* True when the vendored Shaka is present and this browser can play it.
+     The polyfill is installed once, before any capability check. */
+  function shakaReady() {
+    var shaka = window.shaka;
+    if (!shaka || !shaka.Player) {
+      return false;
+    }
+    if (!polyfillInstalled) {
+      polyfillInstalled = true;
+      if (typeof shaka.polyfill !== "object" || shaka.polyfill === null ||
+          typeof shaka.polyfill.installAll !== "function") {
+        return false;
+      }
+      shaka.polyfill.installAll();
+    }
+    if (typeof shaka.Player.isBrowserSupported !== "function") {
+      return false;
+    }
+    try {
+      return shaka.Player.isBrowserSupported() === true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* The adaptive quality picker: "Auto" plus the distinct variant heights,
+     descending; a concrete pick disables ABR and selects the first variant
+     at that height. */
+  function shakaQualityPicker(player) {
+    var tracks = [];
+    if (typeof player.getVariantTracks === "function") {
+      try {
+        tracks = player.getVariantTracks() || [];
+      } catch (err) {
+        tracks = [];
+      }
+    }
+    var heights = [];
+    for (var i = 0; i < tracks.length; i++) {
+      var height = tracks[i] ? tracks[i].height : 0;
+      if (height > 0 && heights.indexOf(height) === -1) {
+        heights.push(height);
+      }
+    }
+    heights.sort(function (a, b) {
+      return b - a;
+    });
+    if (!heights.length) {
+      return null;
+    }
+    var select = document.createElement("select");
+    select.setAttribute("class", "player-quality");
+    select.setAttribute("aria-label", "Quality");
+    var auto = document.createElement("option");
+    auto.setAttribute("value", "auto");
+    auto.textContent = "Auto";
+    select.appendChild(auto);
+    for (var j = 0; j < heights.length; j++) {
+      var option = document.createElement("option");
+      option.setAttribute("value", String(heights[j]));
+      option.textContent = heights[j] + "p";
+      select.appendChild(option);
+    }
+    select.addEventListener("change", function () {
+      shakaSelectQuality(player, select);
+    });
+    return select;
+  }
+  function shakaSelectQuality(player, select) {
+    if (shakaPlayer !== player) {
+      return; // a fallback already took over
+    }
+    if (typeof player.configure !== "function") {
+      return;
+    }
+    if (select.value === "auto") {
+      try {
+        player.configure({ abr: { enabled: true } });
+      } catch (err) { /* ABR stays as it was */
+      }
+      return;
+    }
+    var height = parseInt(select.value, 10);
+    if (isNaN(height)) {
+      return;
+    }
+    try {
+      player.configure({ abr: { enabled: false } });
+    } catch (err) { /* ABR stays as it was */
+    }
+    if (typeof player.selectVariantTrack !== "function") {
+      return;
+    }
+    var tracks = [];
+    try {
+      tracks = player.getVariantTracks() || [];
+    } catch (err) {
+      tracks = [];
+    }
+    var track = null;
+    for (var i = 0; i < tracks.length; i++) {
+      if (tracks[i] && tracks[i].height === height) {
+        track = tracks[i];
+        break;
+      }
+    }
+    if (track) {
+      try {
+        player.selectVariantTrack(track, true);
+      } catch (err) { /* keep the previous variant */
+      }
+    }
+  }
+
+  /* Subtitles on the Shaka player: one text track per safe entry (capped);
+     a rejected track is ignored and the rest are added. */
+  function addShakaSubtitles(player, subtitles) {
+    if (!subtitles || typeof player.addTextTrackAsync !== "function") {
+      return;
+    }
+    var added = 0;
+    for (var i = 0; i < subtitles.length && added < MAX_TRACKS; i++) {
+      var entry = subtitles[i];
+      if (!entry || !safeMediaUrl(entry.url)) {
+        continue;
+      }
+      var code = typeof entry.code === "string" && entry.code ? entry.code : "und";
+      var mime = typeof entry.mimeType === "string" && entry.mimeType
+        ? entry.mimeType
+        : "text/vtt";
+      added += 1;
+      var trackPromise = null;
+      try {
+        trackPromise = player.addTextTrackAsync(entry.url, code, "subtitles", mime);
+      } catch (err) {
+        continue;
+      }
+      if (trackPromise && typeof trackPromise.then === "function") {
+        trackPromise.catch(function () { /* the track is unavailable */ });
+      }
+    }
+  }
+
+  /* Attach Shaka to the slot's media element and load the source; the
+     resume position is the load start (0 for live). Resolves true when
+     Shaka owns playback, false when the caller must run the native path.
+     On any error the player is destroyed before resolving. Never throws. */
+  function tryShaka(media, payload, id, start) {
+    var url = shakaSource(payload, id);
+    if (!url) {
+      return Promise.resolve(false);
+    }
+    var shaka = window.shaka;
+    if (!shaka || !shaka.Player || typeof shaka.Player !== "function") {
+      return Promise.resolve(false);
+    }
+    var player = null;
+    try {
+      player = new shaka.Player();
+    } catch (err) {
+      return Promise.resolve(false);
+    }
+    shakaPlayer = player;
+    if (typeof player.attach !== "function" || typeof player.load !== "function") {
+      shakaPlayer = null;
+      return Promise.resolve(false);
+    }
+    var failed = false;
+    function fail() {
+      if (failed) {
+        return;
+      }
+      failed = true;
+      shakaPlayer = null;
+      if (typeof player.destroy === "function") {
+        try {
+          var done = player.destroy();
+          if (done && typeof done.then === "function") {
+            done.catch(function () { /* destroy already failed */ });
+          }
+        } catch (err) { /* the shell is cleared on fallback */
+        }
+      }
+    }
+    player.addEventListener("error", fail);
+    return Promise.resolve()
+      .then(function () {
+        return player.attach(media);
+      })
+      .then(function () {
+        var prefs = savedPrefs();
+        if (prefs) {
+          if (typeof prefs.volume === "number") {
+            media.volume = prefs.volume;
+          }
+          if (typeof prefs.muted === "boolean") {
+            media.muted = prefs.muted;
+          }
+          if (typeof prefs.rate === "number") {
+            media.playbackRate = prefs.rate;
+          }
+        }
+        return player.load(url, start);
+      })
+      .then(function () {
+        var picker = shakaQualityPicker(player);
+        if (picker) {
+          var shell = media.parentNode;
+          if (shell) {
+            shell.appendChild(picker);
+          }
+        }
+        addShakaSubtitles(player, payload.subtitles || null);
+      })
+      .catch(function () {
+        fail();
+      })
+      .then(function () {
+        return !failed;
+      });
+  }
+
+  /* The native muxed path: unchanged from 5d-1. */
+  function buildNative(payload) {
+    var candidates = pickMuxed(payload);
+    if (!candidates.length) {
+      noStreamsMessage();
+      return;
+    }
+    buildPlayer(candidates, payload.subtitles || null);
+  }
+
   function init() {
     try {
       clearSlot();
@@ -359,12 +628,26 @@
           if (!payload || typeof payload !== "object") {
             throw new Error("bad payload");
           }
-          var candidates = pickMuxed(payload);
-          if (!candidates.length) {
-            noStreamsMessage();
+          if (!shakaTried && shakaReady()) {
+            shakaTried = true;
+            clearSlot();
+            var media = makeVideo();
+            var shell = document.createElement("div");
+            shell.setAttribute("class", "player-shell");
+            shell.appendChild(media);
+            slot.appendChild(shell);
+            video = media;
+            var start = payload.livestream === true ? 0 : initialPosition();
+            tryShaka(media, payload, videoId, start).then(function (ok) {
+              if (ok) {
+                return;
+              }
+              clearSlot();
+              buildNative(payload);
+            });
             return;
           }
-          buildPlayer(candidates, payload.subtitles || null);
+          buildNative(payload);
         })
         .catch(function () {
           if (autoRetries < MAX_AUTO_RETRIES) {

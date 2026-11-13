@@ -93,3 +93,53 @@ fn player_asset_uses_strict_mode_and_iife() {
         "the island must be a self-invoked function so it never leaks globals"
     );
 }
+
+#[test]
+fn shaka_asset_hash_is_stable_and_16_hex() {
+    let first = crate::assets::shaka_hash();
+    let second = crate::assets::shaka_hash();
+    assert_eq!(first, second, "stable across calls");
+    assert_eq!(first.len(), 16, "16 hex chars: {first}");
+    assert!(first.bytes().all(|b| b.is_ascii_hexdigit()), "hex: {first}");
+    let digest = auth::hash_token(crate::assets::SHAKA);
+    let expected = digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    assert_eq!(first, &expected, "first 16 hex of sha256");
+}
+
+#[test]
+fn shaka_sidecar_and_licence_exist_and_name_version() {
+    let sidecar = include_str!("../assets/SHAKA.txt");
+    let licence = include_str!("../assets/SHAKA-LICENSE.txt");
+    let lower = sidecar.to_lowercase();
+    assert!(
+        lower.contains("shaka-player 5.3.4"),
+        "the sidecar names the package and version"
+    );
+    assert!(
+        lower.contains("76e6481647db316c197e13bdd7e344f16dd568871e07b46c8f5f4346c582758c"),
+        "the sidecar records the sha256 of the vendored file"
+    );
+    assert!(
+        lower.contains("apache"),
+        "the sidecar names the Apache-2.0 licence: {sidecar}"
+    );
+    assert!(
+        !licence.trim().is_empty() && licence.to_lowercase().contains("apache license"),
+        "the Apache-2.0 licence text is vendored"
+    );
+}
+
+#[test]
+fn shaka_asset_has_no_eval() {
+    let js = crate::assets::SHAKA;
+    for forbidden in ["eval(", "new Function"] {
+        assert!(
+            !js.contains(forbidden),
+            "the vendored player must not evaluate strings ({forbidden})"
+        );
+    }
+}

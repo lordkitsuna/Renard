@@ -239,3 +239,18 @@ fn watch_page_without_start_has_no_data_start() {
         "no data-start attribute when the page was not asked to start at an offset"
     );
 }
+
+#[test]
+fn watch_page_loads_shaka_before_player() {
+    let html = watch_body(&streams(), "abc", None, None).into_string();
+    let shaka_tag = html
+        .find("src=\"/ui/static/shaka.js?v=")
+        .expect("the watch page loads the vendored Shaka Player");
+    let player_tag = html
+        .find("src=\"/ui/static/player.js?v=")
+        .expect("the watch page loads the player island");
+    assert!(
+        shaka_tag < player_tag,
+        "Shaka loads before the player island so window.shaka is set first"
+    );
+}

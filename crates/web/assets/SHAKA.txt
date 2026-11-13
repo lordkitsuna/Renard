@@ -1,0 +1,5 @@
+shaka-player 5.3.4
+file: dist/shaka-player.compiled.js (copied unchanged)
+source: npm pack shaka-player@5.3.4 (registry mirror)
+sha256: 76e6481647db316c197e13bdd7e344f16dd568871e07b46c8f5f4346c582758c
+license: Apache-2.0 (SHAKA-LICENSE.txt)

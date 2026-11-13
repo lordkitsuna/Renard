@@ -23,7 +23,7 @@ const ID_NOT_FOUND: &str = "UCbbbbbbbbbbbbbbbbbbbbbb";
 const ID_BOOM: &str = "UCcccccccccccccccccccccc";
 
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
-                    media-src 'self' https:; frame-ancestors 'none'; \
+                    media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 
 /// The channel double for these tests: `[ID]` succeeds, `[ID_NOT_FOUND]` is

@@ -262,6 +262,7 @@ pub fn watch_body(
         None => comments_section_unavailable(),
     };
     let script: Markup = html! {
+        script src=(format!("/ui/static/shaka.js?v={}", crate::assets::shaka_hash())) defer ;
         script src=(format!("/ui/static/player.js?v={}", crate::assets::player_hash())) defer ;
     };
     html! {

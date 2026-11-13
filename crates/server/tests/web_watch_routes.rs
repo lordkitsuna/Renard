@@ -26,7 +26,7 @@ const ID_COMMENT_FAIL: &str = "ddddddddddd";
 const ID_LONG: &str = "eeeeeeeeeee";
 
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
-                    media-src 'self' https:; frame-ancestors 'none'; \
+                    media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 
 /// The watch double for these tests: `[ID]` succeeds for both streams and

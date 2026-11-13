@@ -35,7 +35,7 @@ const CROSS_SITE: &str = "Cross-site request rejected.";
 const INVALID_CSRF: &str = "Invalid CSRF token.";
 const LOGIN_LIMITED: &str = "Too many login attempts. Try again later.";
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
-                  media-src 'self' https:; frame-ancestors 'none'; \
+                  media-src 'self' blob: https:; frame-ancestors 'none'; \
                   base-uri 'none'; form-action 'self'";
 
 /// The router of the `/ui` routes, with the web-UI security headers on

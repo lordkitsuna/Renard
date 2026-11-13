@@ -267,3 +267,7 @@
 ## Archived from PROGRESS.md (5d-2a-fix)
 
 - 5b: web crate skeleton — maud layout, login + home pages, embedded dark-first CSS (?v= hash caching), safe_href item card; 12 unit + 5 route tests; Topcoat rejected after spike
+
+## Archived from PROGRESS.md (5d-2b)
+
+- 5c-1: search page — /ui/search + /ui/search/more htmx load-more, vendored htmx 2.0.4 (?v= hash asset), 502 page / swappable fragment errors, q truncation; 12 web unit + 9 no-db route tests

@@ -35,6 +35,7 @@ where
         .route("/ui/static/app.css", get(crate::assets::static_css))
         .route("/ui/static/htmx.min.js", get(crate::assets::static_htmx))
         .route("/ui/static/player.js", get(crate::assets::static_player))
+        .route("/ui/static/shaka.js", get(crate::assets::static_shaka))
         .layer(from_fn(security_headers))
         .with_state(state)
 }

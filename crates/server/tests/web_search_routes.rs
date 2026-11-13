@@ -23,7 +23,7 @@ use tower::ServiceExt;
 use web::htmx_hash;
 
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
-                   media-src 'self' https:; frame-ancestors 'none'; \
+                   media-src 'self' blob: https:; frame-ancestors 'none'; \
                    base-uri 'none'; form-action 'self'";
 
 /// The search double for these tests: every query except `"boom"` succeeds
