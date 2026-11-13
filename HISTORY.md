@@ -255,3 +255,7 @@
 ## Archived from PROGRESS.md (5c-3)
 
 - 4d-3a: sub_formats.rs — pure import/export: auto-detect plain id list / Piped / NewPipe / FreeTube (JSON or .db) / Takeout CSV; export in 4 formats; ≤2 MB, ≤5000 channels, names ≤200; 20 unit tests.
+
+## Archived from PROGRESS.md (5d-1)
+
+- 5c-3: video info page — /ui/watch full page + /ui/watch/comments + /ui/watch/replies htmx fragments, 400/404/502 friendly pages, 1500-char description with <details>, chapters + related cards; 11 unit + 10 no-db route tests

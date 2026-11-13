@@ -1,5 +1,5 @@
-//! The embedded stylesheet, the vendored htmx, and their static-asset
-//! handlers.
+//! The embedded stylesheet, the vendored htmx, the player island, and
+//! their static-asset handlers.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -15,6 +15,9 @@ pub const CSS: &str = include_str!("../assets/app.css");
 /// `/ui/static/htmx.min.js`.
 pub const HTMX: &str = include_str!("../assets/htmx.min.js");
 
+/// The hand-written player island, served at `/ui/static/player.js`.
+pub const PLAYER: &str = include_str!("../assets/player.js");
+
 /// The stylesheet version hash for the `?v=` query parameter: the first 16
 /// hex characters of the sha256 of [`CSS`], computed once at startup with
 /// [`auth::hash_token`], the same sha256 helper the account system uses.
@@ -28,6 +31,13 @@ pub fn css_hash() -> &'static str {
 pub fn htmx_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| first16(HTMX))
+}
+
+/// The player version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`PLAYER`].
+pub fn player_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(PLAYER))
 }
 
 /// The first 16 hex characters of the sha256 of `content`, computed with
@@ -75,6 +85,25 @@ pub async fn static_htmx(query: Query<HashMap<String, String>>) -> Response {
             (header::CACHE_CONTROL, cache),
         ],
         HTMX,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/player.js`: the player island; `Cache-Control` is
+/// immutable only when the `?v=` parameter matches [`player_hash`].
+pub async fn static_player(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == player_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        PLAYER,
     )
         .into_response()
 }

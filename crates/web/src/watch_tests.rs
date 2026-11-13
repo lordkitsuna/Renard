@@ -47,7 +47,7 @@ fn comment() -> Comment {
 
 #[test]
 fn watch_page_renders_title_uploader_stats() {
-    let html = watch_body(&streams(), "abc", None).into_string();
+    let html = watch_body(&streams(), "abc", None, None).into_string();
     assert!(html.contains("<h1 class=\"watch-title\">My video</h1>"));
     assert!(html.contains("The Uploader"));
     assert!(html.contains("href=\"/ui/channel/UCuploader\""));
@@ -60,7 +60,7 @@ fn watch_page_renders_title_uploader_stats() {
 
 #[test]
 fn watch_page_has_empty_player_slot_with_video_id() {
-    let html = watch_body(&streams(), "abc123", None).into_string();
+    let html = watch_body(&streams(), "abc123", None, None).into_string();
     assert!(
         html.contains("<div id=\"player-slot\" class=\"player-slot\" data-video-id=\"abc123\"")
     );
@@ -72,7 +72,7 @@ fn watch_description_is_escaped_truncated_with_details() {
     let description = format!("first {}\nsecond", "x".repeat(1500));
     let mut video = streams();
     video.description = Some(description.clone());
-    let html = watch_body(&video, "abc", None).into_string();
+    let html = watch_body(&video, "abc", None, None).into_string();
     // The text is escaped, never raw HTML.
     assert!(!html.contains("<b>"));
     assert!(html.contains("<div class=\"watch-desc\">"));
@@ -97,7 +97,7 @@ fn watch_chapters_render_with_seek_links() {
             start: 721,
         },
     ];
-    let html = watch_body(&video, "abc", None).into_string();
+    let html = watch_body(&video, "abc", None, None).into_string();
     assert!(html.contains("href=\"/ui/watch?v=abc&amp;t=0\""));
     assert!(html.contains("Intro"));
     assert!(html.contains("href=\"/ui/watch?v=abc&amp;t=721\""));
@@ -114,7 +114,7 @@ fn watch_related_cards_render() {
         uploader_name: Some("Another".to_string()),
         ..StreamItem::default()
     }];
-    let html = watch_body(&video, "abc", None).into_string();
+    let html = watch_body(&video, "abc", None, None).into_string();
     assert!(html.contains("<section class=\"watch-related\">"));
     assert!(html.contains("Related video"));
     assert!(html.contains("href=\"/ui/watch?v=dQw4w9WgXcQ\""));
@@ -125,7 +125,7 @@ fn watch_live_video_shows_badge_not_duration() {
     let mut streams = streams();
     streams.livestream = true;
     streams.duration = -1;
-    let html = watch_body(&streams, "abc", None).into_string();
+    let html = watch_body(&streams, "abc", None, None).into_string();
     assert!(html.contains("<span class=\"badge badge-live\">LIVE</span>"));
     assert!(!html.contains("10:00"));
 }
@@ -193,7 +193,7 @@ fn replies_fragment_targets_parent_container() {
 
 #[test]
 fn watch_page_with_missing_optional_fields() {
-    let html = watch_body(&Streams::default(), "abc", None).into_string();
+    let html = watch_body(&Streams::default(), "abc", None, None).into_string();
     assert!(html.contains("<div id=\"player-slot\""));
     assert!(html.contains("data-video-id=\"abc\""));
     assert!(html.contains("Comments are unavailable"));
@@ -203,4 +203,39 @@ fn watch_page_with_missing_optional_fields() {
     };
     let html = comments_section("abc", &disabled).into_string();
     assert!(html.contains("Comments are turned off"));
+}
+
+#[test]
+fn watch_page_includes_player_script_with_hash() {
+    let html = watch_body(&streams(), "abc", None, None).into_string();
+    let expected = format!(
+        "src=\"/ui/static/player.js?v={}\"",
+        crate::assets::player_hash()
+    );
+    assert!(
+        html.contains(&expected),
+        "watch page must load the player island versioned by hash, got a different or missing script tag"
+    );
+    assert!(
+        html.contains("defer"),
+        "the player script must defer so the slot renders first"
+    );
+}
+
+#[test]
+fn watch_page_start_param_becomes_data_start_clamped() {
+    let html = watch_body(&streams(), "abc", Some(123), None).into_string();
+    assert!(
+        html.contains("data-start=\"123\""),
+        "the start offset must reach the player slot as data-start"
+    );
+}
+
+#[test]
+fn watch_page_without_start_has_no_data_start() {
+    let html = watch_body(&streams(), "abc", None, None).into_string();
+    assert!(
+        !html.contains("data-start"),
+        "no data-start attribute when the page was not asked to start at an offset"
+    );
 }

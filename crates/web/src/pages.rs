@@ -34,6 +34,7 @@ where
         .route("/ui/watch/replies", get(crate::watch::watch_replies))
         .route("/ui/static/app.css", get(crate::assets::static_css))
         .route("/ui/static/htmx.min.js", get(crate::assets::static_htmx))
+        .route("/ui/static/player.js", get(crate::assets::static_player))
         .layer(from_fn(security_headers))
         .with_state(state)
 }

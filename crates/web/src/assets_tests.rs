@@ -46,3 +46,50 @@ fn htmx_asset_has_known_hash_and_licence_sidecar_exists() {
         "licence: {sidecar}"
     );
 }
+
+#[test]
+fn player_asset_hash_is_stable_and_16_hex() {
+    let first = crate::assets::player_hash();
+    let second = crate::assets::player_hash();
+    assert_eq!(first, second, "stable across calls");
+    assert_eq!(first.len(), 16, "16 hex chars: {first}");
+    assert!(first.bytes().all(|b| b.is_ascii_hexdigit()), "hex: {first}");
+    let digest = auth::hash_token(crate::assets::PLAYER);
+    let expected = digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    assert_eq!(first, &expected, "first 16 hex of sha256");
+}
+
+#[test]
+fn player_asset_has_no_dynamic_html_or_eval() {
+    let js = crate::assets::PLAYER;
+    for forbidden in [
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "eval(",
+        "new Function",
+    ] {
+        assert!(
+            !js.contains(forbidden),
+            "the player island must not build HTML strings or evaluate code ({forbidden})"
+        );
+    }
+}
+
+#[test]
+fn player_asset_uses_strict_mode_and_iife() {
+    let js = crate::assets::PLAYER;
+    assert!(
+        js.contains("\"use strict\""),
+        "the island must run in strict mode"
+    );
+    assert!(
+        js.contains("(function () {") && js.trim_end().ends_with("}());"),
+        "the island must be a self-invoked function so it never leaks globals"
+    );
+}

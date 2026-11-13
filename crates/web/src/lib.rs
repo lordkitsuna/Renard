@@ -14,7 +14,7 @@ mod search;
 mod urlenc;
 mod watch;
 
-pub use assets::{css_hash, htmx_hash, static_css, static_htmx};
+pub use assets::{css_hash, htmx_hash, player_hash, static_css, static_htmx, static_player};
 pub use card::{
     CardItem, ChannelCard, ItemKind, PlaylistCard, channel_card, item_card, playlist_card,
     safe_href,

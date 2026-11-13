@@ -39,9 +39,10 @@ fn channel_link(uploader_url: Option<&str>) -> Option<String> {
 }
 
 /// The player mount slot: the 16:9 box the player island (phase 5d) fills,
-/// with the video ID and poster exposed as data attributes and the poster
-/// image shown until the player lands.
-fn player_slot(id: &str, thumbnail: Option<&str>) -> Markup {
+/// with the video ID and poster exposed as data attributes, an optional
+/// start offset in seconds, and the poster image shown until the player
+/// lands.
+fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup {
     let poster = thumbnail
         .and_then(safe_href)
         .unwrap_or_default()
@@ -51,12 +52,21 @@ fn player_slot(id: &str, thumbnail: Option<&str>) -> Markup {
             img class="player-poster" src=(src) alt="" width="640" height="360" ;
         }
     });
-    html! {
-        div id="player-slot" class="player-slot" data-video-id=(id) data-poster=(poster) {
-            @if let Some(img) = img {
-                (img)
+    match start {
+        Some(start) => html! {
+            div id="player-slot" class="player-slot" data-video-id=(id) data-poster=(poster) data-start=(start) {
+                @if let Some(img) = img {
+                    (img)
+                }
             }
-        }
+        },
+        None => html! {
+            div id="player-slot" class="player-slot" data-video-id=(id) data-poster=(poster) {
+                @if let Some(img) = img {
+                    (img)
+                }
+            }
+        },
     }
 }
 
@@ -219,8 +229,14 @@ fn chapters_block(streams: &Streams, id: &str) -> Markup {
 /// The body of the full watch page: the player slot, the title, the uploader
 /// and stats rows, the empty watch-actions slot, the description and
 /// chapters, the first comments page (or its placeholder), and the related
-/// cards in the sidebar.
-pub fn watch_body(streams: &Streams, id: &str, comments: Option<&CommentsPage>) -> Markup {
+/// cards in the sidebar, plus the player island script the slot is filled
+/// by.
+pub fn watch_body(
+    streams: &Streams,
+    id: &str,
+    start: Option<u64>,
+    comments: Option<&CommentsPage>,
+) -> Markup {
     let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
     let related: Vec<Markup> = streams
         .related_streams
@@ -245,10 +261,14 @@ pub fn watch_body(streams: &Streams, id: &str, comments: Option<&CommentsPage>) 
         Some(page) => comments_section(id, page),
         None => comments_section_unavailable(),
     };
+    let script: Markup = html! {
+        script src=(format!("/ui/static/player.js?v={}", crate::assets::player_hash())) defer ;
+    };
     html! {
         div class="watch-grid" {
+            (script)
             div class="watch-main" {
-                (player_slot(id, streams.thumbnail_url.as_deref()))
+                (player_slot(id, streams.thumbnail_url.as_deref(), start))
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))
                 (stats_row(streams))
@@ -294,6 +314,12 @@ where
 {
     let view = session.ok().map(|s| SessionView::from_session(&s));
     let id = query.get("v").map(String::as_str).unwrap_or("");
+    // The `t` seek offset in seconds: a non-negative integer of at most one
+    // day, anything else omitted so the player starts at its saved position.
+    let start: Option<u64> = query
+        .get("t")
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .filter(|seconds| *seconds <= 86_400);
     let Ok(video_id) = VideoId::try_new(id) else {
         return error_page(
             StatusCode::BAD_REQUEST,
@@ -305,7 +331,7 @@ where
     match state.0.extractor.streams(&video_id).await {
         Ok(streams) => {
             let page = state.0.extractor.comments(&video_id).await.ok();
-            let body = watch_body(&streams, video_id.as_str(), page.as_ref());
+            let body = watch_body(&streams, video_id.as_str(), start, page.as_ref());
             let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
             Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()
         }
