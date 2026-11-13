@@ -10,6 +10,7 @@ mod comments;
 mod format;
 mod layout;
 mod pages;
+mod playlist;
 mod search;
 mod urlenc;
 mod watch;
@@ -44,6 +45,10 @@ mod layout_tests;
 #[cfg(test)]
 #[path = "channel_tests.rs"]
 mod channel_tests;
+
+#[cfg(test)]
+#[path = "playlist_tests.rs"]
+mod playlist_tests;
 
 #[cfg(test)]
 #[path = "search_tests.rs"]

@@ -310,6 +310,31 @@ button:hover {
   margin-top: 0.75rem;
 }
 
+.playlist-thumbnail {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+
+.playlist-uploader {
+  margin-top: 0.5rem;
+}
+
+.playlist-count {
+  color: var(--text-muted);
+}
+
+.playlist-desc {
+  margin-top: 0.75rem;
+  color: var(--text-muted);
+  white-space: pre-line;
+}
+
+.playlist-actions {
+  margin-top: 0.75rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

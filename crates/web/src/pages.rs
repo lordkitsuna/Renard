@@ -29,6 +29,11 @@ where
         .route("/ui/search/more", get(crate::search::search_more))
         .route("/ui/channel/{id}", get(crate::channel::channel_page))
         .route("/ui/channel/{id}/more", get(crate::channel::channel_more))
+        .route("/ui/playlist/{id}", get(crate::playlist::playlist_page))
+        .route(
+            "/ui/playlist/{id}/more",
+            get(crate::playlist::playlist_more),
+        )
         .route("/ui/watch", get(crate::watch::watch_page))
         .route("/ui/watch/comments", get(crate::watch::watch_comments))
         .route("/ui/watch/replies", get(crate::watch::watch_replies))
