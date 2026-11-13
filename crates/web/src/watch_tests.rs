@@ -1,0 +1,206 @@
+//! Unit tests for the watch page body and the comment items (5c-3).
+
+use model::comments::{Comment, CommentsPage};
+use model::streams::{ChapterSegment, StreamItem, Streams};
+
+use crate::comments::{
+    comment_item, comments_fragment_body, comments_section, replies_fragment_body,
+};
+use crate::watch::watch_body;
+
+/// A fully-populated stream used by the watch page tests.
+fn streams() -> Streams {
+    Streams {
+        title: Some("My video".to_string()),
+        description: Some("A description".to_string()),
+        upload_date: Some("2 years ago".to_string()),
+        uploader: Some("The Uploader".to_string()),
+        uploader_url: Some("/channel/UCuploader".to_string()),
+        uploader_avatar: Some("https://example.com/avatar.jpg".to_string()),
+        thumbnail_url: Some("https://i.ytimg.com/vi/abc/hqdefault.jpg".to_string()),
+        uploader_verified: true,
+        duration: 600,
+        views: 1_000_000,
+        likes: 5_000,
+        uploader_subscriber_count: 42_000,
+        ..Streams::default()
+    }
+}
+
+/// A comment with all its marks and a replies token set.
+fn comment() -> Comment {
+    Comment {
+        author: "Someone".to_string(),
+        comment_id: "cid1".to_string(),
+        comment_text: Some("A <b>nice</b> comment\nsecond line".to_string()),
+        commented_time: "1 day ago".to_string(),
+        commentor_url: "/channel/UCsomeone".to_string(),
+        replies_page: Some("a b".to_string()),
+        like_count: 42,
+        reply_count: 7,
+        hearted: true,
+        pinned: true,
+        verified: true,
+        ..Comment::default()
+    }
+}
+
+#[test]
+fn watch_page_renders_title_uploader_stats() {
+    let html = watch_body(&streams(), "abc", None).into_string();
+    assert!(html.contains("<h1 class=\"watch-title\">My video</h1>"));
+    assert!(html.contains("The Uploader"));
+    assert!(html.contains("href=\"/ui/channel/UCuploader\""));
+    assert!(html.contains("1.0M views"));
+    assert!(html.contains("5.0K likes"));
+    assert!(html.contains("2 years ago"));
+    assert!(html.contains("42.0K subscribers"));
+    assert!(html.contains("✔"));
+}
+
+#[test]
+fn watch_page_has_empty_player_slot_with_video_id() {
+    let html = watch_body(&streams(), "abc123", None).into_string();
+    assert!(
+        html.contains("<div id=\"player-slot\" class=\"player-slot\" data-video-id=\"abc123\"")
+    );
+    assert!(html.contains("data-poster=\"https://i.ytimg.com/vi/abc/hqdefault.jpg\""));
+}
+
+#[test]
+fn watch_description_is_escaped_truncated_with_details() {
+    let description = format!("first {}\nsecond", "x".repeat(1500));
+    let mut video = streams();
+    video.description = Some(description.clone());
+    let html = watch_body(&video, "abc", None).into_string();
+    // The text is escaped, never raw HTML.
+    assert!(!html.contains("<b>"));
+    assert!(html.contains("<div class=\"watch-desc\">"));
+    assert!(html.contains("<details>"));
+    assert!(html.contains("<summary class=\"desc-more\">Show more</summary>"));
+    // The truncated view starts with the first 1500 chars, the expand has all.
+    assert!(html.contains(&description[..description.find('\n').unwrap() + 1]));
+}
+
+#[test]
+fn watch_chapters_render_with_seek_links() {
+    let mut video = streams();
+    video.chapters = vec![
+        ChapterSegment {
+            title: Some("Intro".to_string()),
+            image: None,
+            start: 0,
+        },
+        ChapterSegment {
+            title: Some("The point".to_string()),
+            image: None,
+            start: 721,
+        },
+    ];
+    let html = watch_body(&video, "abc", None).into_string();
+    assert!(html.contains("href=\"/ui/watch?v=abc&amp;t=0\""));
+    assert!(html.contains("Intro"));
+    assert!(html.contains("href=\"/ui/watch?v=abc&amp;t=721\""));
+    assert!(html.contains("12:01"));
+}
+
+#[test]
+fn watch_related_cards_render() {
+    let mut video = streams();
+    video.related_streams = vec![StreamItem {
+        url: Some("/watch?v=dQw4w9WgXcQ".to_string()),
+        title: Some("Related video".to_string()),
+        thumbnail: Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg".to_string()),
+        uploader_name: Some("Another".to_string()),
+        ..StreamItem::default()
+    }];
+    let html = watch_body(&video, "abc", None).into_string();
+    assert!(html.contains("<section class=\"watch-related\">"));
+    assert!(html.contains("Related video"));
+    assert!(html.contains("href=\"/ui/watch?v=dQw4w9WgXcQ\""));
+}
+
+#[test]
+fn watch_live_video_shows_badge_not_duration() {
+    let mut streams = streams();
+    streams.livestream = true;
+    streams.duration = -1;
+    let html = watch_body(&streams, "abc", None).into_string();
+    assert!(html.contains("<span class=\"badge badge-live\">LIVE</span>"));
+    assert!(!html.contains("10:00"));
+}
+
+#[test]
+fn comment_item_renders_marks_and_escapes_text() {
+    let html = comment_item(&comment(), "abc").into_string();
+    assert!(html.contains("<div class=\"comment\">"));
+    assert!(html.contains("Someone"));
+    assert!(html.contains("href=\"/ui/channel/UCsomeone\""));
+    assert!(html.contains("✔"));
+    assert!(html.contains("Pinned"));
+    assert!(html.contains("Creator's heart"));
+    assert!(html.contains("1 day ago"));
+    // The text is escaped, newlines kept for the CSS.
+    assert!(html.contains("A &lt;b&gt;nice&lt;/b&gt; comment\nsecond line"));
+    assert!(!html.contains("<b>"));
+    assert!(html.contains("42 likes"));
+    assert!(html.contains("7 replies"));
+    assert!(html.contains("Show replies (7)"));
+    assert!(html.contains("hx-target=\"#replies-cid1\""));
+    assert!(html.contains("hx-swap=\"innerHTML\""));
+    assert!(html.contains("page=a%20b"));
+}
+
+#[test]
+fn comment_without_replies_token_has_no_button() {
+    let mut comment = comment();
+    comment.replies_page = None;
+    let html = comment_item(&comment, "abc").into_string();
+    assert!(!html.contains("show-replies"));
+    assert!(!html.contains("Show replies"));
+    assert!(html.contains("cid1"));
+}
+
+#[test]
+fn comments_fragment_has_no_layout_and_next_button() {
+    let page = CommentsPage {
+        comments: vec![comment()],
+        nextpage: Some("n2".to_string()),
+        ..CommentsPage::default()
+    };
+    let html = comments_fragment_body("abc", &page).into_string();
+    assert!(!html.contains("<!DOCTYPE"));
+    assert!(!html.contains("<html"));
+    assert!(html.contains("Someone"));
+    assert!(html.contains("Load more"));
+    assert!(html.contains("page=n2"));
+    assert!(html.contains("hx-swap=\"outerHTML\""));
+}
+
+#[test]
+fn replies_fragment_targets_parent_container() {
+    let page = CommentsPage {
+        comments: vec![comment()],
+        nextpage: None,
+        ..CommentsPage::default()
+    };
+    let html = replies_fragment_body("abc", &page).into_string();
+    // The reply item is swapped into the parent's container and keeps its own.
+    assert!(html.contains("<div class=\"comment\">"));
+    assert!(html.contains("replies-cid1"));
+    assert!(!html.contains("Load more"));
+}
+
+#[test]
+fn watch_page_with_missing_optional_fields() {
+    let html = watch_body(&Streams::default(), "abc", None).into_string();
+    assert!(html.contains("<div id=\"player-slot\""));
+    assert!(html.contains("data-video-id=\"abc\""));
+    assert!(html.contains("Comments are unavailable"));
+    let disabled = CommentsPage {
+        disabled: true,
+        ..CommentsPage::default()
+    };
+    let html = comments_section("abc", &disabled).into_string();
+    assert!(html.contains("Comments are turned off"));
+}

@@ -6,11 +6,13 @@
 mod assets;
 mod card;
 mod channel;
+mod comments;
 mod format;
 mod layout;
 mod pages;
 mod search;
 mod urlenc;
+mod watch;
 
 pub use assets::{css_hash, htmx_hash, static_css, static_htmx};
 pub use card::{
@@ -47,3 +49,7 @@ mod search_tests;
 #[cfg(test)]
 #[path = "urlenc_tests.rs"]
 mod urlenc_tests;
+
+#[cfg(test)]
+#[path = "watch_tests.rs"]
+mod watch_tests;

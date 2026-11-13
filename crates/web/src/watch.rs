@@ -1,0 +1,385 @@
+//! The server-rendered video watch page: the full page and the layout-free
+//! comments and replies fragments, both built on the extractor's public
+//! `streams`, `comments` and `comments_next` cores.
+
+use std::collections::HashMap;
+
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::{Html, IntoResponse, Response};
+use extractor::{ExtractError, Extractor};
+use maud::{Markup, html};
+use model::VideoId;
+use model::comments::CommentsPage;
+use model::streams::Streams;
+
+use api::{ApiState, WebSession, WebSessionRejection};
+
+use crate::card::{item_card, safe_href};
+use crate::comments::{
+    comments_fragment_body, comments_section, comments_section_unavailable, fragment_error,
+    replies_fragment_body,
+};
+use crate::format::{format_count, format_duration};
+use crate::layout::{SessionView, layout};
+use crate::search::stream_card;
+
+/// The maximum number of description characters shown up front: everything
+/// beyond is hidden behind a `<details>` expand (no client-side truncation).
+const MAX_DESCRIPTION_CHARS: usize = 1500;
+
+/// The channel page of the video's uploader: the last non-empty path segment
+/// of the uploader URL, else no link.
+fn channel_link(uploader_url: Option<&str>) -> Option<String> {
+    let id = uploader_url?
+        .split('/')
+        .rev()
+        .find(|segment| !segment.is_empty())?;
+    Some(format!("/ui/channel/{id}"))
+}
+
+/// The player mount slot: the 16:9 box the player island (phase 5d) fills,
+/// with the video ID and poster exposed as data attributes and the poster
+/// image shown until the player lands.
+fn player_slot(id: &str, thumbnail: Option<&str>) -> Markup {
+    let poster = thumbnail
+        .and_then(safe_href)
+        .unwrap_or_default()
+        .to_string();
+    let img: Option<Markup> = thumbnail.and_then(safe_href).map(|src| {
+        html! {
+            img class="player-poster" src=(src) alt="" width="640" height="360" ;
+        }
+    });
+    html! {
+        div id="player-slot" class="player-slot" data-video-id=(id) data-poster=(poster) {
+            @if let Some(img) = img {
+                (img)
+            }
+        }
+    }
+}
+
+/// The uploader row: the avatar (only when [`safe_href`] accepts it), the
+/// name linking the channel page, the verified mark, and the subscriber
+/// count when known.
+fn uploader_row(streams: &Streams) -> Markup {
+    let avatar: Option<Markup> =
+        streams
+            .uploader_avatar
+            .as_deref()
+            .and_then(safe_href)
+            .map(|src| {
+                html! {
+                    img class="watch-avatar" src=(src) alt="" width="48" height="48" ;
+                }
+            });
+    let name: Option<Markup> = streams.uploader.as_deref().map(|name| {
+        let name = name.to_string();
+        match channel_link(streams.uploader_url.as_deref()) {
+            Some(href) => html! {
+                a class="watch-uploader" href=(href) { (name) }
+            },
+            None => html! {
+                span class="watch-uploader" { (name) }
+            },
+        }
+    });
+    let verified: Option<Markup> = streams.uploader_verified.then(|| {
+        html! {
+            span class="card-verified" title="Verified" { "✔" }
+        }
+    });
+    let subscribers: Option<Markup> = (streams.uploader_subscriber_count > 0).then(|| {
+        html! {
+            span class="watch-subscribers" {
+                (format_count(streams.uploader_subscriber_count as u64)) " subscribers"
+            }
+        }
+    });
+    html! {
+        div class="watch-uploader-row" {
+            @if let Some(avatar) = avatar {
+                (avatar)
+            }
+            @if let Some(name) = name {
+                (name)
+            }
+            @if let Some(verified) = verified {
+                (verified)
+            }
+            @if let Some(subscribers) = subscribers {
+                (subscribers)
+            }
+        }
+    }
+}
+
+/// The stats row: the live badge when the model marks the video live (and no
+/// duration then), the view and like counts when known, and the publish text.
+fn stats_row(streams: &Streams) -> Markup {
+    let badge: Option<Markup> = streams.livestream.then(|| {
+        html! {
+            span class="badge badge-live" { "LIVE" }
+        }
+    });
+    let views: Option<Markup> = (streams.views >= 0).then(|| {
+        html! {
+            span { (format_count(streams.views as u64)) " views" }
+        }
+    });
+    let likes: Option<Markup> = (streams.likes >= 0).then(|| {
+        html! {
+            span { (format_count(streams.likes as u64)) " likes" }
+        }
+    });
+    let published: Option<Markup> = streams.upload_date.as_deref().map(|text| {
+        let text = text.to_string();
+        html! {
+            span { (text) }
+        }
+    });
+    html! {
+        div class="watch-stats" {
+            @if let Some(badge) = badge {
+                (badge)
+            }
+            @if let Some(views) = views {
+                (views)
+            }
+            @if let Some(likes) = likes {
+                (likes)
+            }
+            @if let Some(published) = published {
+                (published)
+            }
+        }
+    }
+}
+
+/// The description block: the plain, escaped text with newlines preserved by
+/// CSS (links are never auto-linked), truncated to
+/// [`MAX_DESCRIPTION_CHARS`] with a `<details>` expand of the full text.
+fn description_block(description: Option<&str>) -> Markup {
+    let Some(description) = description.filter(|description| !description.is_empty()) else {
+        return html! {};
+    };
+    if description.chars().count() <= MAX_DESCRIPTION_CHARS {
+        let text = description.to_string();
+        return html! {
+            div class="watch-desc" { (text) }
+        };
+    }
+    let short: String = description.chars().take(MAX_DESCRIPTION_CHARS).collect();
+    let full = description.to_string();
+    html! {
+        div class="watch-desc" {
+            (short)
+            details {
+                summary class="desc-more" { "Show more" }
+                div class="watch-desc-full" { (full) }
+            }
+        }
+    }
+}
+
+/// The chapters block: one list row per chapter with the timestamp as a seek
+/// link (`t` in seconds, consumed by the player in phase 5d) and the title.
+fn chapters_block(streams: &Streams, id: &str) -> Markup {
+    if streams.chapters.is_empty() {
+        return html! {};
+    }
+    let items: Vec<Markup> = streams
+        .chapters
+        .iter()
+        .map(|chapter| {
+            let title = chapter.title.clone().unwrap_or_default();
+            let time = format_duration(chapter.start.max(0) as u64);
+            let href = format!("/ui/watch?v={id}&t={}", chapter.start);
+            html! {
+                li {
+                    a class="chapter-time" href=(href) { (time) }
+                    span class="chapter-title" { (title) }
+                }
+            }
+        })
+        .collect();
+    html! {
+        section class="chapters" {
+            h2 { "Chapters" }
+            ol class="chapter-list" {
+                @for item in items {
+                    (item)
+                }
+            }
+        }
+    }
+}
+
+/// The body of the full watch page: the player slot, the title, the uploader
+/// and stats rows, the empty watch-actions slot, the description and
+/// chapters, the first comments page (or its placeholder), and the related
+/// cards in the sidebar.
+pub fn watch_body(streams: &Streams, id: &str, comments: Option<&CommentsPage>) -> Markup {
+    let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
+    let related: Vec<Markup> = streams
+        .related_streams
+        .iter()
+        .map(|item| item_card(&stream_card(item)))
+        .collect();
+    let related_section: Markup = if related.is_empty() {
+        html! {}
+    } else {
+        html! {
+            section class="watch-related" {
+                h2 { "Up next" }
+                div class="related-list" {
+                    @for card in related {
+                        (card)
+                    }
+                }
+            }
+        }
+    };
+    let comments_markup: Markup = match comments {
+        Some(page) => comments_section(id, page),
+        None => comments_section_unavailable(),
+    };
+    html! {
+        div class="watch-grid" {
+            div class="watch-main" {
+                (player_slot(id, streams.thumbnail_url.as_deref()))
+                h1 class="watch-title" { (title) }
+                (uploader_row(streams))
+                (stats_row(streams))
+                div class="watch-actions" { }
+                (description_block(streams.description.as_deref()))
+                (chapters_block(streams, id))
+                (comments_markup)
+            }
+            (related_section)
+        }
+    }
+}
+
+/// A friendly watch error inside the layout shell, without internals.
+fn error_page(
+    status: StatusCode,
+    title: &str,
+    message: &str,
+    session: Option<&SessionView>,
+) -> Response {
+    let body = html! {
+        h1 { (title) }
+        p { (message) }
+    };
+    (
+        status,
+        Html(layout("Watch", session, "", body).into_string()),
+    )
+        .into_response()
+}
+
+/// `GET /ui/watch?v=<id>`: the full watch page. A missing or invalid ID is a
+/// friendly 400, a missing video a friendly 404 and any other extractor
+/// failure a friendly 502, none with internals; a failed comments fetch only
+/// swaps the comments section for a placeholder.
+pub async fn watch_page<E>(
+    state: State<ApiState<E>>,
+    session: Result<WebSession, WebSessionRejection>,
+    query: Query<HashMap<String, String>>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let view = session.ok().map(|s| SessionView::from_session(&s));
+    let id = query.get("v").map(String::as_str).unwrap_or("");
+    let Ok(video_id) = VideoId::try_new(id) else {
+        return error_page(
+            StatusCode::BAD_REQUEST,
+            "Invalid video ID",
+            "The video ID is missing or malformed.",
+            view.as_ref(),
+        );
+    };
+    match state.0.extractor.streams(&video_id).await {
+        Ok(streams) => {
+            let page = state.0.extractor.comments(&video_id).await.ok();
+            let body = watch_body(&streams, video_id.as_str(), page.as_ref());
+            let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
+            Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()
+        }
+        Err(ExtractError::NotFound) => error_page(
+            StatusCode::NOT_FOUND,
+            "Video not found",
+            "The video does not exist or is unavailable.",
+            view.as_ref(),
+        ),
+        Err(_) => error_page(
+            StatusCode::BAD_GATEWAY,
+            "Video is temporarily unavailable",
+            "The extractor could not answer. Please try again in a minute.",
+            view.as_ref(),
+        ),
+    }
+}
+
+/// `GET /ui/watch/comments?v=<id>&page=<token>`: the "Load more" fragment of
+/// one comments page. The `page` parameter carries the extractor's opaque
+/// next-page token, and errors render as a swappable fragment (200 with an
+/// error box) instead of a full page.
+pub async fn watch_comments<E>(
+    state: State<ApiState<E>>,
+    query: Query<HashMap<String, String>>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let id = query.get("v").map(String::as_str).unwrap_or("");
+    let page = query
+        .get("page")
+        .map(String::as_str)
+        .unwrap_or("")
+        .to_string();
+    let Ok(video_id) = VideoId::try_new(id) else {
+        return fragment_error();
+    };
+    if page.is_empty() {
+        return fragment_error();
+    }
+    match state.0.extractor.comments_next(&video_id, &page).await {
+        Ok(page) => {
+            Html(comments_fragment_body(video_id.as_str(), &page).into_string()).into_response()
+        }
+        Err(_) => fragment_error(),
+    }
+}
+
+/// `GET /ui/watch/replies?v=<id>&page=<token>`: the "Show replies" fragment
+/// of one comment, swapped into the parent comment's replies container.
+pub async fn watch_replies<E>(
+    state: State<ApiState<E>>,
+    query: Query<HashMap<String, String>>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let id = query.get("v").map(String::as_str).unwrap_or("");
+    let page = query
+        .get("page")
+        .map(String::as_str)
+        .unwrap_or("")
+        .to_string();
+    let Ok(video_id) = VideoId::try_new(id) else {
+        return fragment_error();
+    };
+    if page.is_empty() {
+        return fragment_error();
+    }
+    match state.0.extractor.comments_next(&video_id, &page).await {
+        Ok(page) => {
+            Html(replies_fragment_body(video_id.as_str(), &page).into_string()).into_response()
+        }
+        Err(_) => fragment_error(),
+    }
+}
