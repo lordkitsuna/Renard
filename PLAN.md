@@ -230,6 +230,10 @@ Player roadmap (owner, 2026-11-12):
 - 5d-4: SponsorBlock segments + chapters in the player.
 - 5d-5: persistent mini-player (needs hx-boost + hx-preserve; separate decision).
 
+### Phase 5 backlog (owner decisions, restored 2026-11-13)
+- Web UI: per-playlist "Don't remember positions" toggle (owner decision 2026-11-06) — the flag and /x/playlist-prefs already exist for the fork (# Decisions L27; 4c-1, 4c-2); the toggle in our own web UI is still missing. (restored by plan audit)
+- Web UI: playlist page GET /ui/playlist/{id} — search cards already link to /ui/playlist/<list=> (5c-1, crates/web/src/search.rs:80) but no such route exists; build the playlist page and fix the dead link. (restored by plan audit)
+
 Notes:
 - No-JS fallback: the Ios client returns no muxed streams (spike 1.0), so it must come from HLS or a different client.
 - SABR: the Streams model already has `serverAbrStreamingUrl`/`videoPlaybackUstreamerConfig` (always null) — fill when rustypipe is patched.
@@ -700,6 +704,7 @@ cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split m
 - Chat features: Twitch emotes (proxied), sending emotes, badges, sub/gift/raid notices, BTTV/FFZ/7TV emote relays. Maybe: read-only polls/predictions (internal API, brittle). Not possible: voting, channel points.
 - Ad-free subscriber viewing: a SEPARATE opt-in "Twitch session token" (the twitch.tv auth-token cookie, as streamlink uses), stored encrypted, with a UI warning: unofficial, may break, full account access, trusted instance only. Playback tokens of logged-in users are cached per user, never shared.
 - Clips, VODs with chat replay, low-latency toggle, theater mode. No ad filtering.
+- Later optional: mod actions (owner decision 2026-11-04). (restored by plan audit)
 
 ## Fork session (LibreTube-AI, after the rewrite)
 - Revert e7812c76b ("remove support for using Piped") and abd907390 ("remove Piped proxy URL rewriting"); resolve the 3 conflicts (PreferenceHelper.kt, DataManagementSettings.kt, account_settings.xml); Piped vs NewPipe as a setting; the proxy rewrite must keep the proxy URL's path prefix (/proxy). Later: use the extended API (relays, sync, DASH, recommendations).
