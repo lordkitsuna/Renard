@@ -294,6 +294,29 @@ async fn dash_manifest_urls_point_at_proxy() {
 }
 
 #[tokio::test]
+async fn dash_manifest_urls_never_point_upstream() {
+    let base = ServerConfig::default().public_url.proxy_base();
+    let (_status, _headers, body) = send(router(), &format!("/x/dash/{ID}.mpd")).await;
+    let doc = roxmltree::Document::parse(&body).expect("well-formed XML");
+    let base_urls: Vec<&str> = doc
+        .descendants()
+        .filter(|node| node.has_tag_name("BaseURL"))
+        .filter_map(|node| node.text())
+        .collect();
+    assert!(!base_urls.is_empty(), "the manifest has BaseURLs");
+    for url in &base_urls {
+        assert!(
+            url.starts_with(&base) || url.starts_with("/proxy/"),
+            "every BaseURL stays under the proxy: {url}"
+        );
+    }
+    assert!(
+        !body.contains("youtube.com/videoplayback"),
+        "no raw upstream URL: {body}"
+    );
+}
+
+#[tokio::test]
 async fn existing_streams_route_unchanged() {
     let (status, headers, body) = send(router(), &format!("/streams/{ID}")).await;
     assert_eq!(status, StatusCode::OK);

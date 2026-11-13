@@ -60,8 +60,8 @@ where
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
     );
-    let xml =
-        build_mpd(&streams).ok_or_else(|| ApiError::not_found("No DASH streams for this video"))?;
+    let xml = build_mpd(&streams, &state.public_url_proxy_base)
+        .ok_or_else(|| ApiError::not_found("No DASH streams for this video"))?;
     Ok(dash_response(xml))
 }
 
@@ -76,8 +76,11 @@ fn dash_response(xml: String) -> Response {
 }
 
 /// The static on-demand MPD for `streams`, or None when the video is live or
-/// no adaptive stream has a usable URL and byte ranges.
-pub(crate) fn build_mpd(streams: &Streams) -> Option<String> {
+/// no adaptive stream has a usable URL and byte ranges. `proxy_base` is the
+/// configured public proxy base: a stream URL that is neither a relative
+/// `/proxy/` path nor under it is dropped, so the manifest never points a
+/// browser directly at an upstream host.
+pub(crate) fn build_mpd(streams: &Streams, proxy_base: &str) -> Option<String> {
     if streams.livestream {
         return None;
     }
@@ -87,11 +90,11 @@ pub(crate) fn build_mpd(streams: &Streams) -> Option<String> {
     // video-only entries form the video representations.
     for stream in &streams.video_streams {
         if stream.video_only {
-            add(&mut video, stream);
+            add(&mut video, stream, proxy_base);
         }
     }
     for stream in &streams.audio_streams {
-        add(&mut audio, stream);
+        add(&mut audio, stream, proxy_base);
     }
     if video.is_empty() && audio.is_empty() {
         return None;
@@ -109,7 +112,7 @@ pub(crate) fn build_mpd(streams: &Streams) -> Option<String> {
          <Period>\n"
     );
     for (sets, content_type) in [(&video, "video"), (&audio, "audio")] {
-        for ((_mime, _family), reps) in sets {
+        for ((base_mime, _family), reps) in sets {
             let mut reps = (*reps).clone();
             // Representations are ordered by ascending bandwidth; the sort is
             // stable, so itag order within equal bandwidth is preserved.
@@ -123,7 +126,8 @@ pub(crate) fn build_mpd(streams: &Streams) -> Option<String> {
                 .map(|lang| format!(" lang=\"{}\"", xml_escape(lang)))
                 .unwrap_or_default();
             xml.push_str(&format!(
-                "<AdaptationSet contentType=\"{content_type}\"{lang_attr}>\n"
+                "<AdaptationSet contentType=\"{content_type}\" \
+                 mimeType=\"{base_mime}\"{lang_attr}>\n"
             ));
             for rep in &reps {
                 xml.push_str(&format!("{}\n", representation_xml(rep, content_type)));
@@ -135,10 +139,14 @@ pub(crate) fn build_mpd(streams: &Streams) -> Option<String> {
     Some(xml)
 }
 
-/// Adds `stream` to `sets` under its (MIME type, codec family) key, skipping
-/// unusable streams and duplicate itags within the set.
-fn add(sets: &mut BTreeMap<(String, String), Vec<Representation>>, stream: &PipedStream) {
-    let Some((key, rep)) = representation(stream) else {
+/// Adds `stream` to `sets` under its (base MIME type, codec family) key,
+/// skipping unusable streams and duplicate itags within the set.
+fn add(
+    sets: &mut BTreeMap<(String, String), Vec<Representation>>,
+    stream: &PipedStream,
+    proxy_base: &str,
+) {
+    let Some((key, rep)) = representation(stream, proxy_base) else {
         return;
     };
     let entries = sets.entry(key).or_default();
@@ -149,12 +157,16 @@ fn add(sets: &mut BTreeMap<(String, String), Vec<Representation>>, stream: &Pipe
 
 /// The representation of `stream`, or None when the stream has no usable
 /// URL, byte ranges, bitrate, MIME type or codec.
-fn representation(stream: &PipedStream) -> Option<((String, String), Representation)> {
-    // The URL is already proxied: a relative path under the proxy base or an
-    // absolute URL with the server's public scheme (http or https). Anything
-    // else (javascript:, data:, bare hostnames) is unusable and skipped.
+fn representation(
+    stream: &PipedStream,
+    proxy_base: &str,
+) -> Option<((String, String), Representation)> {
+    // Defense in depth on top of `proxy_streams`: only a relative path under
+    // `/proxy/` or an absolute URL under the configured public proxy base is
+    // usable, so the manifest can never point a browser directly at an
+    // upstream host (other hosts, javascript:, data:, bare hostnames).
     let url = stream.url.as_deref()?;
-    if !url.starts_with('/') && !url.starts_with("http://") && !url.starts_with("https://") {
+    if !is_proxy_url(url, proxy_base) {
         return None;
     }
     if stream.bitrate <= 0 || stream.init_start > stream.init_end {
@@ -165,6 +177,15 @@ fn representation(stream: &PipedStream) -> Option<((String, String), Representat
     }
     let codecs = stream.codec.clone()?;
     let mime = stream.mime_type.clone()?;
+    let base_mime = mime
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if !["video/mp4", "video/webm", "audio/mp4", "audio/webm"].contains(&base_mime.as_str()) {
+        return None;
+    }
     let family = codec_family(&codecs).to_string();
     let lang = stream
         .audio_track_locale
@@ -172,7 +193,7 @@ fn representation(stream: &PipedStream) -> Option<((String, String), Representat
         .filter(|locale| !locale.is_empty())
         .map(str::to_string);
     Some((
-        (mime, family),
+        (base_mime.clone(), family),
         Representation {
             itag: stream.itag,
             codecs,
@@ -186,6 +207,13 @@ fn representation(stream: &PipedStream) -> Option<((String, String), Representat
             index_range: (stream.index_start, stream.index_end),
         },
     ))
+}
+
+/// Whether `url` points at the local proxy: a relative path under `/proxy/`
+/// (a leading `//` does not count) or an absolute URL under the configured
+/// public proxy base.
+fn is_proxy_url(url: &str, proxy_base: &str) -> bool {
+    url.starts_with("/proxy/") || url.starts_with(proxy_base)
 }
 
 /// The codec family of `codecs`: the part before the first dot (for example
@@ -212,19 +240,20 @@ fn representation_xml(rep: &Representation, content_type: &str) -> String {
         attrs.push_str(&format!(" frameRate=\"{frame_rate}\""));
     }
     let mut xml = format!("<Representation{attrs}>");
-    xml.push_str(&format!("<BaseURL>{}</BaseURL>", xml_escape(&rep.url)));
-    xml.push_str(&format!(
-        "<SegmentBase indexRange=\"{}-{}\"><Initialization range=\"{}-{}\"/></SegmentBase>",
-        rep.index_range.0, rep.index_range.1, rep.init_range.0, rep.init_range.1
-    ));
     if content_type == "audio" {
-        // The model carries no channel count; DASH defaults to stereo.
+        // The model carries no channel count; DASH defaults to stereo. The
+        // MPD schema places AudioChannelConfiguration before BaseURL.
         xml.push_str(
             "<AudioChannelConfiguration \
              schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\" \
              value=\"2\"/>",
         );
     }
+    xml.push_str(&format!("<BaseURL>{}</BaseURL>", xml_escape(&rep.url)));
+    xml.push_str(&format!(
+        "<SegmentBase indexRange=\"{}-{}\"><Initialization range=\"{}-{}\"/></SegmentBase>",
+        rep.index_range.0, rep.index_range.1, rep.init_range.0, rep.init_range.1
+    ));
     xml.push_str("</Representation>");
     xml
 }

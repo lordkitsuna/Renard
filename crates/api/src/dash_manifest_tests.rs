@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The configured public proxy base the tests build against.
+const PROXY_BASE: &str = "http://127.0.0.1:8080/proxy";
+
 /// A usable video-only adaptive stream with the given itag and bitrate.
 fn video_stream(itag: i32, bitrate: i32) -> PipedStream {
     PipedStream {
@@ -52,10 +55,13 @@ fn vod_streams(video: Vec<PipedStream>, audio: Vec<PipedStream>) -> Streams {
 
 /// The MPD of one usable video and one usable audio stream.
 fn basic_mpd() -> String {
-    build_mpd(&vod_streams(
-        vec![video_stream(137, 2_500_000)],
-        vec![audio_stream(140, None)],
-    ))
+    build_mpd(
+        &vod_streams(
+            vec![video_stream(137, 2_500_000)],
+            vec![audio_stream(140, None)],
+        ),
+        PROXY_BASE,
+    )
     .expect("basic streams build an MPD")
 }
 
@@ -114,7 +120,7 @@ fn mpd_groups_video_and_audio_adaptation_sets() {
         vec![video_stream(137, 2_500_000), video_stream(135, 1_000_000)],
         vec![audio_stream(140, None)],
     );
-    let xml = build_mpd(&streams).expect("builds");
+    let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
     let doc = parsed(&xml);
     assert_eq!(adaptations(&doc).len(), 2);
 }
@@ -163,7 +169,7 @@ fn mpd_skips_muxed_and_rangeless_and_unsafe_urls() {
         vec![muxed, unsafe_url, bad_range, video_stream(137, 2_500_000)],
         vec![],
     );
-    let xml = build_mpd(&streams).expect("the usable stream builds");
+    let xml = build_mpd(&streams, PROXY_BASE).expect("the usable stream builds");
     let doc = parsed(&xml);
     let reps = representations(&doc);
     let ids: Vec<&str> = reps
@@ -176,7 +182,7 @@ fn mpd_skips_muxed_and_rangeless_and_unsafe_urls() {
     no_adaptive.video_only = false;
     let mut no_url = video_stream(22, 1_000_000);
     no_url.url = None;
-    assert!(build_mpd(&vod_streams(vec![no_adaptive, no_url], vec![])).is_none());
+    assert!(build_mpd(&vod_streams(vec![no_adaptive, no_url], vec![]), PROXY_BASE).is_none());
 }
 
 #[test]
@@ -185,7 +191,7 @@ fn mpd_dedupes_duplicate_itags() {
         vec![video_stream(137, 2_500_000), video_stream(137, 3_000_000)],
         vec![],
     );
-    let xml = build_mpd(&streams).expect("builds");
+    let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
     let doc = parsed(&xml);
     let reps = representations(&doc);
     let ids: Vec<&str> = reps
@@ -199,7 +205,7 @@ fn mpd_dedupes_duplicate_itags() {
 fn mpd_escapes_ampersands_in_urls() {
     let mut stream = video_stream(137, 2_500_000);
     stream.url = Some("/proxy/video/137?token=a&b=c".into());
-    let xml = build_mpd(&vod_streams(vec![stream], vec![])).expect("builds");
+    let xml = build_mpd(&vod_streams(vec![stream], vec![]), PROXY_BASE).expect("builds");
     assert!(xml.contains("/proxy/video/137?token=a&amp;b=c"));
     // The escaped text round-trips back to the original URL.
     let doc = parsed(&xml);
@@ -216,7 +222,7 @@ fn mpd_duration_formats_seconds() {
     assert!(xml.contains("mediaPresentationDuration=\"PT600S\""));
     let mut streams = vod_streams(vec![video_stream(137, 2_500_000)], vec![]);
     streams.duration = -1;
-    let xml = build_mpd(&streams).expect("builds");
+    let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
     assert!(!xml.contains("mediaPresentationDuration"));
 }
 
@@ -234,7 +240,7 @@ fn mpd_audio_lang_only_when_known() {
         vec![video_stream(137, 2_500_000)],
         vec![audio_stream(140, Some("en"))],
     );
-    let xml = build_mpd(&streams).expect("builds");
+    let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
     let doc = parsed(&xml);
     let sets = adaptations(&doc);
     let audio = sets
@@ -247,4 +253,107 @@ fn mpd_audio_lang_only_when_known() {
         .find(|node| node.attribute("contentType") == Some("video"))
         .expect("video set");
     assert!(video.attribute("lang").is_none());
+}
+
+#[test]
+fn mpd_adaptation_sets_have_mime_type_without_params() {
+    let mut stream = video_stream(137, 2_500_000);
+    stream.mime_type = Some("video/mp4; codecs=\"avc1.640028\"".into());
+    let mut audio = audio_stream(140, None);
+    audio.mime_type = Some("audio/mp4; codecs=\"mp4a.40.2\"".into());
+    let xml = build_mpd(&vod_streams(vec![stream], vec![audio]), PROXY_BASE).expect("builds");
+    let doc = parsed(&xml);
+    let mimes: Vec<&str> = adaptations(&doc)
+        .iter()
+        .map(|node| node.attribute("mimeType").expect("mimeType"))
+        .collect();
+    assert_eq!(mimes, ["video/mp4", "audio/mp4"]);
+}
+
+#[test]
+fn mpd_splits_sets_by_container() {
+    let mut webm = video_stream(160, 2_000_000);
+    webm.mime_type = Some("video/webm".into());
+    webm.codec = Some("vp9".into());
+    let streams = vod_streams(vec![video_stream(137, 2_500_000), webm], vec![]);
+    let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
+    let doc = parsed(&xml);
+    let sets = adaptations(&doc);
+    assert_eq!(sets.len(), 2, "one set per container");
+    let mimes: Vec<&str> = sets
+        .iter()
+        .map(|node| node.attribute("mimeType").expect("mimeType"))
+        .collect();
+    assert_eq!(mimes, ["video/mp4", "video/webm"]);
+    // Each set carries exactly its own representation; containers never mix.
+    for set in &sets {
+        let reps: Vec<&str> = set
+            .children()
+            .filter(|node| node.has_tag_name("Representation"))
+            .map(|node| node.attribute("id").expect("id"))
+            .collect();
+        assert_eq!(reps.len(), 1);
+    }
+}
+
+#[test]
+fn mpd_skips_unknown_mime_types() {
+    let mut unknown = video_stream(137, 2_500_000);
+    unknown.mime_type = Some("video/x-matroska".into());
+    let streams = vod_streams(
+        vec![unknown.clone(), video_stream(135, 1_000_000)],
+        vec![audio_stream(140, None)],
+    );
+    let xml = build_mpd(&streams, PROXY_BASE).expect("the usable streams build");
+    let doc = parsed(&xml);
+    let ids: Vec<&str> = representations(&doc)
+        .iter()
+        .map(|node| node.attribute("id").expect("id"))
+        .collect();
+    assert_eq!(ids, ["135", "140"]);
+    // A video with only unknown MIME types gives no MPD.
+    let only_unknown = vod_streams(vec![unknown], vec![]);
+    assert!(build_mpd(&only_unknown, PROXY_BASE).is_none());
+}
+
+#[test]
+fn mpd_audio_channel_config_precedes_base_url() {
+    let xml = basic_mpd();
+    let doc = parsed(&xml);
+    let rep = representations(&doc)
+        .into_iter()
+        .find(|node| node.attribute("id") == Some("140"))
+        .expect("audio representation");
+    let order: Vec<&str> = rep.children().map(|node| node.tag_name().name()).collect();
+    assert_eq!(
+        order,
+        ["AudioChannelConfiguration", "BaseURL", "SegmentBase"]
+    );
+}
+
+#[test]
+fn mpd_accepts_only_proxy_urls() {
+    fn url_stream(itag: i32, url: &str) -> PipedStream {
+        let mut stream = video_stream(itag, 1_000_000);
+        stream.url = Some(url.to_string());
+        stream
+    }
+    let streams = vod_streams(
+        vec![
+            url_stream(137, "/proxy/video/137?token=abc"),
+            url_stream(160, "http://127.0.0.1:8080/proxy/video/160?token=abc"),
+            url_stream(22, "https://other.host/x"),
+            url_stream(37, "http://127.0.0.1:9/x"),
+            url_stream(43, "//evil"),
+            url_stream(50, "javascript:alert(1)"),
+        ],
+        vec![],
+    );
+    let xml = build_mpd(&streams, PROXY_BASE).expect("the proxy URLs build");
+    let doc = parsed(&xml);
+    let ids: Vec<&str> = representations(&doc)
+        .iter()
+        .map(|node| node.attribute("id").expect("id"))
+        .collect();
+    assert_eq!(ids, ["137", "160"]);
 }

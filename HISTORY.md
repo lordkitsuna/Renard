@@ -263,3 +263,7 @@
 ## Archived from PROGRESS.md (5d-2a)
 
 - 5a: cookie session login for /ui (login, logout, session, CSRF, headers)
+
+## Archived from PROGRESS.md (5d-2a-fix)
+
+- 5b: web crate skeleton — maud layout, login + home pages, embedded dark-first CSS (?v= hash caching), safe_href item card; 12 unit + 5 route tests; Topcoat rejected after spike
