@@ -259,3 +259,7 @@
 ## Archived from PROGRESS.md (5d-1)
 
 - 5c-3: video info page — /ui/watch full page + /ui/watch/comments + /ui/watch/replies htmx fragments, 400/404/502 friendly pages, 1500-char description with <details>, chapters + related cards; 11 unit + 10 no-db route tests
+
+## Archived from PROGRESS.md (5d-2a)
+
+- 5a: cookie session login for /ui (login, logout, session, CSRF, headers)

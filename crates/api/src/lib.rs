@@ -9,6 +9,7 @@ mod cache_control;
 mod channel;
 mod comments;
 mod config;
+mod dash_manifest;
 mod dearrow;
 mod feed;
 mod feed_rss;

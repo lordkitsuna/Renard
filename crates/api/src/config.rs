@@ -21,6 +21,7 @@ use crate::accounts::{delete_user, login, logout, register};
 use crate::cache_control::cache_control;
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
+use crate::dash_manifest::dash_manifest;
 use crate::dearrow::dearrow;
 use crate::feed::{ChannelFeedCache, feed, feed_rss, unauthenticated, unauthenticated_rss};
 use crate::history::{
@@ -369,6 +370,7 @@ where
             "/x/playlist-prefs/{playlistId}",
             put(set_playlist_pref).delete(delete_playlist_pref),
         )
+        .route("/x/dash/{video_id}", get(dash_manifest))
         .route("/x/import/subscriptions", post(import_subscriptions))
         .route("/x/export/subscriptions", get(export_subscriptions))
         .route(

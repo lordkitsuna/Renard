@@ -1,0 +1,250 @@
+//! Unit tests for the DASH manifest builder.
+
+use super::*;
+
+/// A usable video-only adaptive stream with the given itag and bitrate.
+fn video_stream(itag: i32, bitrate: i32) -> PipedStream {
+    PipedStream {
+        url: Some(format!("/proxy/video/{itag}?token=abc")),
+        mime_type: Some("video/mp4".into()),
+        codec: Some("avc1.640028".into()),
+        video_only: true,
+        itag,
+        bitrate,
+        init_start: 0,
+        init_end: 999,
+        index_start: 1000,
+        index_end: 2000,
+        width: 1280,
+        height: 720,
+        fps: 30,
+        ..Default::default()
+    }
+}
+
+/// A usable audio-only adaptive stream; `locale` is None when unknown.
+fn audio_stream(itag: i32, locale: Option<&str>) -> PipedStream {
+    PipedStream {
+        url: Some(format!("/proxy/audio/{itag}?token=abc")),
+        mime_type: Some("audio/mp4".into()),
+        codec: Some("mp4a.40.2".into()),
+        video_only: false,
+        itag,
+        bitrate: 128_000,
+        init_start: 0,
+        init_end: 99,
+        index_start: 100,
+        index_end: 200,
+        audio_track_locale: locale.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+/// A VOD Streams with the given adaptive lists and a 600 s duration.
+fn vod_streams(video: Vec<PipedStream>, audio: Vec<PipedStream>) -> Streams {
+    Streams {
+        video_streams: video,
+        audio_streams: audio,
+        duration: 600,
+        ..Default::default()
+    }
+}
+
+/// The MPD of one usable video and one usable audio stream.
+fn basic_mpd() -> String {
+    build_mpd(&vod_streams(
+        vec![video_stream(137, 2_500_000)],
+        vec![audio_stream(140, None)],
+    ))
+    .expect("basic streams build an MPD")
+}
+
+fn parsed(xml: &str) -> roxmltree::Document<'_> {
+    roxmltree::Document::parse(xml).expect("well-formed XML")
+}
+
+fn adaptations<'a>(doc: &'a roxmltree::Document<'a>) -> Vec<roxmltree::Node<'a, 'a>> {
+    doc.descendants()
+        .filter(|node| node.has_tag_name("AdaptationSet"))
+        .collect()
+}
+
+fn representations<'a>(doc: &'a roxmltree::Document<'a>) -> Vec<roxmltree::Node<'a, 'a>> {
+    doc.descendants()
+        .filter(|node| node.has_tag_name("Representation"))
+        .collect()
+}
+
+#[test]
+fn xml_escape_escapes_all_five() {
+    assert_eq!(xml_escape("&<>'\""), "&amp;&lt;&gt;&apos;&quot;");
+    assert_eq!(xml_escape("plain"), "plain");
+}
+
+#[test]
+fn mpd_is_well_formed_and_static_on_demand() {
+    let xml = basic_mpd();
+    let doc = parsed(&xml);
+    let mpd = doc
+        .descendants()
+        .find(|node| node.has_tag_name("MPD"))
+        .expect("MPD root");
+    assert_eq!(mpd.attribute("type").expect("type"), "static");
+    let profiles = mpd.attribute("profiles").expect("profiles");
+    assert!(profiles.contains("isoff-on-demand"));
+    let periods: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.has_tag_name("Period"))
+        .collect();
+    assert_eq!(periods.len(), 1);
+}
+
+#[test]
+fn mpd_groups_video_and_audio_adaptation_sets() {
+    let xml = basic_mpd();
+    let doc = parsed(&xml);
+    let types: Vec<&str> = adaptations(&doc)
+        .iter()
+        .map(|node| node.attribute("contentType").expect("contentType"))
+        .collect();
+    assert_eq!(types, ["video", "audio"]);
+    // A second video-only stream with the same MIME and codec family joins
+    // the existing set instead of opening a new one.
+    let streams = vod_streams(
+        vec![video_stream(137, 2_500_000), video_stream(135, 1_000_000)],
+        vec![audio_stream(140, None)],
+    );
+    let xml = build_mpd(&streams).expect("builds");
+    let doc = parsed(&xml);
+    assert_eq!(adaptations(&doc).len(), 2);
+}
+
+#[test]
+fn mpd_representation_has_ranges_bandwidth_and_baseurl() {
+    let xml = basic_mpd();
+    let doc = parsed(&xml);
+    let reps = representations(&doc);
+    let rep = reps
+        .iter()
+        .find(|node| node.attribute("id") == Some("137"))
+        .expect("video representation");
+    assert_eq!(rep.attribute("bandwidth"), Some("2500000"));
+    assert_eq!(rep.attribute("codecs"), Some("avc1.640028"));
+    assert_eq!(rep.attribute("width"), Some("1280"));
+    assert_eq!(rep.attribute("height"), Some("720"));
+    assert_eq!(rep.attribute("frameRate"), Some("30"));
+    let base_url = rep
+        .children()
+        .find(|node| node.has_tag_name("BaseURL"))
+        .expect("BaseURL");
+    assert_eq!(base_url.text(), Some("/proxy/video/137?token=abc"));
+    let segment_base = rep
+        .children()
+        .find(|node| node.has_tag_name("SegmentBase"))
+        .expect("SegmentBase");
+    assert_eq!(segment_base.attribute("indexRange"), Some("1000-2000"));
+    let init = segment_base
+        .children()
+        .find(|node| node.has_tag_name("Initialization"))
+        .expect("Initialization");
+    assert_eq!(init.attribute("range"), Some("0-999"));
+}
+
+#[test]
+fn mpd_skips_muxed_and_rangeless_and_unsafe_urls() {
+    let mut muxed = video_stream(18, 1_000_000);
+    muxed.video_only = false;
+    let mut unsafe_url = video_stream(22, 1_000_000);
+    unsafe_url.url = Some("javascript:alert(1)".into());
+    let mut bad_range = video_stream(37, 1_000_000);
+    bad_range.init_start = 10;
+    bad_range.init_end = 5;
+    let streams = vod_streams(
+        vec![muxed, unsafe_url, bad_range, video_stream(137, 2_500_000)],
+        vec![],
+    );
+    let xml = build_mpd(&streams).expect("the usable stream builds");
+    let doc = parsed(&xml);
+    let reps = representations(&doc);
+    let ids: Vec<&str> = reps
+        .iter()
+        .map(|node| node.attribute("id").expect("id"))
+        .collect();
+    assert_eq!(ids, ["137"]);
+    // Nothing usable at all gives no MPD.
+    let mut no_adaptive = video_stream(18, 1_000_000);
+    no_adaptive.video_only = false;
+    let mut no_url = video_stream(22, 1_000_000);
+    no_url.url = None;
+    assert!(build_mpd(&vod_streams(vec![no_adaptive, no_url], vec![])).is_none());
+}
+
+#[test]
+fn mpd_dedupes_duplicate_itags() {
+    let streams = vod_streams(
+        vec![video_stream(137, 2_500_000), video_stream(137, 3_000_000)],
+        vec![],
+    );
+    let xml = build_mpd(&streams).expect("builds");
+    let doc = parsed(&xml);
+    let reps = representations(&doc);
+    let ids: Vec<&str> = reps
+        .iter()
+        .map(|node| node.attribute("id").expect("id"))
+        .collect();
+    assert_eq!(ids, ["137"]);
+}
+
+#[test]
+fn mpd_escapes_ampersands_in_urls() {
+    let mut stream = video_stream(137, 2_500_000);
+    stream.url = Some("/proxy/video/137?token=a&b=c".into());
+    let xml = build_mpd(&vod_streams(vec![stream], vec![])).expect("builds");
+    assert!(xml.contains("/proxy/video/137?token=a&amp;b=c"));
+    // The escaped text round-trips back to the original URL.
+    let doc = parsed(&xml);
+    let base_url = doc
+        .descendants()
+        .find(|node| node.has_tag_name("BaseURL"))
+        .expect("BaseURL");
+    assert_eq!(base_url.text(), Some("/proxy/video/137?token=a&b=c"));
+}
+
+#[test]
+fn mpd_duration_formats_seconds() {
+    let xml = basic_mpd();
+    assert!(xml.contains("mediaPresentationDuration=\"PT600S\""));
+    let mut streams = vod_streams(vec![video_stream(137, 2_500_000)], vec![]);
+    streams.duration = -1;
+    let xml = build_mpd(&streams).expect("builds");
+    assert!(!xml.contains("mediaPresentationDuration"));
+}
+
+#[test]
+fn mpd_audio_lang_only_when_known() {
+    let xml = basic_mpd();
+    let doc = parsed(&xml);
+    let sets = adaptations(&doc);
+    let audio = sets
+        .iter()
+        .find(|node| node.attribute("contentType") == Some("audio"))
+        .expect("audio set");
+    assert!(audio.attribute("lang").is_none());
+    let streams = vod_streams(
+        vec![video_stream(137, 2_500_000)],
+        vec![audio_stream(140, Some("en"))],
+    );
+    let xml = build_mpd(&streams).expect("builds");
+    let doc = parsed(&xml);
+    let sets = adaptations(&doc);
+    let audio = sets
+        .iter()
+        .find(|node| node.attribute("contentType") == Some("audio"))
+        .expect("audio set");
+    assert_eq!(audio.attribute("lang"), Some("en"));
+    let video = sets
+        .iter()
+        .find(|node| node.attribute("contentType") == Some("video"))
+        .expect("video set");
+    assert!(video.attribute("lang").is_none());
+}
