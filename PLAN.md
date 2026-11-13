@@ -230,7 +230,7 @@ Sub-steps (one session each):
 Player roadmap (owner, 2026-11-12):
 - 5d-2a: server DASH manifest `GET /x/dash/{id}.mpd` (done, above).
 - 5d-2b: Shaka Player vendored (DASH for HD separate video+audio, HLS for live) + CSP edit `media-src 'self' blob: https:` (worker-src not needed, compiled build spawns no workers); native muxed player (5d-1) stays as fallback. (done, above)
-- 5d-3: SABR. Scout first: can the pinned rustypipe fill the existing Streams fields `serverAbrStreamingUrl` / `videoPlaybackUstreamerConfig` (currently always null) and what about PO tokens; patch rustypipe if needed; then a Shaka SABR adapter (LuanRT googlevideo) in the island.
+- 5d-3 (owner, 2026-11-13): SABR canary live test (live_sabr_canary.rs). SABR/UMP + PO tokens NOT implemented yet; when the canary fails, implement server-side: rustypipe-botguard for PO tokens, patch vendored rustypipe to parse serverAbrStreamingUrl/videoPlaybackUstreamerConfig, SABR->byte-range bridge in our proxy so the DASH manifest keeps working. Never run Google BotGuard in viewers' browsers. Scout facts (2026-11-13): vendored rustypipe 0.11.4 exposes no SABR fields; client order Ios,Tv without botguard; 22 video + 5 audio plain-URL streams up to 2160p.
 - 5d-4: SponsorBlock segments + chapters in the player.
 - 5d-5: persistent mini-player (needs hx-boost + hx-preserve; separate decision).
 

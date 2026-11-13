@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (5d-3)
+
+- 5c-4: playlist page /ui/playlist/{id} + /more htmx load-more, web-local valid_playlist_id (stricter than JSON), friendly 400/404/502 pages, swappable fragment error; 6 unit + 8 no-db route tests
+
 ## Archived from PROGRESS.md (5c-4)
 
 - 5c-2: channel page — /ui/channel/{id} + /more htmx load-more, 400/404/502 friendly pages, live pinned first, escaped/truncated description; 6 unit + 7 no-db route tests
