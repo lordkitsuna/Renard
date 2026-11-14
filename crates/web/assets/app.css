@@ -570,3 +570,74 @@ button:hover {
   padding: 2px 4px;
   font-size: 0.8rem;
 }
+
+/* Persistent mini-player: fixed bottom-right corner. The layout keeps this
+   container on every page and htmx preserves it across boosted navigation,
+   so player.js can move a playing video into it (and back). */
+.mini-player {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 320px;
+  max-width: 45vw;
+  z-index: 50;
+  background: var(--bg-raised);
+  border: 1px solid var(--bg-hover);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.mini-player[hidden] {
+  display: none;
+}
+.mini-player .player-shell {
+  position: relative;
+  inset: auto;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+.mini-player .player-shell video {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #000;
+  object-fit: contain;
+  display: block;
+}
+.mini-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.mini-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini-bar a,
+.mini-bar button {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border: 1px solid var(--bg-hover);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: 0.8rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.mini-bar a:hover,
+.mini-bar button:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.mini-player .player-segbar,
+.mini-player .player-settings {
+  display: none;
+}

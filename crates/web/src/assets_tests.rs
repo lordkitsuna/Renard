@@ -268,3 +268,41 @@ fn shaka_asset_has_no_eval() {
         );
     }
 }
+
+#[test]
+fn player_asset_exposes_to_mini_and_from_mini() {
+    let js = crate::assets::PLAYER;
+    assert!(
+        js.contains("toMini: toMini"),
+        "the island exposes toMini on window.rpPlayer"
+    );
+    assert!(
+        js.contains("fromMini: fromMini"),
+        "the island exposes fromMini on window.rpPlayer"
+    );
+    assert!(
+        js.contains("currentVideo: function"),
+        "the island exposes currentVideo so the app shell can read the playing video"
+    );
+    assert!(
+        js.contains("videoId: function"),
+        "the island exposes videoId so the app shell can compare watch pages"
+    );
+}
+
+#[test]
+fn ui_asset_moves_to_mini_on_before_swap() {
+    let js = crate::assets::UI;
+    assert!(
+        js.contains("htmx:beforeSwap"),
+        "the app shell listens for htmx:beforeSwap"
+    );
+    assert!(
+        js.contains("player.toMini(miniEl)"),
+        "the app shell moves the playing video into the mini-player"
+    );
+    assert!(
+        js.contains("player.fromMini(slot)"),
+        "the app shell restores the video from the mini-player"
+    );
+}

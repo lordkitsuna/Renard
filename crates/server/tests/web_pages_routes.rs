@@ -449,3 +449,37 @@ async fn ui_pages_carry_security_headers_and_no_store() {
     );
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn every_ui_page_has_mini_player_container() {
+    let (test_db, router) = accounted_app().await;
+    let token = ui_login_token(&router, CORRECT_LOGIN).await;
+    let cookie = format!("rp_session={token}");
+    // /ui/login redirects signed-in users home, so the sign-in form (and its
+    // mini-player container) is rendered only while signed out.
+    let (_status, _headers, body) = send(router.clone(), "GET", "/ui/login", None, None, "").await;
+    assert!(
+        body.contains(
+            r#"<div id="mini-player" class="mini-player" hx-preserve="true" hidden></div>"#
+        ),
+        "/ui/login keeps the preserved mini-player container"
+    );
+    for path in [
+        "/ui/",
+        "/ui/search?q=test",
+        "/ui/channel/UCaaaaaaaaaaaaaaaaaaaaaa",
+        "/ui/playlist/PLaaaaaaaaaaaaaaaaaaaa",
+        "/ui/watch?v=dQw4w9WgXcQ",
+    ] {
+        let (_status, _headers, body) =
+            send(router.clone(), "GET", path, None, Some(&cookie), "").await;
+        assert!(
+            body.contains(
+                r#"<div id="mini-player" class="mini-player" hx-preserve="true" hidden></div>"#
+            ),
+            "{path} keeps the preserved mini-player container"
+        );
+    }
+    test_db.drop_schema().await;
+}

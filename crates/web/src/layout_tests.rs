@@ -123,3 +123,18 @@ fn layout_loads_ui_js_after_htmx_and_boots_body() {
         "the body enables htmx boosted navigation: {page}"
     );
 }
+
+#[test]
+fn layout_renders_hidden_preserved_mini_player() {
+    let page = layout("Title", None, "", body()).into_string();
+    let mini = r#"<div id="mini-player" class="mini-player" hx-preserve="true" hidden></div>"#;
+    let at = page
+        .find(mini)
+        .unwrap_or_else(|| panic!("the hidden preserved mini-player: {page}"));
+    let main = page
+        .find(r#"main id="content""#)
+        .expect("the main element: {page}");
+    assert!(at > main, "the mini-player comes after main: {page}");
+    let body_end = page.find("</body>").expect("the body end tag: {page}");
+    assert!(at < body_end, "the mini-player is inside the body: {page}");
+}

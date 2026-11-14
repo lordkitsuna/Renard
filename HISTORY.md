@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (5d-5b)
+
+- 5d-2a-fix: MPD mimeType (allowlist, base-MIME set key), AudioChannelConfiguration before BaseURL, proxy-only URLs; 5 unit + 1 route tests; all checks green
+
 ## Archived from PROGRESS.md (5d-3)
 
 - 5c-4: playlist page /ui/playlist/{id} + /more htmx load-more, web-local valid_playlist_id (stricter than JSON), friendly 400/404/502 pages, swappable fragment error; 6 unit + 8 no-db route tests

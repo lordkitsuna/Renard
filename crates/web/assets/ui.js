@@ -43,6 +43,45 @@
     return promise;
   }
 
+  /* The video id in the v= parameter of a /ui/watch path, or null. */
+  function watchVideoId(path) {
+    if (typeof path !== "string" || path.indexOf("/ui/watch") !== 0) {
+      return null;
+    }
+    var query = path.indexOf("?");
+    if (query < 0) {
+      return null;
+    }
+    var params = path.slice(query + 1).split("&");
+    for (var i = 0; i < params.length; i++) {
+      var pair = params[i].split("=");
+      if (pair[0] === "v") {
+        return pair.slice(1).join("=");
+      }
+    }
+    return null;
+  }
+
+  /* True when the boosted request is for the watch page of the video
+     the current player is playing. */
+  function toSameWatchPage(event) {
+    try {
+      var player = window.rpPlayer;
+      var current =
+        player && typeof player.videoId === "function" ? player.videoId() : null;
+      if (!current) {
+        return false;
+      }
+      var requestConfig =
+        event && event.detail && event.detail.requestConfig
+          ? event.detail.requestConfig
+          : null;
+      return watchVideoId(requestConfig && requestConfig.path) === current;
+    } catch (error) {
+      return false;
+    }
+  }
+
   function boot() {
     try {
       var slot = document.getElementById("player-slot");
@@ -51,6 +90,20 @@
       }
       if (slot.dataset.rpInit === "1") {
         return;
+      }
+      var player = window.rpPlayer;
+      var inMini =
+        player &&
+        typeof player.fromMini === "function" &&
+        typeof player.videoId === "function";
+      if (inMini) {
+        var current = player.videoId();
+        var target = slot.getAttribute("data-video-id");
+        if (current && current === target) {
+          player.fromMini(slot);
+          return;
+        }
+        player.teardown();
       }
       var urls = [
         slot.getAttribute("data-shaka-src"),
@@ -81,10 +134,24 @@
     }
   }
 
-  function teardownPlayer() {
+  function beforeSwap(event) {
     try {
       var player = window.rpPlayer;
-      if (player && typeof player.teardown === "function") {
+      if (!player || typeof player.teardown !== "function") {
+        return;
+      }
+      var video =
+        typeof player.currentVideo === "function" ? player.currentVideo() : null;
+      var miniEl = document.getElementById("mini-player");
+      if (
+        video &&
+        miniEl &&
+        video.currentTime > 0 &&
+        !video.ended &&
+        !toSameWatchPage(event)
+      ) {
+        player.toMini(miniEl);
+      } else {
         player.teardown();
       }
     } catch (error) {
@@ -93,7 +160,7 @@
   }
 
   document.addEventListener("htmx:afterSettle", boot);
-  document.addEventListener("htmx:beforeSwap", teardownPlayer);
+  document.addEventListener("htmx:beforeSwap", beforeSwap);
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

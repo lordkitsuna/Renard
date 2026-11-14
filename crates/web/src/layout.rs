@@ -87,6 +87,9 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
                 main id="content" {
                     (body)
                 }
+                /* Persistent mini-player: kept on every page by hx-preserve;
+                   player.js moves a playing video into it on boosted nav. */
+                div id="mini-player" class="mini-player" hx-preserve="true" hidden { }
             }
         }
     }

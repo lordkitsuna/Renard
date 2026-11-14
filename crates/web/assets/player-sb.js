@@ -282,7 +282,7 @@
     });
     toast.appendChild(sbToastMsg);
     toast.appendChild(sbToastBtn);
-    slot.appendChild(toast);
+    shell.appendChild(toast);
 
     var details = document.createElement("details");
     details.setAttribute("class", "player-settings");
