@@ -15,18 +15,15 @@
   var MAX_AUTO_RETRIES = 3;
   var MAX_TRACKS = 20;
 
-  var slot = document.getElementById("player-slot");
-  if (!slot) {
-    return;
-  }
-  var videoId = slot.getAttribute("data-video-id");
-  if (!videoId || !VIDEO_ID.test(videoId)) {
-    return;
-  }
-  var poster = slot.getAttribute("data-poster");
-  var startAttribute = slot.getAttribute("data-start");
-
-  var positionKey = "rp:pos:" + videoId;
+  /* The player no longer auto-initialises: ui.js calls
+     window.rpPlayer.init(slot) once per mounted slot and
+     window.rpPlayer.teardown() before a boosted swap. All state below
+     belongs to the current player and is (re)set by init/teardown. */
+  var slot = null;
+  var videoId = null;
+  var poster = null;
+  var startAttribute = null;
+  var positionKey = "rp:pos:";
   var prefsKey = "rp:prefs";
   var video = null;
   var shakaPlayer = null;
@@ -220,7 +217,7 @@
       button.setAttribute("class", "player-retry");
       button.textContent = "Retry";
       button.addEventListener("click", function () {
-        init();
+        startPlayback();
       });
       box.appendChild(button);
     }
@@ -362,7 +359,9 @@
     }
     var detail = { video: video, payload: payload, id: videoId };
     slot.rpReady = detail;
-    slot.dispatchEvent(new CustomEvent("rp:player-ready", { detail: detail }));
+    slot.dispatchEvent(
+      new CustomEvent("rp:player-ready", { bubbles: true, detail: detail })
+    );
   }
 
   function showLoadError() {
@@ -631,7 +630,7 @@
     }
   }
 
-  function init() {
+  function startPlayback() {
     try {
       clearSlot();
       var request = fetch("/streams/" + videoId, { credentials: "same-origin" });
@@ -670,7 +669,7 @@
         .catch(function () {
           if (autoRetries < MAX_AUTO_RETRIES) {
             autoRetries += 1;
-            setTimeout(init, 1000 * autoRetries);
+            setTimeout(startPlayback, 1000 * autoRetries);
             return;
           }
           errorMessage(true);
@@ -770,6 +769,8 @@
     }
     event.preventDefault();
   }
+  /* Registered once at load: the keydown and pagehide handlers act on the
+     current `video` and are no-ops while no player is mounted. */
   document.addEventListener("keydown", onKeyDown);
   window.addEventListener("pagehide", function () {
     if (video && !video.ended) {
@@ -777,6 +778,56 @@
     }
   });
 
+  /* The player API for the ui.js loader. init(target) is idempotent per
+     slot: the data-rp-init flag is set before anything runs. */
+  function init(target) {
+    try {
+      if (!target || target.dataset.rpInit === "1") {
+        return;
+      }
+      var id = target.getAttribute("data-video-id");
+      if (!id || !VIDEO_ID.test(id)) {
+        return;
+      }
+      target.dataset.rpInit = "1";
+      slot = target;
+      videoId = id;
+      poster = target.getAttribute("data-poster");
+      startAttribute = target.getAttribute("data-start");
+      positionKey = "rp:pos:" + videoId;
+      shakaTried = false;
+      autoRetries = 0;
+      lastSavedAt = -Infinity;
+      startPlayback();
+    } catch (err) {
+      /* never throw */
+    }
+  }
 
-  init();
+  /* Pause and destroy the current player, clearing all current-player
+     state. */
+  function teardown() {
+    try {
+      if (video) {
+        video.pause();
+      }
+      if (shakaPlayer) {
+        shakaPlayer.destroy().catch(function () { /* already gone */ });
+      }
+      video = null;
+      shakaPlayer = null;
+      slot = null;
+      videoId = null;
+      poster = null;
+      startAttribute = null;
+      positionKey = "rp:pos:";
+      currentQuality = -1;
+      qualities = [];
+      lastSavedAt = -Infinity;
+    } catch (err) {
+      /* never throw */
+    }
+  }
+
+  window.rpPlayer = { init: init, teardown: teardown };
 }());

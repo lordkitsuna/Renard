@@ -40,8 +40,9 @@ fn channel_link(uploader_url: Option<&str>) -> Option<String> {
 
 /// The player mount slot: the 16:9 box the player island (phase 5d) fills,
 /// with the video ID and poster exposed as data attributes, an optional
-/// start offset in seconds, and the poster image shown until the player
-/// lands.
+/// start offset in seconds, the hashed player script URLs (`data-shaka-src`,
+/// `data-player-src`, `data-player-sb-src`) the ui.js loader fetches on
+/// demand, and the poster image shown until the player lands.
 fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup {
     let poster = thumbnail
         .and_then(safe_href)
@@ -52,16 +53,26 @@ fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup 
             img class="player-poster" src=(src) alt="" width="640" height="360" ;
         }
     });
+    let shaka = format!("/ui/static/shaka.js?v={}", crate::assets::shaka_hash());
+    let player = format!("/ui/static/player.js?v={}", crate::assets::player_hash());
+    let player_sb = format!(
+        "/ui/static/player-sb.js?v={}",
+        crate::assets::player_sb_hash()
+    );
     match start {
         Some(start) => html! {
-            div id="player-slot" class="player-slot" data-video-id=(id) data-poster=(poster) data-start=(start) {
+            div id="player-slot" class="player-slot"
+                data-video-id=(id) data-poster=(poster) data-start=(start)
+                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb) {
                 @if let Some(img) = img {
                     (img)
                 }
             }
         },
         None => html! {
-            div id="player-slot" class="player-slot" data-video-id=(id) data-poster=(poster) {
+            div id="player-slot" class="player-slot"
+                data-video-id=(id) data-poster=(poster)
+                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb) {
                 @if let Some(img) = img {
                     (img)
                 }
@@ -229,8 +240,7 @@ fn chapters_block(streams: &Streams, id: &str) -> Markup {
 /// The body of the full watch page: the player slot, the title, the uploader
 /// and stats rows, the empty watch-actions slot, the description and
 /// chapters, the first comments page (or its placeholder), and the related
-/// cards in the sidebar, plus the player island script the slot is filled
-/// by.
+/// cards in the sidebar.
 pub fn watch_body(
     streams: &Streams,
     id: &str,
@@ -261,14 +271,8 @@ pub fn watch_body(
         Some(page) => comments_section(id, page),
         None => comments_section_unavailable(),
     };
-    let script: Markup = html! {
-        script src=(format!("/ui/static/shaka.js?v={}", crate::assets::shaka_hash())) defer ;
-        script src=(format!("/ui/static/player.js?v={}", crate::assets::player_hash())) defer ;
-        script src=(format!("/ui/static/player-sb.js?v={}", crate::assets::player_sb_hash())) defer ;
-    };
     html! {
         div class="watch-grid" {
-            (script)
             div class="watch-main" {
                 (player_slot(id, streams.thumbnail_url.as_deref(), start))
                 h1 class="watch-title" { (title) }

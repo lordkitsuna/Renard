@@ -45,6 +45,7 @@ where
             get(crate::assets::static_player_sb),
         )
         .route("/ui/static/shaka.js", get(crate::assets::static_shaka))
+        .route("/ui/static/ui.js", get(crate::assets::static_ui))
         .layer(from_fn(security_headers))
         .with_state(state)
 }
@@ -109,7 +110,7 @@ async fn login(
     };
     let body = html! {
         h1 { "Sign in" }
-        form class="signin" method="post" action="/ui/login" {
+        form class="signin" method="post" action="/ui/login" hx-boost="false" {
             (next_field)
             label { "Username"
                 input type="text" name="username" autocomplete="username" autofocus ;

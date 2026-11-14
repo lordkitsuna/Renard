@@ -25,6 +25,9 @@ pub const PLAYER_SB: &str = include_str!("../assets/player-sb.js");
 /// served at `/ui/static/shaka.js`.
 pub const SHAKA: &str = include_str!("../assets/shaka-player.compiled.js");
 
+/// The site-wide UI loader, served at `/ui/static/ui.js`.
+pub const UI: &str = include_str!("../assets/ui.js");
+
 /// The stylesheet version hash for the `?v=` query parameter: the first 16
 /// hex characters of the sha256 of [`CSS`], computed once at startup with
 /// [`auth::hash_token`], the same sha256 helper the account system uses.
@@ -59,6 +62,13 @@ pub fn player_sb_hash() -> &'static str {
 pub fn shaka_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| first16(SHAKA))
+}
+
+/// The UI loader version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`UI`].
+pub fn ui_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(UI))
 }
 
 /// The first 16 hex characters of the sha256 of `content`, computed with
@@ -164,6 +174,25 @@ pub async fn static_player_sb(query: Query<HashMap<String, String>>) -> Response
             (header::CACHE_CONTROL, cache),
         ],
         PLAYER_SB,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/ui.js`: the site-wide UI loader; `Cache-Control` is
+/// immutable only when the `?v=` parameter matches [`ui_hash`].
+pub async fn static_ui(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == ui_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        UI,
     )
         .into_response()
 }

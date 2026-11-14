@@ -95,4 +95,31 @@ fn layout_shows_logout_form_with_csrf_when_signed_in() {
     assert!(page.contains(r#"name="csrf""#), "csrf field: {page}");
     assert!(page.contains(r#"value="tok123""#), "csrf token: {page}");
     assert!(page.contains("alice"), "username: {page}");
+    assert!(
+        page.contains("hx-boost=\"false\""),
+        "the logout form posts without boosted navigation: {page}"
+    );
+}
+
+#[test]
+fn layout_loads_ui_js_after_htmx_and_boots_body() {
+    let page = layout("Title", None, "", body()).into_string();
+    let htmx_tag = page
+        .find("/ui/static/htmx.min.js?v=")
+        .expect("the htmx script: {page}");
+    let ui_script = format!(
+        "<script src=\"/ui/static/ui.js?v={}\" defer>",
+        crate::assets::ui_hash()
+    );
+    let ui_tag = page
+        .find(&ui_script)
+        .unwrap_or_else(|| panic!("the ui.js script tag: {page}"));
+    assert!(
+        ui_tag > htmx_tag,
+        "ui.js loads after htmx so htmx:afterSettle is available first"
+    );
+    assert!(
+        page.contains(r#"body hx-boost="true""#),
+        "the body enables htmx boosted navigation: {page}"
+    );
 }

@@ -33,7 +33,7 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
         Some(view) => {
             html! {
                 span class="nav-user" { (view.username) }
-                form class="logout-form" method="post" action="/ui/logout" {
+                form class="logout-form" method="post" action="/ui/logout" hx-boost="false" {
                     input type="hidden" name="csrf" value=(view.csrf) ;
                     button type="submit" { "Log out" }
                 }
@@ -63,9 +63,13 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
                     "/ui/static/htmx.min.js?v={}",
                     crate::assets::htmx_hash()
                 )) defer { }
+                script src=(format!(
+                    "/ui/static/ui.js?v={}",
+                    crate::assets::ui_hash()
+                )) defer { }
                 title { (title) }
             }
-            body {
+            body hx-boost="true" {
                 a class="skip-link" href="#content" { "Skip to content" }
                 header class="site-header" {
                     a class="site-name" href="/ui/" { "rustpiped" }

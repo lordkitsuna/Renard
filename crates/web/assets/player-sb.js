@@ -1,18 +1,17 @@
 /* SponsorBlock segments, skip controls and chapter seeking for the
    watch-page player (5d-4). A companion island to player.js: it listens
-   for the "rp:player-ready" event that player.js dispatches on
-   #player-slot (or reads slot.rpReady when the player became ready before
-   this script ran) and adds the segment bar, the skip controls and the
-   in-place chapter seeking. Plain ES2017, no modules. Security: all DOM is
-   built with createElement / textContent / setAttribute; no HTML is ever
-   parsed from strings, and nothing here throws. */
+   for the "rp:player-ready" event that player.js dispatches (bubbling) on
+   #player-slot — the listener lives on document so it is registered once
+   for the whole page and reacts to every player built on any slot — or
+   reads slot.rpReady when the player became ready before this script ran.
+   It adds the segment bar, the skip controls and the in-place chapter
+   seeking. Plain ES2017, no modules. Security: all DOM is built with
+   createElement / textContent / setAttribute; no HTML is ever parsed from
+   strings, and nothing here throws. */
 (function () {
   "use strict";
 
-  var slot = document.getElementById("player-slot");
-  if (!slot) {
-    return;
-  }
+  var slot = null;
   var video = null;
   var videoId = null;
 
@@ -407,12 +406,22 @@
     startSb(payload && payload.chapters ? payload.chapters : null);
   }
 
-  /* When the event already fired, the detail is kept on the slot, so the
-     island still works when this script ran after the dispatch. */
-  if (slot.rpReady) {
-    ready(slot.rpReady);
-  }
-  slot.addEventListener("rp:player-ready", function (event) {
+  /* Registered once on document: react to every player built on any slot;
+     the target check makes sure the event comes from the player slot. */
+  document.addEventListener("rp:player-ready", function (event) {
+    var target = event.target;
+    if (!target || target.id !== "player-slot") {
+      return;
+    }
+    slot = target;
     ready(event.detail);
   });
+
+  /* When the event already fired before the listener above was attached,
+     the detail is kept on the slot, so the island still works. */
+  var mounted = document.getElementById("player-slot");
+  if (mounted && mounted.rpReady) {
+    slot = mounted;
+    ready(mounted.rpReady);
+  }
 }());

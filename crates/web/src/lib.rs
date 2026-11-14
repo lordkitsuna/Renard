@@ -17,7 +17,7 @@ mod watch;
 
 pub use assets::{
     css_hash, htmx_hash, player_hash, player_sb_hash, shaka_hash, static_css, static_htmx,
-    static_player, static_player_sb, static_shaka,
+    static_player, static_player_sb, static_shaka, static_ui, ui_hash,
 };
 pub use card::{
     CardItem, ChannelCard, ItemKind, PlaylistCard, channel_card, item_card, playlist_card,

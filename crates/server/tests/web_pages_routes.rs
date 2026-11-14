@@ -10,7 +10,7 @@ use common::accounts::{NOT_ENABLED, app, register, registration_app};
 use db::TestDb;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
-use web::css_hash;
+use web::{css_hash, ui_hash};
 
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
                    media-src 'self' blob: https:; frame-ancestors 'none'; \
@@ -276,6 +276,21 @@ async fn ui_login_page_renders_form_with_sanitized_next() {
         "the form posts to /ui/login: {body}"
     );
     assert!(
+        body.contains(r#"hx-boost="false""#),
+        "the login form posts without boosted navigation: {body}"
+    );
+    assert!(
+        body.contains(&format!(
+            r#"<script src="/ui/static/ui.js?v={}" defer>"#,
+            ui_hash()
+        )),
+        "the loader script tag: {body}"
+    );
+    assert!(
+        body.contains(r#"body hx-boost="true""#),
+        "the body enables htmx boosted navigation: {body}"
+    );
+    assert!(
         body.contains(r#"name="username""#),
         "the form has the username field"
     );
@@ -352,8 +367,43 @@ async fn ui_home_shows_username_and_logout_form_with_csrf() {
         "the logout form carries the hidden CSRF token: {body}"
     );
     assert!(
+        body.contains(r#"hx-boost="false""#),
+        "the logout form posts without boosted navigation: {body}"
+    );
+    assert!(
+        body.contains(&format!(
+            r#"<script src="/ui/static/ui.js?v={}" defer>"#,
+            ui_hash()
+        )),
+        "the loader script tag: {body}"
+    );
+    assert!(
+        body.contains(r#"body hx-boost="true""#),
+        "the body enables htmx boosted navigation: {body}"
+    );
+    assert!(
         body.contains("Your feed will appear here."),
         "the placeholder feed line is shown"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ui_search_page_loads_ui_js_and_boots_body() {
+    let (test_db, router) = accounted_app().await;
+    let (status, _headers, body) = send(router, "GET", "/ui/search?q=test", None, None, "").await;
+    assert_eq!(status, StatusCode::OK, "the search page renders");
+    assert!(
+        body.contains(&format!(
+            r#"<script src="/ui/static/ui.js?v={}" defer>"#,
+            ui_hash()
+        )),
+        "the search page loads the versioned ui.js script: {body}"
+    );
+    assert!(
+        body.contains(r#"body hx-boost="true""#),
+        "the search page body enables boosted navigation: {body}"
     );
     test_db.drop_schema().await;
 }

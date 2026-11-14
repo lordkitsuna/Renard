@@ -206,19 +206,31 @@ fn watch_page_with_missing_optional_fields() {
 }
 
 #[test]
-fn watch_page_includes_player_script_with_hash() {
+fn watch_page_exposes_player_script_urls_with_hashes() {
     let html = watch_body(&streams(), "abc", None, None).into_string();
-    let expected = format!(
-        "src=\"/ui/static/player.js?v={}\"",
+    let shaka = format!(
+        "data-shaka-src=\"/ui/static/shaka.js?v={}\"",
+        crate::assets::shaka_hash()
+    );
+    let player = format!(
+        "data-player-src=\"/ui/static/player.js?v={}\"",
         crate::assets::player_hash()
     );
-    assert!(
-        html.contains(&expected),
-        "watch page must load the player island versioned by hash, got a different or missing script tag"
+    let player_sb = format!(
+        "data-player-sb-src=\"/ui/static/player-sb.js?v={}\"",
+        crate::assets::player_sb_hash()
     );
     assert!(
-        html.contains("defer"),
-        "the player script must defer so the slot renders first"
+        html.contains(&shaka),
+        "the slot must carry the hashed shaka URL for the ui.js loader"
+    );
+    assert!(
+        html.contains(&player),
+        "the slot must carry the hashed player URL for the ui.js loader"
+    );
+    assert!(
+        html.contains(&player_sb),
+        "the slot must carry the hashed player-sb URL for the ui.js loader"
     );
 }
 
@@ -241,16 +253,12 @@ fn watch_page_without_start_has_no_data_start() {
 }
 
 #[test]
-fn watch_page_loads_shaka_before_player() {
+fn watch_page_has_no_direct_player_script_tags() {
     let html = watch_body(&streams(), "abc", None, None).into_string();
-    let shaka_tag = html
-        .find("src=\"/ui/static/shaka.js?v=")
-        .expect("the watch page loads the vendored Shaka Player");
-    let player_tag = html
-        .find("src=\"/ui/static/player.js?v=")
-        .expect("the watch page loads the player island");
-    assert!(
-        shaka_tag < player_tag,
-        "Shaka loads before the player island so window.shaka is set first"
-    );
+    for url in ["shaka.js", "player.js", "player-sb.js"] {
+        assert!(
+            !html.contains(&format!("<script src=\"/ui/static/{url}")),
+            "the watch page must not embed the {url} script tag directly: the ui.js loader fetches it on demand"
+        );
+    }
 }
