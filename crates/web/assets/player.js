@@ -293,7 +293,8 @@
   }
 
   /* The <video>, its subtitle tracks and its quality picker, inside the
-     16:9 slot. */
+     16:9 slot. Returns false when no stream could be built; the caller
+     shows the no-streams message and skips the ready announcement. */
   function buildPlayer(candidates, subtitles) {
     qualities = candidates;
     var start = initialPosition();
@@ -304,7 +305,7 @@
     var index = defaultIndex(qualities);
     if (index < 0) {
       noStreamsMessage();
-      return;
+      return false;
     }
     video.setAttribute("src", qualities[index].url);
     currentQuality = index;
@@ -348,6 +349,20 @@
     slot.appendChild(box);
 
     addSubtitleTracks(subtitles);
+    return true;
+  }
+
+  /* The player.js contract for player-sb.js: one event per built player
+     (the native path, or Shaka once its media element is in the slot),
+     after the <video> is in the DOM. The detail is also kept on the slot
+     so a listener that loaded later can still pick it up. */
+  function announceReady(payload) {
+    if (!video || !slot) {
+      return;
+    }
+    var detail = { video: video, payload: payload, id: videoId };
+    slot.rpReady = detail;
+    slot.dispatchEvent(new CustomEvent("rp:player-ready", { detail: detail }));
   }
 
   function showLoadError() {
@@ -594,6 +609,7 @@
           }
         }
         addShakaSubtitles(player, payload.subtitles || null);
+        announceReady(payload);
       })
       .catch(function () {
         fail();
@@ -610,7 +626,9 @@
       noStreamsMessage();
       return;
     }
-    buildPlayer(candidates, payload.subtitles || null);
+    if (buildPlayer(candidates, payload.subtitles || null)) {
+      announceReady(payload);
+    }
   }
 
   function init() {
@@ -758,6 +776,7 @@
       savePosition();
     }
   });
+
 
   init();
 }());

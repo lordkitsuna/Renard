@@ -1,0 +1,418 @@
+/* SponsorBlock segments, skip controls and chapter seeking for the
+   watch-page player (5d-4). A companion island to player.js: it listens
+   for the "rp:player-ready" event that player.js dispatches on
+   #player-slot (or reads slot.rpReady when the player became ready before
+   this script ran) and adds the segment bar, the skip controls and the
+   in-place chapter seeking. Plain ES2017, no modules. Security: all DOM is
+   built with createElement / textContent / setAttribute; no HTML is ever
+   parsed from strings, and nothing here throws. */
+(function () {
+  "use strict";
+
+  var slot = document.getElementById("player-slot");
+  if (!slot) {
+    return;
+  }
+  var video = null;
+  var videoId = null;
+
+  /* Storage may throw (private mode, blocked storage); the controls must
+     work without it, so every access is wrapped. */
+  function storageGet(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (err) {
+      return null;
+    }
+  }
+  function storageSet(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (err) {
+      /* storage unavailable; keep playing without persistence */
+    }
+  }
+
+  /* --- SponsorBlock + chapters --- */
+  var SB_CATEGORIES = ["sponsor", "selfpromo", "interaction", "intro", "outro", "preview",
+    "music_offtopic", "filler"];
+  var SB_DEFAULTS = { sponsor: "auto", selfpromo: "manual", interaction: "manual", intro: "manual",
+    outro: "manual", preview: "manual", music_offtopic: "manual", filler: "off" };
+  var SB_MODES = ["auto", "manual", "off"];
+  var sbPrefs = {};
+  var sbSegments = [];
+  var sbChapters = [];
+  var sbBar = null;
+  var sbToastBox = null;
+  var sbToastMsg = null;
+  var sbToastBtn = null;
+  var sbToastTimer = 0;
+  var sbManual = null;
+  var sbButtonAction = null;
+
+  /* Prefs live in localStorage under "rp:sb"; unknown keys and values are
+     ignored so a corrupt or foreign entry never changes the defaults. */
+  function sbLoadPrefs() {
+    var prefs = {};
+    for (var i = 0; i < SB_CATEGORIES.length; i++) {
+      prefs[SB_CATEGORIES[i]] = SB_DEFAULTS[SB_CATEGORIES[i]];
+    }
+    var raw = storageGet("rp:sb");
+    if (!raw) {
+      return prefs;
+    }
+    try {
+      var stored = JSON.parse(raw);
+      if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+        for (var j = 0; j < SB_CATEGORIES.length; j++) {
+          var mode = stored[SB_CATEGORIES[j]];
+          if (SB_MODES.indexOf(mode) >= 0) {
+            prefs[SB_CATEGORIES[j]] = mode;
+          }
+        }
+      }
+    } catch (err) { /* unreadable prefs: keep the defaults */ }
+    return prefs;
+  }
+
+  /* Fetch the relayed segments for every non-off category. A failure means
+     no segments, silently: the player keeps playing. */
+  function sbFetch() {
+    var enabled = [];
+    for (var i = 0; i < SB_CATEGORIES.length; i++) {
+      if (sbPrefs[SB_CATEGORIES[i]] !== "off") {
+        enabled.push(SB_CATEGORIES[i]);
+      }
+    }
+    if (!enabled.length) {
+      sbSegments = [];
+      sbManual = null;
+      sbHideControls();
+      rebuildSegbar();
+      return;
+    }
+    var url = "/sponsors/" + videoId + "?category=" +
+      encodeURIComponent(JSON.stringify(enabled));
+    fetch(url, { credentials: "same-origin" })
+      .then(function (response) {
+        if (!response.ok) {
+          throw new Error("http " + response.status);
+        }
+        return response.json();
+      })
+      .then(function (data) {
+        var segments = [];
+        var list = data && data.segments;
+        if (Array.isArray(list)) {
+          for (var i = 0; i < list.length; i++) {
+            var entry = list[i];
+            var range = entry && entry.segment;
+            var start = range && range[0];
+            var end = range && range[1];
+            if (entry.actionType !== "skip") {
+              continue; // only skip segments are supported
+            }
+            if (SB_CATEGORIES.indexOf(entry.category) < 0) {
+              continue;
+            }
+            if (typeof start !== "number" || typeof end !== "number" ||
+                !isFinite(start) || !isFinite(end) || end <= start) {
+              continue;
+            }
+            segments.push({ start: start, end: end, category: entry.category, skipped: false });
+          }
+        }
+        sbSegments = segments;
+        sbManual = null;
+        sbHideControls();
+        rebuildSegbar();
+      })
+      .catch(function () {
+        sbSegments = [];
+        sbManual = null;
+        sbHideControls();
+        rebuildSegbar();
+      });
+  }
+
+  /* The segment bar sits directly under the video inside the shell: one
+     positioned piece per segment, one tick per chapter start. */
+  function rebuildSegbar() {
+    if (!sbBar) {
+      return;
+    }
+    while (sbBar.firstChild) {
+      sbBar.removeChild(sbBar.firstChild);
+    }
+    if (!video || !isFinite(video.duration) || video.duration <= 0) {
+      return;
+    }
+    var duration = video.duration;
+    for (var i = 0; i < sbSegments.length; i++) {
+      var seg = sbSegments[i];
+      var piece = document.createElement("div");
+      piece.setAttribute("class", "seg seg-" + seg.category);
+      piece.setAttribute("title", seg.category);
+      piece.style.left = (seg.start / duration) * 100 + "%";
+      piece.style.width = ((seg.end - seg.start) / duration) * 100 + "%";
+      sbBar.appendChild(piece);
+    }
+    for (var j = 0; j < sbChapters.length; j++) {
+      var chapter = sbChapters[j];
+      var tick = document.createElement("span");
+      tick.setAttribute("class", "chap");
+      tick.setAttribute("title", chapter.title);
+      tick.style.left = (chapter.start / duration) * 100 + "%";
+      sbBar.appendChild(tick);
+    }
+  }
+
+  function sbHideControls() {
+    if (sbToastTimer) {
+      clearTimeout(sbToastTimer);
+      sbToastTimer = 0;
+    }
+    sbButtonAction = null;
+    if (sbToastMsg) {
+      sbToastMsg.textContent = "";
+      sbToastBtn.textContent = "";
+      sbToastBtn.disabled = true;
+    }
+    if (sbToastBox) {
+      sbToastBox.classList.remove("player-sb-active");
+    }
+  }
+
+  /* One toast box with a message and a single action button (Undo after an
+     auto-skip, "Skip <category>" while inside a manual segment). */
+  function sbShowControls(message, label, action) {
+    sbButtonAction = action;
+    sbToastMsg.textContent = message;
+    sbToastBtn.textContent = label;
+    sbToastBtn.disabled = false;
+    sbToastBox.classList.add("player-sb-active");
+    if (message) {
+      if (sbToastTimer) {
+        clearTimeout(sbToastTimer);
+      }
+      sbToastTimer = setTimeout(sbHideControls, 6000);
+    }
+  }
+
+  function sbOnTime() {
+    if (!video || !sbSegments.length) {
+      if (sbManual) {
+        sbManual = null;
+        sbHideControls();
+      }
+      return;
+    }
+    var time = video.currentTime;
+    for (var i = 0; i < sbSegments.length; i++) {
+      var seg = sbSegments[i];
+      if (time >= seg.start && time < seg.end) {
+        if (sbPrefs[seg.category] === "auto" && !seg.skipped) {
+          seg.skipped = true;
+          sbShowControls("Skipped " + seg.category, "Undo", function () {
+            if (video) {
+              video.currentTime = seg.start;
+            }
+          });
+          video.currentTime = seg.end;
+        } else if (sbPrefs[seg.category] === "manual") {
+          if (sbManual !== seg) {
+            sbManual = seg;
+            sbShowControls("", "Skip " + seg.category, function () {
+              if (video) {
+                video.currentTime = seg.end;
+              }
+            });
+          }
+          if (sbToastTimer) {
+            clearTimeout(sbToastTimer);
+            sbToastTimer = 0;
+          }
+        }
+        return;
+      }
+    }
+    if (sbManual) {
+      sbManual = null;
+      sbHideControls();
+    }
+  }
+
+  /* One <select> per category; a change applies at once and refetches only
+     when a category moves from off to on. */
+  function sbOnSettingChange(event) {
+    var select = event.currentTarget;
+    var category = select.getAttribute("data-category");
+    var mode = select.value;
+    if (SB_CATEGORIES.indexOf(category) < 0 || SB_MODES.indexOf(mode) < 0) {
+      return;
+    }
+    var wasOff = sbPrefs[category] === "off";
+    sbPrefs[category] = mode;
+    storageSet("rp:sb", JSON.stringify(sbPrefs));
+    if (wasOff && mode !== "off") {
+      sbFetch();
+      return;
+    }
+    if (sbManual && sbManual.category === category) {
+      sbManual = null;
+    }
+    sbHideControls();
+    rebuildSegbar();
+  }
+
+  function sbBuildControls(shell) {
+    var toast = document.createElement("div");
+    toast.setAttribute("class", "player-sb-toast");
+    sbToastBox = toast;
+    sbToastMsg = document.createElement("span");
+    sbToastMsg.setAttribute("class", "player-sb-toast-text");
+    sbToastBtn = document.createElement("button");
+    sbToastBtn.setAttribute("class", "player-sb-toast-btn");
+    sbToastBtn.setAttribute("type", "button");
+    sbToastBtn.disabled = true;
+    sbToastBtn.addEventListener("click", function () {
+      if (sbButtonAction) {
+        sbButtonAction();
+      }
+      sbHideControls();
+    });
+    toast.appendChild(sbToastMsg);
+    toast.appendChild(sbToastBtn);
+    slot.appendChild(toast);
+
+    var details = document.createElement("details");
+    details.setAttribute("class", "player-settings");
+    var summary = document.createElement("summary");
+    summary.textContent = "Player settings";
+    details.appendChild(summary);
+    for (var i = 0; i < SB_CATEGORIES.length; i++) {
+      var category = SB_CATEGORIES[i];
+      var row = document.createElement("label");
+      row.setAttribute("class", "player-settings-row");
+      row.textContent = category;
+      var select = document.createElement("select");
+      select.setAttribute("class", "player-sb-select");
+      select.setAttribute("data-category", category);
+      for (var m = 0; m < SB_MODES.length; m++) {
+        var option = document.createElement("option");
+        option.value = SB_MODES[m];
+        option.textContent = SB_MODES[m];
+        select.appendChild(option);
+      }
+      select.value = sbPrefs[category];
+      select.addEventListener("change", sbOnSettingChange);
+      row.appendChild(select);
+      details.appendChild(row);
+    }
+    shell.appendChild(details);
+  }
+
+  function sbAttachChapters(chapters) {
+    sbChapters = [];
+    if (Array.isArray(chapters)) {
+      for (var i = 0; i < chapters.length; i++) {
+        var chapter = chapters[i];
+        var start = chapter && chapter.start;
+        if (chapter && typeof start === "number" && isFinite(start) && start >= 0) {
+          var title = typeof chapter.title === "string" ? chapter.title : "";
+          sbChapters.push({ start: start, title: title });
+        }
+      }
+    }
+    /* The server-rendered chapter links become in-place seeks when the
+       player exists; without a player the links keep their URL behaviour. */
+    var links = document.querySelectorAll("a.chapter-time");
+    for (var j = 0; j < links.length; j++) {
+      if (links[j].getAttribute("data-rp-bound") === "1") {
+        continue;
+      }
+      links[j].setAttribute("data-rp-bound", "1");
+      (function (link) {
+        link.addEventListener("click", function (event) {
+          if (!video || !isFinite(video.duration)) {
+            return;
+          }
+          var href = link.getAttribute("href") || "";
+          var time = NaN;
+          try {
+            time = parseFloat(new URL(href, window.location.href).searchParams.get("t"));
+          } catch (err) { /* an unparseable href keeps the link behaviour */ }
+          if (!isFinite(time) || time < 0) {
+            return;
+          }
+          event.preventDefault();
+          video.currentTime = Math.max(0, Math.min(video.duration, time));
+          try {
+            window.history.replaceState(null, "", href);
+          } catch (err) { /* replaceState can throw on exotic origins */ }
+        });
+      })(links[j]);
+    }
+    rebuildSegbar();
+  }
+
+  /* Called once per built player (Shaka or native path). */
+  function startSb(chapters) {
+    if (!video) {
+      return;
+    }
+    sbPrefs = sbLoadPrefs();
+    var shell = video.parentNode;
+    if (!shell) {
+      return;
+    }
+    var bar = document.createElement("div");
+    bar.setAttribute("class", "player-segbar");
+    bar.setAttribute("aria-hidden", "true");
+    bar.addEventListener("click", function (event) {
+      if (!video || !isFinite(video.duration) || video.duration <= 0) {
+        return;
+      }
+      var rect = bar.getBoundingClientRect();
+      if (rect.width <= 0) {
+        return;
+      }
+      var fraction = (event.clientX - rect.left) / rect.width;
+      video.currentTime = Math.max(0, Math.min(video.duration, fraction * video.duration));
+    });
+    sbBar = bar;
+    shell.insertBefore(bar, video.nextSibling);
+    sbBuildControls(shell);
+    sbAttachChapters(chapters);
+    video.addEventListener("timeupdate", sbOnTime);
+    video.addEventListener("durationchange", function () {
+      if (isFinite(video.duration) && video.duration > 0) {
+        rebuildSegbar();
+      }
+    });
+    sbFetch();
+  }
+
+  /* One call per built player (Shaka or native path, including the
+     fallback and retry re-dispatches): adopt the new video and rebuild the
+     controls fresh; the old controls live in the slot and shells that
+     player.js already cleared. */
+  function ready(detail) {
+    if (!detail || !detail.video) {
+      return;
+    }
+    video = detail.video;
+    videoId = detail.id || slot.getAttribute("data-video-id");
+    var payload = detail.payload;
+    startSb(payload && payload.chapters ? payload.chapters : null);
+  }
+
+  /* When the event already fired, the detail is kept on the slot, so the
+     island still works when this script ran after the dispatch. */
+  if (slot.rpReady) {
+    ready(slot.rpReady);
+  }
+  slot.addEventListener("rp:player-ready", function (event) {
+    ready(event.detail);
+  });
+}());

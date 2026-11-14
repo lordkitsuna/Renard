@@ -19,7 +19,7 @@ use relay::RelayConfig;
 use server::app::app;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
-use web::{player_hash, shaka_hash};
+use web::{player_hash, player_sb_hash, shaka_hash};
 
 const ID: &str = "aaaaaaaaaaa";
 const CHANNEL_ID: &str = "UCaaaaaaaaaaaaaaaaaaaaaa";
@@ -249,6 +249,31 @@ async fn player_js_no_cache_without_matching_hash() {
 }
 
 #[tokio::test]
+async fn player_sb_js_served_with_content_type_and_immutable_cache_when_hash_matches() {
+    let (status, headers, body) = send(
+        router(PlayerTestExtractor),
+        &format!("/ui/static/player-sb.js?v={}", player_sb_hash()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the asset is served");
+    assert_eq!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("text/javascript; charset=utf-8"),
+        "the content type is JavaScript"
+    );
+    assert_eq!(
+        headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, max-age=31536000, immutable"),
+        "a matching version is immutable"
+    );
+    assert!(!body.trim().is_empty(), "the body is the embedded script");
+}
+
+#[tokio::test]
 async fn watch_page_loads_player_script() {
     let (status, _, body) = send(router(PlayerTestExtractor), &format!("/ui/watch?v={ID}")).await;
     assert_eq!(status, StatusCode::OK, "the watch page renders");
@@ -260,12 +285,42 @@ async fn watch_page_loads_player_script() {
 }
 
 #[tokio::test]
+async fn watch_page_loads_player_sb_after_player() {
+    let (status, _, body) = send(router(PlayerTestExtractor), &format!("/ui/watch?v={ID}")).await;
+    assert_eq!(status, StatusCode::OK, "the watch page renders");
+    let player = format!("src=\"/ui/static/player.js?v={}\"", player_hash());
+    let player_sb = format!("src=\"/ui/static/player-sb.js?v={}\"", player_sb_hash());
+    assert!(
+        body.contains(&player),
+        "the watch page loads the versioned player script"
+    );
+    assert!(
+        body.contains(&player_sb),
+        "the watch page loads the versioned player-sb script"
+    );
+    assert!(
+        body.find(&player) < body.find(&player_sb),
+        "the player island loads before its SponsorBlock companion"
+    );
+}
+
+#[tokio::test]
 async fn search_page_does_not_load_player_script() {
     let (status, _, body) = send(router(PlayerTestExtractor), "/ui/search?q=test").await;
     assert_eq!(status, StatusCode::OK, "the search page renders");
     assert!(
         !body.contains("player.js"),
         "the player island is only for the watch page"
+    );
+}
+
+#[tokio::test]
+async fn search_page_does_not_load_player_sb() {
+    let (status, _, body) = send(router(PlayerTestExtractor), "/ui/search?q=test").await;
+    assert_eq!(status, StatusCode::OK, "the search page renders");
+    assert!(
+        !body.contains("player-sb.js"),
+        "the player-sb island is only for the watch page"
     );
 }
 

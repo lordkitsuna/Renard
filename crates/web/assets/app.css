@@ -480,3 +480,93 @@ button:hover {
   margin-top: 8px;
   padding-left: 24px;
 }
+
+/* SponsorBlock segment bar, skip toast and settings (5d-4) */
+.player-segbar {
+  position: relative;
+  height: 10px;
+  flex: 0 0 auto;
+  background: rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+.player-segbar .seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  opacity: 0.85;
+}
+.seg-sponsor { background: #e5484d; }
+.seg-selfpromo { background: #4da3ff; }
+.seg-interaction { background: #2dd4bf; }
+.seg-intro { background: #b07cf0; }
+.seg-outro { background: #3dd68c; }
+.seg-preview { background: #f0a84d; }
+.seg-music_offtopic { background: #e05fae; }
+.seg-filler { background: #8a94a0; }
+.player-segbar .chap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.9);
+}
+.player-sb-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 80%;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+.player-sb-toast.player-sb-active {
+  padding: 8px 12px;
+  background: rgba(16, 20, 24, 0.9);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+.player-sb-toast-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-sb-toast-btn {
+  padding: 4px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font-size: 0.85rem;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.player-sb-toast-btn:disabled {
+  visibility: hidden;
+}
+.player-settings {
+  flex: 0 0 auto;
+  margin: 6px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.player-settings-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+.player-sb-select {
+  background: var(--bg-raised);
+  color: var(--text);
+  border: 1px solid var(--bg-hover);
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 0.8rem;
+}

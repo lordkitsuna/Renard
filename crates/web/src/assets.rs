@@ -18,6 +18,9 @@ pub const HTMX: &str = include_str!("../assets/htmx.min.js");
 /// The hand-written player island, served at `/ui/static/player.js`.
 pub const PLAYER: &str = include_str!("../assets/player.js");
 
+/// The SponsorBlock + chapters island, served at `/ui/static/player-sb.js`.
+pub const PLAYER_SB: &str = include_str!("../assets/player-sb.js");
+
 /// The vendored shaka-player 5.3.4 (`Apache-2.0`, see `assets/SHAKA.txt`),
 /// served at `/ui/static/shaka.js`.
 pub const SHAKA: &str = include_str!("../assets/shaka-player.compiled.js");
@@ -42,6 +45,13 @@ pub fn htmx_hash() -> &'static str {
 pub fn player_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| first16(PLAYER))
+}
+
+/// The player-sb version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`PLAYER_SB`].
+pub fn player_sb_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(PLAYER_SB))
 }
 
 /// The shaka version hash for the `?v=` query parameter: the same
@@ -134,6 +144,26 @@ pub async fn static_player(query: Query<HashMap<String, String>>) -> Response {
             (header::CACHE_CONTROL, cache),
         ],
         PLAYER,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/player-sb.js`: the SponsorBlock + chapters island;
+/// `Cache-Control` is immutable only when the `?v=` parameter matches
+/// [`player_sb_hash`].
+pub async fn static_player_sb(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == player_sb_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        PLAYER_SB,
     )
         .into_response()
 }

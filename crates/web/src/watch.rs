@@ -264,6 +264,7 @@ pub fn watch_body(
     let script: Markup = html! {
         script src=(format!("/ui/static/shaka.js?v={}", crate::assets::shaka_hash())) defer ;
         script src=(format!("/ui/static/player.js?v={}", crate::assets::player_hash())) defer ;
+        script src=(format!("/ui/static/player-sb.js?v={}", crate::assets::player_sb_hash())) defer ;
     };
     html! {
         div class="watch-grid" {
