@@ -672,3 +672,54 @@ button:hover {
 .mini-player .player-settings {
   display: none;
 }
+
+.sub-empty {
+  color: var(--text-muted);
+}
+
+.sub-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.5rem;
+  background: var(--bg-raised);
+  border-radius: var(--radius);
+}
+
+.sub-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-unsub,
+.channel-sub {
+  flex: 0 0 auto;
+  display: inline;
+}
+
+.sub-unsub button,
+.channel-sub button {
+  padding: 3px 10px;
+  border: 1px solid var(--bg-hover);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.sub-unsub button:hover,
+.channel-sub button:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}

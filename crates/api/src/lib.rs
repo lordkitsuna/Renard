@@ -42,7 +42,12 @@ pub use crate::feed::authenticated_feed_items;
 pub use crate::feed::items_from_channel;
 pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
+pub use crate::login_limit::PeerAddr;
+pub use crate::subscriptions::{
+    SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
+};
 pub use crate::web_session::{
-    WebSession, WebSessionRejection, cookie_token, sanitize_next, security_headers,
+    WebSession, WebSessionRejection, cookie_token, parse_form, request_origin_ok, sanitize_next,
+    security_headers, verify_csrf,
 };
 pub use model::streams::StreamItem;

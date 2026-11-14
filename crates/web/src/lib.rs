@@ -14,6 +14,7 @@ mod layout;
 mod pages;
 mod playlist;
 mod search;
+mod subscriptions;
 mod urlenc;
 mod watch;
 
@@ -59,6 +60,10 @@ mod playlist_tests;
 #[cfg(test)]
 #[path = "search_tests.rs"]
 mod search_tests;
+
+#[cfg(test)]
+#[path = "subscriptions_tests.rs"]
+mod subscriptions_tests;
 
 #[cfg(test)]
 #[path = "urlenc_tests.rs"]

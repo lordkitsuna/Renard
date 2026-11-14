@@ -1,5 +1,6 @@
 //! Unit tests of the server-rendered channel page.
 
+use maud::html;
 use model::channel::Channel;
 use model::{ContentItem, StreamItem};
 
@@ -46,6 +47,7 @@ fn channel_page_renders_header_and_cards() {
         "UCaaaaaaaaaaaaaaaaaaaaaa",
         &cards,
         channel.nextpage.as_deref(),
+        &html! {},
     )
     .into_string();
     assert!(page.contains("class=\"channel-banner\""), "banner: {page}");
@@ -83,7 +85,14 @@ fn channel_page_pins_live_first() {
         ContentItem::Stream(stream_item("Later", 500)),
     ];
     let cards = upload_cards(&channel.related_streams);
-    let page = channel_body(&channel, "UCaaaaaaaaaaaaaaaaaaaaaa", &cards, None).into_string();
+    let page = channel_body(
+        &channel,
+        "UCaaaaaaaaaaaaaaaaaaaaaa",
+        &cards,
+        None,
+        &html! {},
+    )
+    .into_string();
     let live_pos = page.find("Live now").expect("live card present: {page}");
     let recorded_pos = page
         .find("Recorded")
@@ -112,7 +121,8 @@ fn channel_description_is_escaped_and_truncated() {
 
     let mut channel = test_channel();
     channel.description = Some(format!("<script>alert(1)</script> {}", "y".repeat(650)));
-    let page = channel_body(&channel, "UCaaaaaaaaaaaaaaaaaaaaaa", &[], None).into_string();
+    let page =
+        channel_body(&channel, "UCaaaaaaaaaaaaaaaaaaaaaa", &[], None, &html! {}).into_string();
     assert!(
         page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
         "escaped description: {page}"
@@ -148,7 +158,14 @@ fn channel_page_without_banner_or_description() {
     channel.subscriber_count = -1;
     channel.verified = false;
     let cards = upload_cards(&channel.related_streams);
-    let page = channel_body(&channel, "UCaaaaaaaaaaaaaaaaaaaaaa", &cards, None).into_string();
+    let page = channel_body(
+        &channel,
+        "UCaaaaaaaaaaaaaaaaaaaaaa",
+        &cards,
+        None,
+        &html! {},
+    )
+    .into_string();
     assert!(!page.contains("channel-banner"), "no banner: {page}");
     assert!(!page.contains("channel-avatar"), "no avatar: {page}");
     assert!(!page.contains("channel-desc"), "no description: {page}");
@@ -160,7 +177,14 @@ fn channel_page_without_banner_or_description() {
 fn channel_actions_slot_present() {
     let channel = test_channel();
     let cards = upload_cards(&channel.related_streams);
-    let page = channel_body(&channel, "UCaaaaaaaaaaaaaaaaaaaaaa", &cards, None).into_string();
+    let page = channel_body(
+        &channel,
+        "UCaaaaaaaaaaaaaaaaaaaaaa",
+        &cards,
+        None,
+        &html! {},
+    )
+    .into_string();
     assert!(
         page.contains("class=\"channel-actions\""),
         "empty slot for the subscribe button: {page}"

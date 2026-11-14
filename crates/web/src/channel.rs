@@ -14,7 +14,7 @@ use model::channel::Channel;
 use model::search::ContentItem;
 
 use api::valid_channel_id;
-use api::{ApiState, WebSession, WebSessionRejection};
+use api::{ApiState, WebSession, WebSessionRejection, is_subscribed};
 
 use crate::card::{item_card, safe_href};
 use crate::layout::{SessionView, layout};
@@ -63,9 +63,9 @@ pub fn load_more(id: &str, token: &str) -> Markup {
 
 /// The header block of the channel page: the banner and avatar (both only
 /// when [`safe_href`] accepts their URL), the name with the verified mark,
-/// the subscriber count, the truncated description, and the empty slot for
-/// the subscribe button.
-pub fn channel_header(channel: &Channel) -> Markup {
+/// the subscriber count, the truncated description, and the action slot
+/// with the subscribe or unsubscribe control of the page.
+pub fn channel_header(channel: &Channel, actions: &Markup) -> Markup {
     let banner: Option<Markup> = channel
         .banner_url
         .as_deref()
@@ -125,21 +125,23 @@ pub fn channel_header(channel: &Channel) -> Markup {
             @if let Some(description) = description {
                 (description)
             }
-            div class="channel-actions" { }
+            div class="channel-actions" { (actions) }
         }
     }
 }
 
-/// The body of the full channel page: the header block, the uploads grid
-/// and, when a further page exists, the load-more control.
+/// The body of the full channel page: the header block (with the action
+/// slot), the uploads grid and, when a further page exists, the load-more
+/// control.
 pub fn channel_body(
     channel: &Channel,
     id: &str,
     cards: &[Markup],
     nextpage: Option<&str>,
+    actions: &Markup,
 ) -> Markup {
     html! {
-        (channel_header(channel))
+        (channel_header(channel, actions))
         div class="results" {
             @for card in cards { (card) }
         }
@@ -191,6 +193,32 @@ fn fragment_error() -> Response {
         .into_response()
 }
 
+/// The action slot of the channel header: the subscribe or unsubscribe
+/// form when the session is signed in and its subscription state is known,
+/// the sign-in link for anonymous visitors, and empty without an account
+/// database or when the state could not be looked up.
+async fn page_actions<E>(
+    state: &ApiState<E>,
+    session: &Result<WebSession, WebSessionRejection>,
+    id: &str,
+) -> Markup
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let Some(db) = &state.db else {
+        return html! {};
+    };
+    let Ok(session) = session else {
+        return crate::subscriptions::channel_actions(true, None, id, None);
+    };
+    let view = SessionView::from_session(session);
+    let Some((user, _)) = db.session_user(&session.token_hash).await.ok().flatten() else {
+        return html! {};
+    };
+    let subscribed = is_subscribed(db, user.id, id).await.ok();
+    crate::subscriptions::channel_actions(true, Some(&view), id, subscribed)
+}
+
 /// `GET /ui/channel/<id>`: the full channel page. An invalid ID is a
 /// friendly 400, a missing channel a friendly 404 and any other extractor
 /// failure a friendly 502, none with internals.
@@ -202,7 +230,7 @@ pub async fn channel_page<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let view = session.ok().map(|s| SessionView::from_session(&s));
+    let view = session.as_ref().ok().map(SessionView::from_session);
     if !valid_channel_id(&id) {
         return error_page(
             StatusCode::BAD_REQUEST,
@@ -215,12 +243,13 @@ where
         Ok(channel) => {
             let cards = upload_cards(&channel.related_streams);
             let title = channel.name.clone().unwrap_or_else(|| id.clone());
+            let actions = page_actions(&state.0, &session, &id).await;
             Html(
                 layout(
                     &title,
                     view.as_ref(),
                     "",
-                    channel_body(&channel, &id, &cards, channel.nextpage.as_deref()),
+                    channel_body(&channel, &id, &cards, channel.nextpage.as_deref(), &actions),
                 )
                 .into_string(),
             )

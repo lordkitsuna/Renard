@@ -18,6 +18,7 @@ use axum::http::HeaderMap;
 use axum::response::Json;
 use serde::Deserialize;
 use serde::Serialize;
+use uuid::Uuid;
 
 use extractor::Extractor;
 
@@ -427,6 +428,70 @@ where
         })
         .collect();
     unauthenticated_subscriptions(state, channel_ids).await
+}
+
+// ---------------------------------------------------------------------------
+// Plain wrappers for the HTML layer: no axum extraction, no db types in the
+// return values.
+// ---------------------------------------------------------------------------
+
+/// One row of an account's subscriptions: the channel id with the lazily
+/// resolved metadata snapshot (a missing name falls back to the id).
+#[derive(Debug, Clone)]
+pub struct SubscriptionRow {
+    pub channel_id: String,
+    pub name: String,
+    pub avatar_url: Option<String>,
+    pub verified: bool,
+}
+
+/// The account's subscriptions.
+pub async fn list_user_subscriptions(
+    db: &db::Db,
+    user_id: Uuid,
+) -> Result<Vec<SubscriptionRow>, ApiError> {
+    let rows = db
+        .list_subscriptions(user_id, SERVICE)
+        .await
+        .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let name = row.name.unwrap_or_else(|| row.channel_id.clone());
+            SubscriptionRow {
+                channel_id: row.channel_id,
+                name,
+                avatar_url: row.avatar_url,
+                verified: row.verified,
+            }
+        })
+        .collect())
+}
+
+/// Whether the account is subscribed to the channel.
+pub async fn is_subscribed(db: &db::Db, user_id: Uuid, channel_id: &str) -> Result<bool, ApiError> {
+    db.is_subscribed(user_id, SERVICE, channel_id)
+        .await
+        .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())
+}
+
+/// Subscribe the account to the channel; a second call is a no-op.
+pub async fn subscribe_user(db: &db::Db, user_id: Uuid, channel_id: &str) -> Result<(), ApiError> {
+    db.subscribe(user_id, SERVICE, channel_id)
+        .await
+        .map_err(|_| ApiError::unavailable("subscription storage failed").user_facing())
+}
+
+/// Unsubscribe the account from the channel; a second call is a no-op.
+pub async fn unsubscribe_user(
+    db: &db::Db,
+    user_id: Uuid,
+    channel_id: &str,
+) -> Result<(), ApiError> {
+    db.unsubscribe(user_id, SERVICE, channel_id)
+        .await
+        .map(|_| ())
+        .map_err(|_| ApiError::unavailable("subscription storage failed").user_facing())
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use axum::extract::Query;
 use axum::http::{StatusCode, header};
 use axum::middleware::from_fn;
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use extractor::Extractor;
 use maud::{Markup, html};
 
@@ -31,6 +31,15 @@ where
         .route("/ui/feed/more", get(crate::feed::feed_more))
         .route("/ui/channel/{id}", get(crate::channel::channel_page))
         .route("/ui/channel/{id}/more", get(crate::channel::channel_more))
+        .route(
+            "/ui/subscriptions",
+            get(crate::subscriptions::subscriptions_page),
+        )
+        .route("/ui/subscribe", post(crate::subscriptions::subscribe_post))
+        .route(
+            "/ui/unsubscribe",
+            post(crate::subscriptions::unsubscribe_post),
+        )
         .route("/ui/playlist/{id}", get(crate::playlist::playlist_page))
         .route(
             "/ui/playlist/{id}/more",
