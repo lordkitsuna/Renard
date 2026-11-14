@@ -1,0 +1,473 @@
+//! Route tests for the server-rendered subscription feed page under `/ui/feed`
+//! (phase 5e-1). The no-database responses need no test database; the
+//! logged-in responses use it and are marked ignored.
+
+mod common;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use extractor::{ExtractError, Extractor};
+use model::channel::{Channel, ChannelTabPage, StreamsPage};
+use model::comments::CommentsPage;
+use model::music_search::MusicSearchKind;
+use model::playlist::Playlist;
+use model::search::{ContentItem, SearchFilter, SearchResult};
+use model::streams::{StreamItem, Streams};
+use model::video_id::VideoId;
+use relay::RelayConfig;
+use serde_json::json;
+use server::app::app_with_database;
+use server::server_config::ServerConfig;
+use tower::ServiceExt;
+
+use common::accounts::{NOT_ENABLED, app, post, register, registration_app};
+use db::TestDb;
+
+const CHANNEL_A: &str = "UC01234567890123456789AB";
+const CHANNEL_B: &str = "UC5432109876543210AB12CD";
+const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
+const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+                    media-src 'self' blob: https:; frame-ancestors 'none'; \
+                    base-uri 'none'; form-action 'self'";
+
+/// An extractor whose `channel` returns the configured uploads for each
+/// channel id; failing ids answer `NotFound`. `channel_calls` counts the
+/// `channel` invocations.
+struct FeedStubExtractor {
+    uploads: HashMap<String, Vec<StreamItem>>,
+    failing: HashSet<String>,
+    channel_calls: Arc<AtomicUsize>,
+}
+
+impl Extractor for FeedStubExtractor {
+    async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments(&self, _video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn comments_next(
+        &self,
+        _video_id: &VideoId,
+        _nextpage: &str,
+    ) -> Result<CommentsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn search(
+        &self,
+        _query: &str,
+        _filter: SearchFilter,
+    ) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::BadNextPage)
+    }
+
+    async fn music_search(
+        &self,
+        _query: &str,
+        _kind: MusicSearchKind,
+    ) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn music_search_next(&self, _token: &str) -> Result<SearchResult, ExtractError> {
+        Err(ExtractError::BadNextPage)
+    }
+
+    async fn suggestions(&self, _query: &str) -> Result<Vec<String>, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel(&self, id: &str) -> Result<Channel, ExtractError> {
+        self.channel_calls.fetch_add(1, Ordering::SeqCst);
+        if self.failing.contains(id) {
+            return Err(ExtractError::NotFound);
+        }
+        let items = self.uploads.get(id).cloned().unwrap_or_default();
+        let related_streams: Vec<ContentItem> =
+            items.into_iter().map(ContentItem::Stream).collect();
+        Ok(Channel {
+            related_streams,
+            ..Default::default()
+        })
+    }
+
+    async fn channel_by_name(&self, _name: &str) -> Result<Channel, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn channel_tab(
+        &self,
+        _data: &str,
+        _nextpage: Option<&str>,
+    ) -> Result<ChannelTabPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist(&self, _id: &str) -> Result<Playlist, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+
+    async fn playlist_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        Err(ExtractError::NotFound)
+    }
+}
+
+/// An upload with the given title and upload timestamp.
+fn item(title: &str, uploaded: i64) -> StreamItem {
+    StreamItem {
+        title: Some(title.to_owned()),
+        uploaded,
+        ..Default::default()
+    }
+}
+
+/// An upload that reports its channel name and url, for the grouped view.
+fn channel_item(title: &str, uploaded: i64, channel_id: &str, name: &str) -> StreamItem {
+    StreamItem {
+        title: Some(title.to_owned()),
+        uploaded,
+        uploader_name: Some(name.to_owned()),
+        uploader_url: Some(format!("/channel/{channel_id}")),
+        ..Default::default()
+    }
+}
+
+/// An extractor answering the given uploads for the given channel ids.
+fn feed_extractor(uploads: &[(&str, Vec<StreamItem>)]) -> FeedStubExtractor {
+    FeedStubExtractor {
+        uploads: uploads
+            .iter()
+            .map(|(channel_id, items)| (channel_id.to_string(), items.clone()))
+            .collect(),
+        failing: HashSet::new(),
+        channel_calls: Arc::new(AtomicUsize::new(0)),
+    }
+}
+
+/// A registration-enabled router backed by the test database and `extractor`.
+fn db_app(test_db: &TestDb, extractor: FeedStubExtractor) -> Router {
+    let mut config = ServerConfig::default();
+    config.accounts.registration_enabled = true;
+    app_with_database(
+        &config,
+        reqwest::Client::new(),
+        extractor,
+        RelayConfig::default(),
+        Some(test_db.db().clone()),
+    )
+}
+
+/// Sends a GET to the router with the given `rp_session` cookie (when not
+/// `None`) and returns the status, the response headers and the body text.
+async fn send(router: Router, path: &str, cookie: Option<&str>) -> (StatusCode, HeaderMap, String) {
+    let mut builder = Request::builder()
+        .uri(path)
+        .header(header::HOST, "localhost");
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    let request = builder.body(Body::empty()).expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .expect("the body reads");
+    (
+        status,
+        headers,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
+}
+
+/// The `Location` header of a response, if any.
+fn location(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string)
+}
+
+/// The token from the `rp_session` `Set-Cookie` on the response.
+fn set_cookie_token(headers: &HeaderMap) -> String {
+    let cookie = headers
+        .get(header::SET_COOKIE)
+        .expect("the cookie is set")
+        .to_str()
+        .expect("the cookie is text");
+    let pair = cookie
+        .split(';')
+        .next()
+        .expect("the name and value precede the attributes");
+    let (_, token) = pair
+        .split_once('=')
+        .expect("the token follows the cookie name");
+    token.trim().to_string()
+}
+
+/// The web-UI login POST seen under `localhost`, returning the new session
+/// token.
+async fn ui_login(router: Router) -> String {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/ui/login")
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(CORRECT_LOGIN.to_string()))
+        .expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    assert_eq!(
+        response.status(),
+        StatusCode::SEE_OTHER,
+        "the login redirects"
+    );
+    set_cookie_token(response.headers())
+}
+
+/// Asserts the web-UI security headers on a response.
+fn assert_security_headers(headers: &HeaderMap) {
+    assert_eq!(
+        headers
+            .get(header::CONTENT_SECURITY_POLICY)
+            .and_then(|v| v.to_str().ok()),
+        Some(CSP),
+        "the CSP is set"
+    );
+    assert_eq!(
+        headers
+            .get(header::X_CONTENT_TYPE_OPTIONS)
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff"),
+        "nosniff is set"
+    );
+    assert_eq!(
+        headers
+            .get(header::X_FRAME_OPTIONS)
+            .and_then(|v| v.to_str().ok()),
+        Some("DENY"),
+        "the frame option is DENY"
+    );
+    assert_eq!(
+        headers
+            .get(header::REFERRER_POLICY)
+            .and_then(|v| v.to_str().ok()),
+        Some("same-origin"),
+        "the referrer policy is same-origin"
+    );
+    assert_eq!(
+        headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store"),
+        "the responses are not cached"
+    );
+}
+
+#[tokio::test]
+async fn feed_without_database_is_404() {
+    let (status, _headers, body) =
+        send(app(&ServerConfig::default(), None), "/ui/feed", None).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "no database means accounts are disabled"
+    );
+    let value: serde_json::Value = serde_json::from_str(&body).expect("the body is JSON");
+    assert_eq!(
+        value["message"].as_str().expect("a message"),
+        NOT_ENABLED,
+        "the body carries the accounts-disabled message"
+    );
+}
+
+#[tokio::test]
+async fn feed_pages_carry_security_headers() {
+    let router = app(&ServerConfig::default(), None);
+    let (_status, headers, _body) = send(router.clone(), "/ui/feed", None).await;
+    assert_security_headers(&headers);
+    let (_status, headers, _body) = send(router, "/ui/feed/more", None).await;
+    assert_security_headers(&headers);
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_requires_login_redirects_to_login() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, feed_extractor(&[]));
+    let (status, headers, _body) = send(router, "/ui/feed", None).await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "an unsigned visitor is redirected"
+    );
+    assert_eq!(
+        location(&headers).as_deref(),
+        Some("/ui/login?next=/ui/feed"),
+        "the redirect continues on the feed after the login"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_more_without_session_returns_login_fragment() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, feed_extractor(&[]));
+    let (status, _headers, body) = send(router, "/ui/feed/more", None).await;
+    assert_eq!(status, StatusCode::OK, "the fragment answers 200");
+    assert!(
+        body.contains(r#"class="error""#),
+        "the fragment is an error box"
+    );
+    assert!(
+        body.contains("/ui/login?next=/ui/feed"),
+        "the box links to the sign-in page"
+    );
+    assert!(
+        !body.contains("<!DOCTYPE"),
+        "the fragment carries no layout"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_logged_in_renders_subscriptions() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [
+        (CHANNEL_A, vec![item("Alpha Video One", 1_700_000_000_000)]),
+        (CHANNEL_B, vec![item("Beta Video", 1_690_000_000_000)]),
+    ];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the first subscription succeeds");
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_B}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the second subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) = send(router, "/ui/feed", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the feed answers");
+    assert!(
+        body.contains("Alpha Video One"),
+        "the feed shows the subscribed uploads"
+    );
+    assert!(body.contains("Beta Video"), "both channels are in the feed");
+    assert!(
+        body.contains(r#"href="/ui/feed""#),
+        "the layout carries the Feed link"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_group_by_channel_renders_headings() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [
+        (
+            CHANNEL_A,
+            vec![
+                channel_item("Alpha Video One", 1_700_000_000_000, CHANNEL_A, "Chan A"),
+                channel_item("Alpha Video Two", 1_690_000_000_000, CHANNEL_A, "Chan A"),
+            ],
+        ),
+        (
+            CHANNEL_B,
+            vec![channel_item(
+                "Beta Video",
+                1_695_000_000_000,
+                CHANNEL_B,
+                "Chan B",
+            )],
+        ),
+    ];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) = send(router, "/ui/feed?group=channel", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the feed answers");
+    assert!(
+        body.contains(r#"<h2 class="feed-group">"#),
+        "the grouped view has channel headings"
+    );
+    assert!(
+        body.contains("Chan A"),
+        "the group heading names the channel"
+    );
+    assert!(
+        body.contains(&format!(r#"href="/ui/channel/{CHANNEL_A}""#)),
+        "the group links to the channel page"
+    );
+    assert!(
+        !body.contains("Load more"),
+        "the grouped view has no load-more control"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_more_offset_is_clamped() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [(CHANNEL_A, vec![item("Alpha Video One", 1_700_000_000_000)])];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) =
+        send(router, "/ui/feed/more?offset=99999999", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the clamped offset answers");
+    assert!(
+        body.contains(r#"class="results""#),
+        "the fragment is an empty results box"
+    );
+    assert!(
+        !body.contains("Load more"),
+        "past the end there is no further load-more"
+    );
+    test_db.drop_schema().await;
+}

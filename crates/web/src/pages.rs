@@ -27,6 +27,8 @@ where
         .route("/ui/login", get(login))
         .route("/ui/search", get(crate::search::search_page))
         .route("/ui/search/more", get(crate::search::search_more))
+        .route("/ui/feed", get(crate::feed::feed_page))
+        .route("/ui/feed/more", get(crate::feed::feed_more))
         .route("/ui/channel/{id}", get(crate::channel::channel_page))
         .route("/ui/channel/{id}/more", get(crate::channel::channel_more))
         .route("/ui/playlist/{id}", get(crate::playlist::playlist_page))
@@ -51,7 +53,7 @@ where
 }
 
 /// A 303 redirect to `target`.
-fn redirect(target: &str) -> Response {
+pub fn redirect(target: &str) -> Response {
     (StatusCode::SEE_OTHER, [(header::LOCATION, target)]).into_response()
 }
 

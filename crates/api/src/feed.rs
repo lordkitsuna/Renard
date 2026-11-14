@@ -215,7 +215,7 @@ where
 }
 
 /// The ids of the user's subscribed channels.
-async fn subscription_ids(db: &db::Db, user: &db::User) -> Result<Vec<String>, ApiError> {
+pub async fn subscription_ids(db: &db::Db, user: &db::User) -> Result<Vec<String>, ApiError> {
     let subscriptions = db
         .list_subscriptions(user.id, SERVICE)
         .await
@@ -243,7 +243,7 @@ where
 /// within the store window plus the live items of every other channel, then
 /// the same merge, sort and limit as an all-live feed. Any database error
 /// keeps the complete live path.
-async fn authenticated_feed_items<E>(
+pub async fn authenticated_feed_items<E>(
     state: &ApiState<E>,
     db: &db::Db,
     ids: Vec<String>,

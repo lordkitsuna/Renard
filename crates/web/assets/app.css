@@ -264,6 +264,37 @@ button:hover {
   margin: 1.5rem auto;
 }
 
+.feed-toggle {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.feed-toggle a {
+  padding: 0.4rem 0.9rem;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--text-muted);
+}
+
+.feed-toggle a.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.feed-group {
+  margin: 1.5rem 0 0.75rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--bg-hover);
+  font-size: 1.1rem;
+}
+
+.feed-empty {
+  margin-top: 2rem;
+  font-size: 1.05rem;
+  color: var(--text-muted);
+}
+
 .error {
   margin-top: 1rem;
   padding: 0.75rem 1rem;

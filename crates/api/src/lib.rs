@@ -38,7 +38,9 @@ pub use crate::api_error::ApiError;
 pub use crate::channel::valid_channel_id;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::feed::ChannelFeedCache;
+pub use crate::feed::authenticated_feed_items;
 pub use crate::feed::items_from_channel;
+pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
 pub use crate::web_session::{
     WebSession, WebSessionRejection, cookie_token, sanitize_next, security_headers,

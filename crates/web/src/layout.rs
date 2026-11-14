@@ -32,6 +32,7 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
     let nav = match session {
         Some(view) => {
             html! {
+                a href="/ui/feed" { "Feed" }
                 span class="nav-user" { (view.username) }
                 form class="logout-form" method="post" action="/ui/logout" hx-boost="false" {
                     input type="hidden" name="csrf" value=(view.csrf) ;

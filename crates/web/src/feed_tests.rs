@@ -1,0 +1,161 @@
+//! Unit tests of the feed ordering and the page and fragment rendering.
+
+use model::StreamItem;
+
+use crate::feed::{feed_body, feed_fragment, group_by_channel, order_feed};
+
+fn item(title: &str, duration: i64, uploaded: i64) -> StreamItem {
+    StreamItem {
+        title: Some(title.to_string()),
+        duration,
+        uploaded,
+        ..Default::default()
+    }
+}
+
+fn channel_item(title: &str, id: &str, name: &str, duration: i64, uploaded: i64) -> StreamItem {
+    StreamItem {
+        title: Some(title.to_string()),
+        duration,
+        uploaded,
+        uploader_name: Some(name.to_string()),
+        uploader_url: Some(format!("/channel/{id}")),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn order_feed_pins_live_first_then_newest() {
+    let first_live = item("live-a", -1, -1);
+    let second_live = item("live-b", -1, -1);
+    let newest = item("new", 300, 3_000);
+    let oldest = item("old", 300, 1_000);
+    let ordered = order_feed(vec![newest, first_live, oldest, second_live]);
+    let titles: Vec<&str> = ordered
+        .iter()
+        .map(|i| {
+            i.title
+                .as_ref()
+                .expect("every test item has a title")
+                .as_str()
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        vec!["live-a", "live-b", "new", "old"],
+        "the live streams keep the core order first, then the known uploads newest-first"
+    );
+}
+
+#[test]
+fn order_feed_unknown_dates_last_and_stable() {
+    let unknown_a = item("unknown-a", 300, -1);
+    let known = item("known", 300, 2_000);
+    let unknown_b = item("unknown-b", 300, -1);
+    let ordered = order_feed(vec![unknown_a, known, unknown_b]);
+    let titles: Vec<&str> = ordered
+        .iter()
+        .map(|i| {
+            i.title
+                .as_ref()
+                .expect("every test item has a title")
+                .as_str()
+        })
+        .collect();
+    assert_eq!(
+        titles,
+        vec!["known", "unknown-a", "unknown-b"],
+        "the known uploads first, the unknown dates last in input order"
+    );
+}
+
+#[test]
+fn group_by_channel_orders_groups_by_newest_item() {
+    let a_new = channel_item("a-new", "UCa", "Chan A", 300, 2_000);
+    let b_new = channel_item("b-new", "UCb", "Chan B", 300, 3_000);
+    let b_old = channel_item("b-old", "UCb", "Chan B", 300, 1_000);
+    let a_old = channel_item("a-old", "UCa", "Chan A", 300, 1_500);
+    let b_live = channel_item("b-live", "UCb", "Chan B", -1, -1);
+    let orphan = StreamItem {
+        title: Some("orphan".to_string()),
+        uploader_url: Some("https://www.youtube.com/user/nichannel".to_string()),
+        ..Default::default()
+    };
+    let groups = group_by_channel(&[a_new, b_new, b_old, a_old, b_live, orphan]);
+    assert_eq!(groups.len(), 2, "one group per resolvable channel");
+    assert_eq!(groups[0].channel_name, "Chan B", "the newest group first");
+    assert_eq!(groups[1].channel_name, "Chan A", "the second group after");
+    assert_eq!(
+        groups[0].channel_url, "/ui/channel/UCb",
+        "the heading links the channel page"
+    );
+    assert_eq!(groups[0].cards.len(), 3, "all of the first group's items");
+    assert_eq!(groups[1].cards.len(), 2, "all of the second group's items");
+}
+
+#[test]
+fn feed_page_renders_cards_and_load_more() {
+    let items: Vec<StreamItem> = (0..65)
+        .map(|i| item(&format!("v{i:02}"), 300, 1_000_000 - i as i64))
+        .collect();
+    let page = feed_body(items, false).into_string();
+    assert!(page.contains("v00"), "the newest card: {page}");
+    assert!(
+        !page.contains("v60"),
+        "the item beyond the first page is not rendered: {page}"
+    );
+    assert!(
+        page.contains(r#"hx-get="/ui/feed/more?offset=60""#),
+        "the load-more control of the next page: {page}"
+    );
+    assert!(page.contains("Newest first"), "the toggle pair: {page}");
+    assert!(page.contains("Group by channel"), "the toggle pair: {page}");
+}
+
+#[test]
+fn feed_fragment_has_no_layout_and_next_control() {
+    let items: Vec<StreamItem> = (0..65)
+        .map(|i| item(&format!("v{i:02}"), 300, 1_000_000 - i as i64))
+        .collect();
+    let fragment = feed_fragment(&items, 60).into_string();
+    assert!(
+        !fragment.to_lowercase().starts_with("<!doctype"),
+        "the fragment has no layout shell: {fragment}"
+    );
+    assert!(
+        fragment.contains("v60"),
+        "the first item of the requested page: {fragment}"
+    );
+    assert!(
+        !fragment.contains("v00"),
+        "no item of the first page: {fragment}"
+    );
+    assert!(
+        !fragment.contains("hx-get"),
+        "no next control at the end: {fragment}"
+    );
+    let first = feed_fragment(&items, 0).into_string();
+    assert!(first.contains("v00"), "the first item: {first}");
+    assert!(
+        first.contains(r#"hx-get="/ui/feed/more?offset=60""#),
+        "the next control: {first}"
+    );
+    let past = feed_fragment(&items, 120).into_string();
+    assert!(
+        !past.contains("hx-get"),
+        "a past-the-end offset renders nothing: {past}"
+    );
+}
+
+#[test]
+fn feed_empty_has_search_link() {
+    let page = feed_body(Vec::new(), false).into_string();
+    assert!(
+        page.contains(r#"href="/ui/search""#),
+        "the search link: {page}"
+    );
+    assert!(
+        page.contains("not subscribed"),
+        "the friendly empty text: {page}"
+    );
+}

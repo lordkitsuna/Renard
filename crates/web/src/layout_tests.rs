@@ -102,6 +102,20 @@ fn layout_shows_logout_form_with_csrf_when_signed_in() {
 }
 
 #[test]
+fn layout_shows_feed_link_only_with_session() {
+    let signed = layout("Title", Some(&view()), "", body()).into_string();
+    assert!(
+        signed.contains(r#"href="/ui/feed""#),
+        "the Feed link for signed-in users: {signed}"
+    );
+    let anonymous = layout("Title", None, "", body()).into_string();
+    assert!(
+        !anonymous.contains(r#"href="/ui/feed""#),
+        "no Feed link for anonymous visitors: {anonymous}"
+    );
+}
+
+#[test]
 fn layout_loads_ui_js_after_htmx_and_boots_body() {
     let page = layout("Title", None, "", body()).into_string();
     let htmx_tag = page

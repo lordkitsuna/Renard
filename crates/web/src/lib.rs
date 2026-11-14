@@ -7,6 +7,8 @@ mod assets;
 mod card;
 mod channel;
 mod comments;
+mod feed;
+mod feed_group;
 mod format;
 mod layout;
 mod pages;
@@ -33,6 +35,10 @@ mod assets_tests;
 #[cfg(test)]
 #[path = "card_tests.rs"]
 mod card_tests;
+
+#[cfg(test)]
+#[path = "feed_tests.rs"]
+mod feed_tests;
 
 #[cfg(test)]
 #[path = "format_tests.rs"]
