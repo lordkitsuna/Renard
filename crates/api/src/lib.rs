@@ -46,6 +46,7 @@ pub use crate::login_limit::PeerAddr;
 pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
 };
+pub use crate::subscriptions_io::export_parts;
 pub use crate::web_session::{
     WebSession, WebSessionRejection, cookie_token, parse_form, request_origin_ok, sanitize_next,
     security_headers, verify_csrf,

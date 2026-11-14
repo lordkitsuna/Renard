@@ -723,3 +723,28 @@ button:hover {
   background: var(--accent);
   color: var(--accent-text);
 }
+
+.sub-notice {
+  color: var(--text-muted);
+}
+
+.sub-export,
+.sub-import {
+  margin-top: 2rem;
+  padding: 0.75rem;
+  background: var(--bg-raised);
+  border-radius: var(--radius);
+}
+
+.sub-export-links {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.sub-import-form {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}

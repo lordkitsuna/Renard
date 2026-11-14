@@ -4,17 +4,17 @@
 Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public JSON API.
 
 ## State
-- 5e-2 committed
+- 5e-3 committed
 
 ## Done
+- 5e-3: subscriptions import/export UI — page Export links (4 formats) + multipart Import form; api `export_parts` shared with /x (byte-identical); 4 unit + 4 non-ignored / 7 ignored route tests; .sub-notice/.sub-export/.sub-import CSS
 - 5e-2: /ui/subscriptions page + CSRF subscribe/unsubscribe forms on channel pages (mutate order db→size→origin→session→csrf→id→core; 7 unit + 4 non-ignored / 7 ignored route tests; .sub-*/.channel-sub CSS)
 - 5e-1: /ui/feed (live first, newest, group by channel, load more)
 - 5d-5b: persistent mini-player (hx-preserve #mini-player in layout body; toMini/fromMini/clearMini in player.js, beforeSwap + boot-mini in ui.js, mini CSS; login checked signed out); 1 layout + 2 asset + 1 route tests; player.js 944 lines (accepted, split later)
 - 5d-5a: hx-boost navigation (body true; login/logout forms false) + ui.js on-demand player loader (shaka/player/player-sb into #player-slot, rpPlayer.init/teardown); tests updated + added
-- 5d-4: SponsorBlock segments + skip controls + chapters — split to player-sb.js asset (rp:player-ready contract, 8 categories auto/manual/off, segbar, settings, chapter links); 4 asset + 3 route tests
 
 ## Next
-- Phase 5e-3 (subscriptions import/export UI)
+- Phase 5f polish (see Phase 5 backlog)
 
 ## Notes / gotchas
 - Builders reject `cargo search`/`cargo fetch` (Permission denied) — main agent runs those directly.

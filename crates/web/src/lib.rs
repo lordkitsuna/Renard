@@ -15,6 +15,7 @@ mod pages;
 mod playlist;
 mod search;
 mod subscriptions;
+mod subscriptions_io;
 mod urlenc;
 mod watch;
 

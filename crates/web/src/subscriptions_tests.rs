@@ -4,6 +4,7 @@ use maud::html;
 
 use crate::layout::{SessionView, layout};
 use crate::subscriptions::{channel_actions, subscriptions_body};
+use crate::subscriptions_io::subscriptions_page_body;
 use api::SubscriptionRow;
 
 /// A subscription row with the given id and name, no avatar, unverified.
@@ -152,6 +153,58 @@ fn channel_actions_not_subscribed_shows_subscribe() {
     assert!(
         actions.contains(">Subscribe<"),
         "the button label: {actions}"
+    );
+}
+
+#[test]
+fn subscriptions_page_has_export_links_for_four_formats() {
+    let page = subscriptions_page_body(Vec::new(), "csrf-token", None).into_string();
+    for format in ["piped", "newpipe", "freetube", "takeout"] {
+        assert!(
+            page.contains(&format!(
+                r#"<a href="/ui/subscriptions/export?format={format}">"#
+            )),
+            "the {format} export link: {page}"
+        );
+    }
+    assert!(page.contains(">Export<"), "the export heading: {page}");
+}
+
+#[test]
+fn subscriptions_page_import_form_has_csrf_and_multipart() {
+    let page = subscriptions_page_body(Vec::new(), "csrf-token", None).into_string();
+    assert!(
+        page.contains(
+            r#"<form class="sub-import-form" method="post" action="/ui/subscriptions/import" enctype="multipart/form-data""#
+        ),
+        "the multipart form: {page}"
+    );
+    assert!(
+        page.contains(r#"name="csrf" value="csrf-token""#),
+        "the CSRF field: {page}"
+    );
+    assert!(
+        page.contains(r#"<input type="file" name="file""#),
+        "the file input: {page}"
+    );
+}
+
+#[test]
+fn subscriptions_page_shows_imported_notice() {
+    let page = subscriptions_page_body(Vec::new(), "csrf-token", Some(3)).into_string();
+    assert!(
+        page.contains(r#"class="sub-notice""#),
+        "the notice box: {page}"
+    );
+    assert!(page.contains("Imported 3 channels."), "the count: {page}");
+}
+
+#[test]
+fn subscriptions_page_ignores_bad_imported_param() {
+    let page = subscriptions_page_body(Vec::new(), "csrf-token", None).into_string();
+    assert!(
+        !page.contains("sub-notice"),
+        "no notice without a count: {page}"
     );
 }
 

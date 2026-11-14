@@ -2,8 +2,10 @@
 //! unsubscribe form posts of the server-rendered UI, built on the same
 //! subscription core as the JSON routes.
 
+use std::collections::HashMap;
+
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use extractor::Extractor;
@@ -18,6 +20,7 @@ use api::{
 
 use crate::card::safe_href;
 use crate::layout::{SessionView, layout};
+use crate::subscriptions_io::subscriptions_page_body;
 
 /// The maximum size of a form post body, in bytes (same as the session
 /// routes).
@@ -34,7 +37,7 @@ const TOO_LARGE: &str = "The request body is too large.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
 
 /// A plain-text body with the given status.
-fn text(status: StatusCode, message: &'static str) -> Response {
+pub(crate) fn text(status: StatusCode, message: &'static str) -> Response {
     (status, [(header::CONTENT_TYPE, "text/plain")], message).into_response()
 }
 
@@ -45,10 +48,14 @@ fn text(status: StatusCode, message: &'static str) -> Response {
 pub async fn subscriptions_page<E>(
     state: State<ApiState<E>>,
     session: Result<WebSession, WebSessionRejection>,
+    query: Query<HashMap<String, String>>,
 ) -> Response
 where
     E: Extractor + Send + Sync + 'static,
 {
+    let imported = query
+        .get("imported")
+        .and_then(|value| value.parse::<u32>().ok());
     let session = match session {
         Ok(session) => session,
         Err(WebSessionRejection::NotEnabled) => {
@@ -83,7 +90,7 @@ where
     let view = SessionView::from_session(&session);
     match list_user_subscriptions(db, user.id).await {
         Ok(rows) => {
-            let body = subscriptions_body(rows, &session.csrf);
+            let body = subscriptions_page_body(rows, &session.csrf, imported);
             Html(layout("Subscriptions", Some(&view), "", body).into_string()).into_response()
         }
         Err(_) => (
@@ -205,7 +212,7 @@ pub fn channel_actions(
 /// both routes, with the same checks in the same order as the logout form:
 /// the database, the body size, the Origin or Referer, the cookie session,
 /// the constant-time CSRF match, and the channel id. A success redirects
-/// to the sanitized `next` (or `/ui/subscriptions`).
+/// to the sanitized `next` (or `/ui/`).
 async fn mutate<E>(
     state: State<ApiState<E>>,
     session: Result<WebSession, WebSessionRejection>,

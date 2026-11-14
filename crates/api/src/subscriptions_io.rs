@@ -120,27 +120,8 @@ where
             name: row.name.clone().unwrap_or(row.channel_id.clone()),
         })
         .collect();
-    let (content_type, filename, body) = match format {
-        "piped" => (
-            "application/json; charset=utf-8",
-            "piped-subscriptions.json",
-            sub_formats::export_piped(&channels),
-        ),
-        "newpipe" => (
-            "application/json; charset=utf-8",
-            "newpipe-subscriptions.json",
-            sub_formats::export_newpipe(&channels),
-        ),
-        "freetube" => (
-            "text/plain; charset=utf-8",
-            "freetube-subscriptions.db",
-            sub_formats::export_freetube(&channels),
-        ),
-        _ => (
-            "text/csv; charset=utf-8",
-            "subscriptions.csv",
-            sub_formats::export_takeout_csv(&channels),
-        ),
+    let Some((content_type, filename, body)) = export_parts(&channels, format) else {
+        return Err(ApiError::invalid_request(UNKNOWN_FORMAT).user_facing());
     };
     let headers: [(HeaderName, String); 3] = [
         (header::CONTENT_TYPE, content_type.to_string()),
@@ -151,6 +132,36 @@ where
         (header::CACHE_CONTROL, "no-store".to_string()),
     ];
     Ok((headers, body).into_response())
+}
+
+/// The content type, filename and body of the subscriptions export in the
+/// requested format (`piped`, `newpipe`, `freetube` or `takeout`), or
+/// `None` for any other format name; the same table the /x export route
+/// and the /ui export route serve.
+pub fn export_parts(channels: &[ExportChannel], format: &str) -> Option<(String, String, String)> {
+    Some(match format {
+        "piped" => (
+            "application/json; charset=utf-8".to_string(),
+            "piped-subscriptions.json".to_string(),
+            sub_formats::export_piped(channels),
+        ),
+        "newpipe" => (
+            "application/json; charset=utf-8".to_string(),
+            "newpipe-subscriptions.json".to_string(),
+            sub_formats::export_newpipe(channels),
+        ),
+        "freetube" => (
+            "text/plain; charset=utf-8".to_string(),
+            "freetube-subscriptions.db".to_string(),
+            sub_formats::export_freetube(channels),
+        ),
+        "takeout" => (
+            "text/csv; charset=utf-8".to_string(),
+            "subscriptions.csv".to_string(),
+            sub_formats::export_takeout_csv(channels),
+        ),
+        _ => return None,
+    })
 }
 
 /// The format name in the import response body.

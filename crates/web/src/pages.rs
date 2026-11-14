@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::Query;
+use axum::extract::{DefaultBodyLimit, Query};
 use axum::http::{StatusCode, header};
 use axum::middleware::from_fn;
 use axum::response::{Html, IntoResponse, Response};
@@ -39,6 +39,16 @@ where
         .route(
             "/ui/unsubscribe",
             post(crate::subscriptions::unsubscribe_post),
+        )
+        .route(
+            "/ui/subscriptions/export",
+            get(crate::subscriptions_io::export_page),
+        )
+        .route(
+            "/ui/subscriptions/import",
+            post(crate::subscriptions_io::import_post).route_layer(DefaultBodyLimit::max(
+                api::sub_formats::MAX_IMPORT_BYTES + 16 * 1024,
+            )),
         )
         .route("/ui/playlist/{id}", get(crate::playlist::playlist_page))
         .route(
