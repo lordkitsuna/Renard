@@ -32,6 +32,7 @@ pub mod sub_formats;
 mod subscriptions;
 mod subscriptions_io;
 mod trending;
+mod web_feed;
 mod web_session;
 
 pub use crate::api_error::ApiError;
@@ -47,6 +48,7 @@ pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
 };
 pub use crate::subscriptions_io::export_parts;
+pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{
     WebSession, WebSessionRejection, cookie_token, parse_form, request_origin_ok, sanitize_next,
     security_headers, verify_csrf,

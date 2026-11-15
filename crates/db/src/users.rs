@@ -71,6 +71,26 @@ impl Db {
 
     /// Delete the account with this id; its sessions are removed by cascade.
     /// `true` when a row was deleted.
+    /// The moment the user last opened the web feed page, if ever.
+    pub async fn feed_seen_at(&self, user_id: Uuid) -> Result<Option<OffsetDateTime>, DbError> {
+        let seen = sqlx::query_scalar::<_, Option<OffsetDateTime>>(
+            "SELECT last_feed_seen_at FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(seen.flatten())
+    }
+
+    /// Record that the user opened the web feed page now.
+    pub async fn touch_feed_seen(&self, user_id: Uuid) -> Result<(), DbError> {
+        sqlx::query("UPDATE users SET last_feed_seen_at = now() WHERE id = $1")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn delete_user(&self, user_id: Uuid) -> Result<bool, DbError> {
         let result = sqlx::query("DELETE FROM users WHERE id = $1")
             .bind(user_id)

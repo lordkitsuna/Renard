@@ -497,3 +497,221 @@ async fn feed_more_offset_is_clamped() {
     );
     test_db.drop_schema().await;
 }
+
+/// An upload whose url points at the given video id, for watched filtering.
+fn item_with_url(title: &str, uploaded: i64, video_id: &str) -> StreamItem {
+    StreamItem {
+        title: Some(title.to_owned()),
+        uploaded,
+        url: Some(format!("/watch?v={video_id}")),
+        ..Default::default()
+    }
+}
+
+/// Records a youtube watch-history row for the user `username`.
+async fn record_watch(test_db: &TestDb, username: &str, video_id: &str) {
+    let pool = test_db.db().pool();
+    sqlx::query(
+        "INSERT INTO watch_history (user_id, video_id) \
+         SELECT id, $1 FROM users WHERE username = $2",
+    )
+    .bind(video_id)
+    .bind(username)
+    .execute(pool)
+    .await
+    .expect("the watched row inserts");
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_hide_watched_drops_seen_video() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    record_watch(&test_db, "alice", "dQw4w9WgXcQ").await;
+    let uploads = [(
+        CHANNEL_A,
+        vec![
+            item_with_url("Watched Video", 1_700_000_000_000, "dQw4w9WgXcQ"),
+            item_with_url("Fresh Video", 1_710_000_000_000, "abcdefghijk"),
+        ],
+    )];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) =
+        send(router.clone(), "/ui/feed?hide_watched=1", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the filtered feed answers");
+    assert!(
+        !body.contains("Watched Video"),
+        "the watched upload is dropped"
+    );
+    assert!(body.contains("Fresh Video"), "the unseen upload is kept");
+    let (_status, _headers, body) = send(router, "/ui/feed", Some(&cookie)).await;
+    assert!(
+        body.contains("Watched Video"),
+        "without the filter the watched upload shows"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_since_last_first_visit_shows_notice() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [(CHANNEL_A, vec![item("Alpha Video One", 1_700_000_000_000)])];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) = send(router, "/ui/feed?since=last", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the filtered feed answers");
+    assert!(
+        body.contains("No previous visit recorded yet."),
+        "the first-visit notice shows"
+    );
+    assert!(
+        body.contains("Alpha Video One"),
+        "without a previous visit nothing is filtered"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_plain_visit_touches_timestamp() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [(
+        CHANNEL_A,
+        vec![
+            item("Old Video", 1_700_000_000_000),
+            item("New Video", 4_000_000_000_000),
+        ],
+    )];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, _body) = send(router.clone(), "/ui/feed", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the plain visit answers");
+    let (status, _headers, body) = send(router, "/ui/feed?since=last", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the since-last visit answers");
+    assert!(
+        body.contains("New since your last visit"),
+        "the last-visit notice shows"
+    );
+    assert!(
+        !body.contains("Old Video"),
+        "uploads before the visit are dropped"
+    );
+    assert!(
+        body.contains("New Video"),
+        "uploads after the visit are kept"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_since_param_does_not_touch_timestamp() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [(CHANNEL_A, vec![item("Alpha Video One", 1_700_000_000_000)])];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) = send(router.clone(), "/ui/feed?since=1", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the numeric since answers");
+    assert!(
+        body.contains("Alpha Video One"),
+        "the upload after the threshold shows"
+    );
+    let (_status, _headers, body) = send(router, "/ui/feed?since=last", Some(&cookie)).await;
+    assert!(
+        body.contains("No previous visit recorded yet."),
+        "the since request did not record a visit"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_more_does_not_touch_timestamp() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [(CHANNEL_A, vec![item("Alpha Video One", 1_700_000_000_000)])];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, _body) =
+        send(router.clone(), "/ui/feed/more?offset=0", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the load-more fragment answers");
+    let (_status, _headers, body) = send(router, "/ui/feed?since=last", Some(&cookie)).await;
+    assert!(
+        body.contains("No previous visit recorded yet."),
+        "the load-more fragment did not record a visit"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_filters_carry_into_load_more() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads: Vec<StreamItem> = (0..61)
+        .map(|i| item(&format!("Feed Video {i}"), 1_700_000_000_000 + i as i64))
+        .collect();
+    let router = db_app(&test_db, feed_extractor(&[(CHANNEL_A, uploads)]));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) =
+        send(router, "/ui/feed?hide_watched=1&since=1", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the filtered feed answers");
+    assert!(
+        body.contains("offset=60&amp;hide_watched=1&amp;since=1"),
+        "the load-more link carries the filters"
+    );
+    test_db.drop_schema().await;
+}

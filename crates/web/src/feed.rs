@@ -1,8 +1,10 @@
 //! The subscription feed page: the logged-in user's feed, live streams first
-//! and the rest newest-first, with an optional "group by channel" view. The
-//! items come from the same core as the JSON `/feed` endpoint.
+//! and the rest newest-first, with an optional "group by channel" view and
+//! the opt-in "hide watched" and "new since last visit" filters. The items
+//! come from the same core as the JSON `/feed` endpoint.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -14,6 +16,10 @@ use model::StreamItem;
 use api::{ApiState, WebSession, WebSessionRejection};
 
 use crate::card::{item_card, safe_href};
+use crate::feed_filter::{
+    FeedFilters, SinceRequest, apply_filters, feed_header, feed_url, hide_watched_requested,
+    load_more, since_requested,
+};
 use crate::layout::{SessionView, layout};
 use crate::search::stream_card;
 
@@ -36,35 +42,25 @@ pub fn order_feed(items: Vec<StreamItem>) -> Vec<StreamItem> {
     live
 }
 
-/// The toggle pair between the flat and the grouped view.
-fn toggle_pair(group: bool) -> Markup {
-    html! {
-        div class="feed-toggle" {
-            @if group {
-                a href="/ui/feed" { "Newest first" }
-                a class="active" href="/ui/feed?group=channel" { "Group by channel" }
-            } @else {
-                a class="active" href="/ui/feed" { "Newest first" }
-                a href="/ui/feed?group=channel" { "Group by channel" }
-            }
-        }
-    }
-}
-
-/// The load-more control of the next feed page.
-fn load_more(offset: usize) -> Markup {
-    let url = format!("/ui/feed/more?offset={offset}");
-    html! {
-        button hx-get=(url) hx-target="this" hx-swap="outerHTML" type="button" class="load-more" {
-            "Load more"
-        }
-    }
-}
-
-/// The body of the feed page: the toggle pair, the cards or the channel
-/// groups, and the load-more control when a next page exists.
-pub fn feed_body(items: Vec<StreamItem>, group: bool) -> Markup {
+/// The body of the feed page: the header, the cards or the channel groups,
+/// and the load-more control when a next page exists.
+pub fn feed_body(
+    items: Vec<StreamItem>,
+    group: bool,
+    filters: &FeedFilters,
+    no_previous_visit: bool,
+) -> Markup {
     if items.is_empty() {
+        if filters.is_active() {
+            return html! {
+                div class="feed" {
+                    (feed_header(group, filters, no_previous_visit))
+                    p class="feed-empty" { "Nothing to show with these filters."
+                        a href=(feed_url(group, &FeedFilters::default())) { "Show all videos" }
+                    }
+                }
+            };
+        }
         return html! {
             div class="feed" {
                 p class="feed-empty" { "You are not subscribed to any channel yet."
@@ -79,7 +75,7 @@ pub fn feed_body(items: Vec<StreamItem>, group: bool) -> Markup {
         let groups = group_by_channel(&limited);
         return html! {
             div class="feed" {
-                (toggle_pair(true))
+                (feed_header(group, filters, no_previous_visit))
                 @for group_ in groups {
                     h2 class="feed-group" {
                         a href=(safe_href(&group_.channel_url).unwrap_or("")) { (group_.channel_name) }
@@ -98,12 +94,12 @@ pub fn feed_body(items: Vec<StreamItem>, group: bool) -> Markup {
         .collect();
     html! {
         div class="feed" {
-            (toggle_pair(false))
+            (feed_header(group, filters, no_previous_visit))
             div class="results" {
                 @for card in cards { (card) }
             }
             @if ordered.len() > PAGE_SIZE {
-                (load_more(PAGE_SIZE))
+                (load_more(PAGE_SIZE, filters))
             }
         }
     }
@@ -111,7 +107,7 @@ pub fn feed_body(items: Vec<StreamItem>, group: bool) -> Markup {
 
 /// The body of the load-more fragment: the next page of cards and the next
 /// load-more control while more items remain.
-pub fn feed_fragment(ordered: &[StreamItem], offset: usize) -> Markup {
+pub fn feed_fragment(ordered: &[StreamItem], offset: usize, filters: &FeedFilters) -> Markup {
     if offset >= ordered.len() {
         return html! {
             div class="results" { }
@@ -127,7 +123,7 @@ pub fn feed_fragment(ordered: &[StreamItem], offset: usize) -> Markup {
             @for card in cards { (card) }
         }
         @if offset + PAGE_SIZE < ordered.len() {
-            (load_more(offset + PAGE_SIZE))
+            (load_more(offset + PAGE_SIZE, filters))
         }
     }
 }
@@ -155,6 +151,17 @@ fn login_fragment() -> Response {
     .into_response()
 }
 
+/// The swappable feed error fragment for load-more requests.
+fn fragment_error() -> Response {
+    Html(
+        html! {
+            div class="error" { "Feed is temporarily unavailable. Please try again in a minute." }
+        }
+        .into_string(),
+    )
+    .into_response()
+}
+
 /// A friendly feed error inside the layout shell, without internals.
 fn feed_error_page(session: Option<&SessionView>) -> Response {
     let body = html! {
@@ -169,9 +176,11 @@ fn feed_error_page(session: Option<&SessionView>) -> Response {
 }
 
 /// `GET /ui/feed`: the feed of the signed-in user, flat or grouped by
-/// channel with `?group=channel`. Unsigned visitors are sent to the sign-in
-/// page, and instances without an account database get the same 404 as the
-/// other account features.
+/// channel with `?group=channel`, with the opt-in filters `?hide_watched=1`
+/// and `?since=last` or `?since=<unix seconds>`. A plain request without a
+/// `since` param records the visit for the next "new since last visit".
+/// Unsigned visitors are sent to the sign-in page, and instances without an
+/// account database get the same 404 as the other account features.
 pub async fn feed_page<E>(
     state: State<ApiState<E>>,
     session: Result<WebSession, WebSessionRejection>,
@@ -194,20 +203,57 @@ where
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect("/ui/login?next=/ui/feed");
     };
+    let mut filters = FeedFilters {
+        hide_watched: hide_watched_requested(&query),
+        since: None,
+    };
+    let mut no_previous_visit = false;
+    match since_requested(&query) {
+        Some(SinceRequest::Last) => match api::feed_seen_at(db, &user).await {
+            Ok(Some(seen)) => filters.since = Some(seen.unix_timestamp()),
+            Ok(None) => no_previous_visit = true,
+            Err(_) => {}
+        },
+        Some(SinceRequest::Seconds(seconds)) => filters.since = Some(seconds),
+        None => {}
+    }
+    let watched = if filters.hide_watched {
+        match api::watched_video_ids(db, &user).await {
+            Ok(watched) => watched,
+            Err(_) => return feed_error_page(Some(&SessionView::from_session(&session))),
+        }
+    } else {
+        HashSet::new()
+    };
     match api::subscription_ids(db, &user).await {
         Ok(ids) => {
             let items = api::authenticated_feed_items(&state, db, ids).await;
+            let items = apply_filters(items, &filters, &watched);
             let view = SessionView::from_session(&session);
-            Html(layout("Feed", Some(&view), "", feed_body(items, group)).into_string())
-                .into_response()
+            if !filters.is_active() {
+                // The visit record is best-effort: the page is served even
+                // when it cannot be written.
+                let _ = api::touch_feed_seen(db, &user).await;
+            }
+            Html(
+                layout(
+                    "Feed",
+                    Some(&view),
+                    "",
+                    feed_body(items, group, &filters, no_previous_visit),
+                )
+                .into_string(),
+            )
+            .into_response()
         }
         Err(_) => feed_error_page(Some(&SessionView::from_session(&session))),
     }
 }
 
-/// `GET /ui/feed/more?offset=<n>`: the load-more fragment of the flat feed.
-/// Errors render as a swappable fragment (200 with an error box) instead of
-/// a full page.
+/// `GET /ui/feed/more?offset=<n>`: the load-more fragment of the flat feed;
+/// the active filter params carry into the link, so every loaded page keeps
+/// the same filter. Never records a visit. Errors render as a swappable
+/// fragment (200 with an error box) instead of a full page.
 pub async fn feed_more<E>(
     state: State<ApiState<E>>,
     session: Result<WebSession, WebSessionRejection>,
@@ -228,14 +274,25 @@ where
         return login_fragment();
     };
     let Ok(ids) = api::subscription_ids(db, &user).await else {
-        return Html(html! {
-            div class="error" { "Feed is temporarily unavailable. Please try again in a minute." }
+        return fragment_error();
+    };
+    let filters = FeedFilters {
+        hide_watched: hide_watched_requested(&query),
+        since: match since_requested(&query) {
+            Some(SinceRequest::Seconds(seconds)) => Some(seconds),
+            _ => None,
+        },
+    };
+    let watched = if filters.hide_watched {
+        match api::watched_video_ids(db, &user).await {
+            Ok(watched) => watched,
+            Err(_) => return fragment_error(),
         }
-        .into_string())
-        .into_response();
+    } else {
+        HashSet::new()
     };
     let items = api::authenticated_feed_items(&state, db, ids).await;
-    let ordered = order_feed(items);
+    let ordered = order_feed(apply_filters(items, &filters, &watched));
     let offset = clamp_offset(query.get("offset").map(String::as_str));
-    Html(feed_fragment(&ordered, offset).into_string()).into_response()
+    Html(feed_fragment(&ordered, offset, &filters).into_string()).into_response()
 }

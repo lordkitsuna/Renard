@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -143,6 +145,18 @@ impl Db {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// The video ids the user has watched: the set behind the web feed's
+    /// "hide watched" filter.
+    pub async fn watched_video_ids(&self, user_id: Uuid) -> Result<HashSet<String>, DbError> {
+        let rows = sqlx::query_scalar::<_, String>(
+            "SELECT video_id FROM watch_history WHERE user_id = $1 AND service = 'youtube'",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 }
 

@@ -3,6 +3,7 @@
 use model::StreamItem;
 
 use crate::feed::{feed_body, feed_fragment, group_by_channel, order_feed};
+use crate::feed_filter::FeedFilters;
 
 fn item(title: &str, duration: i64, uploaded: i64) -> StreamItem {
     StreamItem {
@@ -98,7 +99,7 @@ fn feed_page_renders_cards_and_load_more() {
     let items: Vec<StreamItem> = (0..65)
         .map(|i| item(&format!("v{i:02}"), 300, 1_000_000 - i as i64))
         .collect();
-    let page = feed_body(items, false).into_string();
+    let page = feed_body(items, false, &FeedFilters::default(), false).into_string();
     assert!(page.contains("v00"), "the newest card: {page}");
     assert!(
         !page.contains("v60"),
@@ -117,7 +118,7 @@ fn feed_fragment_has_no_layout_and_next_control() {
     let items: Vec<StreamItem> = (0..65)
         .map(|i| item(&format!("v{i:02}"), 300, 1_000_000 - i as i64))
         .collect();
-    let fragment = feed_fragment(&items, 60).into_string();
+    let fragment = feed_fragment(&items, 60, &FeedFilters::default()).into_string();
     assert!(
         !fragment.to_lowercase().starts_with("<!doctype"),
         "the fragment has no layout shell: {fragment}"
@@ -134,13 +135,13 @@ fn feed_fragment_has_no_layout_and_next_control() {
         !fragment.contains("hx-get"),
         "no next control at the end: {fragment}"
     );
-    let first = feed_fragment(&items, 0).into_string();
+    let first = feed_fragment(&items, 0, &FeedFilters::default()).into_string();
     assert!(first.contains("v00"), "the first item: {first}");
     assert!(
         first.contains(r#"hx-get="/ui/feed/more?offset=60""#),
         "the next control: {first}"
     );
-    let past = feed_fragment(&items, 120).into_string();
+    let past = feed_fragment(&items, 120, &FeedFilters::default()).into_string();
     assert!(
         !past.contains("hx-get"),
         "a past-the-end offset renders nothing: {past}"
@@ -149,7 +150,7 @@ fn feed_fragment_has_no_layout_and_next_control() {
 
 #[test]
 fn feed_empty_has_search_link() {
-    let page = feed_body(Vec::new(), false).into_string();
+    let page = feed_body(Vec::new(), false, &FeedFilters::default(), false).into_string();
     assert!(
         page.contains(r#"href="/ui/search""#),
         "the search link: {page}"
