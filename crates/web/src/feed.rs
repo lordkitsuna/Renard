@@ -230,7 +230,7 @@ where
             let items = api::authenticated_feed_items(&state, db, ids).await;
             let items = apply_filters(items, &filters, &watched);
             let view = SessionView::from_session(&session);
-            if !filters.is_active() {
+            if should_touch_feed_seen(&filters) {
                 // The visit record is best-effort: the page is served even
                 // when it cannot be written.
                 let _ = api::touch_feed_seen(db, &user).await;
@@ -295,4 +295,33 @@ where
     let ordered = order_feed(apply_filters(items, &filters, &watched));
     let offset = clamp_offset(query.get("offset").map(String::as_str));
     Html(feed_fragment(&ordered, offset, &filters).into_string()).into_response()
+}
+
+/// Whether the feed visit should be recorded as "seen now": whenever the
+/// `since` filter is absent, even when "hide watched" is active.
+pub(crate) fn should_touch_feed_seen(filters: &FeedFilters) -> bool {
+    filters.since.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn touches_when_since_absent_even_with_hide_watched() {
+        let filters = FeedFilters {
+            hide_watched: true,
+            since: None,
+        };
+        assert!(should_touch_feed_seen(&filters));
+    }
+
+    #[test]
+    fn no_touch_when_since_present() {
+        let filters = FeedFilters {
+            hide_watched: false,
+            since: Some(123),
+        };
+        assert!(!should_touch_feed_seen(&filters));
+    }
 }

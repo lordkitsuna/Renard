@@ -312,3 +312,7 @@
 ## Archived from PROGRESS.md (5e-1)
 
 - 5d-3: SABR canary live test (live_sabr_canary.rs: 3 stable videos, plain-URL adaptive video + audio w/ valid init/index ranges, max height >= 720, sabr-url still None, 1 retry on network err) + PLAN 5d-3 owner plan record
+
+## Archived from PROGRESS.md (5f-4)
+
+- 5e-1: /ui/feed (live first, newest, group by channel, load more)

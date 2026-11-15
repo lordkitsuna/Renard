@@ -44,7 +44,12 @@ fn channel_link(uploader_url: Option<&str>) -> Option<String> {
 /// `data-player-src`, `data-player-sb-src`, `data-player-mini-src`) the ui.js
 /// loader fetches on demand, and the poster image shown until the player
 /// lands.
-fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup {
+fn player_slot(
+    id: &str,
+    thumbnail: Option<&str>,
+    start: Option<u64>,
+    history: Option<&str>,
+) -> Markup {
     let poster = thumbnail
         .and_then(safe_href)
         .unwrap_or_default()
@@ -64,12 +69,19 @@ fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup 
         "/ui/static/player-mini.js?v={}",
         crate::assets::player_mini_hash()
     );
+    let player_history = format!(
+        "/ui/static/player-history.js?v={}",
+        crate::assets::player_history_hash()
+    );
     match start {
         Some(start) => html! {
             div id="player-slot" class="player-slot"
                 data-video-id=(id) data-poster=(poster) data-start=(start)
                 data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
-                data-player-mini-src=(player_mini) {
+                data-player-mini-src=(player_mini)
+                data-player-history-src=(player_history)
+                data-history-csrf=[history.map(|h| h.to_string())]
+                data-history-url=[history.map(|_| "/ui/history".to_string())] {
                 @if let Some(img) = img {
                     (img)
                 }
@@ -79,7 +91,10 @@ fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup 
             div id="player-slot" class="player-slot"
                 data-video-id=(id) data-poster=(poster)
                 data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
-                data-player-mini-src=(player_mini) {
+                data-player-mini-src=(player_mini)
+                data-player-history-src=(player_history)
+                data-history-csrf=[history.map(|h| h.to_string())]
+                data-history-url=[history.map(|_| "/ui/history".to_string())] {
                 @if let Some(img) = img {
                     (img)
                 }
@@ -253,6 +268,7 @@ pub fn watch_body(
     id: &str,
     start: Option<u64>,
     comments: Option<&CommentsPage>,
+    history: Option<&str>,
 ) -> Markup {
     let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
     let related: Vec<Markup> = streams
@@ -281,7 +297,7 @@ pub fn watch_body(
     html! {
         div class="watch-grid" {
             div class="watch-main" {
-                (player_slot(id, streams.thumbnail_url.as_deref(), start))
+                (player_slot(id, streams.thumbnail_url.as_deref(), start, history))
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))
                 (stats_row(streams))
@@ -341,10 +357,14 @@ where
             view.as_ref(),
         );
     };
+    let history = view
+        .as_ref()
+        .filter(|_| state.db.is_some())
+        .map(|v| v.csrf.as_str());
     match state.0.extractor.streams(&video_id).await {
         Ok(streams) => {
             let page = state.0.extractor.comments(&video_id).await.ok();
-            let body = watch_body(&streams, video_id.as_str(), start, page.as_ref());
+            let body = watch_body(&streams, video_id.as_str(), start, page.as_ref(), history);
             let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
             Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()
         }

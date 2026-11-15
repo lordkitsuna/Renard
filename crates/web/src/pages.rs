@@ -40,6 +40,7 @@ where
             "/ui/unsubscribe",
             post(crate::subscriptions::unsubscribe_post),
         )
+        .route("/ui/history", post(crate::history::history_post))
         .route(
             "/ui/subscriptions/export",
             get(crate::subscriptions_io::export_page),
@@ -64,6 +65,10 @@ where
         .route(
             "/ui/static/player-mini.js",
             get(crate::assets::static_player_mini),
+        )
+        .route(
+            "/ui/static/player-history.js",
+            get(crate::assets::static_player_history),
         )
         .route(
             "/ui/static/player-sb.js",

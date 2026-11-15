@@ -24,6 +24,9 @@ pub const PLAYER_SB: &str = include_str!("../assets/player-sb.js");
 /// The persistent mini-player island, served at `/ui/static/player-mini.js`.
 pub const PLAYER_MINI: &str = include_str!("../assets/player-mini.js");
 
+/// The watch-history recorder island, served at `/ui/static/player-history.js`.
+pub const PLAYER_HISTORY: &str = include_str!("../assets/player-history.js");
+
 /// The vendored shaka-player 5.3.4 (`Apache-2.0`, see `assets/SHAKA.txt`),
 /// served at `/ui/static/shaka.js`.
 pub const SHAKA: &str = include_str!("../assets/shaka-player.compiled.js");
@@ -65,6 +68,13 @@ pub fn player_sb_hash() -> &'static str {
 pub fn player_mini_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| first16(PLAYER_MINI))
+}
+
+/// The player-history version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`PLAYER_HISTORY`].
+pub fn player_history_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(PLAYER_HISTORY))
 }
 
 /// The shaka version hash for the `?v=` query parameter: the same
@@ -204,6 +214,26 @@ pub async fn static_player_mini(query: Query<HashMap<String, String>>) -> Respon
             (header::CACHE_CONTROL, cache),
         ],
         PLAYER_MINI,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/player-history.js`: the watch-history recorder island;
+/// `Cache-Control` is immutable only when the `?v=` parameter matches
+/// [`player_history_hash`].
+pub async fn static_player_history(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == player_history_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        PLAYER_HISTORY,
     )
         .into_response()
 }

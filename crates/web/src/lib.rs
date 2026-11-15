@@ -21,9 +21,9 @@ mod urlenc;
 mod watch;
 
 pub use assets::{
-    css_hash, htmx_hash, player_hash, player_mini_hash, player_sb_hash, shaka_hash, static_css,
-    static_htmx, static_player, static_player_mini, static_player_sb, static_shaka, static_ui,
-    ui_hash,
+    css_hash, htmx_hash, player_hash, player_history_hash, player_mini_hash, player_sb_hash,
+    shaka_hash, static_css, static_htmx, static_player, static_player_history, static_player_mini,
+    static_player_sb, static_shaka, static_ui, ui_hash,
 };
 pub use card::{
     CardItem, ChannelCard, ItemKind, PlaylistCard, channel_card, item_card, playlist_card,
@@ -79,3 +79,5 @@ mod urlenc_tests;
 #[cfg(test)]
 #[path = "watch_tests.rs"]
 mod watch_tests;
+
+mod history;

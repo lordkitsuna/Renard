@@ -109,7 +109,8 @@
         slot.getAttribute("data-shaka-src"),
         slot.getAttribute("data-player-src"),
         slot.getAttribute("data-player-sb-src"),
-        slot.getAttribute("data-player-mini-src")
+        slot.getAttribute("data-player-mini-src"),
+        slot.getAttribute("data-player-history-src")
       ];
       var chain = Promise.resolve();
       for (var i = 0; i < urls.length; i++) {

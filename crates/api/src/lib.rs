@@ -54,3 +54,6 @@ pub use crate::web_session::{
     security_headers, verify_csrf,
 };
 pub use model::streams::StreamItem;
+
+mod web_history;
+pub use web_history::record_web_watch;
