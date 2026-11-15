@@ -149,21 +149,67 @@ async fn ui_login_token(router: &Router, body: &str) -> String {
 #[tokio::test]
 async fn ui_home_without_database_returns_accounts_disabled_404() {
     let router = app(&ServerConfig::default(), None);
-    let (status, _headers, body) = send(router, "GET", "/ui/", None, None, "").await;
+    let (status, headers, body) = send(router, "GET", "/ui/", None, None, "").await;
     assert_eq!(
         status,
         StatusCode::NOT_FOUND,
         "home is a 404 without accounts"
     );
-    let value: serde_json::Value = serde_json::from_str(&body).expect("the body is JSON");
     assert_eq!(
-        value["error"], NOT_ENABLED,
-        "the error field carries the text"
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("text/html; charset=utf-8"),
+        "the no-database page is HTML, not JSON"
     );
-    assert_eq!(
-        value["message"], NOT_ENABLED,
-        "the message field carries the text"
+    assert!(
+        body.contains(NOT_ENABLED),
+        "the body carries the accounts-disabled message: {body}"
     );
+}
+
+#[tokio::test]
+async fn ui_no_database_pages_share_one_body() {
+    let routes = [
+        ("GET", "/ui/"),
+        ("GET", "/ui/login"),
+        ("GET", "/ui/feed"),
+        ("GET", "/ui/feed/more"),
+        ("GET", "/ui/subscriptions"),
+        ("GET", "/ui/subscriptions/export?format=piped"),
+        ("POST", "/ui/subscribe"),
+        ("POST", "/ui/unsubscribe"),
+    ];
+    let mut first: Option<(StatusCode, String, String)> = None;
+    for (method, path) in routes {
+        let (status, headers, body) = send(
+            app(&ServerConfig::default(), None),
+            method,
+            path,
+            None,
+            None,
+            "",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path} is a 404");
+        let content_type = headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .expect("a content type");
+        match first.as_mut() {
+            Some(first) => {
+                assert_eq!(status, first.0, "{method} {path} matches the first status");
+                assert_eq!(body, first.1, "{method} {path} shares the body");
+                assert_eq!(
+                    content_type, first.2,
+                    "{method} {path} shares the content type"
+                );
+            }
+            None => {
+                first = Some((status, body, content_type.to_string()));
+            }
+        }
+    }
 }
 
 #[tokio::test]

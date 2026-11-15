@@ -23,8 +23,6 @@ use crate::subscriptions::{subscriptions_body, text};
 
 /// The service the subscriptions are stored for (same as the /x routes).
 const SERVICE: &str = "youtube";
-/// The 404 text for an instance without an account database.
-const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 /// The 403 text for a cross-site request.
 const CROSS_SITE: &str = "Cross-site request rejected.";
 /// The 403 text for a missing or wrong CSRF token.
@@ -112,15 +110,11 @@ where
 {
     let session = match session {
         Ok(session) => session,
-        Err(WebSessionRejection::NotEnabled) => {
-            return WebSessionRejection::NotEnabled.into_response();
-        }
+        Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => return crate::pages::redirect(LOGIN_TARGET),
     };
     let Some(db) = &state.db else {
-        return ApiError::not_found(NOT_ENABLED)
-            .user_facing()
-            .into_response();
+        return crate::pages::not_enabled_page();
     };
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect(LOGIN_TARGET);
@@ -179,20 +173,14 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     if state.db.is_none() {
-        return ApiError::not_found(NOT_ENABLED)
-            .user_facing()
-            .into_response();
+        return crate::pages::not_enabled_page();
     }
     if !request_origin_ok(&headers, peer) {
         return text(StatusCode::FORBIDDEN, CROSS_SITE);
     }
     let session = match session {
         Ok(session) => session,
-        Err(WebSessionRejection::NotEnabled) => {
-            return ApiError::not_found(NOT_ENABLED)
-                .user_facing()
-                .into_response();
-        }
+        Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => return crate::pages::redirect(LOGIN_TARGET),
     };
     // The fields are read only after the checks above; the body size is

@@ -302,6 +302,7 @@
 
 ## Archived from PROGRESS.md (5d-4)
 
+- 5d-5a: hx-boost navigation (body true; login/logout forms false) + ui.js on-demand player loader (shaka/player/player-sb into #player-slot, rpPlayer.init/teardown); tests updated + added
 - 5d-1: player island v1 — player.js (native muxed progressive video via /streams) fills #player-slot; quality/subtitles/resume/prefs/shortcuts; hashed /ui/static asset; 6 web unit + 7 no-db route tests
 
 ## Archived from PROGRESS.md (5e-1)

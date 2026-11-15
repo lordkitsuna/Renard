@@ -182,28 +182,14 @@ where
 {
     let session = match session {
         Ok(session) => session,
-        Err(WebSessionRejection::NotEnabled) => {
-            return WebSessionRejection::NotEnabled.into_response();
-        }
+        Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             return crate::pages::redirect("/ui/login?next=/ui/feed");
         }
     };
     let group = query.get("group").is_some_and(|value| value == "channel");
     let Some(db) = &state.db else {
-        return (
-            StatusCode::NOT_FOUND,
-            Html(
-                layout(
-                    "Feed",
-                    Some(&SessionView::from_session(&session)),
-                    "",
-                    html! { h1 { "Feed" } p { "Accounts are not enabled on this instance." } },
-                )
-                .into_string(),
-            ),
-        )
-            .into_response();
+        return crate::pages::not_enabled_page();
     };
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect("/ui/login?next=/ui/feed");
@@ -232,16 +218,11 @@ where
 {
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(_) => return login_fragment(),
     };
     let Some(db) = &state.db else {
-        return Html(
-            html! {
-                div class="error" { "Accounts are not enabled on this instance." }
-            }
-            .into_string(),
-        )
-        .into_response();
+        return crate::pages::not_enabled_page();
     };
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return login_fragment();

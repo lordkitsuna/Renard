@@ -80,6 +80,32 @@ pub fn redirect(target: &str) -> Response {
     (StatusCode::SEE_OTHER, [(header::LOCATION, target)]).into_response()
 }
 
+/// The body text of the no-database 404 page.
+pub const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
+
+/// The 404 page of an /ui route on an instance without an account
+/// database, shared by every /ui page that needs the database: the layout
+/// shell with the accounts-disabled notice, served as `text/html` with the
+/// same security headers as the other /ui responses.
+pub fn not_enabled_page() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Html(
+            layout(
+                "Subscriptions",
+                None,
+                "",
+                html! {
+                    h1 { "Subscriptions" }
+                    p { (NOT_ENABLED) }
+                },
+            )
+            .into_string(),
+        ),
+    )
+        .into_response()
+}
+
 /// The page of a signed-in user in the layout shell.
 fn signed_page(body: Markup, session: WebSession, title: &str) -> Response {
     let view = SessionView::from_session(&session);
@@ -98,7 +124,7 @@ async fn home(session: Result<WebSession, WebSessionRejection>) -> Response {
             session,
             "rustpiped",
         ),
-        Err(WebSessionRejection::NotEnabled) => WebSessionRejection::NotEnabled.into_response(),
+        Err(WebSessionRejection::NotEnabled) => not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => redirect("/ui/login"),
     }
 }
@@ -114,7 +140,7 @@ async fn login(
         return redirect("/ui/");
     }
     if matches!(session, Err(WebSessionRejection::NotEnabled)) {
-        return WebSessionRejection::NotEnabled.into_response();
+        return not_enabled_page();
     }
     let next = query
         .get("next")

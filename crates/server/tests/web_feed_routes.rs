@@ -281,19 +281,45 @@ fn assert_security_headers(headers: &HeaderMap) {
 }
 
 #[tokio::test]
-async fn feed_without_database_is_404() {
-    let (status, _headers, body) =
-        send(app(&ServerConfig::default(), None), "/ui/feed", None).await;
+async fn ui_feed_without_database_is_html_404() {
+    let (status, headers, body) = send(app(&ServerConfig::default(), None), "/ui/feed", None).await;
     assert_eq!(
         status,
         StatusCode::NOT_FOUND,
         "no database means accounts are disabled"
     );
-    let value: serde_json::Value = serde_json::from_str(&body).expect("the body is JSON");
     assert_eq!(
-        value["message"].as_str().expect("a message"),
-        NOT_ENABLED,
-        "the body carries the accounts-disabled message"
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("text/html; charset=utf-8"),
+        "the no-database page is HTML, not JSON"
+    );
+    assert!(
+        body.contains(NOT_ENABLED),
+        "the body carries the accounts-disabled message: {body}"
+    );
+}
+
+#[tokio::test]
+async fn ui_feed_more_without_database_is_html_404() {
+    let (status, headers, body) =
+        send(app(&ServerConfig::default(), None), "/ui/feed/more", None).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "no database means accounts are disabled"
+    );
+    assert_eq!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("text/html; charset=utf-8"),
+        "the no-database page is HTML, not JSON"
+    );
+    assert!(
+        body.contains(NOT_ENABLED),
+        "the body carries the accounts-disabled message: {body}"
     );
 }
 

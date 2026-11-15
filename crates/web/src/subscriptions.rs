@@ -25,8 +25,6 @@ use crate::subscriptions_io::subscriptions_page_body;
 /// The maximum size of a form post body, in bytes (same as the session
 /// routes).
 const MAX_FORM_BODY: usize = 4096;
-/// The body text when accounts are disabled.
-const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 /// The 403 text for a cross-site request.
 const CROSS_SITE: &str = "Cross-site request rejected.";
 /// The 403 text for a missing or wrong CSRF token.
@@ -58,31 +56,13 @@ where
         .and_then(|value| value.parse::<u32>().ok());
     let session = match session {
         Ok(session) => session,
-        Err(WebSessionRejection::NotEnabled) => {
-            return WebSessionRejection::NotEnabled.into_response();
-        }
+        Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             return crate::pages::redirect("/ui/login?next=/ui/subscriptions");
         }
     };
     let Some(db) = &state.db else {
-        let view = SessionView::from_session(&session);
-        return (
-            StatusCode::NOT_FOUND,
-            Html(
-                layout(
-                    "Subscriptions",
-                    Some(&view),
-                    "",
-                    html! {
-                        h1 { "Subscriptions" }
-                        p { "Accounts are not enabled on this instance." }
-                    },
-                )
-                .into_string(),
-            ),
-        )
-            .into_response();
+        return crate::pages::not_enabled_page();
     };
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect("/ui/login?next=/ui/subscriptions");
@@ -225,9 +205,7 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     if state.db.is_none() {
-        return ApiError::not_found(NOT_ENABLED)
-            .user_facing()
-            .into_response();
+        return crate::pages::not_enabled_page();
     }
     if body.len() > MAX_FORM_BODY {
         return text(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE);
@@ -238,11 +216,7 @@ where
     let fields = parse_form(&String::from_utf8_lossy(&body));
     let session = match session {
         Ok(session) => session,
-        Err(WebSessionRejection::NotEnabled) => {
-            return ApiError::not_found(NOT_ENABLED)
-                .user_facing()
-                .into_response();
-        }
+        Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             let next = sanitize_next(
                 fields
