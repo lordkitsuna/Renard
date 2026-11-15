@@ -62,6 +62,10 @@ where
         .route("/ui/static/htmx.min.js", get(crate::assets::static_htmx))
         .route("/ui/static/player.js", get(crate::assets::static_player))
         .route(
+            "/ui/static/player-mini.js",
+            get(crate::assets::static_player_mini),
+        )
+        .route(
             "/ui/static/player-sb.js",
             get(crate::assets::static_player_sb),
         )

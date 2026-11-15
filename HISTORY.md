@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (5f-1)
+
+- 5e-3: subscriptions import/export UI — page Export links (4 formats) + multipart Import form; api `export_parts` shared with /x (byte-identical); 4 unit + 4 non-ignored / 7 ignored route tests; .sub-notice/.sub-export/.sub-import CSS
+
 ## Archived from PROGRESS.md (5e-3)
 
 - 5d-4: SponsorBlock segments + skip controls + chapters — split to player-sb.js asset (rp:player-ready contract, 8 categories auto/manual/off, segbar, settings, chapter links); 4 asset + 3 route tests

@@ -32,8 +32,6 @@
   var qualities = [];
   var autoRetries = 0;
   var lastSavedAt = -Infinity;
-  var title = null;
-  var mini = false;
 
   /* Storage may throw (private mode, blocked storage); the player must work
      without it, so every access is wrapped. */
@@ -647,11 +645,6 @@
           if (!payload || typeof payload !== "object") {
             throw new Error("bad payload");
           }
-          if (typeof payload.title === "string" && payload.title !== "") {
-            title = payload.title;
-          } else {
-            title = videoId;
-          }
           if (!shakaTried && shakaReady()) {
             shakaTried = true;
             clearSlot();
@@ -799,7 +792,6 @@
       target.dataset.rpInit = "1";
       slot = target;
       videoId = id;
-      title = null;
       poster = target.getAttribute("data-poster");
       startAttribute = target.getAttribute("data-start");
       positionKey = "rp:pos:" + videoId;
@@ -824,16 +816,11 @@
       }
       video = null;
       shakaPlayer = null;
-      if (mini) {
-        var miniEl = document.getElementById("mini-player");
-        if (miniEl) {
-          clearMini(miniEl);
-        }
-        mini = false;
+      if (window.rpMiniPlayer) {
+        window.rpMiniPlayer.clear();
       }
       slot = null;
       videoId = null;
-      title = null;
       poster = null;
       startAttribute = null;
       positionKey = "rp:pos:";
@@ -845,95 +832,9 @@
     }
   }
 
-  /* Empty and hide the persistent mini-player container (the htmx
-     hx-preserve island rendered by the layout). */
-  function clearMini(miniEl) {
-    while (miniEl.firstChild) {
-      miniEl.removeChild(miniEl.firstChild);
-    }
-    miniEl.hidden = true;
-  }
-
-  /* Move the current player's shell (the container holding the <video>)
-     into the persistent mini container, which htmx keeps across boosted
-     swaps. The synchronous remove + insert in one task keeps the video
-     playing; Shaka stays attached because its objects persist. */
-  function toMini(miniEl) {
-    try {
-      if (!miniEl || !video || !videoId || !VIDEO_ID.test(videoId)) {
-        return;
-      }
-      var shell = video.parentNode;
-      if (!shell || !shell.parentNode) {
-        return;
-      }
-      shell.parentNode.removeChild(shell);
-      clearMini(miniEl);
-      miniEl.appendChild(shell);
-      var bar = document.createElement("div");
-      bar.setAttribute("class", "mini-bar");
-      var label = document.createElement("span");
-      label.setAttribute("class", "mini-title");
-      label.textContent = title && title !== "" ? title : videoId;
-      bar.appendChild(label);
-      var seconds = Math.floor(isFinite(video.currentTime) ? video.currentTime : 0);
-      if (seconds < 0) {
-        seconds = 0;
-      }
-      var expand = document.createElement("a");
-      expand.setAttribute("class", "mini-expand");
-      expand.setAttribute("href", "/ui/watch?v=" + videoId + "&t=" + seconds);
-      expand.textContent = "Expand";
-      bar.appendChild(expand);
-      var close = document.createElement("button");
-      close.setAttribute("class", "mini-close");
-      close.setAttribute("type", "button");
-      close.textContent = "Close";
-      close.addEventListener("click", function () {
-        teardown();
-      });
-      bar.appendChild(close);
-      miniEl.appendChild(bar);
-      miniEl.hidden = false;
-      mini = true;
-    } catch (err) {
-      /* never throw */
-    }
-  }
-
-  /* Move the shell from the mini container back into the freshly mounted
-     slot of the same video, restoring the full page player. The t
-     parameter is ignored: the video already holds its position. */
-  function fromMini(slotEl) {
-    try {
-      if (!slotEl || !video || !videoId || !VIDEO_ID.test(videoId)) {
-        return;
-      }
-      var shell = video.parentNode;
-      if (!shell) {
-        return;
-      }
-      if (shell.parentNode) {
-        shell.parentNode.removeChild(shell);
-      }
-      slotEl.appendChild(shell);
-      slot = slotEl;
-      slotEl.dataset.rpInit = "1";
-      var miniEl = document.getElementById("mini-player");
-      if (miniEl) {
-        clearMini(miniEl);
-      }
-      mini = false;
-    } catch (err) {
-      /* never throw */
-    }
-  }
-
   window.rpPlayer = {
     init: init,
     teardown: teardown,
-    toMini: toMini,
-    fromMini: fromMini,
     currentVideo: function () {
       return video;
     },

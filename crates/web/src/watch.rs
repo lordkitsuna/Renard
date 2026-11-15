@@ -41,8 +41,9 @@ fn channel_link(uploader_url: Option<&str>) -> Option<String> {
 /// The player mount slot: the 16:9 box the player island (phase 5d) fills,
 /// with the video ID and poster exposed as data attributes, an optional
 /// start offset in seconds, the hashed player script URLs (`data-shaka-src`,
-/// `data-player-src`, `data-player-sb-src`) the ui.js loader fetches on
-/// demand, and the poster image shown until the player lands.
+/// `data-player-src`, `data-player-sb-src`, `data-player-mini-src`) the ui.js
+/// loader fetches on demand, and the poster image shown until the player
+/// lands.
 fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup {
     let poster = thumbnail
         .and_then(safe_href)
@@ -59,11 +60,16 @@ fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup 
         "/ui/static/player-sb.js?v={}",
         crate::assets::player_sb_hash()
     );
+    let player_mini = format!(
+        "/ui/static/player-mini.js?v={}",
+        crate::assets::player_mini_hash()
+    );
     match start {
         Some(start) => html! {
             div id="player-slot" class="player-slot"
                 data-video-id=(id) data-poster=(poster) data-start=(start)
-                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb) {
+                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
+                data-player-mini-src=(player_mini) {
                 @if let Some(img) = img {
                     (img)
                 }
@@ -72,7 +78,8 @@ fn player_slot(id: &str, thumbnail: Option<&str>, start: Option<u64>) -> Markup 
         None => html! {
             div id="player-slot" class="player-slot"
                 data-video-id=(id) data-poster=(poster)
-                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb) {
+                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
+                data-player-mini-src=(player_mini) {
                 @if let Some(img) = img {
                     (img)
                 }

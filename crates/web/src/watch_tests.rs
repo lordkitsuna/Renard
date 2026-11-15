@@ -232,6 +232,14 @@ fn watch_page_exposes_player_script_urls_with_hashes() {
         html.contains(&player_sb),
         "the slot must carry the hashed player-sb URL for the ui.js loader"
     );
+    let player_mini = format!(
+        "data-player-mini-src=\"/ui/static/player-mini.js?v={}\"",
+        crate::assets::player_mini_hash()
+    );
+    assert!(
+        html.contains(&player_mini),
+        "the slot must carry the hashed player-mini URL for the ui.js loader"
+    );
 }
 
 #[test]
@@ -255,7 +263,7 @@ fn watch_page_without_start_has_no_data_start() {
 #[test]
 fn watch_page_has_no_direct_player_script_tags() {
     let html = watch_body(&streams(), "abc", None, None).into_string();
-    for url in ["shaka.js", "player.js", "player-sb.js"] {
+    for url in ["shaka.js", "player.js", "player-mini.js", "player-sb.js"] {
         assert!(
             !html.contains(&format!("<script src=\"/ui/static/{url}")),
             "the watch page must not embed the {url} script tag directly: the ui.js loader fetches it on demand"
