@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (5j-1)
+
+- 5f-3: feed filters hide watched / new since last visit (migration last_feed_seen_at; db watched_video_ids + feed_seen_at/touch_feed_seen; api web_feed.rs; web feed_filter.rs pure module + toolbar; touch only plain page 1 w/o since, failure ignored silently; 3 pure + 6 ignored route tests)
+
 ## Archived from PROGRESS.md (4c-4)
 
 - 5f-1: mini-player → player-mini.js island (byte-identical cut, own state from rp:player-ready, rpMiniPlayer.clear + rpPlayer.toMini/fromMini registration); player.js 944→845; 4 asset + 1 watch + 2 route tests

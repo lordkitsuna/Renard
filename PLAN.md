@@ -706,6 +706,20 @@ cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split m
 - Local recommendations /x/recommendations: related videos of recent watches + subscription uploads, ranked (suggested by several watches, frequently watched channels, newer first), watched removed, some variety. No YouTube-login recommendations.
 - Smaller: transcript endpoint, admin health/metrics. No push notifications.
 
+`/config` lists the non-upstream capability groups in an `extensions` key
+(as of 5j-1): `dash-manifest` (`/x/dash/{videoId}`), `feed-extras`
+(`/feed/rss`, `/feed/unauthenticated[/rss]`), `history` (`/x/history*`),
+`ltsync-v1` (`/meta`, `/v1/*`), `music-search` (`/search` music filters),
+`playlist-prefs` (`/x/playlist-prefs*`), `ryd` (dislikes merged into
+`/streams/{videoId}`, only when the ryd section is enabled),
+`sponsorblock-relay` (`/sponsors/{videoId}`), `subscriptions-io`
+(`/x/import/subscriptions`, `/x/export/subscriptions`), `web-ui` (`/ui*`).
+`history`, `ltsync-v1`, `playlist-prefs` and `subscriptions-io` are omitted
+when no database is configured; `ryd` is omitted when its section is
+disabled. A new extension must add its name to this list AND to the const
+list in `crates/api/src/extensions.rs` (the single source of truth that the
+`extensions` key is built from).
+
 ## YouTube politeness
 - Extractor decorators: Cached(RateLimited(RustyPipe)), same trait. moka in memory (TTL + size + request coalescing), governor for outbound rate (steady rate + burst + concurrency cap); separate looser limit for media bytes.
 - TTLs: streams until link expire minus a margin (~5h of ~6h); video details hours-days; channel 15-60 min; playlists 30 min+; search and comments 5-15 min; suggestions and trending 1 h; not-found/unavailable a few minutes; images long Cache-Control. Cache keys include language/region if those are added.

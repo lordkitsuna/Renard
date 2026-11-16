@@ -144,6 +144,7 @@ impl<E> ApiState<E> {
 /// The field set of Piped's `configResponse` (Constants.java:189-198): the
 /// `frontend.*` properties (`statusPageUrl`, `donationUrl`) plus
 /// `imageProxyUrl`, `countries`, `s3Enabled` and `registrationDisabled`.
+/// `extensions` is our additive extension list (never renamed or retyped).
 #[derive(Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigResponse {
@@ -153,6 +154,7 @@ pub struct ConfigResponse {
     s3_enabled: bool,
     registration_disabled: bool,
     countries: Option<Vec<String>>,
+    extensions: Vec<String>,
 }
 
 impl ConfigResponse {
@@ -167,7 +169,17 @@ impl ConfigResponse {
             s3_enabled: false,
             registration_disabled: true,
             countries: None,
+            extensions: vec![],
         }
+    }
+
+    /// Attaches the extension names; they stay last in the JSON key order.
+    pub fn with_extensions(mut self, extensions: Vec<&'static str>) -> Self {
+        self.extensions = extensions
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<String>>();
+        self
     }
 }
 
@@ -176,7 +188,10 @@ async fn config<E>(State(state): State<ApiState<E>>) -> Json<ConfigResponse>
 where
     E: Extractor + Send + Sync + 'static,
 {
-    Json(ConfigResponse::new(state.public_url_proxy_base.clone()))
+    Json(
+        ConfigResponse::new(state.public_url_proxy_base.clone())
+            .with_extensions(crate::extensions::extensions(&state)),
+    )
 }
 
 /// The axum router of the public API.
@@ -403,9 +418,11 @@ mod tests {
         let value: serde_json::Value = serde_json::to_value(&response).expect("serializes");
         let object = value.as_object().expect("the response is a JSON object");
         let keys = object.keys().cloned().collect::<BTreeSet<_>>();
+        // The 5j-1 step added `extensions` after the Piped fields.
         let expected = [
             "countries",
             "donationUrl",
+            "extensions",
             "imageProxyUrl",
             "registrationDisabled",
             "s3Enabled",

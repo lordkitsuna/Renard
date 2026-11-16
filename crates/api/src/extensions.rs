@@ -1,0 +1,132 @@
+//! The extension names advertised by the `extensions` key of GET /config.
+//!
+//! One name per capability GROUP of routes beyond the upstream Piped API; the
+//! list is sorted ascending and has no duplicates. A group is present only
+//! when its routes really are (database-backed groups only with a database,
+//! the RYD relay only when the relay is enabled).
+
+use extractor::Extractor;
+
+use crate::config::ApiState;
+
+/// `/x/dash/{videoId}.mpd`: the server-generated DASH manifest.
+pub const DASH_MANIFEST: &str = "dash-manifest";
+/// `/feed/rss`, `/feed/unauthenticated`, `/feed/unauthenticated/rss`: feed extras on top of `/feed`.
+pub const FEED_EXTRAS: &str = "feed-extras";
+/// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
+pub const HISTORY: &str = "history";
+/// `/v1/*` and `/meta`: the LibreTube sync API (account routes need a database).
+pub const LTSYNC_V1: &str = "ltsync-v1";
+/// `/search` music filters (`music_songs`, `music_videos`, `music_albums`, `music_playlists`, `music_artists`).
+pub const MUSIC_SEARCH: &str = "music-search";
+/// `/x/playlist-prefs`, `/x/playlist-prefs/{playlistId}`: playlist preferences (needs a database).
+pub const PLAYLIST_PREFS: &str = "playlist-prefs";
+/// Dislike data merged into `/streams/{videoId}` by the Return YouTube Dislike relay.
+pub const RYD: &str = "ryd";
+/// `/sponsors/{videoId}`: the SponsorBlock relay.
+pub const SPONSORBLOCK_RELAY: &str = "sponsorblock-relay";
+/// `/x/import/subscriptions`, `/x/export/subscriptions`: subscription import/export (needs a database).
+pub const SUBSCRIPTIONS_IO: &str = "subscriptions-io";
+/// The web UI under `/ui`.
+pub const WEB_UI: &str = "web-ui";
+
+/// The extension names for `has_db` and `ryd_enabled`, sorted ascending and
+/// without duplicates.
+pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
+    let mut names = vec![
+        DASH_MANIFEST,
+        FEED_EXTRAS,
+        MUSIC_SEARCH,
+        SPONSORBLOCK_RELAY,
+        WEB_UI,
+    ];
+    if ryd_enabled {
+        names.push(RYD);
+    }
+    if has_db {
+        names.extend([HISTORY, LTSYNC_V1, PLAYLIST_PREFS, SUBSCRIPTIONS_IO]);
+    }
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// The extension names of the running API, for the `extensions` key.
+pub fn extensions<E>(state: &ApiState<E>) -> Vec<&'static str>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    extension_names(state.db.is_some(), state.ryd.enabled())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_kebab(name: &str) {
+        let parts: Vec<&str> = name.split('-').collect();
+        assert!(
+            parts.iter().all(|part| !part.is_empty()),
+            "{name} has empty kebab parts"
+        );
+        assert!(
+            parts.iter().all(|part| part
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())),
+            "{name} is not lowercase kebab-case"
+        );
+    }
+
+    #[test]
+    fn extensions_are_sorted_unique_kebab() {
+        for (has_db, ryd_enabled) in [(true, true), (true, false), (false, true), (false, false)] {
+            let names = extension_names(has_db, ryd_enabled);
+            assert!(
+                names.windows(2).all(|pair| pair[0] < pair[1]),
+                "names are sorted ascending: {names:?}"
+            );
+            assert!(
+                names.len()
+                    == names
+                        .iter()
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len(),
+                "names are unique: {names:?}"
+            );
+            for name in &names {
+                assert_kebab(name);
+            }
+        }
+    }
+
+    #[test]
+    fn extensions_without_database_omit_account_groups() {
+        let names = extension_names(false, true);
+        for missing in [HISTORY, LTSYNC_V1, PLAYLIST_PREFS, SUBSCRIPTIONS_IO] {
+            assert!(
+                !names.contains(&missing),
+                "{missing} is not advertised without a database"
+            );
+        }
+        for present in [
+            DASH_MANIFEST,
+            FEED_EXTRAS,
+            MUSIC_SEARCH,
+            RYD,
+            SPONSORBLOCK_RELAY,
+            WEB_UI,
+        ] {
+            assert!(
+                names.contains(&present),
+                "{present} is advertised without a database"
+            );
+        }
+        let with_db = extension_names(true, true);
+        for name in [HISTORY, LTSYNC_V1, PLAYLIST_PREFS, SUBSCRIPTIONS_IO] {
+            assert!(
+                with_db.contains(&name),
+                "{name} is advertised with a database"
+            );
+        }
+    }
+}

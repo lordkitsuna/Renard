@@ -11,6 +11,7 @@ mod comments;
 mod config;
 mod dash_manifest;
 mod dearrow;
+mod extensions;
 mod feed;
 mod feed_rss;
 mod feed_stored;
