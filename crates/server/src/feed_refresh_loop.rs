@@ -61,39 +61,44 @@ where
         Err(_) => return 0,
     };
     let claimed_count = claimed.len();
-    let mut pending = claimed.into_iter();
-    while let Some(first) = pending.next() {
-        match (pending.next(), pending.next(), pending.next()) {
-            (None, None, None) => {
-                refresh_due_channel(db, extractor, client, rss_base, first).await;
-            }
-            (Some(second), None, None) => {
-                tokio::join!(
-                    refresh_due_channel(db, extractor, client, rss_base, first),
-                    refresh_due_channel(db, extractor, client, rss_base, second),
-                );
-            }
-            (Some(second), Some(third), None) => {
-                tokio::join!(
-                    refresh_due_channel(db, extractor, client, rss_base, first),
-                    refresh_due_channel(db, extractor, client, rss_base, second),
-                    refresh_due_channel(db, extractor, client, rss_base, third),
-                );
-            }
-            (Some(second), Some(third), Some(fourth)) => {
-                tokio::join!(
-                    refresh_due_channel(db, extractor, client, rss_base, first),
-                    refresh_due_channel(db, extractor, client, rss_base, second),
-                    refresh_due_channel(db, extractor, client, rss_base, third),
-                    refresh_due_channel(db, extractor, client, rss_base, fourth),
-                );
-            }
-            // An iterator never yields `None` before `Some`, so these mixed
-            // cases cannot occur.
-            _ => {}
+    // Refresh in uniform batches of [`CONCURRENCY`] with a single 4-way
+    // `join!`. The old code had a `match` on how many channels were left, so
+    // it instantiated separate 1/2/3/4-way `join!`s; each one became its own
+    // large state-machine local (every arm embeds a full channel refresh: an
+    // HTTP fetch + RSS parse, ~115 KiB per future in a debug build). Their
+    // sum overflowed the worker thread's 2 MiB stack on the first tick. One
+    // uniform join keeps a single state machine; a batch with fewer than four
+    // channels pads the missing slots with empty placeholders.
+    for chunk in claimed.chunks(CONCURRENCY) {
+        let mut slots = [None, None, None, None];
+        for (slot, channel) in slots.iter_mut().zip(chunk) {
+            *slot = Some(channel.clone());
         }
+        let [first, second, third, fourth] = slots;
+        tokio::join!(
+            refresh_slot(db, extractor, client, rss_base, first),
+            refresh_slot(db, extractor, client, rss_base, second),
+            refresh_slot(db, extractor, client, rss_base, third),
+            refresh_slot(db, extractor, client, rss_base, fourth),
+        );
     }
     claimed_count
+}
+
+/// Refreshes the claimed channel held by a slot. A missing slot is an empty
+/// placeholder so every batch shares the same uniform join.
+async fn refresh_slot<E>(
+    db: &Db,
+    extractor: &E,
+    client: &reqwest::Client,
+    rss_base: &str,
+    channel: Option<DueChannel>,
+) where
+    E: Extractor + Send + Sync,
+{
+    if let Some(channel) = channel {
+        refresh_due_channel(db, extractor, client, rss_base, channel).await;
+    }
 }
 
 /// Refreshes one claimed channel within the per-channel timeout and finishes
