@@ -137,6 +137,17 @@ fn item(title: &str, uploaded: i64) -> StreamItem {
     }
 }
 
+/// An upload that reports neither a duration nor a date, like an RSS feed
+/// entry.
+fn rss_item(title: &str) -> StreamItem {
+    StreamItem {
+        title: Some(title.to_owned()),
+        duration: -1,
+        uploaded: -1,
+        ..Default::default()
+    }
+}
+
 /// An upload that reports its channel name and url, for the grouped view.
 fn channel_item(title: &str, uploaded: i64, channel_id: &str, name: &str) -> StreamItem {
     StreamItem {
@@ -410,6 +421,32 @@ async fn feed_logged_in_renders_subscriptions() {
     assert!(
         body.contains(r#"href="/ui/feed""#),
         "the layout carries the Feed link"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ui_feed_rss_item_has_no_live_badge() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [(CHANNEL_A, vec![rss_item("RSS Upload")])];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) = send(router, "/ui/feed", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the feed answers");
+    assert!(body.contains("RSS Upload"), "the item renders: {body}");
+    assert!(
+        !body.contains("badge-live"),
+        "an RSS item with an unknown duration carries no live badge: {body}"
     );
     test_db.drop_schema().await;
 }

@@ -14,7 +14,7 @@ use model::{ChannelItem, ContentItem, PlaylistItem, SearchFilter, StreamItem};
 use api::{ApiState, WebSession, WebSessionRejection};
 
 use crate::card::{
-    CardItem, ChannelCard, ItemKind, PlaylistCard, channel_card, item_card, playlist_card,
+    CardItem, ChannelCard, PlaylistCard, channel_card, item_card, playlist_card, stream_kind,
 };
 use crate::layout::{SessionView, layout};
 use crate::urlenc::{url_decode, url_encode};
@@ -80,26 +80,20 @@ fn playlist_url(playlist_url: &str) -> Option<String> {
     param(playlist_url, "list").map(|id| format!("/ui/playlist/{id}"))
 }
 
-/// The feed card of a stream search item: a live stream when the duration
-/// is unknown, else a regular video.
+/// The feed card of a stream search item: a live stream only on positive
+/// live evidence from the source, a regular video otherwise; the model
+/// carries no live flag, so an unknown duration alone never marks the card
+/// as live.
 pub fn stream_card(item: &StreamItem) -> CardItem {
-    let live = item.duration < 0;
+    let kind = stream_kind(false, item.duration);
     CardItem {
-        kind: if live {
-            ItemKind::Live
-        } else {
-            ItemKind::Video
-        },
+        kind,
         title: item.title.clone().unwrap_or_default(),
         url: watch_url(&item.url),
         thumbnail: item.thumbnail.clone().filter(|t| !t.is_empty()),
         channel_name: item.uploader_name.clone(),
         channel_url: channel_url(&item.uploader_url),
-        duration_secs: if live {
-            None
-        } else {
-            Some(item.duration as u64)
-        },
+        duration_secs: (item.duration >= 0).then_some(item.duration as u64),
         views: if item.views < 0 {
             None
         } else {

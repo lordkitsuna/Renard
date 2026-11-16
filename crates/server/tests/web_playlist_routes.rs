@@ -122,7 +122,10 @@ impl Extractor for PlaylistTestExtractor {
         }
     }
 
-    async fn playlist_next(&self, _id: &str, nextpage: &str) -> Result<StreamsPage, ExtractError> {
+    async fn playlist_next(&self, id: &str, nextpage: &str) -> Result<StreamsPage, ExtractError> {
+        if id == ID_NOT_FOUND {
+            return Err(ExtractError::NotFound);
+        }
         if nextpage == "tok-2" {
             Ok(StreamsPage {
                 nextpage: None,
@@ -329,6 +332,41 @@ async fn playlist_extractor_error_is_friendly_page() {
     assert!(
         body.contains("Playlist is temporarily unavailable"),
         "the friendly message: {body}"
+    );
+    assert!(!body.contains("ExtractError"), "no internals leak: {body}");
+}
+
+#[tokio::test]
+async fn ui_playlist_upstream_not_found_is_404() {
+    let (status, _headers, body) = send(
+        router(PlaylistTestExtractor),
+        &format!("/ui/playlist/{ID_NOT_FOUND}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(
+        body.contains("<html"),
+        "the friendly page sits in the layout: {body}"
+    );
+    assert!(
+        body.contains("Playlist not found"),
+        "the friendly message: {body}"
+    );
+    assert!(!body.contains("ExtractError"), "no internals leak: {body}");
+}
+
+#[tokio::test]
+async fn ui_playlist_more_upstream_not_found_is_404() {
+    let (status, _headers, body) = send(
+        router(PlaylistTestExtractor),
+        &format!("/ui/playlist/{ID_NOT_FOUND}/more?page=tok-2"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!body.contains("<html"), "no layout shell: {body}");
+    assert!(
+        body.contains(r#"<div class="error">Playlist not found.</div>"#),
+        "the swappable 404 error box: {body}"
     );
     assert!(!body.contains("ExtractError"), "no internals leak: {body}");
 }

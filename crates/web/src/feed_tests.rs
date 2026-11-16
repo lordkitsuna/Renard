@@ -2,6 +2,7 @@
 
 use model::StreamItem;
 
+use crate::card::{ItemKind, stream_kind};
 use crate::feed::{feed_body, feed_fragment, group_by_channel, order_feed};
 use crate::feed_filter::FeedFilters;
 
@@ -145,6 +146,29 @@ fn feed_fragment_has_no_layout_and_next_control() {
     assert!(
         !past.contains("hx-get"),
         "a past-the-end offset renders nothing: {past}"
+    );
+}
+
+#[test]
+fn feed_item_unknown_duration_is_not_live() {
+    assert_eq!(
+        stream_kind(false, -1),
+        ItemKind::Video,
+        "an unknown duration alone is not live evidence"
+    );
+    assert_eq!(
+        stream_kind(false, 300),
+        ItemKind::Video,
+        "a known duration is not live evidence either"
+    );
+}
+
+#[test]
+fn feed_item_live_flag_is_live() {
+    assert_eq!(
+        stream_kind(true, -1),
+        ItemKind::Live,
+        "positive live evidence marks the item live"
     );
 }
 

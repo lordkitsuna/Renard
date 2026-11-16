@@ -324,3 +324,7 @@
 ## Archived from PROGRESS.md (5h-1)
 
 - 5e-2: /ui/subscriptions page + CSRF subscribe/unsubscribe forms on channel pages (mutate order db→size→origin→session→csrf→id→core; 7 unit + 4 non-ignored / 7 ignored route tests; .sub-*/.channel-sub CSS)
+
+## Archived from PROGRESS.md (5i-1)
+
+- 4c-5: fix worker stack overflow — 8 MiB worker stack + boxed futures (extractor/api/web); ignored binary_smoke test FAIL on HEAD, pass post-fix; db smoke ok; playlist 502 dead id

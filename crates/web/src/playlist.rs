@@ -223,6 +223,21 @@ fn fragment_error() -> Response {
         .into_response()
 }
 
+/// The fragment view of a missing playlist: a 404 error box htmx can swap
+/// in.
+fn fragment_not_found() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Html(
+            html! {
+                div class="error" { "Playlist not found." }
+            }
+            .into_string(),
+        ),
+    )
+        .into_response()
+}
+
 /// `GET /ui/playlist/<id>`: the full playlist page. An invalid ID is a
 /// friendly 400, a missing playlist a friendly 404 and any other extractor
 /// failure a friendly 502, none with internals.
@@ -298,8 +313,8 @@ where
 
 /// `GET /ui/playlist/<id>/more?page=<token>`: the load-more fragment of one
 /// playlist page. The `page` parameter carries the extractor's opaque
-/// next-page token, and errors render as a swappable fragment (200 with an
-/// error box) instead of a full page.
+/// next-page token; a missing playlist is a 404 error box and any other
+/// error a 200 error box, both swappable fragments instead of a full page.
 pub async fn playlist_more<E>(
     state: State<ApiState<E>>,
     Path(id): Path<String>,
@@ -322,6 +337,7 @@ where
             Html(fragment_body(&id, &cards, result.nextpage.as_deref()).into_string())
                 .into_response()
         }
+        Err(ExtractError::NotFound) => fragment_not_found(),
         Err(_) => fragment_error(),
     }
 }

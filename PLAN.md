@@ -825,6 +825,9 @@ Auth: header `Authorization: <token>` (raw token; also accept "Bearer <token>").
 - Compatibility policy: additive-only — 4b-2 reuses the stored rows of the Piped routes (playlist_v1_videos, watch_history) and never changes the Piped JSON shapes or behaviour.
 - The added_date field on the watch-history PUT and PATCH routes is bounded to 0..=253402300799000 ms (epoch millis through 9999-12-31); values outside the range get a 400 "Invalid request sent."
 
+## 5i-1 web UI fixes (as built)
+- Shared live rule: `stream_kind(live: bool, duration: i64)` in crates/web/src/card.rs (re-exported from lib.rs) returns Live only on a positive live flag, else Video; `stream_card` (search.rs, serving feed/channel/playlist cards) uses it — an unknown duration (-1) alone is no longer live. Pinning (order_feed, channel is_live) is position-only and unchanged; JSON APIs (/feed, /x, /v1) unchanged.
+- /ui/playlist/{id}: page already mapped Err(ExtractError::NotFound) to the HTML 404 page (playlist.rs); the /more fragment now does the same (playlist_more NotFound arm → `fragment_not_found()`, 404 "Playlist not found."). JSON playlist routes unchanged. Note: a dead playlist whose extractor reports Unavailable still yields 502 — extractor behavior, out of 5i-1 scope.
 ## Feed refresh (4c-4) as built
 - Debug-build stack note: `refresh_once` must keep one uniform 4-way `join!` per batch — separate 1/2/3/4-way arms instantiated their own poll state machines (each embedding full channel refresh futures, ~115 KiB), so the poll frame (~924 KiB) overflowed the 2 MiB worker stack on the first tick; the uniform-4 join! shrinks it to ~29 KiB per cycle.
 - Regression test: `crates/server/tests/feed_refresh_task.rs` (`feed_refresh_task_runs_on_default_worker_stack`, ignored, real extractor chain; aborts pre-fix with SIGABRT "stack overflow", passes post-fix).

@@ -13,6 +13,20 @@ pub enum ItemKind {
     Vod,
 }
 
+/// The kind of a stream card: a live stream only on positive live evidence
+/// from the source. An unknown duration is not live evidence and the card
+/// renders as a regular video.
+pub fn stream_kind(live: bool, duration: i64) -> ItemKind {
+    if live {
+        ItemKind::Live
+    } else if duration < 0 {
+        // An unknown duration is not live evidence.
+        ItemKind::Video
+    } else {
+        ItemKind::Video
+    }
+}
+
 /// One item as shown in the feed grid, source-agnostic.
 #[derive(Debug, Clone)]
 pub struct CardItem {
