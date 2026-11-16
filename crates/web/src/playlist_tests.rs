@@ -39,7 +39,8 @@ fn playlist() -> Playlist {
 fn playlist_page_renders_header_and_cards() {
     let playlist = playlist();
     let cards = playlist_cards(&playlist.related_streams, ID);
-    let body = playlist_body(&playlist, ID, &cards, playlist.nextpage.as_deref()).into_string();
+    let body =
+        playlist_body(&playlist, ID, &cards, playlist.nextpage.as_deref(), None).into_string();
     assert!(
         body.contains(r#"<h1 class="playlist-title">Test playlist</h1>"#),
         "the name is the page title: {body}"
@@ -75,7 +76,7 @@ fn playlist_description_is_escaped_and_truncated() {
     let mut playlist = playlist();
     playlist.description = Some(format!("<b>evil</b> {}", "x".repeat(700)));
     let cards = playlist_cards(&playlist.related_streams, ID);
-    let body = playlist_body(&playlist, ID, &cards, None).into_string();
+    let body = playlist_body(&playlist, ID, &cards, None, None).into_string();
     assert!(
         body.contains("&lt;b&gt;evil&lt;/b&gt;"),
         "the description is escaped: {body}"
@@ -121,7 +122,7 @@ fn playlist_fragment_has_no_layout_and_next_button() {
 fn playlist_page_without_optional_fields() {
     let playlist = Playlist::default();
     let cards = playlist_cards(&playlist.related_streams, "PLx");
-    let body = playlist_body(&playlist, "PLx", &cards, None).into_string();
+    let body = playlist_body(&playlist, "PLx", &cards, None, None).into_string();
     assert!(
         body.contains(r#"<h1 class="playlist-title">PLx</h1>"#),
         "the id is the fallback title: {body}"
@@ -141,7 +142,7 @@ fn playlist_page_without_optional_fields() {
 fn playlist_actions_slot_present() {
     let playlist = playlist();
     let cards = playlist_cards(&playlist.related_streams, ID);
-    let body = playlist_body(&playlist, ID, &cards, None).into_string();
+    let body = playlist_body(&playlist, ID, &cards, None, None).into_string();
     assert!(
         body.contains(r#"<div class="playlist-actions"></div>"#),
         "the empty actions slot is rendered: {body}"

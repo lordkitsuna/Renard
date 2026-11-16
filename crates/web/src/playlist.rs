@@ -14,7 +14,7 @@ use model::StreamItem;
 use model::playlist::Playlist;
 use model::search::ContentItem;
 
-use api::{ApiState, WebSession, WebSessionRejection};
+use api::{ApiState, WebSession, WebSessionRejection, playlist_remember};
 
 use crate::card::{item_card, safe_href};
 use crate::channel::truncate_description;
@@ -155,9 +155,13 @@ pub fn playlist_body(
     id: &str,
     cards: &[Markup],
     nextpage: Option<&str>,
+    prefs: Option<&Markup>,
 ) -> Markup {
     html! {
         (playlist_header(playlist, id))
+        @if let Some(prefs) = prefs {
+            (prefs)
+        }
         div class="results" {
             @for card in cards { (card) }
         }
@@ -183,7 +187,7 @@ pub fn fragment_body(id: &str, cards: &[Markup], nextpage: Option<&str>) -> Mark
 /// The web-side check that `id` may be sent to the extractor: 2 to 64
 /// characters, letters, digits, dashes and underscores. Stricter than the
 /// JSON route, which only rejects empty IDs.
-fn valid_playlist_id(id: &str) -> bool {
+pub(crate) fn valid_playlist_id(id: &str) -> bool {
     (2..=64).contains(&id.len())
         && id
             .bytes()
@@ -230,7 +234,7 @@ pub async fn playlist_page<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let view = session.ok().map(|s| SessionView::from_session(&s));
+    let view = session.as_ref().ok().map(SessionView::from_session);
     if !valid_playlist_id(&id) {
         return error_page(
             StatusCode::BAD_REQUEST,
@@ -240,6 +244,22 @@ where
             view.as_ref(),
         );
     }
+    // The remember-positions form under the header: only for a signed-in
+    // user with an account database, hidden when the lookup fails.
+    let prefs: Option<Markup> = match (session.as_ref().ok(), state.db.as_ref()) {
+        (Some(session), Some(db)) => match db.session_user(&session.token_hash).await {
+            Ok(Some((user, _))) => match playlist_remember(db, &user, &id).await {
+                Ok(remember) => Some(crate::playlist_prefs::prefs_form(
+                    &session.csrf,
+                    &id,
+                    remember,
+                )),
+                Err(_) => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
     match state.0.extractor.playlist(&id).await {
         Ok(playlist) => {
             let cards = playlist_cards(&playlist.related_streams, &id);
@@ -249,7 +269,13 @@ where
                     &title,
                     view.as_ref(),
                     "",
-                    playlist_body(&playlist, &id, &cards, playlist.nextpage.as_deref()),
+                    playlist_body(
+                        &playlist,
+                        &id,
+                        &cards,
+                        playlist.nextpage.as_deref(),
+                        prefs.as_ref(),
+                    ),
                 )
                 .into_string(),
             )

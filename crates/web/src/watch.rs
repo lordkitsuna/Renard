@@ -13,7 +13,7 @@ use model::VideoId;
 use model::comments::CommentsPage;
 use model::streams::Streams;
 
-use api::{ApiState, WebSession, WebSessionRejection};
+use api::{ApiState, WebSession, WebSessionRejection, playlist_remember};
 
 use crate::card::{item_card, safe_href};
 use crate::comments::{
@@ -49,6 +49,7 @@ fn player_slot(
     thumbnail: Option<&str>,
     start: Option<u64>,
     history: Option<&str>,
+    no_history: bool,
 ) -> Markup {
     let poster = thumbnail
         .and_then(safe_href)
@@ -80,8 +81,9 @@ fn player_slot(
                 data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
                 data-player-mini-src=(player_mini)
                 data-player-history-src=(player_history)
-                data-history-csrf=[history.map(|h| h.to_string())]
-                data-history-url=[history.map(|_| "/ui/history".to_string())] {
+                data-no-history=[no_history.then(|| "1".to_string())]
+                data-history-csrf=[history.filter(|_| !no_history).map(|h| h.to_string())]
+                data-history-url=[history.filter(|_| !no_history).map(|_| "/ui/history".to_string())] {
                 @if let Some(img) = img {
                     (img)
                 }
@@ -93,8 +95,9 @@ fn player_slot(
                 data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
                 data-player-mini-src=(player_mini)
                 data-player-history-src=(player_history)
-                data-history-csrf=[history.map(|h| h.to_string())]
-                data-history-url=[history.map(|_| "/ui/history".to_string())] {
+                data-no-history=[no_history.then(|| "1".to_string())]
+                data-history-csrf=[history.filter(|_| !no_history).map(|h| h.to_string())]
+                data-history-url=[history.filter(|_| !no_history).map(|_| "/ui/history".to_string())] {
                 @if let Some(img) = img {
                     (img)
                 }
@@ -269,6 +272,7 @@ pub fn watch_body(
     start: Option<u64>,
     comments: Option<&CommentsPage>,
     history: Option<&str>,
+    no_history: bool,
 ) -> Markup {
     let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
     let related: Vec<Markup> = streams
@@ -297,7 +301,13 @@ pub fn watch_body(
     html! {
         div class="watch-grid" {
             div class="watch-main" {
-                (player_slot(id, streams.thumbnail_url.as_deref(), start, history))
+                (player_slot(
+                    id,
+                    streams.thumbnail_url.as_deref(),
+                    start,
+                    history,
+                    no_history,
+                ))
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))
                 (stats_row(streams))
@@ -341,7 +351,7 @@ pub async fn watch_page<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let view = session.ok().map(|s| SessionView::from_session(&s));
+    let view = session.as_ref().ok().map(SessionView::from_session);
     let id = query.get("v").map(String::as_str).unwrap_or("");
     // The `t` seek offset in seconds: a non-negative integer of at most one
     // day, anything else omitted so the player starts at its saved position.
@@ -361,10 +371,33 @@ where
         .as_ref()
         .filter(|_| state.db.is_some())
         .map(|v| v.csrf.as_str());
+    // The playlist in the `list` query parameter: when the session user
+    // opted out of remembering positions for it, the player slot drops its
+    // history attributes and carries `data-no-history` instead.
+    let list_id = query.get("list").map(String::as_str).unwrap_or("");
+    let no_history = match (state.db.as_ref(), session.as_ref().ok()) {
+        (Some(db), Some(session)) if crate::playlist::valid_playlist_id(list_id) => {
+            match db.session_user(&session.token_hash).await {
+                Ok(Some((user, _))) => match playlist_remember(db, &user, list_id).await {
+                    Ok(remember) => !remember,
+                    Err(_) => false,
+                },
+                _ => false,
+            }
+        }
+        _ => false,
+    };
     match state.0.extractor.streams(&video_id).await {
         Ok(streams) => {
             let page = state.0.extractor.comments(&video_id).await.ok();
-            let body = watch_body(&streams, video_id.as_str(), start, page.as_ref(), history);
+            let body = watch_body(
+                &streams,
+                video_id.as_str(),
+                start,
+                page.as_ref(),
+                history,
+                no_history,
+            );
             let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
             Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()
         }

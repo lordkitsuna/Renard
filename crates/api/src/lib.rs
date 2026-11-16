@@ -56,4 +56,6 @@ pub use crate::web_session::{
 pub use model::streams::StreamItem;
 
 mod web_history;
+mod web_playlist_prefs;
 pub use web_history::record_web_watch;
+pub use web_playlist_prefs::{playlist_remember, set_playlist_remember};

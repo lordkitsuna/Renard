@@ -23,6 +23,7 @@
   var videoId = null;
   var poster = null;
   var startAttribute = null;
+  var noHistory = false;
   var positionKey = "rp:pos:";
   var prefsKey = "rp:prefs";
   var video = null;
@@ -65,6 +66,9 @@
       if (!isNaN(requested) && requested >= 0) {
         return requested;
       }
+    }
+    if (noHistory) {
+      return 0;
     }
     var saved = parseInt(storageGet(positionKey), 10);
     if (!isNaN(saved) && saved > 5) {
@@ -268,6 +272,9 @@
     return isFinite(duration) && duration - time < 10;
   }
   function savePosition() {
+    if (noHistory) {
+      return;
+    }
     var time = video.currentTime;
     if (isNaN(time) || time <= 0 || nearEnd(time)) {
       storageRemove(positionKey);
@@ -286,6 +293,9 @@
     savePosition();
   }
   function onEnded() {
+    if (noHistory) {
+      return;
+    }
     storageRemove(positionKey);
   }
 
@@ -794,6 +804,7 @@
       videoId = id;
       poster = target.getAttribute("data-poster");
       startAttribute = target.getAttribute("data-start");
+      noHistory = target.getAttribute("data-no-history") === "1";
       positionKey = "rp:pos:" + videoId;
       shakaTried = false;
       autoRetries = 0;
@@ -823,6 +834,7 @@
       videoId = null;
       poster = null;
       startAttribute = null;
+      noHistory = false;
       positionKey = "rp:pos:";
       currentQuality = -1;
       qualities = [];

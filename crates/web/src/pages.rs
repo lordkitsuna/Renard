@@ -56,6 +56,10 @@ where
             "/ui/playlist/{id}/more",
             get(crate::playlist::playlist_more),
         )
+        .route(
+            "/ui/playlist/{id}/prefs",
+            post(crate::playlist_prefs::playlist_prefs_post),
+        )
         .route("/ui/watch", get(crate::watch::watch_page))
         .route("/ui/watch/comments", get(crate::watch::watch_comments))
         .route("/ui/watch/replies", get(crate::watch::watch_replies))

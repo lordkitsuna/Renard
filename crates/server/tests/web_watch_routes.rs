@@ -252,6 +252,10 @@ async fn watch_page_works_without_database() {
         body.contains(&format!("data-video-id=\"{ID}\"")),
         "the video id on the slot: {body}"
     );
+    assert!(
+        !body.contains("data-no-history"),
+        "no history opt-out without a database: {body}"
+    );
     assert!(body.contains("Test Uploader"), "the uploader row: {body}");
     assert!(
         body.contains("class=\"comment\""),

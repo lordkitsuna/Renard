@@ -249,6 +249,10 @@ async fn playlist_page_works_without_database() {
     );
     assert!(body.contains("Load more"), "load-more control: {body}");
     assert!(
+        !body.contains("playlist-prefs"),
+        "no prefs form without a database: {body}"
+    );
+    assert!(
         body.contains("<title>Test playlist</title>"),
         "the playlist name is the page title: {body}"
     );

@@ -14,6 +14,7 @@ mod format;
 mod layout;
 mod pages;
 mod playlist;
+mod playlist_prefs;
 mod search;
 mod subscriptions;
 mod subscriptions_io;

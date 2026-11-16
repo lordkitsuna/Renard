@@ -127,6 +127,12 @@
      moved to the mini-player, so the listeners stay attached. */
   function attach(videoEl) {
     try {
+      /* The playlist toggle off: the server also drops the history
+         attributes, this is a second guard so no timer or listener is
+         even attached. */
+      if (slot && slot.getAttribute("data-no-history") === "1") {
+        return;
+      }
       if (timer) {
         clearInterval(timer);
         timer = null;

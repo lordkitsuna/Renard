@@ -316,3 +316,7 @@
 ## Archived from PROGRESS.md (5f-4)
 
 - 5e-1: /ui/feed (live first, newest, group by channel, load more)
+
+## Archived from PROGRESS.md (5h-1)
+
+- 5e-2: /ui/subscriptions page + CSRF subscribe/unsubscribe forms on channel pages (mutate order db→size→origin→session→csrf→id→core; 7 unit + 4 non-ignored / 7 ignored route tests; .sub-*/.channel-sub CSS)
