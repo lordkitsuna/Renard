@@ -49,6 +49,19 @@ upstream bugs block the Piped API and no release fixes them yet:
     `testfiles/music_search/albums.json`); other `AlbumItem` construction
     sites (album page) set `None`.
 
+7. `lockup item durations`: `LockupViewModel` thumbnails (channel videos,
+   playlist videos, related streams) no longer carry their length badge in
+   `thumbnailOverlayBadgeViewModel.thumbnailBadges[*].thumbnailBadgeViewModel`
+   (the old path above; still parsed as the first attempt, now optional). The
+   current shape puts it in
+   `thumbnailBottomOverlayViewModel.badges[*].thumbnailBadgeViewModel` (same
+   `text` + `badgeStyle` inside the badge view model). `map_lockup` now reads
+   any badge of either shape: first `text` that parses as a length becomes
+   `VideoItem.duration`; `is_live`/`is_upcoming` only on positive evidence
+   (badge text `LIVE`/`LIVE NOW`/`Upcoming` or a badge style containing
+   `LIVE`/`UPCOMING`). `VideoItem.duration = None` stays `None` for live and
+   upcoming items (callers map it to the Piped `-1` convention).
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -62,10 +75,15 @@ Changed files (vs. registry 0.11.4):
   approach).
 - `src/client/channel.rs` — `ChannelTab::Playlists` serde rename string only.
 - `src/client/response/mod.rs` — minimal `ContinuationItemViewModel` struct chain
-  (`continuationCommand > innertubeCommand > continuationCommand > token`).
+  (`continuationCommand > innertubeCommand > continuationCommand > token`);
+  `ImageViewOverlay` badge shapes optional + new
+  `ThumbnailBottomOverlayViewModel`/`ThumbnailBadgeViewModel` chain
+  (lockup item durations, see patch 7).
 - `src/client/response/video_item.rs` — new `YouTubeListItem::ContinuationItemViewModel`
   variant and mapper arms setting the continuation token in the same way as
-  `ContinuationItemRenderer`.
+  `ContinuationItemRenderer`; `map_lockup` duration/live/upcoming from badge
+  overlays via `overlay_badges`/`lockup_overlay_info` (lockup item durations,
+  see patch 7).
 - `src/model/frameset.rs` — lint fix only (no behaviour change): explicit
   `FramesetUrls<'_>` return lifetime so the new rustc
   `mismatched_lifetime_syntaxes` warning does not fail `clippy -D warnings`.

@@ -722,7 +722,10 @@ pub(crate) struct ImageViewOl {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImageViewOverlay {
-    pub thumbnail_overlay_badge_view_model: ThumbnailOverlayBadgeViewModel,
+    #[serde(default)]
+    pub thumbnail_overlay_badge_view_model: Option<ThumbnailOverlayBadgeViewModel>,
+    #[serde(default)]
+    pub thumbnail_bottom_overlay_view_model: Option<ThumbnailBottomOverlayViewModel>,
 }
 
 #[serde_as]
@@ -733,10 +736,29 @@ pub(crate) struct ThumbnailOverlayBadgeViewModel {
     pub thumbnail_badges: Vec<ThumbnailBadges>,
 }
 
+#[serde_as]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ThumbnailBottomOverlayViewModel {
+    #[serde_as(as = "VecSkipError<_>")]
+    #[serde(default)]
+    pub badges: Vec<ThumbnailBadges>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ThumbnailBadges {
-    pub thumbnail_badge_view_model: TextBox,
+    pub thumbnail_badge_view_model: ThumbnailBadgeViewModel,
+}
+
+#[serde_as]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ThumbnailBadgeViewModel {
+    #[serde_as(as = "Text")]
+    pub text: String,
+    #[serde(default)]
+    pub badge_style: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

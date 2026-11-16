@@ -5,8 +5,8 @@ use serde_with::{
 use time::OffsetDateTime;
 
 use super::{
-    ChannelBadge, ContentImage, ContinuationItemRenderer, ContinuationItemViewModel, PhMetadataView,
-    Thumbnails,
+    ChannelBadge, ContentImage, ContinuationItemRenderer, ContinuationItemViewModel,
+    ImageViewOverlay, PhMetadataView, ThumbnailBadges, Thumbnails,
 };
 use crate::{
     model::{Channel, ChannelItem, ChannelTag, PlaylistItem, VideoItem, YouTubeItem},
@@ -476,6 +476,52 @@ pub(crate) struct YouTubeListMapper<T> {
     pub corrected_query: Option<String>,
 }
 
+/// All badge groups of an overlay: the old `thumbnailOverlayBadgeViewModel`
+/// shape (badges under `thumbnailBadges`) first, then the current
+/// `thumbnailBottomOverlayViewModel` shape (badges under `badges`).
+fn overlay_badges(overlay: &ImageViewOverlay) -> impl Iterator<Item = &ThumbnailBadges> {
+    let old = overlay
+        .thumbnail_overlay_badge_view_model
+        .as_ref()
+        .map(|vm| vm.thumbnail_badges.iter());
+    let new = overlay
+        .thumbnail_bottom_overlay_view_model
+        .as_ref()
+        .map(|vm| vm.badges.iter());
+    old.into_iter().chain(new).flatten()
+}
+
+/// Read the length badge from a lockup image's overlays.
+/// Returns `(duration, is_live, is_upcoming)`; live/upcoming only from
+/// positive badge text or style evidence.
+fn lockup_overlay_info(overlays: &[ImageViewOverlay]) -> (Option<u32>, bool, bool) {
+    let mut duration = None;
+    let mut is_live = false;
+    let mut is_upcoming = false;
+    for overlay in overlays {
+        for badge in overlay_badges(overlay) {
+            let badge = &badge.thumbnail_badge_view_model;
+            let text = badge.text.as_str();
+            let style = badge.badge_style.as_deref().unwrap_or_default();
+            if !is_live && (style.contains("LIVE") || matches!(text, "LIVE" | "LIVE NOW")) {
+                is_live = true;
+            }
+            if !is_upcoming
+                && (style.contains("UPCOMING") || text.eq_ignore_ascii_case("upcoming"))
+            {
+                is_upcoming = true;
+            }
+            if duration.is_none() {
+                duration = util::parse_video_length(text);
+            }
+        }
+    }
+    if is_live {
+        duration = None;
+    }
+    (duration, is_live, is_upcoming)
+}
+
 impl<T> YouTubeListMapper<T> {
     pub fn new(lang: Language) -> Self {
         Self {
@@ -736,18 +782,16 @@ impl<T> YouTubeListMapper<T> {
                     channel: self.channel.clone(),
                     video_count: tn
                         .overlays
-                        .first()
-                        .and_then(|ol| {
-                            ol.thumbnail_overlay_badge_view_model
-                                .thumbnail_badges
-                                .first()
-                        })
-                        .and_then(|badge| {
-                            util::parse_numeric(&badge.thumbnail_badge_view_model.text).ok()
+                        .iter()
+                        .find_map(|ol| {
+                            overlay_badges(ol).find_map(|badge| {
+                                util::parse_numeric(&badge.thumbnail_badge_view_model.text).ok()
+                            })
                         }),
                 }))
             }
             LockupContentType::LockupContentTypeVideo => {
+                let (duration, is_live, is_upcoming) = lockup_overlay_info(&tn.overlays);
                 let mut mdr = md
                     .metadata
                     .content_metadata_view_model
@@ -779,17 +823,7 @@ impl<T> YouTubeListMapper<T> {
                 Some(YouTubeItem::Video(VideoItem {
                     id: lockup.content_id,
                     name: md.title,
-                    duration: tn
-                        .overlays
-                        .first()
-                        .and_then(|ol| {
-                            ol.thumbnail_overlay_badge_view_model
-                                .thumbnail_badges
-                                .first()
-                        })
-                        .and_then(|badge| {
-                            util::parse_video_length(&badge.thumbnail_badge_view_model.text)
-                        }),
+                    duration,
                     thumbnail: tn.image.into(),
                     channel,
                     publish_date: publish_date_txt.as_deref().and_then(|t| {
@@ -997,5 +1031,118 @@ impl YouTubeListMapper<PlaylistItem> {
     pub(crate) fn map_response(&mut self, mut res: MapResult<Vec<YouTubeListItem>>) {
         self.warnings.append(&mut res.warnings);
         res.c.into_iter().for_each(|item| self.map_item(item));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn badge(text: &str, badge_style: Option<&str>) -> ThumbnailBadges {
+        ThumbnailBadges {
+            thumbnail_badge_view_model: ThumbnailBadgeViewModel {
+                text: text.to_string(),
+                badge_style: badge_style.map(String::from),
+            },
+        }
+    }
+
+    fn overlay(
+        old: Option<Vec<ThumbnailBadges>>,
+        bottom: Option<Vec<ThumbnailBadges>>,
+    ) -> ImageViewOverlay {
+        ImageViewOverlay {
+            thumbnail_overlay_badge_view_model: old.map(|b| ThumbnailOverlayBadgeViewModel {
+                thumbnail_badges: b,
+            }),
+            thumbnail_bottom_overlay_view_model: bottom.map(|b| ThumbnailBottomOverlayViewModel {
+                badges: b,
+            }),
+        }
+    }
+
+    #[test]
+    fn lockup_overlay_info_reads_length_from_new_badge_shape() {
+        let overlays = vec![overlay(
+            None,
+            Some(vec![badge("12:34", Some("THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"))]),
+        )];
+        assert_eq!(lockup_overlay_info(&overlays), (Some(754), false, false));
+    }
+
+    #[test]
+    fn lockup_overlay_info_reads_length_from_old_badge_shape() {
+        let overlays = vec![overlay(Some(vec![badge("1:02:03", None)]), None)];
+        assert_eq!(lockup_overlay_info(&overlays), (Some(3723), false, false));
+    }
+
+    #[test]
+    fn lockup_overlay_info_prefers_old_shape_when_both_present() {
+        let overlays = vec![overlay(
+            Some(vec![badge("5:00", None)]),
+            Some(vec![badge("9:99", None)]),
+        )];
+        assert_eq!(lockup_overlay_info(&overlays), (Some(300), false, false));
+    }
+
+    #[test]
+    fn lockup_overlay_info_detects_live_by_style() {
+        let overlays = vec![overlay(
+            None,
+            Some(vec![badge("LIVE", Some("THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"))]),
+        )];
+        assert_eq!(lockup_overlay_info(&overlays), (None, true, false));
+    }
+
+    #[test]
+    fn lockup_overlay_info_detects_live_by_text() {
+        let overlays = vec![overlay(None, Some(vec![badge("LIVE NOW", None)]))];
+        assert_eq!(lockup_overlay_info(&overlays), (None, true, false));
+    }
+
+    #[test]
+    fn lockup_overlay_info_never_gives_live_a_duration() {
+        let overlays = vec![overlay(
+            None,
+            Some(vec![badge("LIVE", None), badge("1:30", None)]),
+        )];
+        assert_eq!(lockup_overlay_info(&overlays), (None, true, false));
+    }
+
+    #[test]
+    fn lockup_overlay_info_detects_upcoming() {
+        let overlays = vec![overlay(
+            None,
+            Some(vec![badge("Upcoming", Some("THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"))]),
+        )];
+        assert_eq!(lockup_overlay_info(&overlays), (None, false, true));
+    }
+
+    #[test]
+    fn lockup_overlay_info_ignores_badges_without_evidence() {
+        let overlays = vec![
+            overlay(None, Some(vec![badge("View", None)])),
+            overlay(None, None),
+        ];
+        assert_eq!(lockup_overlay_info(&overlays), (None, false, false));
+    }
+
+    #[test]
+    fn image_view_ol_deserializes_mixed_overlay_shapes() {
+        let json = r#"{
+            "image": {"sources": [{"url": "x", "width": 1, "height": 1}]},
+            "overlays": [
+                {"thumbnailOverlayBadgeViewModel": {"hoverBackground": {}}},
+                {"thumbnailBottomOverlayViewModel": {"badges": [
+                    {"thumbnailBadgeViewModel": {"text": "3:05",
+                     "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"}}
+                ]}}
+            ]
+        }"#;
+        let image: ImageViewOl = serde_json::from_str(json).unwrap();
+        assert_eq!(image.overlays.len(), 2);
+        let (_, is_live, is_upcoming) = lockup_overlay_info(&image.overlays);
+        assert_eq!(lockup_overlay_info(&image.overlays), (Some(185), false, false));
+        assert!(!is_live && !is_upcoming);
     }
 }
