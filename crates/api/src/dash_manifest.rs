@@ -54,7 +54,7 @@ where
         .ok_or_else(|| ApiError::invalid_request("missing .mpd suffix"))?;
     let video_id =
         VideoId::try_new(id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
-    let streams = state.extractor.streams(&video_id).await?;
+    let streams = Box::pin(state.extractor.streams(&video_id)).await?;
     let streams = proxy_streams(
         streams,
         &state.public_url_proxy_base,

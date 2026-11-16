@@ -39,7 +39,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 )
                 .await
             };
-            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            let result = super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await;
             super::persistent::fallback_or_error(
                 result,
                 persistent_ref,
@@ -62,7 +62,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let key = video_id.clone();
             let key2 = key.clone();
             let fetch = async move { inner.comments(&key2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -81,7 +81,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 nextpage: nextpage.to_owned(),
             };
             let fetch = async move { inner.comments_next(video_id, nextpage).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -100,7 +100,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 filter: filter.as_str(),
             };
             let fetch = async move { inner.search(query, filter).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -116,7 +116,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let key = nextpage.to_owned();
             let key2 = key.clone();
             let fetch = async move { inner.search_next(&key2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -134,7 +134,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let key = format!("music:{}:{}", kind.as_filter(), query);
             let query2 = query.to_owned();
             let fetch = async move { inner.music_search(&query2, kind).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -151,7 +151,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let key = format!("music:{}", nextpage);
             let nextpage2 = nextpage.to_owned();
             let fetch = async move { inner.music_search_next(&nextpage2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -167,7 +167,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let key = query.to_owned();
             let key2 = key.clone();
             let fetch = async move { inner.suggestions(&key2).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -193,7 +193,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 )
                 .await
             };
-            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            let result = super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await;
             super::persistent::fallback_or_error(
                 result,
                 persistent_ref,
@@ -229,7 +229,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 )
                 .await
             };
-            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            let result = super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await;
             super::persistent::fallback_or_error(
                 result,
                 persistent_ref,
@@ -255,7 +255,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 nextpage: nextpage.to_owned(),
             };
             let fetch = async move { inner.channel_next(id, nextpage).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -274,7 +274,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 nextpage: nextpage.map(str::to_owned),
             };
             let fetch = async move { inner.channel_tab(data, nextpage).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 
@@ -300,7 +300,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 )
                 .await
             };
-            let result = super::stale::fetch_or_stale(fresh, stale, key, fetch).await;
+            let result = super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await;
             super::persistent::fallback_or_error(
                 result,
                 persistent_ref,
@@ -326,7 +326,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 nextpage: nextpage.to_owned(),
             };
             let fetch = async move { inner.playlist_next(id, nextpage).await };
-            super::stale::fetch_or_stale(fresh, stale, key, fetch).await
+            super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
 }

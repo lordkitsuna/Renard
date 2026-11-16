@@ -33,7 +33,7 @@ where
     } else {
         None
     };
-    let mut streams = state.extractor.streams(&video_id).await?;
+    let mut streams = Box::pin(state.extractor.streams(&video_id)).await?;
     // rustypipe never fills `category`, and LibreTube reads it without a null
     // check; hand out an empty string rather than null.
     streams.category.get_or_insert_with(String::new);

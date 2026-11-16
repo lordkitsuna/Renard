@@ -67,8 +67,21 @@ enum ServerError {
     },
 }
 
-#[tokio::main]
-async fn main() {
+/// Worker thread stack size: debug builds of the vendored extractor
+/// produce very deep poll chains, so workers get 8 MiB instead of tokio's
+/// 2 MiB default.
+const WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
+
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(WORKER_STACK_SIZE)
+        .build()
+        .expect("tokio runtime build failed");
+    runtime.block_on(main_inner());
+}
+
+async fn main_inner() {
     let args: Vec<String> = std::env::args().collect();
     let command = match cli::parse_args(&args) {
         Ok(command) => command,

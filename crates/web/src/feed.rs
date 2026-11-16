@@ -227,7 +227,7 @@ where
     };
     match api::subscription_ids(db, &user).await {
         Ok(ids) => {
-            let items = api::authenticated_feed_items(&state, db, ids).await;
+            let items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
             let items = apply_filters(items, &filters, &watched);
             let view = SessionView::from_session(&session);
             if should_touch_feed_seen(&filters) {
@@ -291,7 +291,7 @@ where
     } else {
         HashSet::new()
     };
-    let items = api::authenticated_feed_items(&state, db, ids).await;
+    let items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
     let ordered = order_feed(apply_filters(items, &filters, &watched));
     let offset = clamp_offset(query.get("offset").map(String::as_str));
     Html(feed_fragment(&ordered, offset, &filters).into_string()).into_response()

@@ -151,6 +151,10 @@ Each sub-step fits one session.
 - [done] 3.11 sponsors + dearrow relays.
 - [done] 3.13a RYD relay in /streams: `RydClient` (GET {ryd_url}/votes?videoId=, query form) in api state; `dislikes_from_rating` (likes*(5-rating)/(rating-1), half-away-from-zero) applied after the extractor when dislikes<0 && likes>=0, run concurrently before the extractor await, never fails the route; [relay] ryd_url/ryd_enabled/ryd_timeout_ms.
 - fork session (after the rewrite is done): restore Piped mode in LibreTube-AI (revert e7812c76b + abd907390, 3 settings conflicts, mode as a setting, keep proxy URL path prefix).
+- 4c-5 worker-stack overflow fix (request handlers abort in debug builds):
+  - worker stack 8 MiB (explicit tokio runtime builder with `WORKER_STACK_SIZE` in crates/server/src/main.rs; the 2 MiB default was too small with nested extractor futures, and boxing alone was verified sufficient at 2 MiB, so 8 MiB is margin).
+  - extractor layers box their inner futures (`Box::pin` at the call sites of cache_layer.rs / rate_layer.rs / rusty_pipe_extractor.rs) and the api and web request handlers box their nested extractor awaits, so nested poll frames leave the worker stack.
+  - new ignored live test crates/server/tests/binary_smoke.rs (runs the real binary and hits /ui/watch, /streams, /x/dash; FAILs on HEAD with IncompleteMessage because the binary aborts, passes post-fix).
 
 ## Split method (3.6r* file splits)
 - Split a large `convert*.rs` into a directory module: `mod.rs` holds only the module docs, the `mod` declarations and `pub use` re-exports (the crate's API surface), leaf files are produced by whole line-range cuts at top-level item boundaries (each fn keeps its `///` docs, never cut inside an item).

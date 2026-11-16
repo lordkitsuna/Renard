@@ -115,7 +115,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
         let video_id = video_id.clone();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.streams(&video_id).await })
+        self.guarded(Box::pin(async move { inner.streams(&video_id).await }))
     }
 
     /// Fetches the first page of the video's comments.
@@ -125,7 +125,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<CommentsPage, ExtractError>> + Send {
         let video_id = video_id.clone();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.comments(&video_id).await })
+        self.guarded(Box::pin(async move { inner.comments(&video_id).await }))
     }
 
     /// Fetches the next comments page encoded in `nextpage` (also used for
@@ -138,7 +138,9 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let video_id = video_id.clone();
         let nextpage = nextpage.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.comments_next(&video_id, &nextpage).await })
+        self.guarded(Box::pin(async move {
+            inner.comments_next(&video_id, &nextpage).await
+        }))
     }
 
     /// Searches YouTube with `query`, restricted to the item types in `filter`.
@@ -149,7 +151,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
         let query = query.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.search(&query, filter).await })
+        self.guarded(Box::pin(async move { inner.search(&query, filter).await }))
     }
 
     /// Fetches the next search page encoded in `nextpage`.
@@ -159,7 +161,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
         let nextpage = nextpage.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.search_next(&nextpage).await })
+        self.guarded(Box::pin(async move { inner.search_next(&nextpage).await }))
     }
 
     /// Fetches the first page of a music search of the given `kind`.
@@ -170,7 +172,9 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
         let query = query.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.music_search(&query, kind).await })
+        self.guarded(Box::pin(
+            async move { inner.music_search(&query, kind).await },
+        ))
     }
 
     /// Fetches the next music search page encoded in `nextpage`.
@@ -180,7 +184,9 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<SearchResult, ExtractError>> + Send {
         let nextpage = nextpage.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.music_search_next(&nextpage).await })
+        self.guarded(Box::pin(
+            async move { inner.music_search_next(&nextpage).await },
+        ))
     }
 
     /// Returns YouTube search suggestions for the partial `query`.
@@ -190,14 +196,14 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<Vec<String>, ExtractError>> + Send {
         let query = query.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.suggestions(&query).await })
+        self.guarded(Box::pin(async move { inner.suggestions(&query).await }))
     }
 
     /// Fetches the channel with ID `id` (its Videos tab and metadata).
     fn channel(&self, id: &str) -> impl Future<Output = Result<Channel, ExtractError>> + Send {
         let id = id.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.channel(&id).await })
+        self.guarded(Box::pin(async move { inner.channel(&id).await }))
     }
 
     /// Fetches the channel by its name or `@handle`.
@@ -207,7 +213,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Result<Channel, ExtractError>> + Send {
         let name = name.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.channel_by_name(&name).await })
+        self.guarded(Box::pin(async move { inner.channel_by_name(&name).await }))
     }
 
     /// Fetches the channel's next Videos page encoded in `nextpage`.
@@ -219,7 +225,9 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let id = id.to_owned();
         let nextpage = nextpage.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.channel_next(&id, &nextpage).await })
+        self.guarded(Box::pin(
+            async move { inner.channel_next(&id, &nextpage).await },
+        ))
     }
 
     /// Fetches a page of the channel tab whose data is in `data`.
@@ -231,14 +239,16 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let data = data.to_owned();
         let nextpage = nextpage.map(ToOwned::to_owned);
         let inner = self.inner.clone();
-        self.guarded(async move { inner.channel_tab(&data, nextpage.as_deref()).await })
+        self.guarded(Box::pin(async move {
+            inner.channel_tab(&data, nextpage.as_deref()).await
+        }))
     }
 
     /// Fetches the playlist with ID `id`.
     fn playlist(&self, id: &str) -> impl Future<Output = Result<Playlist, ExtractError>> + Send {
         let id = id.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.playlist(&id).await })
+        self.guarded(Box::pin(async move { inner.playlist(&id).await }))
     }
 
     /// Fetches the playlist's next page encoded in `nextpage`.
@@ -250,6 +260,8 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let id = id.to_owned();
         let nextpage = nextpage.to_owned();
         let inner = self.inner.clone();
-        self.guarded(async move { inner.playlist_next(&id, &nextpage).await })
+        self.guarded(Box::pin(async move {
+            inner.playlist_next(&id, &nextpage).await
+        }))
     }
 }

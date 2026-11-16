@@ -44,10 +44,13 @@ impl RustyPipeExtractor {
 impl Extractor for RustyPipeExtractor {
     async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
         let query = self.client.query();
-        let (player, details) = try_join!(
-            query.player(video_id.as_str()),
-            query.video_details(video_id.as_str()),
-        )
+        let (player, details) = Box::pin(async {
+            try_join!(
+                query.player(video_id.as_str()),
+                query.video_details(video_id.as_str()),
+            )
+        })
+        .await
         .map_err(map_error)?;
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
@@ -56,8 +59,7 @@ impl Extractor for RustyPipeExtractor {
 
     async fn comments(&self, video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
         let query = self.client.query();
-        let details = query
-            .video_details(video_id.as_str())
+        let details = Box::pin(query.video_details(video_id.as_str()))
             .await
             .map_err(map_error)?;
         let Some(ctoken) = details.top_comments.ctoken.clone() else {
@@ -68,8 +70,7 @@ impl Extractor for RustyPipeExtractor {
                 comment_count: 0,
             });
         };
-        let paginator = query
-            .video_comments(&ctoken, details.visitor_data.as_deref())
+        let paginator = Box::pin(query.video_comments(&ctoken, details.visitor_data.as_deref()))
             .await
             .map_err(map_error)?;
         let comment_count = paginator.count.map(|count| count as i64).unwrap_or(-1);
@@ -83,8 +84,7 @@ impl Extractor for RustyPipeExtractor {
     ) -> Result<CommentsPage, ExtractError> {
         let token = search_convert::decode_next(nextpage)?;
         let query = self.client.query();
-        let paginator = query
-            .video_comments(&token.ctoken, None)
+        let paginator = Box::pin(query.video_comments(&token.ctoken, None))
             .await
             .map_err(map_error)?;
         Ok(comments_convert::comments_from(&paginator, -1))
@@ -110,8 +110,7 @@ impl Extractor for RustyPipeExtractor {
             rusty_filter = rusty_filter.item_type(item_type);
         }
         let client_query = self.client.query();
-        let search = client_query
-            .search_filter::<YouTubeItem, _>(query, &rusty_filter)
+        let search = Box::pin(client_query.search_filter::<YouTubeItem, _>(query, &rusty_filter))
             .await
             .map_err(map_error)?;
         Ok(search_convert::search_result(
@@ -126,14 +125,13 @@ impl Extractor for RustyPipeExtractor {
         let token = search_convert::decode_next(nextpage)?;
         let item_type = token.item_type.map(|item_type| item_type.to_item_type());
         let query = self.client.query();
-        let paginator = query
-            .continuation::<YouTubeItem, _>(
-                token.ctoken,
-                token.endpoint,
-                token.visitor_data.as_deref(),
-            )
-            .await
-            .map_err(map_error)?;
+        let paginator = Box::pin(query.continuation::<YouTubeItem, _>(
+            token.ctoken,
+            token.endpoint,
+            token.visitor_data.as_deref(),
+        ))
+        .await
+        .map_err(map_error)?;
         Ok(search_convert::search_result(
             &paginator, item_type, None, None,
         ))
@@ -144,17 +142,16 @@ impl Extractor for RustyPipeExtractor {
         query: &str,
         kind: MusicSearchKind,
     ) -> Result<SearchResult, ExtractError> {
-        crate::music_search_fetch::search(&self.client, query, kind).await
+        Box::pin(crate::music_search_fetch::search(&self.client, query, kind)).await
     }
 
     async fn music_search_next(&self, nextpage: &str) -> Result<SearchResult, ExtractError> {
-        crate::music_search_fetch::next(&self.client, nextpage).await
+        Box::pin(crate::music_search_fetch::next(&self.client, nextpage)).await
     }
 
     async fn suggestions(&self, query: &str) -> Result<Vec<String>, ExtractError> {
         let client_query = self.client.query();
-        let suggestions = client_query
-            .search_suggestion(query)
+        let suggestions = Box::pin(client_query.search_suggestion(query))
             .await
             .map_err(map_error)?;
         Ok(suggestions)
@@ -162,7 +159,9 @@ impl Extractor for RustyPipeExtractor {
 
     async fn channel(&self, id: &str) -> Result<Channel, ExtractError> {
         let query = self.client.query();
-        let rusty_channel = query.channel_videos(id).await.map_err(map_error)?;
+        let rusty_channel = Box::pin(query.channel_videos(id))
+            .await
+            .map_err(map_error)?;
         Ok(channel_convert::channel(&rusty_channel))
     }
 
@@ -173,8 +172,7 @@ impl Extractor for RustyPipeExtractor {
             format!("https://www.youtube.com/user/{name}")
         };
         let query = self.client.query();
-        let target = query
-            .resolve_url(&url, false)
+        let target = Box::pin(query.resolve_url(&url, false))
             .await
             .map_err(|_| ExtractError::NotFound)?;
         let UrlTarget::Channel { id } = target else {
@@ -186,14 +184,13 @@ impl Extractor for RustyPipeExtractor {
     async fn channel_next(&self, _id: &str, nextpage: &str) -> Result<StreamsPage, ExtractError> {
         let token = search_convert::decode_next(nextpage)?;
         let query = self.client.query();
-        let paginator = query
-            .continuation::<VideoItem, _>(
-                token.ctoken,
-                token.endpoint,
-                token.visitor_data.as_deref(),
-            )
-            .await
-            .map_err(map_error)?;
+        let paginator = Box::pin(query.continuation::<VideoItem, _>(
+            token.ctoken,
+            token.endpoint,
+            token.visitor_data.as_deref(),
+        ))
+        .await
+        .map_err(map_error)?;
         Ok(channel_convert::channel_page(&paginator, None))
     }
 
@@ -208,25 +205,23 @@ impl Extractor for RustyPipeExtractor {
             let token = search_convert::decode_next(nextpage)?;
             return match tab_data.tab.as_str() {
                 "shorts" | "livestreams" => {
-                    let paginator = query
-                        .continuation::<VideoItem, _>(
-                            token.ctoken,
-                            token.endpoint,
-                            token.visitor_data.as_deref(),
-                        )
-                        .await
-                        .map_err(map_error)?;
+                    let paginator = Box::pin(query.continuation::<VideoItem, _>(
+                        token.ctoken,
+                        token.endpoint,
+                        token.visitor_data.as_deref(),
+                    ))
+                    .await
+                    .map_err(map_error)?;
                     Ok(channel_convert::channel_tab_page(&paginator, None))
                 }
                 "playlists" => {
-                    let paginator = query
-                        .continuation::<PlaylistItem, _>(
-                            token.ctoken,
-                            token.endpoint,
-                            token.visitor_data.as_deref(),
-                        )
-                        .await
-                        .map_err(map_error)?;
+                    let paginator = Box::pin(query.continuation::<PlaylistItem, _>(
+                        token.ctoken,
+                        token.endpoint,
+                        token.visitor_data.as_deref(),
+                    ))
+                    .await
+                    .map_err(map_error)?;
                     Ok(channel_convert::playlist_tab_page(&paginator, None))
                 }
                 _ => Err(ExtractError::BadTabData),
@@ -234,28 +229,28 @@ impl Extractor for RustyPipeExtractor {
         }
         match tab_data.tab.as_str() {
             "shorts" => {
-                let rusty_channel = query
-                    .channel_videos_tab(&tab_data.channel_id, ChannelVideoTab::Shorts)
-                    .await
-                    .map_err(map_error)?;
+                let rusty_channel = Box::pin(
+                    query.channel_videos_tab(&tab_data.channel_id, ChannelVideoTab::Shorts),
+                )
+                .await
+                .map_err(map_error)?;
                 Ok(channel_convert::channel_tab_page(
                     &rusty_channel.content,
                     rusty_channel.visitor_data.as_deref(),
                 ))
             }
             "livestreams" => {
-                let rusty_channel = query
-                    .channel_videos_tab(&tab_data.channel_id, ChannelVideoTab::Live)
-                    .await
-                    .map_err(map_error)?;
+                let rusty_channel =
+                    Box::pin(query.channel_videos_tab(&tab_data.channel_id, ChannelVideoTab::Live))
+                        .await
+                        .map_err(map_error)?;
                 Ok(channel_convert::channel_tab_page(
                     &rusty_channel.content,
                     rusty_channel.visitor_data.as_deref(),
                 ))
             }
             "playlists" => {
-                let rusty_channel = query
-                    .channel_playlists(&tab_data.channel_id)
+                let rusty_channel = Box::pin(query.channel_playlists(&tab_data.channel_id))
                     .await
                     .map_err(map_error)?;
                 Ok(channel_convert::playlist_tab_page(
@@ -269,21 +264,20 @@ impl Extractor for RustyPipeExtractor {
 
     async fn playlist(&self, id: &str) -> Result<Playlist, ExtractError> {
         let query = self.client.query();
-        let rusty_playlist = query.playlist(id).await.map_err(map_error)?;
+        let rusty_playlist = Box::pin(query.playlist(id)).await.map_err(map_error)?;
         Ok(playlist_convert::playlist(&rusty_playlist))
     }
 
     async fn playlist_next(&self, _id: &str, nextpage: &str) -> Result<StreamsPage, ExtractError> {
         let token = search_convert::decode_next(nextpage)?;
         let query = self.client.query();
-        let paginator = query
-            .continuation::<VideoItem, _>(
-                token.ctoken,
-                token.endpoint,
-                token.visitor_data.as_deref(),
-            )
-            .await
-            .map_err(map_error)?;
+        let paginator = Box::pin(query.continuation::<VideoItem, _>(
+            token.ctoken,
+            token.endpoint,
+            token.visitor_data.as_deref(),
+        ))
+        .await
+        .map_err(map_error)?;
         Ok(playlist_convert::playlist_page(&paginator, None))
     }
 }

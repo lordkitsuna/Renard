@@ -387,9 +387,9 @@ where
         }
         _ => false,
     };
-    match state.0.extractor.streams(&video_id).await {
+    match Box::pin(state.0.extractor.streams(&video_id)).await {
         Ok(streams) => {
-            let page = state.0.extractor.comments(&video_id).await.ok();
+            let page = Box::pin(state.0.extractor.comments(&video_id)).await.ok();
             let body = watch_body(
                 &streams,
                 video_id.as_str(),
@@ -439,7 +439,7 @@ where
     if page.is_empty() {
         return fragment_error();
     }
-    match state.0.extractor.comments_next(&video_id, &page).await {
+    match Box::pin(state.0.extractor.comments_next(&video_id, &page)).await {
         Ok(page) => {
             Html(comments_fragment_body(video_id.as_str(), &page).into_string()).into_response()
         }
@@ -468,7 +468,7 @@ where
     if page.is_empty() {
         return fragment_error();
     }
-    match state.0.extractor.comments_next(&video_id, &page).await {
+    match Box::pin(state.0.extractor.comments_next(&video_id, &page)).await {
         Ok(page) => {
             Html(replies_fragment_body(video_id.as_str(), &page).into_string()).into_response()
         }
