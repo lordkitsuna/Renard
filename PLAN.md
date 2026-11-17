@@ -278,6 +278,8 @@ Notes:
   - As-built: `deploy/rustpiped.service` (User=rustpiped, StateDirectory, hardening; `MemoryDenyWriteExecute`/`SystemCallFilter` first to relax on failure), `deploy/config.example.toml` (all sections, 0600 note), `deploy/nginx.example.conf` (TCP + unix-socket note, upstream keepalive, `proxy_buffering off`, `client_max_body_size 2000k`).
   - As-built: `docs/INSTALL.md` (build/install, first user via `create-user`, nginx, backups, graceful stop, troubleshooting trio: db connect, upstream throttling/breaker, stale cache TTLs).
   - As-built: test `deploy_example_config_parses` (server config tests) loads `deploy/config.example.toml` via `CARGO_MANIFEST_DIR`; no key-enumeration test (loader cannot enumerate keys).
+  - Fix (as built): the forwarded client address (X-Forwarded-For / X-Real-IP) is used only when `trust_forwarded_for = true` and the TCP peer is private or loopback, reusing `web_session::trusted_peer`; otherwise the peer address, and the shared Unix key for unix-socket connections (no peer IP).
+  - Fix (as built): 6 unit tests next to `client_key` (incl. `unix_peer_ignores_forwarded_headers`) + public-peer spoofing route test in the inbound limits tests; one-sentence note in `docs/INSTALL.md` + `deploy/config.example.toml`.
 - 6.3 release build.
 - 6.4 model: (done) plain-`Vec` list fields (relatedStreams, chapters, tags, ...) accept a missing key or `null` as empty lists via one shared helper `serde_support::null_as_default` (18 fields, 9 structs); serialization stays byte-identical (known gap since 1.1/1.2a).
 

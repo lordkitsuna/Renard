@@ -9,7 +9,7 @@ Rust rewrite of Piped: single binary + PostgreSQL, axum/maud, compatible public 
 ## Done
 - 5i-3: lockup items carry real durations (vendor patch: badges array + live/upcoming positive evidence; 9 unit + 3 ignored live tests; re-probe 0 negatives on all six endpoints; step 7 no-op)
 - 5i-1: feed/channel/search cards live only on positive evidence (stream_kind in card.rs; unknown duration not live) + missing playlist → 404 page & /more fragment (fragment_not_found); 2 unit + 1 ignored + 2 route tests; live 30 cards / 0 LIVE
-- 5h-1: per-playlist remember toggle (web playlist_prefs.rs POST db→4KiB→origin→session→csrf→id→0/1→set→303; page form; item links &list; watch data-no-history; JS skip; 4+7 tests)
+- 6.2-sec: forwarded client addr trusted only from private/loopback peer (client_key reuses trusted_peer, now pub(crate); 6 unit + 1 route test; INSTALL.md + config.example.toml note)
 - 6.4: plain-Vec list fields accept missing/null (shared serde_support::null_as_default; 18 fields, 9 structs; byte-identical serialization; 14 tests: 6 serialization + 8 deserialization)
 - 6.2: deployment files (deploy/rustpiped.service 0600 config + hardening + SIGTERM, deploy/config.example.toml all sections, deploy/nginx.example.conf TCP+unix notes keepalive no-buffering 2000k, docs/INSTALL.md); test deploy_example_config_parses via CARGO_MANIFEST_DIR
 

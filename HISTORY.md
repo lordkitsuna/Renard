@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (6.2-sec)
+
+- 5h-1: per-playlist remember toggle (web playlist_prefs.rs POST db→4KiB→origin→session→csrf→id→0/1→set→303; page form; item links &list; watch data-no-history; JS skip; 4+7 tests)
+
 ## Archived from PROGRESS.md (6.2)
 
 - 5j-2: YouTube-style URLs 303→/ui (web youtube_urls.rs merged into pages.rs; t→seconds; @handle→UC id via channel_by_name; wants_html on /channel,/user; /→/ui/; 5 unit + 12 route tests)

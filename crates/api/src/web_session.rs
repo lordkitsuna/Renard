@@ -218,7 +218,7 @@ pub fn cookie_attributes(ttl_secs: i64, secure: bool) -> String {
 /// Whether the peer is private or loopback: behind a proxy the peer is
 /// the proxy's private address, so only from such peers are forwarded
 /// headers trusted.
-fn trusted_peer(peer: &PeerAddr) -> bool {
+pub(crate) fn trusted_peer(peer: &PeerAddr) -> bool {
     peer.0.is_some_and(|ip| !is_public_addr(ip))
 }
 

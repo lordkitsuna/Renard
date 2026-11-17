@@ -1,5 +1,6 @@
 //! Inbound rate limit tests: per-IP bursts, the stricter search limits, the
-//! exempt paths, forwarded-IP keying and the shared Unix key.
+//! exempt paths, forwarded-IP keying (private/loopback peers only) and the
+//! shared Unix key.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -348,5 +349,36 @@ async fn unix_connections_share_one_key() {
         request(&router, "/trending", None, vec![]).await.status(),
         StatusCode::TOO_MANY_REQUESTS,
         "requests without a peer address share one key"
+    );
+}
+
+#[tokio::test]
+async fn public_peer_cannot_spoof_the_forwarded_address() {
+    let config = limits(true, 1, 5, 1, 20, true);
+    let router = build_router(&config);
+    let client = peer("203.0.113.7");
+    for value in ["1.1.1.1", "2.2.2.2", "3.3.3.3", "4.4.4.4", "5.5.5.5"] {
+        let header = vec![(
+            header::HeaderName::from_static("x-forwarded-for"),
+            value.to_string(),
+        )];
+        assert_eq!(
+            request(&router, "/trending", Some(client), header)
+                .await
+                .status(),
+            StatusCode::OK,
+            "each request of the burst is allowed"
+        );
+    }
+    let header = vec![(
+        header::HeaderName::from_static("x-forwarded-for"),
+        "6.6.6.6".to_string(),
+    )];
+    assert_eq!(
+        request(&router, "/trending", Some(client), header)
+            .await
+            .status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "the public peer stays limited under its own address"
     );
 }

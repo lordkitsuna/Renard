@@ -98,8 +98,8 @@ ryd_timeout_ms = 3000
 
 [limits]
 # Inbound per-IP rate limits (per second / burst). trust_forwarded_for
-# makes the limiter read X-Forwarded-For / X-Real-IP; enable it only
-# behind a proxy that sets them and strips them from clients.
+# makes the limiter read X-Forwarded-For / X-Real-IP, but it only takes
+# effect for requests coming from a loopback or private proxy address.
 enabled = true
 general_per_second = 30
 general_burst = 120

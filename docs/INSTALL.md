@@ -55,6 +55,9 @@ Edit `/etc/rustpiped/config.toml`:
 
 - `data_dir`: leave the default; the unit sets the working directory to
   `/var/lib/rustpiped`, so the cache lands there.
+- `[limits] trust_forwarded_for`: only takes effect for requests coming
+  from a loopback or private proxy address, so a client that reaches
+  rustpiped directly cannot spoof its address.
 
 ```sh
 # Systemd unit

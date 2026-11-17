@@ -17,6 +17,7 @@ use governor::RateLimiter;
 use governor::clock::{Clock, DefaultClock, QuantaInstant};
 
 use crate::api_error::ApiError;
+use crate::login_limit::PeerAddr;
 
 /// The runtime inbound rate limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,7 +32,8 @@ pub struct LimitsConfig {
     pub search_per_second: u32,
     /// Burst allowance above the sustained rate, the search routes.
     pub search_burst: u32,
-    /// Whether `X-Forwarded-For` / `X-Real-IP` name the client.
+    /// Whether `X-Forwarded-For` / `X-Real-IP` name the client; the
+    /// headers count only when the peer is private or loopback.
     pub trust_forwarded_for: bool,
 }
 
@@ -50,7 +52,7 @@ impl Default for LimitsConfig {
 
 /// The client a request is attributed to: its IP address, or one shared key
 /// for Unix-socket connections that carry no peer address.
-#[derive(Clone, Hash, Eq, PartialEq)]
+#[derive(Clone, Debug, Hash, Eq, PartialEq)]
 enum ClientKey {
     Addr(IpAddr),
     Unix,
@@ -121,16 +123,20 @@ pub async fn limit(
 }
 
 /// The client a request is attributed to: the forwarded address when the
-/// headers are trusted, else the peer address (or the shared Unix key).
+/// headers are trusted and the peer is private or loopback (else the peer
+/// address), or the shared Unix key for connections without a peer.
 fn client_key(request: &Request<Body>, trust_forwarded_for: bool) -> ClientKey {
-    if trust_forwarded_for && let Some(ip) = forwarded_address(request) {
-        return ClientKey::Addr(ip);
-    }
-    request
+    let peer_ip = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(addr)| ClientKey::Addr(addr.ip()))
-        .unwrap_or(ClientKey::Unix)
+        .map(|ConnectInfo(addr)| addr.ip());
+    if trust_forwarded_for
+        && crate::web_session::trusted_peer(&PeerAddr(peer_ip))
+        && let Some(ip) = forwarded_address(request)
+    {
+        return ClientKey::Addr(ip);
+    }
+    peer_ip.map(ClientKey::Addr).unwrap_or(ClientKey::Unix)
 }
 
 /// The client address the trusted forwarding headers name, if any:
@@ -166,3 +172,7 @@ fn retry_after(not_until: NotUntil<QuantaInstant>) -> u64 {
     let wait = not_until.wait_time_from(DefaultClock::default().now());
     wait.as_secs_f64().ceil().max(1.0) as u64
 }
+
+#[cfg(test)]
+#[path = "inbound_limit_tests.rs"]
+mod tests;
