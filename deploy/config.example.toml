@@ -1,0 +1,123 @@
+# rustpiped example configuration.
+#
+# Copy to /etc/rustpiped/config.toml (mode 0600, owned by the service
+# user) and edit. Every section and key below is optional; omitted keys
+# keep the defaults shown here. Unknown keys are rejected.
+#
+# There is no environment-variable or command-line option support: this
+# file is the only source of configuration. The database URL is a
+# secret, so the file must not be world-readable.
+
+# Address to bind. "host:port" for TCP (default 127.0.0.1:8080) or
+# "unix:/path/to/socket" for a Unix domain socket (socket_mode then
+# controls the file permissions). Behind a reverse proxy on the same
+# host, the Unix socket is the recommended variant.
+listen = "127.0.0.1:8080"
+
+# Public origin of the site, as users' browsers will reach it.
+# http:// or https:// only; no query or fragment; a trailing slash is
+# stripped; a path prefix (e.g. http://host.example.com/rustpiped/) is
+# allowed. The API embeds <public_url>/proxy into media URLs.
+public_url = "http://127.0.0.1:8080"
+
+# Permissions for the Unix socket file (octal); ignored on TCP listen.
+socket_mode = 0o660
+
+# Directory for the rustypipe storage cache (created if missing,
+# relative to the working directory when relative). The database holds
+# the persistent cache, feeds and accounts; this directory can be wiped
+# at any time.
+data_dir = "data"
+
+[proxy]
+# Optional secret: when set, /proxy URLs must carry a matching qhash
+# parameter, which prevents other sites from hot-linking through your
+# proxy. Leave unset for a simple single-host deployment.
+# hash_secret = "some-long-random-string"
+
+[cache]
+# In-memory extractor cache TTLs (seconds) and per-method entry caps.
+# "fresh" entries are served until the fresh TTL; "stale" entries keep
+# being served (and refreshed in the background) until the stale TTL.
+streams_ttl_secs = 14400
+search_ttl_secs = 600
+search_next_ttl_secs = 600
+suggestions_ttl_secs = 3600
+channel_ttl_secs = 1800
+channel_by_name_ttl_secs = 3600
+channel_next_ttl_secs = 1800
+channel_tab_ttl_secs = 1800
+playlist_ttl_secs = 1800
+playlist_next_ttl_secs = 1800
+comments_ttl_secs = 600
+comments_next_ttl_secs = 600
+streams_stale_ttl_secs = 19800
+search_stale_ttl_secs = 86400
+search_next_stale_ttl_secs = 86400
+suggestions_stale_ttl_secs = 86400
+channel_stale_ttl_secs = 86400
+channel_by_name_stale_ttl_secs = 86400
+channel_next_stale_ttl_secs = 86400
+channel_tab_stale_ttl_secs = 86400
+playlist_stale_ttl_secs = 86400
+playlist_next_stale_ttl_secs = 86400
+comments_stale_ttl_secs = 86400
+comments_next_stale_ttl_secs = 86400
+streams_max = 10000
+search_max = 10000
+search_next_max = 10000
+suggestions_max = 10000
+channel_max = 10000
+channel_by_name_max = 10000
+channel_next_max = 10000
+channel_tab_max = 10000
+playlist_max = 10000
+playlist_next_max = 10000
+comments_max = 10000
+comments_next_max = 10000
+
+[rate_limit]
+# Outbound protection against the upstream: request budget and a
+# breaker that backs off (doubling, initial -> max) on upstream 429/503
+# responses. Lower the rate if the upstream throttles this deployment.
+requests_per_second = 3
+burst = 10
+max_concurrent = 6
+backoff_initial_secs = 30
+backoff_max_secs = 900
+
+[relay]
+# SponsorBlock/DeArrow/Return-YouTube-Dislike API relays (outbound).
+sponsorblock_servers = ["https://sponsor.ajay.app", "https://sponsorblock.kavin.rocks"]
+cache_ttl_secs = 3600
+max_entries = 10000
+max_dearrow_ids = 50
+ryd_url = "https://returnyoutubedislikeapi.com"
+ryd_enabled = true
+ryd_timeout_ms = 3000
+
+[limits]
+# Inbound per-IP rate limits (per second / burst). trust_forwarded_for
+# makes the limiter read X-Forwarded-For / X-Real-IP; enable it only
+# behind a proxy that sets them and strips them from clients.
+enabled = true
+general_per_second = 30
+general_burst = 120
+search_per_second = 5
+search_burst = 20
+trust_forwarded_for = false
+
+[accounts]
+# Registration open? Existing logins keep working either way.
+registration_enabled = false
+# Session lifetime in days (1..=3650).
+session_ttl_days = 90
+
+[db]
+# PostgreSQL connection URL (postgres://user:password@host:5432/db).
+# Leave this section out (or database_url unset) to run without
+# accounts, feeds and persistent cache. Migrations run automatically
+# at startup. Keep the file containing this URL mode 0600.
+database_url = "postgres://rustpiped:change-me@example.com:5432/rustpiped"
+# Pool size (1..=100).
+max_connections = 10

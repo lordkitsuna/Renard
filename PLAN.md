@@ -274,7 +274,10 @@ Notes:
 
 ## 6 — import + packaging
 - 6.1 (dropped by owner 2026-11-15; API compatibility only.)
-- 6.2 systemd unit + install doc.
+- 6.2 systemd unit + install doc. (done)
+  - As-built: `deploy/rustpiped.service` (User=rustpiped, StateDirectory, hardening; `MemoryDenyWriteExecute`/`SystemCallFilter` first to relax on failure), `deploy/config.example.toml` (all sections, 0600 note), `deploy/nginx.example.conf` (TCP + unix-socket note, upstream keepalive, `proxy_buffering off`, `client_max_body_size 2000k`).
+  - As-built: `docs/INSTALL.md` (build/install, first user via `create-user`, nginx, backups, graceful stop, troubleshooting trio: db connect, upstream throttling/breaker, stale cache TTLs).
+  - As-built: test `deploy_example_config_parses` (server config tests) loads `deploy/config.example.toml` via `CARGO_MANIFEST_DIR`; no key-enumeration test (loader cannot enumerate keys).
 - 6.3 release build.
 - 6.4 model: (done) plain-`Vec` list fields (relatedStreams, chapters, tags, ...) accept a missing key or `null` as empty lists via one shared helper `serde_support::null_as_default` (18 fields, 9 structs); serialization stays byte-identical (known gap since 1.1/1.2a).
 

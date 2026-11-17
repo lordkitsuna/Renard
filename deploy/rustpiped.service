@@ -1,0 +1,61 @@
+# rustpiped systemd unit
+#
+# Install:
+#   install -Dm755 target/release/rustpiped /usr/local/bin/rustpiped
+#   install -Dm600 deploy/config.example.toml /etc/rustpiped/config.toml
+#   # edit /etc/rustpiped/config.toml (public_url, [db] database_url, ...)
+#   install -Dm644 deploy/rustpiped.service /etc/systemd/system/rustpiped.service
+#   systemctl daemon-reload
+#   systemctl enable --now rustpiped
+#
+# Config is read only from the --config file; there is no environment
+# variable support, so the database URL lives in the config file, which
+# is why the file must be mode 0600 owned by the service user.
+#
+# Graceful stop: the binary handles SIGTERM (the systemd default), so
+# TimeoutStopSec can stay at its default.
+#
+# Hardening: if the service fails to start (e.g. "permission denied" in
+# the journal), relax MemoryDenyWriteExecute or SystemCallFilter first —
+# the worker stack is large and some sandboxes are stricter than others.
+
+[Unit]
+Description=rustpiped - Piped-compatible YouTube frontend
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+# Dedicated unprivileged user; create it with:
+#   useradd --system --home-dir /var/lib/rustpiped --no-create-home rustpiped
+User=rustpiped
+ExecStart=/usr/local/bin/rustpiped --config /etc/rustpiped/config.toml
+StateDirectory=rustpiped
+# data_dir in the config points here; it holds only rustypipe cache
+# (persistent cache and feeds live in the database).
+WorkingDirectory=/var/lib/rustpiped
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+# Large worker stacks are needed by the HTTP worker threads.
+LimitSTACK=infinity
+# Hardening (relax these first if the service fails to start):
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+MemoryDenyWriteExecute=true
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+# Uncomment and point at the socket file if the config uses
+# listen = "unix:/run/rustpiped/rustpiped.sock" (then run nginx on the
+# same host; the deploy/nginx.example.conf unix-socket variant shows it).
+# RuntimeDirectory=rustpiped
+# RuntimeDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

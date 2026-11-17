@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (6.2)
+
+- 5j-2: YouTube-style URLs 303→/ui (web youtube_urls.rs merged into pages.rs; t→seconds; @handle→UC id via channel_by_name; wants_html on /channel,/user; /→/ui/; 5 unit + 12 route tests)
+
 ## Archived from PROGRESS.md (6.4)
 
 - 5f-4: web watch history POST /ui/history (db→4KiB→origin→session→csrf→id→clamp→enabled; player-history.js 30s/pause/ended/pagehide beacon; 5f-3 touch fix when since absent; 11 route + 3 asset tests)

@@ -240,6 +240,27 @@ hash_secret = "secret"
     }
 
     #[test]
+    fn deploy_example_config_parses() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/config.example.toml");
+        let config = ServerConfig::load(Some(&path)).expect("deploy/config.example.toml loads");
+        let loopback: ServerConfig = toml::from_str("listen = \"127.0.0.1:8080\"").expect("parses");
+        assert_eq!(
+            config.listen, loopback.listen,
+            "example config listens on the loopback default"
+        );
+        assert_eq!(
+            config.public_url.proxy_base(),
+            "http://127.0.0.1:8080/proxy",
+            "example public_url parses"
+        );
+        assert_eq!(
+            config.db.database_url.as_deref(),
+            Some("postgres://rustpiped:change-me@example.com:5432/rustpiped"),
+            "example [db] database_url is set"
+        );
+    }
+
+    #[test]
     fn session_ttl_days_zero_is_rejected() {
         let config: ServerConfig =
             toml::from_str("[accounts]\nsession_ttl_days = 0\n").expect("parses");
