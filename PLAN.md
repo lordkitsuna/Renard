@@ -280,7 +280,10 @@ Notes:
   - As-built: test `deploy_example_config_parses` (server config tests) loads `deploy/config.example.toml` via `CARGO_MANIFEST_DIR`; no key-enumeration test (loader cannot enumerate keys).
   - Fix (as built): the forwarded client address (X-Forwarded-For / X-Real-IP) is used only when `trust_forwarded_for = true` and the TCP peer is private or loopback, reusing `web_session::trusted_peer`; otherwise the peer address, and the shared Unix key for unix-socket connections (no peer IP).
   - Fix (as built): 6 unit tests next to `client_key` (incl. `unix_peer_ignores_forwarded_headers`) + public-peer spoofing route test in the inbound limits tests; one-sentence note in `docs/INSTALL.md` + `deploy/config.example.toml`.
-- 6.3 release build.
+- 6.3 release build. (done)
+  - As built: profile is all Cargo defaults (no `[profile.release]` anywhere): opt-level=3, lto=false, codegen-units=256, strip=false, panic=unwind, debug=false; binary `target/release/rustpiped` = 35137208 bytes (35.1 MB), dynamic deps libssl/libcrypto/libz/libbrotli*/libzstd + libc/libm/libgcc_s/ld.
+  - As built: live smoke on the release binary — `cargo test --release -p server --test binary_smoke -- --ignored` passes (streams, /ui/watch, dash, search all 200, no crash); manual table on release passes for the no-db and db configs (streams duration 213 / 18 related w/ duration>0, mpd 27 Representations, videoplayback range 206/1024 bytes, search 19, channel 30 w/ duration>0, watch 303→t=90, /@MrBeast 303; db: login 303, /ui/feed 200, POST /ui/history 204); startup 0.227 s to first healthy, RSS ~45.5 MiB; SIGTERM clean stop, port freed.
+  - Stack: `WORKER_STACK_SIZE` = 8 MiB (tokio default 2 MiB) — release passes 3a/3b and the 2 MiB debug overflow proof (b245620) is the evidence; no code change.
 - 6.4 model: (done) plain-`Vec` list fields (relatedStreams, chapters, tags, ...) accept a missing key or `null` as empty lists via one shared helper `serde_support::null_as_default` (18 fields, 9 structs); serialization stays byte-identical (known gap since 1.1/1.2a).
 
 ## 7 — extras (one sub-step each, per the feature table)
