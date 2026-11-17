@@ -29,8 +29,10 @@ pub struct Channel {
     /// Whether the channel is verified.
     pub verified: bool,
     /// First page of the channel's Videos tab.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub related_streams: Vec<ContentItem>,
     /// Channel tabs other than Videos.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub tabs: Vec<ChannelTab>,
 }
 
@@ -51,6 +53,7 @@ pub struct StreamsPage {
     /// Token for the next page, `null` when there is no more.
     pub nextpage: Option<String>,
     /// The page's streams.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub related_streams: Vec<ContentItem>,
 }
 
@@ -61,5 +64,6 @@ pub struct ChannelTabPage {
     /// Token for the next page, `null` when there is no more.
     pub nextpage: Option<String>,
     /// The page's items.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub content: Vec<ContentItem>,
 }

@@ -38,8 +38,10 @@ pub struct Streams {
     /// Visibility of the video (e.g. "public", "unlisted").
     pub visibility: Option<String>,
     /// Tags of the video.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub tags: Vec<Option<String>>,
     /// Structured metadata sections (title plus links).
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub meta_info: Vec<MetaInfo>,
     /// Whether the uploader is verified.
     pub uploader_verified: bool,
@@ -56,20 +58,26 @@ pub struct Streams {
     /// Upload timestamp in milliseconds since epoch; -1 when unknown.
     pub uploaded: i64,
     /// Audio-only stream variants.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub audio_streams: Vec<PipedStream>,
     /// Video stream variants.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub video_streams: Vec<PipedStream>,
     /// Related streams (videos).
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub related_streams: Vec<StreamItem>,
     /// Available subtitles.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub subtitles: Vec<Subtitle>,
     /// Whether the video is a livestream.
     pub livestream: bool,
     /// Proxy URL prefix that stream URLs are relative to.
     pub proxy_url: Option<String>,
     /// Chapters of the video.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub chapters: Vec<ChapterSegment>,
     /// Preview frames for the player scrubber.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub preview_frames: Vec<PreviewFrames>,
     /// URL of the SABR streaming endpoint; null until rustypipe exposes it.
     pub server_abr_streaming_url: Option<String>,
@@ -192,6 +200,7 @@ pub struct ChapterSegment {
 #[serde(rename_all = "camelCase")]
 pub struct PreviewFrames {
     /// URLs of the preview frames.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub urls: Vec<Option<String>>,
     /// Width of a frame in pixels.
     pub frame_width: i32,
@@ -216,7 +225,9 @@ pub struct MetaInfo {
     /// Description of the section.
     pub description: Option<String>,
     /// URLs of the section's links.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub urls: Vec<Option<String>>,
     /// Display texts of the section's links.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub url_texts: Vec<Option<String>>,
 }

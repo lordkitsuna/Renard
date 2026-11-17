@@ -4,6 +4,8 @@
 //! comments, auth). Shapes follow the OpenAPI contract in PLAN.md
 //! ("Inventory: API"). Pure data: no I/O here.
 
+mod serde_support;
+
 pub mod channel;
 pub mod comments;
 pub mod music_search;

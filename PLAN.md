@@ -276,7 +276,7 @@ Notes:
 - 6.1 (dropped by owner 2026-11-15; API compatibility only.)
 - 6.2 systemd unit + install doc.
 - 6.3 release build.
-- 6.4 model: add `#[serde(default)]` to plain-`Vec` list fields (relatedStreams, chapters, tags, ...) so upstream `null` payloads don't fail deserialization (known gap since 1.1/1.2a).
+- 6.4 model: (done) plain-`Vec` list fields (relatedStreams, chapters, tags, ...) accept a missing key or `null` as empty lists via one shared helper `serde_support::null_as_default` (18 fields, 9 structs); serialization stays byte-identical (known gap since 1.1/1.2a).
 
 ## 7 — extras (one sub-step each, per the feature table)
 - 7.1 SponsorBlock + dearrow endpoints

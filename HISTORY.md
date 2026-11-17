@@ -1,5 +1,10 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (6.4)
+
+- 5f-4: web watch history POST /ui/history (db→4KiB→origin→session→csrf→id→clamp→enabled; player-history.js 30s/pause/ended/pagehide beacon; 5f-3 touch fix when since absent; 11 route + 3 asset tests)
+- 5i-2: probe duration -1 on running binary (channel 30/30, feed 30/30, playlist 102/102, relatedStreams 20/20, search 0/19, /streams top-level ok) + root cause (lockup length badge only, no fallback, None→-1); web pinning fix blocked on STOP-AND-LIST conflict (no code/test edits, no commit)
+
 ## Archived from PROGRESS.md (5j-2)
 
 - 5j-1: /config extensions key (10 kebab names, last field; api/extensions.rs single source: extension_names(has_db,ryd)+state wrapper; 4 db groups only with db, ryd config-gated; json_fields_match_piped +new key; 2 unit + 3 route (1 ignored) tests; smoke 8098/8099 arrays match)

@@ -30,5 +30,6 @@ pub struct Playlist {
     /// Number of videos in the playlist; 0 when unknown.
     pub videos: i32,
     /// First page of the playlist's videos.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub related_streams: Vec<ContentItem>,
 }

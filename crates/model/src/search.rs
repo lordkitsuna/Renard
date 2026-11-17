@@ -14,6 +14,7 @@ use thiserror::Error;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SearchResult {
     /// All items.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub items: Vec<ContentItem>,
     /// Token for the next search page, `null` when there is no more.
     pub nextpage: Option<String>,

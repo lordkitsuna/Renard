@@ -45,6 +45,7 @@ pub struct Comment {
 #[serde(rename_all = "camelCase")]
 pub struct CommentsPage {
     /// Comments on this page.
+    #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub comments: Vec<Comment>,
     /// Token for the next page of comments, `None` when there is no more.
     pub nextpage: Option<String>,
