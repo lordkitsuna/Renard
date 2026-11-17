@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (5j-2)
+
+- 5j-1: /config extensions key (10 kebab names, last field; api/extensions.rs single source: extension_names(has_db,ryd)+state wrapper; 4 db groups only with db, ryd config-gated; json_fields_match_piped +new key; 2 unit + 3 route (1 ignored) tests; smoke 8098/8099 arrays match)
+
 ## Archived from PROGRESS.md (5j-1)
 
 - 5f-3: feed filters hide watched / new since last visit (migration last_feed_seen_at; db watched_video_ids + feed_seen_at/touch_feed_seen; api web_feed.rs; web feed_filter.rs pure module + toolbar; touch only plain page 1 w/o since, failure ignored silently; 3 pure + 6 ignored route tests)

@@ -4,7 +4,13 @@
 use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::http::header;
+use axum::response::IntoResponse;
 use axum::response::Json;
+use axum::response::Response;
+use extractor::ExtractError;
 use extractor::Extractor;
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use serde::Deserialize;
@@ -43,40 +49,120 @@ fn invalid_channel_id() -> ApiError {
     ApiError::invalid_request("invalid channel id")
 }
 
-/// The GET /channel/{id} handler: fetches the channel and returns it with its
-/// avatar, banner and every related stream proxied.
-pub async fn channel<E>(
-    State(state): State<ApiState<E>>,
-    Path(id): Path<String>,
-) -> Result<Json<Channel>, ApiError>
+/// True when the client asks for an HTML page rather than the JSON API: the
+/// `Accept` header contains `text/html` and contains no `application/json`.
+/// Browser navigations send `Accept: text/html, ...`; JSON clients send
+/// `application/json` (or nothing).
+pub fn wants_html(headers: &HeaderMap) -> bool {
+    let mut wants_html = false;
+    let mut wants_json = false;
+    for value in headers.get_all(header::ACCEPT) {
+        let Ok(value) = value.to_str() else {
+            continue;
+        };
+        if value.contains("text/html") {
+            wants_html = true;
+        }
+        if value.contains("application/json") {
+            wants_json = true;
+        }
+    }
+    wants_html && !wants_json
+}
+
+/// A 303 to an internal `/ui/...` path carrying the same security headers the
+/// web UI carries; never a user-supplied URL.
+fn html_redirect(location: &str) -> Response {
+    (
+        StatusCode::SEE_OTHER,
+        [
+            (header::LOCATION, location),
+            (header::REFERRER_POLICY, "same-origin"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        "",
+    )
+        .into_response()
+}
+
+/// The HTML branch of a name-based channel route: resolve the name with the
+/// extractor (one cached, rate-limited upstream call, the same cost as the
+/// JSON path) and 303 to the channel page.
+async fn channel_redirect_for_name<E>(state: &ApiState<E>, name: &str) -> Response
 where
     E: Extractor + Send + Sync + 'static,
 {
-    if !valid_channel_id(&id) {
-        return Err(invalid_channel_id());
+    match state.extractor.channel_by_name(name).await {
+        Ok(channel) => match channel.id {
+            Some(id) => html_redirect(&format!("/ui/channel/{id}")),
+            None => (
+                StatusCode::BAD_GATEWAY,
+                "The channel has no id. Please try again in a minute.",
+            )
+                .into_response(),
+        },
+        Err(ExtractError::NotFound) => {
+            (StatusCode::NOT_FOUND, "Channel not found.").into_response()
+        }
+        Err(_) => (
+            StatusCode::BAD_GATEWAY,
+            "The extractor could not answer. Please try again in a minute.",
+        )
+            .into_response(),
     }
-    let channel = state.extractor.channel(&id).await?;
-    Ok(Json(crate::proxy_images::proxy_channel(
-        channel,
-        &state.public_url_proxy_base,
-        state.hash_secret.as_deref(),
-    )))
+}
+
+/// The GET /channel/{id} handler: fetches the channel and returns it with its
+/// avatar, banner and every related stream proxied. Browsers (Accept with
+/// `text/html` and no `application/json`) get a 303 to the web UI page.
+pub async fn channel<E>(
+    headers: HeaderMap,
+    State(state): State<ApiState<E>>,
+    Path(id): Path<String>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if wants_html(&headers) {
+        return html_redirect(&format!("/ui/channel/{id}"));
+    }
+    if !valid_channel_id(&id) {
+        return invalid_channel_id().into_response();
+    }
+    match state.extractor.channel(&id).await {
+        Ok(channel) => Json(crate::proxy_images::proxy_channel(
+            channel,
+            &state.public_url_proxy_base,
+            state.hash_secret.as_deref(),
+        ))
+        .into_response(),
+        Err(error) => ApiError::from(error).into_response(),
+    }
 }
 
 /// The GET /user/{name} handler: fetches the channel by its legacy user name.
+/// Browsers get a 303 to the resolved channel page.
 pub async fn user<E>(
+    headers: HeaderMap,
     State(state): State<ApiState<E>>,
     Path(name): Path<String>,
-) -> Result<Json<Channel>, ApiError>
+) -> Response
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let channel = state.extractor.channel_by_name(&name).await?;
-    Ok(Json(crate::proxy_images::proxy_channel(
-        channel,
-        &state.public_url_proxy_base,
-        state.hash_secret.as_deref(),
-    )))
+    if wants_html(&headers) {
+        return channel_redirect_for_name(&state, &name).await;
+    }
+    match state.extractor.channel_by_name(&name).await {
+        Ok(channel) => Json(crate::proxy_images::proxy_channel(
+            channel,
+            &state.public_url_proxy_base,
+            state.hash_secret.as_deref(),
+        ))
+        .into_response(),
+        Err(error) => ApiError::from(error).into_response(),
+    }
 }
 
 /// The GET /@/{handle} handler: fetches the channel by its `@handle`.
@@ -146,4 +232,51 @@ where
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderMap;
+    use axum::http::HeaderValue;
+    use axum::http::header;
+
+    use super::wants_html;
+
+    fn headers_with_accept(accept: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::ACCEPT,
+            HeaderValue::from_str(accept).expect("a valid accept value"),
+        );
+        headers
+    }
+
+    #[test]
+    fn wants_html_for_browser_accept() {
+        assert!(wants_html(&headers_with_accept(
+            "text/html,application/xhtml+xml"
+        )));
+    }
+
+    #[test]
+    fn wants_no_html_for_json_accept() {
+        assert!(!wants_html(&headers_with_accept("application/json")));
+    }
+
+    #[test]
+    fn wants_no_html_when_json_also_accepted() {
+        let mut headers = headers_with_accept("text/html, application/json;q=0.9");
+        headers.append(header::ACCEPT, HeaderValue::from_static("application/json"));
+        assert!(!wants_html(&headers));
+    }
+
+    #[test]
+    fn wants_no_html_for_wildcard_accept() {
+        assert!(!wants_html(&headers_with_accept("*/*")));
+    }
+
+    #[test]
+    fn wants_no_html_without_accept() {
+        assert!(!wants_html(&HeaderMap::new()));
+    }
 }

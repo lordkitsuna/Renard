@@ -14,17 +14,16 @@ use tower::ServiceExt;
 /// The exact extension names of the no-database app (RYD on by default).
 const NO_DB_NAMES: &[&str] = &[
     "dash-manifest",
-    "feed-extras",
     "music-search",
     "ryd",
     "sponsorblock-relay",
     "web-ui",
+    "youtube-urls",
 ];
 
 /// The exact extension names of the database app.
 const WITH_DB_NAMES: &[&str] = &[
     "dash-manifest",
-    "feed-extras",
     "history",
     "ltsync-v1",
     "music-search",
@@ -33,6 +32,7 @@ const WITH_DB_NAMES: &[&str] = &[
     "sponsorblock-relay",
     "subscriptions-io",
     "web-ui",
+    "youtube-urls",
 ];
 
 fn extensions_of(value: &serde_json::Value) -> Vec<String> {

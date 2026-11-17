@@ -81,6 +81,7 @@ where
         .route("/ui/static/shaka.js", get(crate::assets::static_shaka))
         .route("/ui/static/ui.js", get(crate::assets::static_ui))
         .layer(from_fn(security_headers))
+        .merge(crate::youtube_urls::routes())
         .with_state(state)
 }
 

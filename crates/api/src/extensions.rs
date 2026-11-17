@@ -11,8 +11,6 @@ use crate::config::ApiState;
 
 /// `/x/dash/{videoId}.mpd`: the server-generated DASH manifest.
 pub const DASH_MANIFEST: &str = "dash-manifest";
-/// `/feed/rss`, `/feed/unauthenticated`, `/feed/unauthenticated/rss`: feed extras on top of `/feed`.
-pub const FEED_EXTRAS: &str = "feed-extras";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
 /// `/v1/*` and `/meta`: the LibreTube sync API (account routes need a database).
@@ -29,16 +27,19 @@ pub const SPONSORBLOCK_RELAY: &str = "sponsorblock-relay";
 pub const SUBSCRIPTIONS_IO: &str = "subscriptions-io";
 /// The web UI under `/ui`.
 pub const WEB_UI: &str = "web-ui";
+/// YouTube-style site URLs (`/watch`, `/shorts`, `/live`, `/embed`, `/v`,
+/// `/playlist`, `/results`, `/@handle`) that redirect to the web UI pages.
+pub const YOUTUBE_URLS: &str = "youtube-urls";
 
 /// The extension names for `has_db` and `ryd_enabled`, sorted ascending and
 /// without duplicates.
 pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
     let mut names = vec![
         DASH_MANIFEST,
-        FEED_EXTRAS,
         MUSIC_SEARCH,
         SPONSORBLOCK_RELAY,
         WEB_UI,
+        YOUTUBE_URLS,
     ];
     if ryd_enabled {
         names.push(RYD);
@@ -110,11 +111,11 @@ mod tests {
         }
         for present in [
             DASH_MANIFEST,
-            FEED_EXTRAS,
             MUSIC_SEARCH,
             RYD,
             SPONSORBLOCK_RELAY,
             WEB_UI,
+            YOUTUBE_URLS,
         ] {
             assert!(
                 names.contains(&present),

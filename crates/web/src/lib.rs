@@ -20,6 +20,7 @@ mod subscriptions;
 mod subscriptions_io;
 mod urlenc;
 mod watch;
+mod youtube_urls;
 
 pub use assets::{
     css_hash, htmx_hash, player_hash, player_history_hash, player_mini_hash, player_sb_hash,
