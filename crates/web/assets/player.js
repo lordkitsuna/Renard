@@ -413,12 +413,18 @@
       return false;
     }
     if (!polyfillInstalled) {
-      polyfillInstalled = true;
-      if (typeof shaka.polyfill !== "object" || shaka.polyfill === null ||
-          typeof shaka.polyfill.installAll !== "function") {
+      /* The vendored build exposes the polyfill either as an object or as
+         a factory function; accept both, and only remember success after
+         installAll() actually ran, so a failure is retried on re-init. */
+      var polyfill = shaka.polyfill;
+      if (polyfill === null ||
+          !(typeof shaka.polyfill === "object" ||
+            typeof shaka.polyfill === "function") ||
+          typeof polyfill.installAll !== "function") {
         return false;
       }
-      shaka.polyfill.installAll();
+      polyfill.installAll();
+      polyfillInstalled = true;
     }
     if (typeof shaka.Player.isBrowserSupported !== "function") {
       return false;

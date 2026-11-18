@@ -409,3 +409,25 @@ fn ui_asset_moves_to_mini_on_before_swap() {
         "the app shell restores the video from the mini-player"
     );
 }
+
+#[test]
+fn ui_asset_loads_each_player_script_in_order() {
+    let js = crate::assets::UI;
+    assert!(
+        js.contains("function chainLoad(chain, url)"),
+        "each url is captured in its own deferred callback"
+    );
+    assert!(
+        js.contains("chain = chainLoad(chain, url)"),
+        "the loop chains every script instead of only the last"
+    );
+}
+
+#[test]
+fn player_accepts_function_shaka_polyfill() {
+    let js = crate::assets::PLAYER;
+    assert!(
+        js.contains("typeof shaka.polyfill === \"function\""),
+        "the vendored Shaka exposes polyfill as a factory function, and the ready check must accept it"
+    );
+}
