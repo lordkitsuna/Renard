@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (7a)
+
+- 6.3: release build verified as a real binary (all-default profile, 35 MB ELF, live smoke + manual tables pass no-db & db, RSS ~45.5 MiB, SIGTERM clean; release db binary left running on 8099)
+
 ## Archived from PROGRESS.md (6.3)
 
 - 6.2: deployment files (deploy/rustpiped.service 0600 config + hardening + SIGTERM, deploy/config.example.toml all sections, deploy/nginx.example.conf TCP+unix notes keepalive no-buffering 2000k, docs/INSTALL.md); test deploy_example_config_parses via CARGO_MANIFEST_DIR

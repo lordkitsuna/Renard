@@ -287,6 +287,13 @@ Notes:
 - 6.4 model: (done) plain-`Vec` list fields (relatedStreams, chapters, tags, ...) accept a missing key or `null` as empty lists via one shared helper `serde_support::null_as_default` (18 fields, 9 structs); serialization stays byte-identical (known gap since 1.1/1.2a).
 
 ## 7 — extras (one sub-step each, per the feature table)
+- 7a Piped compatibility gaps (from the scout-7 audit; additive only): (done)
+  - As built: `/c/{name}` (config.rs) reuses the existing `channel::user` handler — upstream answers JSON (not a 302, the scout-7 table was wrong), so it behaves exactly like `/user/{name}` incl. the 404 `not_found` envelope for unknown names.
+  - As built: `/registered/badge` (api/src/piped_compat.rs) — 302 to `https://img.shields.io/badge/Registered%20Users-{count}-blue` + `Cache-Control: public, max-age=30` (upstream ServerLauncher.java:456, GenericHandlers.java:15-21); without a database: 404 `not_found` / "Accounts are not enabled on this instance." (project convention, the upstream 500 envelope is not reproducible — reported); db error → 503.
+  - As built: `/opensearch/suggestions` (piped_compat.rs) — JSON `[query, [suggestions]]` (upstream SearchHandlers.opensearchSuggestionsResponse), param `query`, 400 "query is a required parameter" / "query is too long" (>100 chars), `Cache-Control: public, max-age=600`, reuses the extractor `suggestions`.
+  - As built: CORS — upstream sends **no** `Access-Control-Allow-*` header anywhere (verified in reference/) and answers every OPTIONS with 200 + empty body (ServerLauncher.java:63); ours now does the same: a `preflight` middleware (piped_compat.rs) answers OPTIONS with 200 empty body except under `/ui`, and is applied on the **final merged router** in server/src/app.rs (after the `/proxy` nest) — an api-router-level layer did not cover web-router paths (empirically: `OPTIONS /anything` stayed 405). `/v1` is unaffected: no ACAO anywhere, matching upstream.
+  - As built: `/config` `registrationDisabled` now reflects the real settings (`!(db.is_some() && accounts.registration_enabled)`; no db → `true`), instead of the hard-coded `true`.
+  - As built: 10 route tests in server/tests/piped_compat_routes.rs (2 `#[ignore]` need the test database); the only behaviour change is item 5 (no-db instances always reported `registrationDisabled: true` before, which was correct by accident; with a db + registration enabled it is now `false`).
 - 7.1 SponsorBlock + dearrow endpoints
 - 7.2 RYD
 - 7.3 LBRY
@@ -349,7 +356,7 @@ Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and
 | GET /streams/:videoId | StreamHandlers.streamsResponse() (ServerLauncher.java:111) | — | P2 |
 | GET /clips/:clipId | StreamHandlers.resolveClipId() (ServerLauncher.java:118) | — | P2 |
 | GET /channel/:channelId | ChannelHandlers.channelResponse() (ServerLauncher.java:125) | — | P2 |
-| GET /c/:name | ChannelHandlers.channelResponse() (ServerLauncher.java:133) | — | P2 |
+| GET /c/:name | ChannelHandlers.channelResponse() (ServerLauncher.java:133) | — | P2 | [done 7a]
 | GET /user/:name | ChannelHandlers.channelResponse() (ServerLauncher.java:140) | — | P2 |
 | GET /@/:handle | ChannelHandlers.channelResponse() (ServerLauncher.java:148) | — | P2 |
 | GET /nextpage/channel/:channelId | ChannelHandlers.channelPageResponse() (ServerLauncher.java:156) | — | P2 |
@@ -357,7 +364,7 @@ Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and
 | GET /nextpage/playlists/:playlistId | PlaylistHandlers.playlistPageResponse() (ServerLauncher.java:182) | — | P2 |
 | GET /rss/playlists/:playlistId | PlaylistHandlers.playlistRSSResponse() (ServerLauncher.java:191) | — | P2 |
 | GET /suggestions | SearchHandlers.suggestionsResponse() (ServerLauncher.java:200) | — | P2 |
-| GET /opensearch/suggestions | SearchHandlers.opensearchSuggestionsResponse() (ServerLauncher.java:207) | — | P2 |
+| GET /opensearch/suggestions | SearchHandlers.opensearchSuggestionsResponse() (ServerLauncher.java:207) | — | P2 | [done 7a]
 | GET /search | SearchHandlers.searchResponse() (ServerLauncher.java:215) | — | P2 |
 | GET /nextpage/search | SearchHandlers.searchPageResponse() (ServerLauncher.java:222) | — | P2 |
 | GET /trending | TrendingHandlers.trendingResponse() (ServerLauncher.java:231) | — | P2 | [done 3.11b]
@@ -369,14 +376,14 @@ Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and
 | GET /feed/unauthenticated/rss | FeedHandlers.unauthenticatedFeedResponseRSS() (ServerLauncher.java:327) | — | P2 |
 | GET /subscriptions/unauthenticated | FeedHandlers.unauthenticatedSubscriptionsResponse() (ServerLauncher.java:360) | — | P2 |
 | POST /subscriptions/unauthenticated | FeedHandlers.unauthenticatedSubscriptionsResponse() (ServerLauncher.java:368) | — | P2 |
-| GET /registered/badge | GenericHandlers.registeredBadgeRedirect() (ServerLauncher.java:456) | — | P2 |
+| GET /registered/badge | GenericHandlers.registeredBadgeRedirect() (ServerLauncher.java:456) | — | P2 | [done 7a]
 | POST /logout | UserHandlers.logoutResponse() (ServerLauncher.java:472) | — | P2 |
 | GET /sponsors/:videoId | SponsorBlockUtils.getSponsors() (ServerLauncher.java:85) | — | P2 | [done 3.11b]
 | GET /dearrow | SponsorBlockUtils.getDeArrowedInfo() (ServerLauncher.java:94) | — | P2 | [done 3.11b]
 | GET /healthcheck | inline lambda (ServerLauncher.java:49) | — | P2 |
 | GET /config | GenericHandlers.configResponse() (ServerLauncher.java:55) | — | P2 |
 | GET /version | inline (ServerLauncher.java:62) | — | P2 |
-| OPTIONS /* | inline (ServerLauncher.java:63) | — | P2 |
+| OPTIONS /* | inline (ServerLauncher.java:63) | — | P2 | [done 7a]
 | GET /webhooks/pubsub | PubSubHelper.updatePubSub() (ServerLauncher.java:64) | — | P2 |
 | POST /webhooks/pubsub | PubSubHandlers.handlePubSub() (ServerLauncher.java:75) | — | P2 |
 | GET /storage/stat | StorageHandlers.statFile() (ServerLauncher.java:478) | — | P2 |

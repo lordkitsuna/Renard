@@ -41,6 +41,8 @@ use crate::ltsync::{
     ltsync_rename_subscription, ltsync_subscribe, ltsync_unsubscribe, ltsync_update_playlist,
     ltsync_upsert_playlist_bookmark, ltsync_upsert_subscription,
 };
+use crate::piped_compat::opensearch_suggestions;
+use crate::piped_compat::registered_badge;
 use crate::playlist::{playlist, playlist_next};
 use crate::playlist_prefs::{delete_playlist_pref, list_playlist_prefs, set_playlist_pref};
 use crate::playlists::{
@@ -159,15 +161,15 @@ pub struct ConfigResponse {
 
 impl ConfigResponse {
     /// The response of this deployment: `imageProxyUrl` points at the local
-    /// proxy; the unsupported URL fields are null, `registrationDisabled` is
-    /// true (accounts arrive in phase 4) and every other boolean is false.
-    pub fn new(image_proxy_url: String) -> Self {
+    /// proxy, the unsupported URL fields are null and every boolean is false
+    /// except `registrationDisabled`, which follows the running settings.
+    pub fn new(image_proxy_url: String, registration_disabled: bool) -> Self {
         Self {
             donation_url: None,
             status_page_url: None,
             image_proxy_url,
             s3_enabled: false,
-            registration_disabled: true,
+            registration_disabled,
             countries: None,
             extensions: vec![],
         }
@@ -188,8 +190,9 @@ async fn config<E>(State(state): State<ApiState<E>>) -> Json<ConfigResponse>
 where
     E: Extractor + Send + Sync + 'static,
 {
+    let registration_disabled = !(state.db.is_some() && state.accounts.registration_enabled);
     Json(
-        ConfigResponse::new(state.public_url_proxy_base.clone())
+        ConfigResponse::new(state.public_url_proxy_base.clone(), registration_disabled)
             .with_extensions(crate::extensions::extensions(&state)),
     )
 }
@@ -209,6 +212,9 @@ where
         .route("/suggestions", get(suggestions))
         .route("/channel/{id}", get(channel))
         .route("/user/{name}", get(user))
+        .route("/c/{name}", get(user))
+        .route("/registered/badge", get(registered_badge))
+        .route("/opensearch/suggestions", get(opensearch_suggestions))
         .route("/@/{handle}", get(user_handle))
         .route("/nextpage/channel/{id}", get(channel_next))
         .route("/channels/tabs", get(channel_tab))
@@ -414,7 +420,7 @@ mod tests {
 
     #[test]
     fn json_fields_match_piped() {
-        let response = ConfigResponse::new("https://ex.com/proxy".to_string());
+        let response = ConfigResponse::new("https://ex.com/proxy".to_string(), true);
         let value: serde_json::Value = serde_json::to_value(&response).expect("serializes");
         let object = value.as_object().expect("the response is a JSON object");
         let keys = object.keys().cloned().collect::<BTreeSet<_>>();

@@ -19,6 +19,7 @@ mod history;
 mod inbound_limit;
 mod login_limit;
 mod ltsync;
+mod piped_compat;
 mod playlist;
 mod playlist_prefs;
 mod playlists;
@@ -45,6 +46,7 @@ pub use crate::feed::items_from_channel;
 pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
 pub use crate::login_limit::PeerAddr;
+pub use crate::piped_compat::preflight;
 pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
 };

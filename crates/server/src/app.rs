@@ -7,8 +7,10 @@ use api::AccountsSettings;
 use api::ApiState;
 use api::ChannelFeedCache;
 use api::InboundLimits;
+use api::preflight;
 use api::router as api_router;
 use axum::Router;
+use axum::middleware;
 use axum::routing::get;
 
 use extractor::Extractor;
@@ -87,6 +89,7 @@ where
                 config: proxy_config,
             }),
         )
+        .layer(middleware::from_fn(preflight))
 }
 
 /// Periodically evicts the inbound-limiter entries of clients we have not
