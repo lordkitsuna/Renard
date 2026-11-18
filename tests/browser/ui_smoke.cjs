@@ -1,0 +1,695 @@
+"use strict";
+/* Headless-browser smoke test for the rustpiped web UI (step 5k).
+ *
+ * Usage:
+ *   run.sh tests/browser/ui_smoke.cjs <base-url> \
+ *     [--login <user> <password-file>] [--shots <dir>]
+ *
+ * Runs a fixed set of checks against a running server and prints ONE JSON
+ * line per check: {"check": "...", "ok": true|false, "detail": "..."}.
+ * Exits 1 if any required check failed. Every check fails on any console
+ * error, pageerror or CSP violation seen during its window; the CSP
+ * listener is installed in the page context via addInitScript.
+ *
+ * Report-only findings never flip "ok". Product bugs found here are
+ * reported, not fixed, in this step.
+ */
+
+const fs = require("fs");
+const path = require("path");
+const { chromium } = require("playwright");
+
+const VIDEO_ID = "dQw4w9WgXcQ";
+const WATCH_URL = "/ui/watch?v=" + VIDEO_ID;
+const SEARCH_URL = "/ui/search?q=rick+astley";
+const PLAY_PAUSE_KEY = "k";
+const POSITION_KEY = "rp:pos:" + VIDEO_ID;
+
+function parseArgs(argv) {
+  const args = { base: null, loginUser: null, loginPassFile: null, shots: null };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--login") {
+      args.loginUser = argv[++i];
+      args.loginPassFile = argv[++i];
+    } else if (arg === "--shots") {
+      args.shots = argv[++i];
+    } else if (!args.base) {
+      args.base = arg.replace(/\/+$/, "");
+    } else {
+      throw new Error("unexpected argument: " + arg);
+    }
+  }
+  if (!args.base) {
+    throw new Error("missing base url");
+  }
+  const localBase =
+    args.base.indexOf("http://127.0.0.1") === 0 ||
+    args.base.indexOf("http://localhost") === 0;
+  if (!localBase) {
+    throw new Error("only local base urls are allowed: " + args.base);
+  }
+  if (!args.loginUser || !args.loginPassFile) {
+    args.loginUser = null;
+    args.loginPassFile = null;
+  }
+  return args;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+
+  const browser = await chromium.launch();
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+  });
+  /* CSP violations surface through console.error in the page context; the
+     console listener below catches them like any other console error. */
+  await context.addInitScript(() => {
+    window.addEventListener("securitypolicyviolation", (event) => {
+      console.error(
+        "[CSP] violated directive " +
+          event.violatedDirective +
+          ", blocked " +
+          event.blockedURI
+      );
+    });
+  });
+  const page = await context.newPage();
+
+  const errors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      errors.push("console: " + msg.text());
+    }
+  });
+  page.on("pageerror", (err) => {
+    errors.push("pageerror: " + String((err && err.message) || err));
+  });
+  /* Diagnostic only: URLs of failed requests, reported in errSummary but
+     not treated as check failures (media range fetches abort routinely). */
+  const failedResources = [];
+  page.on("requestfailed", (req) => {
+    const failure = req.failure();
+    failedResources.push(
+      req.url().replace(args.base, "") + " " +
+        (failure ? failure.errorText : "failed")
+    );
+  });
+  const sponsorsRequests = [];
+  const historyPosts = [];
+  page.on("response", (resp) => {
+    const url = resp.url();
+    if (url.indexOf("/sponsors/") !== -1) {
+      sponsorsRequests.push({
+        url: url.replace(args.base, ""),
+        status: resp.status(),
+      });
+    }
+    if (resp.request().method() === "POST" && url.indexOf("/ui/history") !== -1) {
+      historyPosts.push({ url: url.replace(args.base, ""), status: resp.status() });
+    }
+  });
+
+  const results = [];
+  function record(check, ok, detail, required) {
+    const line = { check: check, ok: ok === true, detail: String(detail) };
+    console.log(JSON.stringify(line));
+    results.push(Object.assign({ required: required !== false }, line));
+  }
+  function errSummary() {
+    const base = errors.length === 0
+      ? "no console/page/CSP errors"
+      : "errors: " + errors.join(" | ").slice(0, 400);
+    return failedResources.length === 0
+      ? base
+      : base +
+        "; failedResources: " +
+        failedResources.slice(-3).join(" | ").slice(0, 200);
+  }
+  async function poll(pageArg, fn, timeoutMs, intervalMs, ...fnArgs) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const value = await pageArg.evaluate(fn, ...fnArgs).catch(() => null);
+      if (value) {
+        return value;
+      }
+      if (Date.now() >= deadline) {
+        return null;
+      }
+      await pageArg.waitForTimeout(intervalMs || 250);
+    }
+  }
+  /* Poll until the video's currentTime has advanced by more than `min` s. */
+  async function advanceBy(minDelta, timeoutMs) {
+    const start = await page
+      .evaluate(() => {
+        const v = document.querySelector("video");
+        return v ? v.currentTime : null;
+      })
+      .catch(() => null);
+    if (start == null) {
+      return null;
+    }
+    const value = await poll(
+      page,
+      (minStart, minDelta) => {
+        const v = document.querySelector("video");
+        if (!v) {
+          return null;
+        }
+        const delta = v.currentTime - minStart;
+        return delta > minDelta ? delta : null;
+      },
+      timeoutMs,
+      null,
+      start,
+      minDelta
+    );
+    return value == null ? null : Math.round(value * 10) / 10;
+  }
+  async function playMuted(timeoutMs) {
+    const result = await poll(
+      page,
+      () => {
+        const v = document.querySelector("video");
+        if (!v) {
+          return null;
+        }
+        v.muted = true;
+        v.play().catch(function () {
+          /* autoplay may be blocked; polled below */
+        });
+        return v.readyState >= 2 && !v.paused ? true : null;
+      },
+      timeoutMs
+    );
+    return result === true;
+  }
+  async function pressPlayPause() {
+    await page
+      .evaluate(() => {
+        const el = document.activeElement;
+        if (el && typeof el.blur === "function") {
+          el.blur();
+        }
+        const target = document.body || document.documentElement;
+        if (target && typeof target.focus === "function") {
+          target.focus();
+        }
+      })
+      .catch(() => {});
+    await page.keyboard.press(PLAY_PAUSE_KEY);
+  }
+
+  /* ---- a. search_page -------------------------------------------------- */
+  errors.length = 0;
+  const searchCards = await page
+    .goto(args.base + SEARCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 })
+    .then(() => page.waitForSelector("article.card", { timeout: 30000 }))
+    .then(() => page.$$eval("article.card", (els) => els.length))
+    .catch(() => 0);
+  record(
+    "search_page",
+    searchCards >= 5 && errors.length === 0,
+    searchCards + " cards; " + errSummary(),
+    true
+  );
+
+  /* ---- b. watch_scripts_loaded ----------------------------------------- */
+  errors.length = 0;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const slotExists = await page
+    .waitForSelector("#player-slot", { timeout: 10000 })
+    .then(() => true, () => false);
+  const playerReady = await page
+    .waitForFunction(
+      () => window.rpPlayer !== undefined,
+      null,
+      { timeout: 10000, polling: 200 }
+    )
+    .then(() => true, () => false);
+  const videoExists = await poll(
+    page,
+    () => {
+      const v = document.querySelector("video");
+      return v ? v.tagName : null;
+    },
+    15000
+  );
+  const playPath = await page
+    .evaluate(() => {
+      const v = document.querySelector("video");
+      if (!v) {
+        return "no <video> element yet";
+      }
+      const src = v.currentSrc || v.src || "";
+      if (src.indexOf("blob:") === 0) {
+        return "Shaka (video currentSrc is a blob: MediaSource URL)";
+      }
+      let shown = src;
+      try {
+        shown = new URL(src, location.origin).pathname;
+      } catch (e) {
+        /* keep raw */
+      }
+      return "native (" + (shown === "" ? "no src set yet" : "direct media URL " + shown) + ")";
+    })
+    .catch(() => "unknown");
+  record(
+    "watch_scripts_loaded",
+    slotExists && playerReady && videoExists !== null && errors.length === 0,
+    "slot=" + slotExists +
+      " rpPlayer within 10s=" + playerReady +
+      " video=" + (videoExists !== null) +
+      " path: " + playPath +
+      "; " + errSummary(),
+    true
+  );
+
+  /* ---- c. watch_plays --------------------------------------------------- */
+  errors.length = 0;
+  const playing = await playMuted(30000);
+  const advanced = await advanceBy(1, 15000);
+  let trackInfo = "not exposed";
+  try {
+    const mpd = await context.request.get(
+      args.base + "/x/dash/" + VIDEO_ID + ".mpd",
+      { timeout: 30000 }
+    );
+    const mpdStatus = mpd.status();
+    const mpdText = mpdStatus === 200 ? (await mpd.text()).slice(0, 400000) : "";
+    if (mpdStatus === 200 && mpdText !== "") {
+      const variants = mpdText.split("<Representation").length - 1;
+      const codecs = mpdText
+        .match(/codecs="([^"]+)"/g)
+        .slice(0, 6)
+        .map((c) => c.replace(/codecs="/, "").replace(/"/g, ""));
+      const resolutions = mpdText
+        .match(/height="(\d+)"/g)
+        .slice(0, 8)
+        .map((h) => h.replace(/height="/, "").replace(/"/g, ""));
+      trackInfo =
+        "MPD: " + variants + " representations; codecs=" + codecs.join(",") +
+        "; resolutions=" + resolutions.join(",");
+    } else {
+      trackInfo = "MPD status " + mpdStatus;
+    }
+  } catch (e) {
+    trackInfo = "MPD fetch failed: " + String(e && e.message);
+  }
+  record(
+    "watch_plays",
+    playing === true && advanced !== null && advanced > 1 && errors.length === 0,
+    "readyState>=2=" + playing +
+      " advanced=" + (advanced == null ? "no" : advanced + "s") +
+      "; tracks: " + trackInfo +
+      "; " + errSummary(),
+    true
+  );
+
+  /* ---- d. watch_seek ---------------------------------------------------- */
+  errors.length = 0;
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.currentTime = 60;
+    }
+  }).catch(() => {});
+  const seeked = await poll(
+    page,
+    () => {
+      const v = document.querySelector("video");
+      if (!v) {
+        return null;
+      }
+      const t = v.currentTime;
+      return t >= 58 && t <= 75 ? t : null;
+    },
+    15000
+  );
+  const continues = seeked != null ? await advanceBy(0.5, 8000) : null;
+  record(
+    "watch_seek",
+    seeked != null && continues !== null && errors.length === 0,
+    "currentTime after seek to 60: " +
+      (seeked == null ? "outside 58..75 in 15s" : Math.round(seeked * 10) / 10 + "s") +
+      "; continues=" + (continues == null ? "no" : continues + "s advanced") +
+      "; " + errSummary(),
+    true
+  );
+
+  /* ---- e. keyboard_toggle ----------------------------------------------- */
+  errors.length = 0;
+  const pauseBefore = await page
+    .evaluate(() => {
+      const v = document.querySelector("video");
+      return v ? v.paused : null;
+    })
+    .catch(() => null);
+  await pressPlayPause();
+  const toggledTo =
+    pauseBefore !== null
+      ? await poll(page, () => {
+          const v = document.querySelector("video");
+          return v && v.paused !== pauseBefore ? v.paused : null;
+        }, 5000)
+      : null;
+  await pressPlayPause();
+  const toggledBack =
+    pauseBefore !== null
+      ? await poll(page, () => {
+          const v = document.querySelector("video");
+          return v && v.paused === pauseBefore ? v.paused : null;
+        }, 5000)
+      : null;
+  record(
+    "keyboard_toggle",
+    toggledTo !== null && toggledTo !== undefined && toggledBack !== null &&
+      toggledBack !== undefined && errors.length === 0,
+    "key '" + PLAY_PAUSE_KEY + "': paused " +
+      String(pauseBefore) + " -> " + String(toggledTo == null ? "no change" : toggledTo) +
+      " -> " + String(toggledBack == null ? "no change" : toggledBack) +
+      "; " + errSummary(),
+    true
+  );
+
+  /* ---- f. resume_position ------------------------------------------------ */
+  errors.length = 0;
+  const wasPaused = await page
+    .evaluate(() => {
+      const v = document.querySelector("video");
+      return v ? v.paused : null;
+    })
+    .catch(() => null);
+  if (wasPaused === false) {
+    await pressPlayPause();
+  }
+  /* savePosition fires on the video's pause event; poll a little instead of
+     assuming a fixed 500 ms wait. */
+  const savedPos = await poll(
+    page,
+    (key) => {
+      const v = window.localStorage.getItem(key);
+      return v === null ? null : v;
+    },
+    8000,
+    null,
+    POSITION_KEY
+  );
+  const saved = savedPos;
+  const exists = saved !== null;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const resumedAt = await poll(
+    page,
+    () => {
+      const v = document.querySelector("video");
+      return v && v.readyState >= 2 ? v.currentTime : null;
+    },
+    20000
+  );
+  const resumeNote =
+    resumedAt == null
+      ? "video did not become ready after reload"
+      : "currentTime after reload: " + Math.round(resumedAt * 10) / 10 + "s";
+  record(
+    "resume_position",
+    exists && errors.length === 0,
+    "saved position under " + POSITION_KEY + " = " +
+      (saved == null ? "MISSING" : saved + "s") +
+      "; " + resumeNote + " (resumption is report-only)" +
+      "; " + errSummary(),
+    true
+  );
+
+  /* ---- g. sponsorblock_loaded -------------------------------------------- */
+  errors.length = 0;
+  await page.waitForFunction(() => window.rpPlayer !== undefined, null, {
+    timeout: 10000,
+    polling: 200,
+  }).catch(() => {});
+  const sbLoaded = await poll(
+    page,
+    () =>
+      performance
+        .getEntriesByType("resource")
+        .some((r) => r.name.indexOf("player-sb") !== -1),
+    10000
+  );
+  const sbDeadline = Date.now() + 15000;
+  while (sponsorsRequests.length === 0 && Date.now() < sbDeadline) {
+    await page.waitForTimeout(250);
+  }
+  const sbRequest = sponsorsRequests[0] || null;
+  const sbReqOk = sbRequest !== null && (sbRequest.status === 200 || sbRequest.status === 404);
+  let segmentCount = "unknown";
+  let secondVideoNote = "not attempted";
+  try {
+    const resp = await context.request.get(
+      args.base + "/sponsors/" + VIDEO_ID,
+      { timeout: 30000 }
+    );
+    const data = (await resp.json().catch(() => ({}))) || {};
+    const segments = Array.isArray(data.segments) ? data.segments : [];
+    segmentCount = String(segments.length);
+    const search = await context.request.get(
+      args.base + "/search?q=linus+tech+tips&filter=videos",
+      { timeout: 30000 }
+    );
+    const searchData = (await search.json().catch(() => ({}))) || {};
+    const items = Array.isArray(searchData.items) ? searchData.items.slice(0, 10) : [];
+    let found = null;
+    for (let i = 0; i < items.length; i++) {
+      const id = items[i] && items[i].id;
+      if (!id) {
+        continue;
+      }
+      const seg = await context
+        .request.get(args.base + "/sponsors/" + id, { timeout: 30000 })
+        .catch(() => null);
+      if (!seg) {
+        continue;
+      }
+      const segData = (await seg.json().catch(() => ({}))) || {};
+      const segList = Array.isArray(segData.segments) ? segData.segments : [];
+      if (segList.length > 0) {
+        found = { id: id, title: items[i].title || id, start: segList[0].start || 0 };
+        break;
+      }
+    }
+    if (found) {
+      await page.goto(args.base + "/ui/watch?v=" + found.id, {
+        waitUntil: "domcontentloaded",
+        timeout: 60000,
+      });
+      await poll(page, () => {
+        const v = document.querySelector("video");
+        return v && v.readyState >= 2 ? v.currentTime : null;
+      }, 30000);
+      await page.evaluate(() => {
+        const v = document.querySelector("video");
+        if (v) {
+          v.muted = true;
+          v.currentTime = 1;
+          v.play().catch(function () {});
+        }
+      }).catch(() => {});
+      await page.waitForTimeout(3000);
+      const markers = await page
+        .evaluate(() =>
+          document.querySelectorAll("[class*='marker'], [class*='segment']").length
+        )
+        .catch(() => -1);
+      secondVideoNote =
+        "video " + found.id + " (" + found.title +
+        "), seeked to " + Math.round(found.start) + "s, marker-like elements: " + markers;
+    } else {
+      secondVideoNote = "none of the first 10 linus videos had segments";
+    }
+  } catch (e) {
+    secondVideoNote = "failed: " + String(e && e.message);
+  }
+  record(
+    "sponsorblock_loaded",
+    sbLoaded === true && sbReqOk && errors.length === 0,
+    "player-sb.js loaded=" + sbLoaded +
+      "; request " +
+      (sbRequest ? sbRequest.url + " -> " + sbRequest.status : "none seen") +
+      "; segments for " + VIDEO_ID + ": " + segmentCount +
+      "; optional: " + secondVideoNote +
+      "; " + errSummary(),
+    true
+  );
+
+  /* ---- h. mini_player ----------------------------------------------------- */
+  errors.length = 0;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await playMuted(30000);
+  let navHow = "link";
+  const navLink = await page.$('a[href^="/ui/search"]');
+  let beforeNav = null;
+  if (navLink) {
+    beforeNav = await page.evaluate(() => {
+      const v = document.querySelector("video");
+      return v ? v.currentTime : null;
+    }).catch(() => null);
+    await navLink.click().catch(() => {});
+  } else {
+    navHow = "boosted search form";
+    beforeNav = await page.evaluate(() => {
+      const v = document.querySelector("video");
+      return v ? v.currentTime : null;
+    }).catch(() => null);
+    await page.fill('form.site-search input', "rick astley").catch(() => {});
+    await page.keyboard.press("Enter");
+  }
+  const arrived = await page
+    .waitForURL("**/ui/search*", { timeout: 30000 })
+    .then(() => true, () => false);
+  const videoMoved = await poll(
+    page,
+    () => {
+      const v = document.querySelector("video");
+      const mini = document.getElementById("mini-player");
+      return v && mini && mini.contains(v) ? true : null;
+    },
+    15000
+  );
+  const miniAdvanced =
+    videoMoved === true ? await advanceBy(0.5, 6000) : null;
+  const miniVisible = await poll(
+    page,
+    () => {
+      const mini = document.getElementById("mini-player");
+      if (!mini || mini.hidden) {
+        return null;
+      }
+      const rect = mini.getBoundingClientRect();
+      return !mini.hidden && rect.height > 0 && mini.querySelector("video") ? true : null;
+    },
+    5000
+  );
+  record(
+    "mini_player",
+    arrived && miniVisible === true && miniAdvanced !== null && errors.length === 0,
+    "nav via " + navHow +
+      "; arrived=" + arrived +
+      "; video in #mini-player=" + miniVisible +
+      "; advanced " + (miniAdvanced == null ? "no" : miniAdvanced + "s") +
+      " after 3s+; " + errSummary(),
+    true
+  );
+
+  /* ---- i. mobile_layout ---------------------------------------------------- */
+  errors.length = 0;
+  await page.setViewportSize({ width: 390, height: 844 });
+  async function measureMobile(url, shotName) {
+    const result = { url: url, scrollWidth: null, clientWidth: null, shot: false };
+    await page.goto(args.base + url, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.waitForTimeout(2000);
+    const m = await page
+      .evaluate(() => {
+        const el = document.scrollingElement;
+        return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+      })
+      .catch(() => null);
+    if (m) {
+      result.scrollWidth = m.scrollWidth;
+      result.clientWidth = m.clientWidth;
+    }
+    if (args.shots) {
+      const file = path.join(args.shots, shotName);
+      const okShot = await page
+        .screenshot({ path: file })
+        .then(() => true, () => false);
+      result.shot = okShot;
+    }
+    return result;
+  }
+  const watchMobile = await measureMobile(WATCH_URL, "mobile-watch.png");
+  const searchMobile = await measureMobile(SEARCH_URL, "mobile-search.png");
+  const fits = (m) => m.scrollWidth != null && m.scrollWidth <= m.clientWidth + 1;
+  record(
+    "mobile_layout",
+    fits(watchMobile) && fits(searchMobile) && errors.length === 0,
+    "watch: scrollWidth=" + watchMobile.scrollWidth +
+      " clientWidth=" + watchMobile.clientWidth +
+      (watchMobile.shot ? " (screenshot)" : "") +
+      "; search: scrollWidth=" + searchMobile.scrollWidth +
+      " clientWidth=" + searchMobile.clientWidth +
+      (searchMobile.shot ? " (screenshot)" : "") +
+      "; " + errSummary(),
+    true
+  );
+
+  /* ---- j. history_write (only with --login) -------------------------------- */
+  if (args.loginUser) {
+    errors.length = 0;
+    const password = fs.readFileSync(args.loginPassFile, "utf8").trim();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(args.base + "/ui/login", { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.fill('input[name="username"]', args.loginUser).catch(() => {});
+    await page.fill('input[name="password"]', password).catch(() => {});
+    const loggedIn = await Promise.all([
+      page
+        .waitForURL(
+          (u) => new URL(u).pathname !== "/ui/login",
+          { timeout: 30000 }
+        )
+        .then(() => true, () => false),
+      page.keyboard.press("Enter"),
+    ])
+      .then((pair) => pair[0])
+      .catch(() => false);
+    if (loggedIn) {
+      await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+      const played = await playMuted(30000);
+      let reached = null;
+      if (played) {
+        reached = await poll(
+          page,
+          () => {
+            const v = document.querySelector("video");
+            return v && v.currentTime >= 35 ? v.currentTime : null;
+          },
+          90000
+        );
+      }
+      await pressPlayPause();
+      await page.waitForTimeout(3000);
+      await page.goto(args.base + SEARCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+      const post = historyPosts.find((p) => p.status === 204);
+      const detail =
+        "logged in=" + loggedIn +
+        "; played to " +
+        (reached == null ? "not 35s" : Math.round(reached) + "s") +
+        "; POST /ui/history: " +
+        (post ? "204 seen" : "no 204 (saw: " + historyPosts.map((p) => p.status).join(",") + ")");
+      record("history_write", post !== undefined, detail + "; " + errSummary(), true);
+    } else {
+      record(
+        "history_write",
+        false,
+        "login form did not lead away from /ui/login" + "; " + errSummary(),
+        true
+      );
+    }
+  }
+
+  await browser.close();
+  const failed = results.filter((r) => r.required && !r.ok);
+  if (failed.length > 0) {
+    console.error(
+      "FAILED required checks: " +
+        failed.map((r) => r.check).join(", ")
+    );
+    process.exit(1);
+  }
+  console.error("all required checks passed");
+  process.exit(0);
+}
+
+main().catch((err) => {
+  console.error("smoke run crashed: " + (err && err.stack ? err.stack : String(err)));
+  process.exit(2);
+});

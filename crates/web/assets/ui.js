@@ -17,6 +17,12 @@
     return true;
   }
 
+  function chainLoad(chain, url) {
+    return chain.then(function () {
+      return loadScript(url);
+    });
+  }
+
   function loadScript(url) {
     if (loaded[url]) {
       return Promise.resolve();
@@ -116,9 +122,7 @@
       for (var i = 0; i < urls.length; i++) {
         var url = urls[i];
         if (url && validSrc(url)) {
-          chain = chain.then(function () {
-            return loadScript(url);
-          });
+          chain = chainLoad(chain, url);
         }
       }
       chain
