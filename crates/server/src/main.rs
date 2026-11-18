@@ -157,15 +157,16 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
             .with_persistent(std::sync::Arc::new(PersistentCache::new(db))),
         None => CachedExtractor::new(rate_limited, config.cache.to_cache_config()),
     });
-    let client = reqwest::Client::new();
     let feed_db = database.clone();
     let router = app_with_database(
         &config,
-        client.clone(),
         std::sync::Arc::clone(&extractor),
         config.relay.to_relay_config(),
         database,
     );
+    // The proxy builds its own client (with the allowlist redirect
+    // policy); this general one only feeds the RSS refresh loop.
+    let client = relay::base_client();
     if let Some(db) = feed_db {
         let _refresher = server::feed_refresh_loop::spawn_feed_refresh(
             db,

@@ -138,7 +138,6 @@ impl Extractor for PrefsTestExtractor {
 fn router() -> Router {
     app(
         &ServerConfig::default(),
-        reqwest::Client::new(),
         PrefsTestExtractor,
         RelayConfig::default(),
     )
@@ -148,7 +147,6 @@ fn router() -> Router {
 fn db_app(test_db: &TestDb) -> Router {
     app_with_database(
         &ServerConfig::default(),
-        reqwest::Client::new(),
         PrefsTestExtractor,
         RelayConfig::default(),
         Some(test_db.db().clone()),

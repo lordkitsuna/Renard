@@ -128,7 +128,6 @@ impl Extractor for CompatStubExtractor {
 async fn send(method: &str, path: &str, accept: Option<&str>) -> axum::http::Response<Body> {
     let router = app(
         &ServerConfig::default(),
-        reqwest::Client::new(),
         CompatStubExtractor,
         RelayConfig::default(),
     );
@@ -333,4 +332,40 @@ async fn config_registration_disabled_follows_settings() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(value["registrationDisabled"], true);
     test_db.drop_schema().await;
+}
+
+/// The proxy runs its own CORS preflight, so the compatibility middleware
+/// must not shadow OPTIONS on /proxy paths with an empty 200.
+#[tokio::test]
+async fn proxy_preflight_keeps_proxy_cors_headers() {
+    let response = send(
+        "OPTIONS",
+        "/proxy/videoplayback?host=rr1---sn-x.googlevideo.com",
+        None,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .and_then(|v| v.to_str().ok()),
+        Some("*"),
+        "the proxy's own CORS headers survive the preflight middleware"
+    );
+}
+
+/// OPTIONS on API paths is still answered with an empty 200 and no CORS
+/// headers, as upstream does.
+#[tokio::test]
+async fn api_preflight_still_empty_200() {
+    let response = send("OPTIONS", "/config", None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .is_none(),
+        "the API preflight sends no access-control-allow-origin header"
+    );
 }

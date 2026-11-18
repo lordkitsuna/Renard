@@ -173,12 +173,7 @@ fn playlist_item() -> ContentItem {
 
 /// The router of the server with the search double and no account database.
 fn router(extractor: SearchTestExtractor) -> Router {
-    app(
-        &ServerConfig::default(),
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    )
+    app(&ServerConfig::default(), extractor, RelayConfig::default())
 }
 
 /// Sends the request to the router with a `Host: localhost` header and

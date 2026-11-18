@@ -121,12 +121,7 @@ fn limits(
 /// The router the limit tests run their requests through, so that the
 /// limiter state carries over from one request to the next.
 fn build_router(config: &ServerConfig) -> Router {
-    app(
-        config,
-        reqwest::Client::new(),
-        StubExtractor,
-        RelayConfig::default(),
-    )
+    app(config, StubExtractor, RelayConfig::default())
 }
 
 /// One request through the router; `peer` is the TCP peer address, `None`

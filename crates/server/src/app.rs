@@ -27,23 +27,17 @@ const SECONDS_PER_DAY: i64 = 86_400;
 
 /// The axum router of the server without an account database; startup calls
 /// [`app_with_database`] with the connected database instead.
-pub fn app<E>(
-    config: &ServerConfig,
-    client: reqwest::Client,
-    extractor: E,
-    relay_config: RelayConfig,
-) -> Router
+pub fn app<E>(config: &ServerConfig, extractor: E, relay_config: RelayConfig) -> Router
 where
     E: Extractor + Send + Sync + 'static,
 {
-    app_with_database(config, client, extractor, relay_config, None)
+    app_with_database(config, extractor, relay_config, None)
 }
 
 /// The axum router of the server: `/healthcheck`, the public API and the
 /// proxy under `/proxy`; `database` attaches the account database.
 pub fn app_with_database<E>(
     config: &ServerConfig,
-    client: reqwest::Client,
     extractor: E,
     relay_config: RelayConfig,
     database: Option<db::Db>,
@@ -55,6 +49,9 @@ where
         hash_secret: config.proxy.hash_secret.clone(),
         ..ProxyConfig::default()
     };
+    // The client is built here, where the allowlist is known, so the
+    // redirect policy can check it.
+    let client = proxy::client(&proxy_config.allowed_domains);
     let limits = InboundLimits::new(config.limits.to_limits_config());
     if limits.enabled() {
         tokio::spawn(limits_retention(limits.clone()));

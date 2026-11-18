@@ -18,12 +18,7 @@ async fn net_playlist_is_proxied_and_pages_work() {
         std::env::temp_dir().join(format!("rustpiped-live-playlist-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
     let base = config.public_url.proxy_base();
 
     // The playlist page: metadata and related streams, everything proxied.

@@ -216,7 +216,6 @@ fn db_app(test_db: &TestDb) -> Router {
     config.accounts.registration_enabled = true;
     app_with_database(
         &config,
-        reqwest::Client::new(),
         ChannelStubExtractor,
         RelayConfig::default(),
         Some(test_db.db().clone()),
@@ -311,7 +310,6 @@ async fn subscribe_without_database_is_404() {
 async fn channel_page_without_database_has_empty_actions() {
     let router = app_with_database(
         &ServerConfig::default(),
-        reqwest::Client::new(),
         ChannelStubExtractor,
         RelayConfig::default(),
         None,

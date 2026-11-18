@@ -99,7 +99,6 @@ impl Extractor for StubExtractor {
 async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
     let router = app(
         &ServerConfig::default(),
-        reqwest::Client::new(),
         StubExtractor,
         RelayConfig::default(),
     );

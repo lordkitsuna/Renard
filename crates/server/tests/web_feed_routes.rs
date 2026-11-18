@@ -177,7 +177,6 @@ fn db_app(test_db: &TestDb, extractor: FeedStubExtractor) -> Router {
     config.accounts.registration_enabled = true;
     app_with_database(
         &config,
-        reqwest::Client::new(),
         extractor,
         RelayConfig::default(),
         Some(test_db.db().clone()),

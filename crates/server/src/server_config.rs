@@ -132,6 +132,29 @@ impl ServerConfig {
                 ),
             });
         }
+        for (name, value) in [
+            (
+                "requests_per_second",
+                self.rate_limit.requests_per_second as u64,
+            ),
+            ("burst", self.rate_limit.burst as u64),
+            ("max_concurrent", self.rate_limit.max_concurrent as u64),
+            ("backoff_initial_secs", self.rate_limit.backoff_initial_secs),
+        ] {
+            if value == 0 {
+                return Err(ConfigError::Validation {
+                    message: format!("[rate_limit] {name} must be at least 1"),
+                });
+            }
+        }
+        if self.rate_limit.backoff_max_secs < self.rate_limit.backoff_initial_secs {
+            return Err(ConfigError::Validation {
+                message: format!(
+                    "[rate_limit] backoff_max_secs must be at least backoff_initial_secs, got {} < {}",
+                    self.rate_limit.backoff_max_secs, self.rate_limit.backoff_initial_secs
+                ),
+            });
+        }
         Ok(())
     }
 
@@ -267,6 +290,38 @@ hash_secret = "secret"
         assert!(
             config.validate().is_err(),
             "a zero session lifetime is rejected"
+        );
+    }
+
+    #[test]
+    fn rate_limit_zero_values_are_rejected() {
+        for text in [
+            "[rate_limit]\nrequests_per_second = 0\n",
+            "[rate_limit]\nburst = 0\n",
+            "[rate_limit]\nmax_concurrent = 0\n",
+            "[rate_limit]\nbackoff_initial_secs = 0\n",
+            "[rate_limit]\nbackoff_max_secs = 0\n",
+            "[rate_limit]\nbackoff_max_secs = 10\nbackoff_initial_secs = 20\n",
+        ] {
+            let config: ServerConfig = toml::from_str(text).expect("parses");
+            assert!(
+                config.validate().is_err(),
+                "zero or inconsistent rate limit values are rejected: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn rate_limit_defaults_are_valid() {
+        assert!(
+            ServerConfig::default().validate().is_ok(),
+            "the default rate limit values are accepted"
+        );
+        let config: ServerConfig =
+            toml::from_str("[rate_limit]\nbackoff_max_secs = 30\n").expect("parses");
+        assert!(
+            config.validate().is_ok(),
+            "an in-range rate limit override is accepted"
         );
     }
 

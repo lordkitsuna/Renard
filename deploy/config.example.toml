@@ -80,11 +80,11 @@ comments_next_max = 10000
 # Outbound protection against the upstream: request budget and a
 # breaker that backs off (doubling, initial -> max) on upstream 429/503
 # responses. Lower the rate if the upstream throttles this deployment.
-requests_per_second = 3
-burst = 10
-max_concurrent = 6
-backoff_initial_secs = 30
-backoff_max_secs = 900
+requests_per_second = 3    # at least 1
+burst = 10                 # at least 1
+max_concurrent = 6         # at least 1
+backoff_initial_secs = 30  # at least 1
+backoff_max_secs = 900     # at least 1 and at least backoff_initial_secs
 
 [relay]
 # SponsorBlock/DeArrow/Return-YouTube-Dislike API relays (outbound).

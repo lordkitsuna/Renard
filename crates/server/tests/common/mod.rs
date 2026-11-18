@@ -239,12 +239,7 @@ pub async fn get(path: &str) -> axum::http::Response<Body> {
 /// Sends `path` to a router whose relay clients use `relay_config` (so the
 /// tests can point them at a local fake relay server).
 pub async fn get_with_relay(path: &str, relay_config: RelayConfig) -> axum::http::Response<Body> {
-    let router = app(
-        &ServerConfig::default(),
-        reqwest::Client::new(),
-        StubExtractor,
-        relay_config,
-    );
+    let router = app(&ServerConfig::default(), StubExtractor, relay_config);
     router
         .oneshot(
             Request::builder()
@@ -461,12 +456,7 @@ pub async fn get_json_with_relay_and_extractor<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let router = app(
-        &ServerConfig::default(),
-        reqwest::Client::new(),
-        extractor,
-        relay_config,
-    );
+    let router = app(&ServerConfig::default(), extractor, relay_config);
     let response = router
         .oneshot(
             Request::builder()

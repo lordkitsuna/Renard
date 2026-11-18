@@ -190,7 +190,6 @@ fn streams() -> Streams {
 fn router() -> Router {
     app(
         &ServerConfig::default(),
-        reqwest::Client::new(),
         DashTestExtractor,
         RelayConfig::default(),
     )
@@ -350,12 +349,7 @@ async fn net_dash_manifest_has_video_and_audio() {
     let extractor =
         extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
     let response = router
         .oneshot(
             Request::builder()

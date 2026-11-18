@@ -180,12 +180,7 @@ async fn call(
     body: Option<&str>,
     extractor: FeedStubExtractor,
 ) -> (StatusCode, HeaderMap, String) {
-    let router = app(
-        &ServerConfig::default(),
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&ServerConfig::default(), extractor, RelayConfig::default());
     let mut builder = Request::builder().method(method).uri(path);
     if body.is_some() {
         builder = builder.header(header::CONTENT_TYPE, "application/json");
@@ -389,7 +384,6 @@ fn db_app(test_db: &TestDb, extractor: FeedStubExtractor) -> Router {
     config.accounts.registration_enabled = true;
     app_with_database(
         &config,
-        reqwest::Client::new(),
         extractor,
         RelayConfig::default(),
         Some(test_db.db().clone()),

@@ -18,7 +18,7 @@ impl RydClient {
     pub fn new(config: RelayConfig) -> Self {
         Self {
             config,
-            http: reqwest::Client::new(),
+            http: super::http::base_client(),
         }
     }
 

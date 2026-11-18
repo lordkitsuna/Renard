@@ -19,12 +19,7 @@ async fn net_channel_is_proxied_and_pages_work() {
         std::env::temp_dir().join(format!("rustpiped-live-channel-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
     let base = config.public_url.proxy_base();
 
     // The channel page: metadata and related streams, everything proxied.
@@ -87,12 +82,7 @@ async fn net_channel_playlists_tab_is_proxied() {
     ));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
 
     // The playlists tab, via the tab `data` the channel page sent us.
     let (_, value) = get(&router, &format!("/channel/{GOOGLE_DEVS}")).await;

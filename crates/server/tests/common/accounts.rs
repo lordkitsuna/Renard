@@ -24,13 +24,7 @@ pub const INVALID_SESSION: &str = "An invalid Session ID was provided.";
 
 /// The router of the server with the given config and database.
 pub fn app(config: &ServerConfig, database: Option<db::Db>) -> Router {
-    app_with_database(
-        config,
-        reqwest::Client::new(),
-        StubExtractor,
-        RelayConfig::default(),
-        database,
-    )
+    app_with_database(config, StubExtractor, RelayConfig::default(), database)
 }
 
 /// A router whose database allows new registrations.

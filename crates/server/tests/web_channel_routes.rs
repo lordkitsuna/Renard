@@ -146,12 +146,7 @@ fn stream_item(title: &str, duration: i64) -> StreamItem {
 
 /// The router of the server with the channel double and no account database.
 fn router(extractor: ChannelTestExtractor) -> Router {
-    app(
-        &ServerConfig::default(),
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    )
+    app(&ServerConfig::default(), extractor, RelayConfig::default())
 }
 
 /// Sends the request to the router with a `Host: localhost` header and

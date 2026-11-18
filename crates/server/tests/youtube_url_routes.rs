@@ -125,7 +125,6 @@ impl Extractor for HandleStubExtractor {
 async fn get(path: &str, accept: Option<&str>) -> axum::http::Response<Body> {
     let router = app(
         &ServerConfig::default(),
-        reqwest::Client::new(),
         HandleStubExtractor,
         RelayConfig::default(),
     );

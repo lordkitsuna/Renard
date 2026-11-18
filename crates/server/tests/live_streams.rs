@@ -16,12 +16,7 @@ async fn net_streams_are_proxied() {
         std::env::temp_dir().join(format!("rustpiped-live-streams-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
 
     let response = router
         .clone()

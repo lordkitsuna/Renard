@@ -7,6 +7,7 @@ mod byte_range;
 mod cors;
 mod expiry;
 mod host_match;
+mod http_client;
 mod image_proxy;
 mod localize_url;
 mod manifest_proxy;
@@ -20,6 +21,7 @@ mod upstream_url;
 mod video_playback;
 mod video_playback_post;
 
+pub use crate::http_client::{client, redirect_allowed};
 pub use crate::proxied_url::proxied_url;
 pub use crate::proxy_config::ProxyConfig;
 pub use crate::proxy_error::ProxyError;

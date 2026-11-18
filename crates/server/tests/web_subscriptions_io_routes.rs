@@ -230,7 +230,6 @@ fn db_app(test_db: &TestDb) -> Router {
     config.accounts.registration_enabled = true;
     app_with_database(
         &config,
-        reqwest::Client::new(),
         ChannelStubExtractor,
         RelayConfig::default(),
         Some(test_db.db().clone()),

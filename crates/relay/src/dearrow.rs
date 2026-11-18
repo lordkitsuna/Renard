@@ -29,7 +29,7 @@ impl DeArrowClient {
             .build();
         Self {
             config,
-            http: reqwest::Client::new(),
+            http: super::http::base_client(),
             cache,
         }
     }

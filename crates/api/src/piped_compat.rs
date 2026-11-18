@@ -90,8 +90,13 @@ where
 /// with 200 and an empty body (ServerLauncher.java:63) and sends no CORS
 /// headers anywhere, so the middleware answers OPTIONS on API paths itself
 /// and passes everything else through unchanged.
+///
+/// The proxy runs its own CORS preflight (with its own headers), so
+/// `/proxy` and `/proxy/...` must not be answered here.
 pub async fn preflight(request: Request, next: Next) -> Response {
-    if request.method() == Method::OPTIONS && !request.uri().path().starts_with("/ui") {
+    let path = request.uri().path();
+    let is_proxy = path == "/proxy" || path.starts_with("/proxy/");
+    if request.method() == Method::OPTIONS && !path.starts_with("/ui") && !is_proxy {
         Response::new(Body::empty())
     } else {
         next.run(request).await

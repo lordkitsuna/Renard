@@ -142,12 +142,7 @@ fn streams() -> Streams {
 
 /// The router of the server with the player double and no account database.
 fn router(extractor: PlayerTestExtractor) -> Router {
-    app(
-        &ServerConfig::default(),
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    )
+    app(&ServerConfig::default(), extractor, RelayConfig::default())
 }
 
 /// Sends the request to the router with a `Host: localhost` header and

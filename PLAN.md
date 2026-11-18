@@ -22,20 +22,18 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   example, `docs/INSTALL.md`; list fields accept missing/`null`. (6.1 dropped.)
 - 7a — Piped compatibility gaps (`/c/{name}`, registered badge, opensearch suggestions,
   `OPTIONS`, `registrationDisabled`).
+- review-fix — review bugs: `/proxy` preflight no longer shadowed, outgoing clients get
+  connect/read timeouts and bounded https-only redirect policy, `[rate_limit]` validated.
 
 ## Now (in order)
-1. **review-fix** — bugs from the 11-17 code review: the 7a `OPTIONS` layer answers
-   `/proxy/*` preflights without CORS (third-party players); shared reqwest client has no
-   connect/read timeouts and follows redirects to any host; `[rate_limit]` values of 0 are
-   not validated (`max_concurrent = 0` blocks every extractor call).
-2. **5k-fix** — the 6 known_broken browser checks (playback stalls in the smoke flow,
+1. **5k-fix** — the 6 known_broken browser checks (playback stalls in the smoke flow,
    failed `/proxy/videoplayback` requests, mini-player not advancing, resume position,
    play/pause key) and the header overflow at 390 px.
-3. **behind-nginx** — a unix-socket peer counts as the trusted local proxy (forwarded
+2. **behind-nginx** — a unix-socket peer counts as the trusted local proxy (forwarded
    headers, `Secure` cookie, per-client limits); login limiter uses the forwarded client
    address; nginx example recommends the unix socket and caches proxied images.
-4. **7b** — `/rss/playlists/{id}`; `/clips/{id}` if the extractor can resolve clips.
-5. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
+3. **7b** — `/rss/playlists/{id}`; `/clips/{id}` if the extractor can resolve clips.
+4. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
    handling in `login_limit.rs`, files far over 300 lines, `/c/{name}` cache header,
    deleted playlists answering 502 instead of 404, expired-session sweep + per-user cap.
 

@@ -17,12 +17,7 @@ async fn net_search_is_proxied_and_pages_work() {
         std::env::temp_dir().join(format!("rustpiped-live-search-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
     let base = config.public_url.proxy_base();
 
     let (status, value) = get(&router, "/search?q=rick%20astley&filter=videos").await;
@@ -61,12 +56,7 @@ async fn net_music_album_search_returns_album_playlists() {
         std::env::temp_dir().join(format!("rustpiped-live-music-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
 
     let (status, value) = get(&router, "/search?q=aespa&filter=music_albums").await;
     assert_eq!(status, StatusCode::OK, "music_albums search returns 200");

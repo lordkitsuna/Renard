@@ -10,15 +10,10 @@ Decisions: docs/DECISIONS.md. Roadmap: PLAN.md.
 - docs overhaul: AGENTS.md v2.1, docs/ split, workspace lints enforced, network tests `net_*`.
 
 ## Done
-- 7a: Piped compat gaps — /c/{name} JSON, /registered/badge, /opensearch/suggestions, OPTIONS 200 without CORS, /config registrationDisabled follows settings
-- 5i-3: lockup items carry real durations (vendored rustypipe patch; 0 negative durations on the six probed endpoints)
-- 6.2-sec: forwarded client address trusted only from private/loopback peers
-- 5k: headless browser smoke test; fixed ui.js script chain + Shaka polyfill detection; 6 checks known_broken
-- docs: AGENTS v2.1, DECISIONS/ARCHITECTURE/inventory split, STYLE lints wired, `net_` test prefix, logout double-delete no longer panics
+- review-fix: /proxy preflight no longer shadowed; shared HTTP client timeouts (10 s/30 s) + redirect policy (5 hops; proxy: https under allowed domains); `[rate_limit]` validation (zeros and backoff_max < initial rejected)
 
 ## Next
-- review-fix: /proxy preflight shadowed by the 7a OPTIONS layer; shared HTTP client timeouts + redirect policy limited to allowed hosts; `[rate_limit]` zero values unvalidated (0 max_concurrent hangs every extractor call).
-- Then: 5k-fix (6 known_broken browser checks, mobile header overflow), behind-nginx fix (unix-socket peer = trusted proxy; login limiter uses the forwarded client address), 7b (/rss/playlists, /clips), Twitch source design (with the owner).
+- 5k-fix (6 known_broken browser checks, mobile header overflow), then behind-nginx fix (unix-socket peer = trusted proxy; login limiter uses the forwarded client address), 7b (/rss/playlists, /clips), Twitch source design (with the owner).
 
 ## Notes / gotchas
 - Vendored rustypipe in vendor/ (patched, see vendor/rustypipe/PATCHES.md); [patch.crates-io] in workspace Cargo.toml.

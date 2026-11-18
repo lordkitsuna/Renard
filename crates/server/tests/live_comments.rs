@@ -19,12 +19,7 @@ async fn net_comments_are_proxied_and_page_works() {
         std::env::temp_dir().join(format!("rustpiped-live-comments-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
-    let router = app(
-        &config,
-        reqwest::Client::new(),
-        extractor,
-        RelayConfig::default(),
-    );
+    let router = app(&config, extractor, RelayConfig::default());
     let base = config.public_url.proxy_base();
 
     // The first page of comments.
