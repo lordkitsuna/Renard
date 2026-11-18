@@ -99,7 +99,7 @@ fn assert_plain_adaptive_streams(video: &str, streams: &Streams) {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn sabr_canary_plain_adaptive_streams_available() {
+async fn net_sabr_canary_plain_adaptive_streams_available() {
     let extractor = RustyPipeExtractor::new(Path::new(".agent-tmp/rp-storage"))
         .expect("rustypipe client builds");
 

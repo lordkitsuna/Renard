@@ -27,7 +27,7 @@ fn first_stream_url(items: &[ContentItem]) -> String {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn search_videos_are_streams() {
+async fn net_search_videos_are_streams() {
     let result = extractor()
         .search("rick astley", SearchFilter::Videos)
         .await
@@ -48,7 +48,7 @@ async fn search_videos_are_streams() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn search_channels_are_channels() {
+async fn net_search_channels_are_channels() {
     let result = extractor()
         .search("rick astley", SearchFilter::Channels)
         .await
@@ -69,7 +69,7 @@ async fn search_channels_are_channels() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn search_playlists_are_playlists() {
+async fn net_search_playlists_are_playlists() {
     let result = extractor()
         .search("rick astley", SearchFilter::Playlists)
         .await
@@ -90,7 +90,7 @@ async fn search_playlists_are_playlists() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn search_next_page_differs_from_first() {
+async fn net_search_next_page_differs_from_first() {
     let extractor = extractor();
     let first = extractor
         .search("rick astley", SearchFilter::Videos)
@@ -112,7 +112,7 @@ async fn search_next_page_differs_from_first() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn suggestions_are_non_empty() {
+async fn net_suggestions_are_non_empty() {
     let suggestions = extractor()
         .suggestions("rick ast")
         .await
@@ -122,7 +122,7 @@ async fn suggestions_are_non_empty() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn music_search_songs_are_streams() {
+async fn net_music_search_songs_are_streams() {
     let result = extractor()
         .music_search("aespa", MusicSearchKind::Songs)
         .await
@@ -147,7 +147,7 @@ async fn music_search_songs_are_streams() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn music_search_albums_are_albums() {
+async fn net_music_search_albums_are_albums() {
     let result = extractor()
         .music_search("aespa", MusicSearchKind::Albums)
         .await
@@ -176,7 +176,7 @@ async fn music_search_albums_are_albums() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn music_search_songs_next_page() {
+async fn net_music_search_songs_next_page() {
     let extractor = extractor();
     let first = extractor
         .music_search("aespa", MusicSearchKind::Songs)

@@ -44,6 +44,9 @@ pub struct RateLimitedExtractor<E> {
 
 impl<E> RateLimitedExtractor<E> {
     /// Wraps `inner` with the outbound limits in `config`.
+    ///
+    /// # Panics
+    /// Panics when `requests_per_second` or `burst` is zero.
     pub fn new(inner: E, config: RateLimitConfig) -> Self {
         let quota = Quota::per_second(
             NonZeroU32::new(config.requests_per_second)

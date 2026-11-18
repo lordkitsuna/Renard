@@ -21,7 +21,7 @@ fn video_id() -> VideoId {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn comments_are_present_and_paged() {
+async fn net_comments_are_present_and_paged() {
     let page = extractor()
         .comments(&video_id())
         .await
@@ -40,7 +40,7 @@ async fn comments_are_present_and_paged() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn comments_next_differs_from_first() {
+async fn net_comments_next_differs_from_first() {
     let extractor = extractor();
     let id = video_id();
     let page = extractor.comments(&id).await.expect("comments work");
@@ -60,7 +60,7 @@ async fn comments_next_differs_from_first() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn comment_with_replies_has_replies_page() {
+async fn net_comment_with_replies_has_replies_page() {
     let extractor = extractor();
     let id = video_id();
     let page = extractor.comments(&id).await.expect("comments work");

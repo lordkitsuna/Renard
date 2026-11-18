@@ -41,6 +41,9 @@ pub fn verify_password(password: &str, phc_hash: &str) -> bool {
 
 /// Run one verification against a lazily built fixed hash so that logins for
 /// unknown users take about as long as real ones. The result is discarded.
+///
+/// # Panics
+/// Never in practice: the fixed hash is built by this module and always parses.
 pub fn dummy_verify(password: &str) {
     let dummy = dummy_hash();
     let parsed = PasswordHash::new(dummy).expect("a hash we built cannot be malformed");

@@ -183,7 +183,10 @@ where
             )
         })
         .collect();
-    let next_before = (items.len() as i64 == limit).then(|| items.last().unwrap().watched_at);
+    let next_before = items
+        .last()
+        .filter(|_| items.len() as i64 == limit)
+        .map(|item| item.watched_at);
     Ok(Json(HistoryResponse { items, next_before }))
 }
 

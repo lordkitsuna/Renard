@@ -16,7 +16,7 @@ use url::Url;
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn videoplayback_range_passthrough() {
+async fn net_videoplayback_range_passthrough() {
     let extractor = RustyPipeExtractor::new(Path::new(".agent-tmp/rp-storage"))
         .expect("rustypipe client builds");
     let video_id = VideoId::try_new("dQw4w9WgXcQ").expect("valid video ID");

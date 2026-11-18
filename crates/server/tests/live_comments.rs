@@ -14,7 +14,7 @@ const VIDEO: &str = "dQw4w9WgXcQ";
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn live_comments_are_proxied_and_page_works() {
+async fn net_comments_are_proxied_and_page_works() {
     let storage_dir =
         std::env::temp_dir().join(format!("rustpiped-live-comments-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");

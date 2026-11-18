@@ -1,66 +1,100 @@
-## Rust style (applications)
+# rustpiped — agent rules
 
-Follow `STYLE.md` (read it before your first Rust edit in a session; it is
-not loaded automatically). Lint-enforced rules are caught by clippy: run
-`cargo fmt --check` and `cargo clippy --all-targets` before every commit;
-new warnings in changed code must be fixed. While writing code:
-- Name a module/file after its main type (`foo.rs` for `Foo`); non-leaf
-  modules only declare modules and re-export.
-- `use` one module per statement; import types by bare name; call free
-  functions as `module::function()`; import traits inside the function that
-  needs them unless the file uses them heavily.
-- Own or borrow; avoid `Rc`/`Arc` unless the alternative is unreasonably
-  complex. Don't clone just to avoid a borrow.
-- Named fields, not tuples (except single-field newtypes); newtypes for
-  values with different meaning or units.
-- `Option` for obvious absence, `Result` with context for recoverable
-  failures, `panic!`/`expect` only for bugs and broken invariants.
-- Constructors `new` / `try_new` / `from_foo`; conversions `as_`/`to_`/`into_`;
-  no abbreviations an outsider wouldn't know.
-- Explicit types on `.into()`, `.parse()` and non-obvious `collect()`;
-  plain `for` loops over long iterator chains; `format!` to join more than
-  two strings.
-- Before committing, do the STYLE.md final review yourself.
+## What we are building
+A self-hosted, single-binary server for **easy viewing of YouTube and Twitch, and tracking
+of new releases and live streams** for a small household. It serves a server-rendered web UI
+and a Piped-compatible JSON API (for LibreTube and older Piped clients). nginx always sits in
+front (TLS, HTTP/2, caching); the app never does TLS itself. PostgreSQL is the only external
+service.
 
-## Session rules (every session)
-- Read PROGRESS.md first (it is not loaded automatically). Then `git status`; if anything is modified, stop and report.
-- One sub-step per session, one commit. Never `--amend`. No commit hashes in PROGRESS.md.
-- Before editing, start one helper per group of related files (up to all four) in parallel; each returns a <=40-line brief (line ranges, signatures, nearest pattern); then read only those ranges. Scouts finish before any builder runs.
-- Touch only the files the prompt lists. Scratch files only under .agent-tmp/ (never /tmp). Never touch .env, real config or secret files; never create real credentials.
-- Read files in line ranges (`rg -n` first); don't re-read what you already have.
-- Never guess an API: use only signatures seen in this session (registry source, a helper's verbatim quote) or in a compiler message.
+## Read first (every session)
+1. `PROGRESS.md` (state, next step, gotchas). It is not loaded automatically.
+2. `git status --short`. If anything is modified that your prompt did not create, STOP and report.
+3. The prompt. It is the contract for this session; it lists the files you may touch.
+Read `STYLE.md` before your first Rust or JavaScript edit. `docs/DECISIONS.md` (owner
+decisions), `docs/ARCHITECTURE.md` and `docs/inventory/*.md` (reference tables): read only
+when the prompt points you there.
+
+## How to work (context is small; re-reading is the main cost)
+- One sub-step per session, one commit. Never `--amend`.
+- Read in ranges: `rg -n` first, then `sed -n A,Bp`. Never read a file of more than 150 lines
+  whole. Never re-read a range you already have.
+- After the first read batch your next call is a Write. Prefer writing a NEW file and
+  registering it with a one-line `sed -i`/`printf >>` over Edit-with-exact-old-text.
+- Let the compiler tell you what is missing: build right after the first Write.
+- Never guess an API: use only signatures seen in this session or in a compiler message.
+- If the prompt contains a patch (`git apply` block), apply it first, exactly; then only fix
+  what the compiler or tests name.
+- After every compaction: run ONE `git status --short` (plus any results file the prompt names),
+  then continue at the next unfinished item. Never re-read whole files to "re-orient".
 - If a tool result contradicts the prompt, STOP and report; never invent a substitute value.
-- No background processes, except a bounded `( timeout N <cmd> > .agent-tmp/<name>.log 2>&1 ) &` inside a single shell command that also does the sleep/curl/kill.
-- After any compaction: re-read PROGRESS.md and re-run `git status` / `git diff --stat`; never reconstruct file contents, command output or helper reports from memory (re-run a lost helper).
-- In the final report, quote facts only from this session's tool output (not from PLAN.md or memory).
-- PROGRESS.md stays under 2,500 chars: at the end of a sub-step, replace State/Next and add at most one Done line (max 200 chars); when Done has more than 5 lines, move the oldest to HISTORY.md.
-- Never read cargo registry or reference/ files unless the prompt explicitly asks; the prompt's facts are already verified. If something is missing, use one `rg -n` (no sed/awk/read of whole files), and if that is not enough, STOP and report what is missing.
-- Use a builder for every cargo command except `cargo fmt --all`, including intermediate compiles (`cargo check -p <crate> --all-targets`).
-- When you change a trait, an enum or a public signature, first run `rg -n` for its implementors / matches / callers across crates/ and include those files in the work (report them as extras).
-- Never read a file of more than 150 lines without offset/limit: get line numbers with `rg -n` first and read only the ranges you need. After a compaction, re-read only the ranges you are about to edit, never whole files.
-- Keep every non-test source file under 300 lines; unit tests may live in a sibling tests.rs. Split by topic when a change would push a file over.
-- If live data contradicts a test's expectation, run at most one probe, then keep the test's assertion meaningful (pick different test data from the prompt or PLAN.md) or report; never weaken an assertion to make it pass, and never fetch YouTube pages to investigate.
-- If a live test fails for a reason outside our code, STOP and ask before committing; never commit with a failing standard check.
-- Refactors move code with line-range cuts only at top-level boundaries (see PLAN.md 'Split method'); one source file per session.
+- STOP-AND-LIST: if a check fails because of product code outside the prompt's scope, or an
+  existing test seems wrong, do not change it: list it (file:line, evidence) and report.
+- Scratch files only under `.agent-tmp/` (never `/tmp`).
 
-### Helpers
-- Only the main agent edits and builds; helpers are read-only scouts.
-- Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports into a helper prompt.
-- Helper reports can be wrong or even invented: spot-check every fact you rely on (`rg -n` at the quoted file:line) before using it in code or PLAN.md.
-- To verify a fact, run one `rg -n` at the quoted file:line; never read whole files from the cargo registry or reference/ to re-verify.
+## Helpers and builders (when available)
+Helpers (read-only scouts) and builders (cargo runners) keep your context small. Use them
+whenever they are available; if a call to them fails, or the prompt says they are offline,
+work alone (see "Long commands").
+- Context scout first: before editing, start one helper per group of related files (up to all
+  four) in parallel. Each returns a brief of at most 40 lines: exact line ranges to change,
+  public signatures, the nearest existing pattern, all with file:line. Then read only those
+  ranges. Scouting finishes before any builder runs (they share the same machines).
+- Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports
+  into a helper prompt.
+- Helper briefs can be wrong or invented: spot-check every fact you rely on with one `rg -n`
+  at the quoted file:line before using it in code or docs.
+- Only you edit files. Builders only run the commands you give them (no pipes) and return
+  PASS/FAIL, exit code, verbatim errors and the `test result:` lines. Run `cargo fmt --all`
+  yourself first (it rewrites files); the builder runs `--check`.
+- Send all checks to ONE builder; after fixing errors send only the failed commands again.
+  The final, committed state needs one full passing run with no code edits after it.
+- Builder summaries have been wrong before: compute the totals yourself from the returned
+  `test result:` lines, and judge each binary by its own line.
 
-- Re-run every standard check through a builder after your last code edit, however small; the commit must follow a full passing run with no code edits in between (PLAN.md/PROGRESS.md edits are fine).
+## Long commands (working without builders)
+Shell calls die after about 300 s. Run every cargo command (and any long script) detached:
+`nohup sh -c 'CMD > .agent-tmp/NAME.log 2>&1; echo EXIT=$? >> .agent-tmp/NAME.log' >/dev/null 2>&1 &`
+then poll with `sleep 60; tail -n 5 .agent-tmp/NAME.log`. Read logs with `rg`/`tail`; never
+truncate with `head`. Before trusting a log, check it is from this run (delete old logs first).
 
-### Standard checks (all, before committing)
-- Send the checks to ONE builder subagent (builder1-4), never run them yourself: give it the exact commands below, without pipes. It returns PASS/FAIL and verbatim errors. Run `cargo fmt --all` yourself first (it rewrites files; the builder only runs `--check`). After fixing errors, send only the failed commands again.
-- `cargo build --workspace` → 0 errors, 0 warnings
-- `cargo clippy --workspace --all-targets -- -D warnings`
-- `cargo fmt --all`, then `cargo fmt --all --check`
-- `cargo test --workspace`
-- `cargo test --workspace -- --ignored --skip known_broken` — these need network; RUN them, never skip; report each by name.
-- Tests named `known_broken` are parked upstream failures listed in PLAN.md Known issues; run them only when the prompt asks.
-- Final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` read in chunks of at most 200 lines; skip test files and code you just wrote in this context window; report only real violations of a STYLE.md rule as written.
+## Checks before every commit (in this order, all after the last code edit)
+1. `cargo fmt --all -- --check` (if it fails: `cargo fmt --all` once, re-run)
+2. `cargo build --workspace` (0 warnings)
+3. `cargo clippy --workspace --all-targets -- -D warnings`
+4. `cargo test --workspace`
+5. `cargo test --workspace --no-fail-fast -- --ignored --skip known_broken --skip net_`
+   (database tests). Network tests are all named `net_*`; run them
+   (`cargo test --workspace --no-fail-fast -- --ignored net_`) only when the prompt says so or
+   the change touches `crates/extractor`, `crates/proxy`, `crates/relay` or `vendor/`.
+   Name every new network test `net_<what>`.
+6. Any change under `crates/web/assets/` (JavaScript, CSS): run the browser smoke test
+   (`cargo test -p server --test browser_smoke -- --ignored net_browser_ui_smoke`) and
+   `node --check` on each changed file.
+Report totals per check by summing all `test result:` lines with awk (passed/failed/ignored,
+number of binaries). Name any failing test even if a rerun passes.
+Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.
+If database tests fail with PoolTimedOut: STOP and report, no commit.
 
-### Finish
-- Update PROGRESS.md (Done + Next), `git add -A`, commit with the message the prompt gives, then STOP.
-- Report: commit hash, files changed, standard check results (ignored tests by name), final review result, plus whatever the prompt asks for.
+## Rules that never bend
+- Do not weaken, skip, delete or loosen existing tests or assertions (adding is fine).
+- No `#[allow(...)]` in new code. No new dependencies unless the prompt allows them.
+- Never print or copy secrets: tokens, passwords, cookies, CSRF tokens, database URLs. Never
+  open `.agent-db-url` or `.agent-tmp/smoke*.toml` to read values. Never connect to the
+  database directly (no psql/psycopg); tests use the existing harness.
+- Never change config sources, `.env`, connection strings, credentials, git config or remotes.
+- Never touch `/work/.browser-tools` (use its `run.sh` only) or install anything.
+- Only open local URLs (127.0.0.1) in the browser; never sign in to real external accounts.
+- Git: commit as the configured identity. After a commit whose checks passed, push `main`:
+  `git push origin main` (if that remote does not resolve:
+  `git push https://github.com/lordkitsuna/rustpiped.git main`). Never force-push, never push
+  other branches or tags, never delete branches.
+
+## Finish
+- Docs before the final check run: `PLAN.md` (roadmap status, 1–3 "as built" lines),
+  `PROGRESS.md` (replace State/Next, add one Done line ≤ 200 chars; when Done has more than
+  5 lines move the oldest to `HISTORY.md`; keep PROGRESS.md under 2,500 chars).
+- STYLE.md final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` in chunks of
+  ≤ 200 lines; report real violations as `file:line | rule | fix`, or "none".
+- Commit with the prompt's message, push, then report: hash + `git log -1 --format='%an <%ae>'`,
+  files changed, check totals, final-review result, plus whatever the prompt asks for. STOP.

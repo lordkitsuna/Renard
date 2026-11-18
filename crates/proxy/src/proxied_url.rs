@@ -105,7 +105,7 @@ mod tests {
             "the upstream host is the original host"
         );
 
-        let mut tampered = pairs.clone();
+        let mut tampered = pairs;
         tampered[1].1 = "TAMPERED".to_string();
         let error =
             upstream_url(path, &tampered, &config).expect_err("a tampered value is rejected");

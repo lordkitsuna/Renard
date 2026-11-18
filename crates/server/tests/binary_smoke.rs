@@ -68,7 +68,7 @@ async fn wait_for_healthcheck(base: &str) {
 
 #[tokio::test]
 #[ignore = "live: runs the real binary against YouTube"]
-async fn binary_serves_watch_streams_and_dash_without_crashing() {
+async fn net_binary_serves_watch_streams_and_dash_without_crashing() {
     let port = free_port();
     let root = std::env::temp_dir().join(format!("rustpiped-binary-smoke-{}", std::process::id()));
     let data_dir = root.join("data");

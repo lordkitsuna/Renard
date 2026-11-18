@@ -66,6 +66,10 @@ impl TestDb {
     }
 
     /// Drop the throwaway schema and close the pools.
+    ///
+    /// # Panics
+    /// Panics when the test database cannot be reached or the schema
+    /// cannot be dropped (test-only helper).
     pub async fn drop_schema(self) {
         // The schema is generated hex only, so it is safe to interpolate.
         let result = sqlx::query(sqlx::AssertSqlSafe(format!(

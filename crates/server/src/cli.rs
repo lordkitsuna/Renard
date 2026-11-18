@@ -44,6 +44,10 @@ fn usage() -> &'static str {
 }
 
 /// Parse a full argv (program name first). The error is the usage string.
+///
+/// # Panics
+/// Never in practice: the `expect`s only read arguments that the clap
+/// definition above declares as required.
 pub fn parse_args(args: &[String]) -> Result<Command, String> {
     let matches = clap::Command::new("rustpiped")
         .about("A Piped-compatible YouTube frontend")

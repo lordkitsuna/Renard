@@ -125,9 +125,9 @@ where
         title.as_deref(),
     )
     .await;
-    let Ok(_) = result else {
-        return result.unwrap_err().into_response();
-    };
+    if let Err(error) = result {
+        return error.into_response();
+    }
     StatusCode::NO_CONTENT.into_response()
 }
 

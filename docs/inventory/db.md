@@ -1,0 +1,42 @@
+# Inventory: DB
+
+7 entities, 34 column rows (JPA, `reference/Piped-Backend/src/main/java/me/kavin/piped/utils/obj/db/`):
+
+| entity | table | column | java type | constraints/relations |
+|--------|-------|--------|-----------|----------------------|
+| User | users | id | long | @Id, @GeneratedValue(IDENTITY) |
+| User | users | username | String | unique, length=24, index username_idx |
+| User | users | password | String | text |
+| User | users | session_id | String | length=36, index users_session_id_idx |
+| User | users_subscribed (ElementCollection) | channel | String | length=30, not null, index on subscriber+channel |
+| User | (OneToMany playlists) | — | Set\<Playlist\> | mappedBy=owner, cascade=ALL |
+| Playlist | playlists | id | long | @Id, IDENTITY |
+| Playlist | playlists | playlist_id | UUID | unique, not null, UUID generator, index |
+| Playlist | playlists | name | String | length=200 |
+| Playlist | playlists | short_description | String | length=100 |
+| Playlist | playlists | thumbnail | String | length=300 |
+| Playlist | playlists | owner | User | @ManyToOne LAZY, FK, not null, index |
+| Playlist | playlists_videos_ids (collection table) | videos | List\<PlaylistVideo\> | @ManyToMany, @OrderColumn videos_order |
+| PlaylistVideo | playlist_videos | id | String | @Id, unique, length=16, not null, index |
+| PlaylistVideo | playlist_videos | title | String | length=120 |
+| PlaylistVideo | playlist_videos | duration | long | |
+| PlaylistVideo | playlist_videos | thumbnail | String | length=400 |
+| PlaylistVideo | playlist_videos | uploader_id | Channel | @ManyToOne LAZY, FK, not null, index |
+| Channel | channels | uploader_id | String | @Id, unique, length=30, not null, index |
+| Channel | channels | uploader | String | length=100 |
+| Channel | channels | uploader_avatar | String | length=150 |
+| Channel | channels | verified | boolean | |
+| PubSub | pubsub | id | String | @Id, unique, length=24, index |
+| PubSub | pubsub | subbed_at | long | index |
+| Video | videos | id | String | @Id, unique, length=16, not null, index |
+| Video | videos | title | String | length=120 |
+| Video | videos | views | long | |
+| Video | videos | duration | long | |
+| Video | videos | uploaded | long | index video_uploaded_idx |
+| Video | videos | thumbnail | String | length=400 |
+| Video | videos | is_short | boolean | not null, default false |
+| Video | videos | uploader_id | Channel | @ManyToOne LAZY, FK, not null, index |
+| UnauthenticatedSubscription | unauthenticated_subscriptions | id | String | @Id, unique, length=24, not null, index |
+| UnauthenticatedSubscription | unauthenticated_subscriptions | subscribed_at | long | not null, index |
+
+Schema creation: `hibernate.hbm2ddl.auto=validate` (`reference/Piped-Backend/src/main/resources/hibernate.cfg.xml:7`) — schema comes from Liquibase: `changelog/db.changelog-master.xml` → `version/0-init.xml` (per-dialect SQL incl. `0-1-init-pg.sql`), `1-fix-subs.xml`, `2-fix-playlist-reordering-in-postgresql.xml`.

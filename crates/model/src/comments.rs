@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 /// A single comment on a video (Piped `Comment`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the five boolean fields of Piped's Comment JSON"
+)]
 pub struct Comment {
     /// Name of the channel that posted the comment.
     pub author: String,

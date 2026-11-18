@@ -1,0 +1,40 @@
+# Inventory: API
+
+Contract spec: `https://raw.githubusercontent.com/TeamPiped/OpenAPI/main/swagger.yaml`
+(referenced by `reference/documentation/content/docs/api-documentation/index.md:21`; no local copy in the repos).
+11 operations:
+
+| METHOD | path | params | response schema | auth |
+|--------|------|--------|-----------------|------|
+| GET | /trending | region (query) | StreamItem[] | no |
+| GET | /streams/{videoId} | videoId (path) | VideoInfo | no |
+| GET | /channel/{channelId} | channelId (path) | ChannelInfo | no |
+| GET | /c/{name} | name (path) | ChannelInfo | no |
+| GET | /user/{username} | username (path) | ChannelInfo | no |
+| GET | /nextpage/channel/{channelId} | channelId (path), nextpage (query) | StreamsPage | no |
+| GET | /comments/{videoId} | videoId (path) | CommentsPage | no |
+| GET | /nextpage/comments/{videoId} | videoId (path), nextpage (query) | CommentsPage | no |
+| GET | /search | q (query), filter (query) | SearchPage | no |
+| GET | /nextpage/search | nextpage, q, filter (query) | SearchPage | no |
+| GET | /feed/unauthenticated | channels (query, array) | StreamItem[] | no |
+
+Response shapes come from the backend Java classes (see crates/model), not the swagger, which is stale.
+
+Note: the old backend also serves additive endpoints not in the spec — /suggestions, /playlist/{playlistId}, /version, /sponsors/{videoId}, /dearrow, /webhooks/pubsub (GET+POST), auth endpoints — see ServerLauncher.java (Inventory: config & jobs). They are covered in phases 3–7 and break nothing.
+
+## Extensions (`/config` → `extensions`)
+
+`/config` lists the non-upstream capability groups in an `extensions` key
+(as of 5j-2): `dash-manifest` (`/x/dash/{videoId}`), `history`
+(`/x/history*`), `ltsync-v1` (`/meta`, `/v1/*`), `music-search` (`/search`
+music filters), `playlist-prefs` (`/x/playlist-prefs*`), `ryd` (dislikes
+merged into `/streams/{videoId}`, only when the ryd section is enabled),
+`sponsorblock-relay` (`/sponsors/{videoId}`), `subscriptions-io`
+(`/x/import/subscriptions`, `/x/export/subscriptions`), `web-ui` (`/ui*`),
+`youtube-urls` (YouTube-style URLs redirect to `/ui*`; `feed-extras` was
+removed with 5j-2).
+`history`, `ltsync-v1`, `playlist-prefs` and `subscriptions-io` are omitted
+when no database is configured; `ryd` is omitted when its section is
+disabled. A new extension must add its name to this list AND to the const
+list in `crates/api/src/extensions.rs` (the single source of truth that the
+`extensions` key is built from).

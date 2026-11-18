@@ -94,6 +94,7 @@ impl ApiError {
 
     /// Marks the error as shown to an end user (LibreTube-style): the JSON
     /// body's `error` field carries the message text, not the kind.
+    #[must_use]
     pub fn user_facing(mut self) -> Self {
         self.user_facing = true;
         self

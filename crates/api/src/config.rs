@@ -129,12 +129,14 @@ impl Default for AccountsSettings {
 
 impl<E> ApiState<E> {
     /// Attaches the account database.
+    #[must_use]
     pub fn with_db(mut self, db: Option<db::Db>) -> Self {
         self.db = db;
         self
     }
 
     /// Replaces the account settings.
+    #[must_use]
     pub fn with_accounts(mut self, accounts: AccountsSettings) -> Self {
         self.accounts = accounts;
         self
@@ -176,6 +178,7 @@ impl ConfigResponse {
     }
 
     /// Attaches the extension names; they stay last in the JSON key order.
+    #[must_use]
     pub fn with_extensions(mut self, extensions: Vec<&'static str>) -> Self {
         self.extensions = extensions
             .into_iter()

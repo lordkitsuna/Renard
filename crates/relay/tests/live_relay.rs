@@ -25,7 +25,7 @@ fn categories() -> Vec<String> {
 
 #[tokio::test]
 #[ignore = "requires network access to the SponsorBlock servers"]
-async fn live_sponsors_lookup() {
+async fn net_sponsors_lookup() {
     let client = SponsorBlockClient::new(RelayConfig::default());
 
     let value = client
@@ -41,7 +41,7 @@ async fn live_sponsors_lookup() {
 
 #[tokio::test]
 #[ignore = "requires network access to the DeArrow servers"]
-async fn live_dearrow_lookup() {
+async fn net_dearrow_lookup() {
     let client = DeArrowClient::new(RelayConfig::default());
     let video_ids = vec!["dQw4w9WgXcQ".to_string()];
 
@@ -66,7 +66,7 @@ async fn live_dearrow_lookup() {
 
 #[tokio::test]
 #[ignore = "requires network access to the Return YouTube Dislike API"]
-async fn live_ryd_rating() {
+async fn net_ryd_rating() {
     let client = RydClient::new(RelayConfig::default());
 
     let rating = client

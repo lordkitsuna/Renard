@@ -344,7 +344,7 @@ async fn existing_streams_route_unchanged() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn live_dash_manifest_has_video_and_audio() {
+async fn net_dash_manifest_has_video_and_audio() {
     let storage_dir =
         std::env::temp_dir().join(format!("rustpiped-live-dash-{}", std::process::id()));
     let extractor =

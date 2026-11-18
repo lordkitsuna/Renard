@@ -29,7 +29,7 @@ fn first_stream_url(items: &[ContentItem]) -> String {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn playlist_has_streams_and_uploader() {
+async fn net_playlist_has_streams_and_uploader() {
     let playlist = extractor()
         .playlist(PLAYLIST)
         .await
@@ -67,7 +67,7 @@ async fn playlist_has_streams_and_uploader() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn playlist_next_differs_from_first() {
+async fn net_playlist_next_differs_from_first() {
     let extractor = extractor();
     let playlist = extractor.playlist(PLAYLIST).await.expect("playlist works");
     let token = playlist
@@ -91,7 +91,7 @@ async fn playlist_next_differs_from_first() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn uploads_playlist_has_streams_and_uploader() {
+async fn net_uploads_playlist_has_streams_and_uploader() {
     let playlist = extractor()
         .playlist(GOOGLE_DEVS_UPLOADS)
         .await

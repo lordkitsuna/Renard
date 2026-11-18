@@ -12,7 +12,7 @@ use tower::ServiceExt;
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn live_search_is_proxied_and_pages_work() {
+async fn net_search_is_proxied_and_pages_work() {
     let storage_dir =
         std::env::temp_dir().join(format!("rustpiped-live-search-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
@@ -56,7 +56,7 @@ async fn live_search_is_proxied_and_pages_work() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn live_music_album_search_returns_album_playlists() {
+async fn net_music_album_search_returns_album_playlists() {
     let storage_dir =
         std::env::temp_dir().join(format!("rustpiped-live-music-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");

@@ -11,7 +11,7 @@ use tower::ServiceExt;
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn live_streams_are_proxied() {
+async fn net_streams_are_proxied() {
     let storage_dir =
         std::env::temp_dir().join(format!("rustpiped-live-streams-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");

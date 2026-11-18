@@ -252,9 +252,9 @@ where
     } else {
         unsubscribe_user(db, user.id, channel_id).await
     };
-    let Ok(()) = result else {
-        return result.unwrap_err().into_response();
-    };
+    if let Err(error) = result {
+        return error.into_response();
+    }
     let next = sanitize_next(
         fields
             .get("next")

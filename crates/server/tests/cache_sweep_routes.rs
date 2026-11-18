@@ -12,7 +12,7 @@ async fn backdate_hours(db: &db::Db, cache_key: &str, hours: i64) {
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .execute(db.pool())
         .await
-        .unwrap();
+        .expect("backdating the cache row succeeds");
 }
 
 #[tokio::test]

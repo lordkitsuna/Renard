@@ -54,7 +54,7 @@ fn stream_durations(items: &[ContentItem]) -> Vec<i64> {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn channel_videos_have_durations() {
+async fn net_channel_videos_have_durations() {
     let channel = extractor()
         .channel(GOOGLE_DEVS_UPLOADS_CHANNEL)
         .await
@@ -65,7 +65,7 @@ async fn channel_videos_have_durations() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn playlist_items_have_durations() {
+async fn net_playlist_items_have_durations() {
     let playlist = extractor()
         .playlist(PLAYLIST)
         .await
@@ -76,7 +76,7 @@ async fn playlist_items_have_durations() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn related_streams_have_durations() {
+async fn net_related_streams_have_durations() {
     let video_id = VideoId::try_new(STREAM).expect("valid video ID");
     let streams = extractor().streams(&video_id).await.expect("streams works");
     let durations: Vec<i64> = streams.related_streams.iter().map(|s| s.duration).collect();

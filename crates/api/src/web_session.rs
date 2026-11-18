@@ -488,13 +488,13 @@ where
         "",
         cookie_attributes(0, is_https_request(&headers, peer))
     );
-    let result = db
-        .delete_session(&session.token_hash)
-        .await
-        .map_err(|_| ApiError::unavailable("session deletion failed").user_facing());
-    let Ok(true) = result else {
-        return result.unwrap_err().into_response();
-    };
+    // `Ok(false)` means the session row is already gone (for example a second
+    // logout from another tab): the user is signed out either way.
+    if db.delete_session(&session.token_hash).await.is_err() {
+        return ApiError::unavailable("session deletion failed")
+            .user_facing()
+            .into_response();
+    }
     (
         StatusCode::SEE_OTHER,
         [(header::LOCATION, "/ui/login")],

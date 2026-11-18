@@ -193,7 +193,7 @@ fn representation(
         .filter(|locale| !locale.is_empty())
         .map(str::to_string);
     Some((
-        (base_mime.clone(), family),
+        (base_mime, family),
         Representation {
             itag: stream.itag,
             codecs,

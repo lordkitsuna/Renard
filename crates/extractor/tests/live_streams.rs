@@ -10,7 +10,7 @@ use model::video_id::VideoId;
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn streams_for_known_video() {
+async fn net_streams_for_known_video() {
     let extractor = RustyPipeExtractor::new(Path::new(".agent-tmp/rp-storage"))
         .expect("rustypipe client builds");
     let video_id = VideoId::try_new("dQw4w9WgXcQ").expect("valid video ID");

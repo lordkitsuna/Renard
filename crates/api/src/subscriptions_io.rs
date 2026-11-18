@@ -124,7 +124,7 @@ where
         return Err(ApiError::invalid_request(UNKNOWN_FORMAT).user_facing());
     };
     let headers: [(HeaderName, String); 3] = [
-        (header::CONTENT_TYPE, content_type.to_string()),
+        (header::CONTENT_TYPE, content_type),
         (
             header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{filename}\""),

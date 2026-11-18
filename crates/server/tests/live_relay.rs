@@ -122,7 +122,7 @@ async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
 
 #[tokio::test]
 #[ignore = "requires network access to the relay servers"]
-async fn live_sponsors_returns_a_json_object() {
+async fn net_sponsors_returns_a_json_object() {
     // category=["sponsor","intro","outro","selfpromo","interaction","music_offtopic"]
     let (status, value) = get_json(
         "/sponsors/dQw4w9WgXcQ?category=%5B%22sponsor%22%2C%22intro%22%2C%22outro%22%2C%22selfpromo%22%2C%22interaction%22%2C%22music_offtopic%22%5D",
@@ -138,7 +138,7 @@ async fn live_sponsors_returns_a_json_object() {
 
 #[tokio::test]
 #[ignore = "requires network access to the relay servers"]
-async fn live_dearrow_returns_titles_and_thumbnails() {
+async fn net_dearrow_returns_titles_and_thumbnails() {
     let (status, value) = get_json("/dearrow?videoIds=dQw4w9WgXcQ").await;
     assert_eq!(status, StatusCode::OK, "the live dearrow query returns 200");
     let object = &value["dQw4w9WgXcQ"];

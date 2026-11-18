@@ -40,7 +40,7 @@ fn first_stream_url(items: &[ContentItem]) -> String {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn channel_has_streams_and_tabs() {
+async fn net_channel_has_streams_and_tabs() {
     let channel = extractor()
         .channel(RICK_ASTLEY)
         .await
@@ -70,7 +70,7 @@ async fn channel_has_streams_and_tabs() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn channel_next_page_is_non_empty() {
+async fn net_channel_next_page_is_non_empty() {
     let extractor = extractor();
     let channel = extractor.channel(RICK_ASTLEY).await.expect("channel works");
     let token = channel
@@ -88,7 +88,7 @@ async fn channel_next_page_is_non_empty() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn channel_playlists_tab_lists_playlists() {
+async fn net_channel_playlists_tab_lists_playlists() {
     let extractor = extractor();
     let channel = extractor.channel(GOOGLE_DEVS).await.expect("channel works");
     let data = tab_name(&channel, "playlists");
@@ -107,7 +107,7 @@ async fn channel_playlists_tab_lists_playlists() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn channel_by_handle_resolves_to_same_id() {
+async fn net_channel_by_handle_resolves_to_same_id() {
     let extractor = extractor();
     let by_name = extractor
         .channel_by_name("@RickAstleyYT")
@@ -118,7 +118,7 @@ async fn channel_by_handle_resolves_to_same_id() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn channel_by_legacy_name_resolves() {
+async fn net_channel_by_legacy_name_resolves() {
     let extractor = extractor();
     let by_name = extractor
         .channel_by_name("GoogleDevelopers")

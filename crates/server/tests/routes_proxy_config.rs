@@ -60,7 +60,7 @@ async fn proxy_lives_only_under_proxy_prefix() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn live_image_under_proxy_prefix() {
+async fn net_image_under_proxy_prefix() {
     let response = get("/proxy/vi/dQw4w9WgXcQ/hqdefault.jpg?host=i.ytimg.com").await;
     assert_eq!(
         response.status(),

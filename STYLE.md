@@ -2,7 +2,8 @@
 
 Condensed from the Google Rust style guide for application code. Rules
 marked **[lint]** are enforced by `cargo clippy`/`rustc` through the
-`[lints]` table; the rest are checked by review. Base style: the official
+`[workspace.lints]` table in the root `Cargo.toml` (every crate opts in with
+`[lints] workspace = true`); the rest are checked by review. Base style: the official
 Rust Style Guide (`cargo fmt`, default `rustfmt` settings; skip formatting
 only for deliberate alignment or generated code, never for taste).
 
@@ -49,6 +50,11 @@ only for deliberate alignment or generated code, never for taste).
   **[lint: missing_assert_message]**
 - Never reach into a poisoned mutex. Don't call `panic::catch_unwind`.
   **[lint: disallowed-methods]**
+- Don't silence lints with `#[allow]`. When a lint cannot apply (for example a
+  struct that mirrors an external JSON shape), use
+  `#[expect(lint, reason = "why")]` on that one item.
+- Never check-then-unwrap a `Result`/`Option` (`let Ok(x) = r else { r.unwrap_err() }`):
+  use `match`, `if let Err(e) = r` or `let ... else`.
 
 ## Types
 - Newtypes for values with different meaning, units or validity rules;
@@ -107,6 +113,13 @@ only for deliberate alignment or generated code, never for taste).
   example where useful; state when a function panics **[lint:
   missing_panics_doc]** and the invariants of any unsafe code. Don't write
   comments that restate the code.
+
+## JavaScript (crates/web/assets)
+- Plain browser JavaScript, no build step, one IIFE per file with `"use strict"`.
+- `const`/`let`, never `var` (block scoping avoids the classic "every callback sees the
+  last loop value" bug). No `eval`, no `innerHTML` with dynamic data, no inline handlers.
+- Never throw out of an event handler or loader: catch and degrade quietly.
+- Every JS change runs the browser smoke test (`net_browser_ui_smoke`) and `node --check`.
 
 ## Library-only rules (skip in application code)
 Apply only to a crate published or shared as a library: return iterators

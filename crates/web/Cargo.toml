@@ -12,3 +12,6 @@ axum = { workspace = true, features = ["multipart"] }
 extractor = { path = "../extractor" }
 maud.workspace = true
 model = { path = "../model" }
+
+[lints]
+workspace = true

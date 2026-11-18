@@ -22,7 +22,7 @@ fn proxy_state() -> ProxyState {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn image_passthrough() {
+async fn net_image_passthrough() {
     let request = Request::get("/vi/dQw4w9WgXcQ/hqdefault.jpg?host=i.ytimg.com")
         .body(axum::body::Body::empty())
         .expect("valid request");
@@ -69,7 +69,7 @@ async fn non_image_host_is_rejected() {
 
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
-async fn avatar_passthrough() {
+async fn net_avatar_passthrough() {
     let extractor = RustyPipeExtractor::new(Path::new(".agent-tmp/rp-storage"))
         .expect("rustypipe client builds");
     let video_id = VideoId::try_new("dQw4w9WgXcQ").expect("valid video ID");
