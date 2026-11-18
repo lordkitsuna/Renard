@@ -70,7 +70,8 @@ truncate with `head`. Before trusting a log, check it is from this run (delete o
    Name every new network test `net_<what>`.
 6. Any change under `crates/web/assets/` (JavaScript, CSS): run the browser smoke test
    (`cargo test -p server --test browser_smoke -- --ignored net_browser_ui_smoke`) and
-   `node --check` on each changed file.
+   `node --check` on each changed file. While the test is marked `known_broken`, it must
+   not fail any check beyond the ones listed in its ignore reason; report the JSON lines.
 Report totals per check by summing all `test result:` lines with awk (passed/failed/ignored,
 number of binaries). Name any failing test even if a rerun passes.
 Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.
@@ -91,7 +92,9 @@ If database tests fail with PoolTimedOut: STOP and report, no commit.
   other branches or tags, never delete branches.
 
 ## Finish
-- Docs before the final check run: `PLAN.md` (roadmap status, 1–3 "as built" lines),
+- Docs before the final check run: `PLAN.md` (move the step from "Now" to "Done" or update
+  it; 1–3 "as built" lines go to `HISTORY.md`, not PLAN), `docs/DECISIONS.md` only if the
+  prompt says a decision changed,
   `PROGRESS.md` (replace State/Next, add one Done line ≤ 200 chars; when Done has more than
   5 lines move the oldest to `HISTORY.md`; keep PROGRESS.md under 2,500 chars).
 - STYLE.md final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` in chunks of
