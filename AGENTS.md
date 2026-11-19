@@ -34,8 +34,9 @@ when the prompt points you there.
 
 ## Helpers and builders (when available)
 Helpers (read-only scouts) and builders (cargo runners) keep your context small. Use them
-whenever they are available; if a call to them fails, or the prompt says they are offline,
-work alone (see "Long commands").
+whenever they are available; if they are offline (no response or a connection error) or the
+prompt says so,
+work alone (see "Solo mode").
 - Context scout first: before editing, start one helper per group of related files (up to all
   four) in parallel. Each returns a brief of at most 40 lines: exact line ranges to change,
   public signatures, the nearest existing pattern, all with file:line. Then read only those
@@ -44,19 +45,28 @@ work alone (see "Long commands").
   into a helper prompt.
 - Helper briefs can be wrong or invented: spot-check every fact you rely on with one `rg -n`
   at the quoted file:line before using it in code or docs.
-- Only you edit files. Builders only run the commands you give them (no pipes) and return
-  PASS/FAIL, exit code, verbatim errors and the `test result:` lines. Run `cargo fmt --all`
-  yourself first (it rewrites files); the builder runs `--check`.
-- Send all checks to ONE builder; after fixing errors send only the failed commands again.
-  The final, committed state needs one full passing run with no code edits after it.
+- Only you edit files. Run `cargo fmt --all` yourself first (it rewrites files).
+- Builder jobs: plain cargo commands only, one per line, exactly as they should run. No
+  redirects, pipes, `;`, `&&`, `echo EXIT=$?`, `bash -c`, log paths or env-var prefixes.
+  Builders allow only `cargo build|check|clippy|test|tree ...` and `cargo fmt --all -- --check`;
+  everything else is denied.
+- The builder's report is the result: it holds every `test result:` line, each failing test
+  with its panic message, and verbatim errors/warnings. Don't ask builders for log files.
+- `DENIED: <command>` means the command broke the builder rules, not that the builder is
+  offline: fix the command and resend it. Never probe a builder with `pwd`, `ls`, `true` etc.
+  (always denied). Offline = no response, or a connection/model error.
+- ONE builder at a time per workspace (cargo locks `target/`). Send all checks to it; after
+  fixing errors send only the failed commands again. The final, committed state needs one full
+  passing run with no code edits after it.
 - Builder summaries have been wrong before: compute the totals yourself from the returned
   `test result:` lines, and judge each binary by its own line.
 
-## Long commands (working without builders)
+## Solo mode (only when builders are offline, as defined above)
 Shell calls die after about 300 s. Run every cargo command (and any long script) detached:
 `nohup sh -c 'CMD > .agent-tmp/NAME.log 2>&1; echo EXIT=$? >> .agent-tmp/NAME.log' >/dev/null 2>&1 &`
 then poll with `sleep 60; tail -n 5 .agent-tmp/NAME.log`. Read logs with `rg`/`tail`; never
 truncate with `head`. Before trusting a log, check it is from this run (delete old logs first).
+Logs, redirects and `awk` totals belong to solo mode only.
 
 ## Checks before every commit (in this order, all after the last code edit)
 1. `cargo fmt --all -- --check` (if it fails: `cargo fmt --all` once, re-run)
@@ -72,8 +82,8 @@ truncate with `head`. Before trusting a log, check it is from this run (delete o
    (`cargo test -p server --test browser_smoke -- --ignored net_browser_ui_smoke`) and
    `node --check` on each changed file. While the test is marked `known_broken`, it must
    not fail any check beyond the ones listed in its ignore reason; report the JSON lines.
-Report totals per check by summing all `test result:` lines with awk (passed/failed/ignored,
-number of binaries). Name any failing test even if a rerun passes.
+Report totals per check by summing all `test result:` lines (passed/failed/ignored, number of
+binaries). Name any failing test even if a rerun passes.
 Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.
 If database tests fail with PoolTimedOut: STOP and report, no commit.
 
