@@ -28,10 +28,14 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   `OPTIONS`, `registrationDisabled`).
 - review-fix — review bugs: `/proxy` preflight no longer shadowed, outgoing clients get
   connect/read timeouts and bounded https-only redirect policy, `[rate_limit]` validated.
+- 7b — `GET /rss/playlists/{id}`: RSS 2.0 playlist feed (`rss_playlist_feed` in
+  `feed_rss.rs`, reusing `escape_xml`), content type `application/atom+xml`, cache
+  `public, s-maxage=600`, feed link `{public_url_proxy_base}/playlists/{id}`, blank id →
+  400, not found → 404 JSON like the other routes. `/clips/{id}` NOT built: the vendored
+  extractor cannot resolve YouTube clip URLs (Known gap below).
 
 ## Now (in order)
-1. **7b** — `/rss/playlists/{id}`; `/clips/{id}` if the extractor can resolve clips.
-2. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
+1. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
    handling in `login_limit.rs`, files far over 300 lines, `/c/{name}` cache header,
    deleted playlists answering 502 instead of 404, expired-session sweep + per-user cap.
 
@@ -58,3 +62,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Live badges: the web UI shows none for stream items (no positive live signal yet).
 - `/c/{name}` lacks upstream's `Cache-Control: public, max-age=600`.
 - Deleted playlists answer 502 (extractor reports "unavailable", not "not found").
+- `GET /clips/{id}` (upstream `resolveClipId`, `StreamHandlers.java:314`): NOT implemented.
+  Upstream live-POSTs `navigation/resolve_url` with `url = https://www.youtube.com/clip/{id}`
+  per request and returns `{"videoId": "..."}`. To build it we would need: (1) a new
+  extractor capability — a clip-id → video-id resolution method on the `Extractor` trait
+  (the vendored rustypipe has none; we do not patch `vendor/`), (2) plumbing through
+  `Cached`/`RateLimited`, (3) a `GET /clips/{id}` route returning the single `videoId`
+  field with cache `public, max-age=31536000, immutable`. Upstream test clip id:
+  `Ugkx71jS31nwsms_Cc65oi7yXF1mILflhhrO`.

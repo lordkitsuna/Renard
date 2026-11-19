@@ -23,6 +23,7 @@ mod ltsync;
 mod piped_compat;
 mod playlist;
 mod playlist_prefs;
+mod playlist_rss;
 mod playlists;
 mod playlists_public;
 mod proxy_images;

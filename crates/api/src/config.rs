@@ -45,6 +45,7 @@ use crate::piped_compat::opensearch_suggestions;
 use crate::piped_compat::registered_badge;
 use crate::playlist::{playlist, playlist_next};
 use crate::playlist_prefs::{delete_playlist_pref, list_playlist_prefs, set_playlist_pref};
+use crate::playlist_rss::playlist_rss;
 use crate::playlists::{
     add_videos, clear_playlist, create_playlist, delete_playlist, import_playlist, remove_video,
     rename_playlist, set_description, user_playlists,
@@ -223,6 +224,7 @@ where
         .route("/channels/tabs", get(channel_tab))
         .route("/playlists/{id}", get(playlist))
         .route("/nextpage/playlists/{id}", get(playlist_next))
+        .route("/rss/playlists/{id}", get(playlist_rss))
         .route("/comments/{videoId}", get(comments))
         .route("/nextpage/comments/{videoId}", get(comments_next))
         .route("/trending", get(trending))

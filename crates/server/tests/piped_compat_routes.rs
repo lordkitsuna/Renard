@@ -115,12 +115,24 @@ impl Extractor for CompatStubExtractor {
     }
 
     async fn playlist(&self, id: &str) -> Result<Playlist, ExtractError> {
+        if id == "notfound" {
+            return Err(ExtractError::NotFound);
+        }
         common::StubExtractor.playlist(id).await
     }
 
     async fn playlist_next(&self, id: &str, nextpage: &str) -> Result<StreamsPage, ExtractError> {
         common::StubExtractor.playlist_next(id, nextpage).await
     }
+}
+
+/// The body of `response` as a UTF-8 string.
+async fn body_of(response: axum::http::Response<Body>) -> (StatusCode, String) {
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body reads");
+    (status, String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Sends `method` to the stub router without a database and returns the
@@ -305,6 +317,57 @@ async fn ui_routes_have_no_cors_headers() {
             .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn rss_playlist_is_valid_xml_with_items() {
+    let response = send("GET", "/rss/playlists/abc123", None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_string());
+    let (_status, body) = body_of(response).await;
+    assert_eq!(content_type.as_deref(), Some("application/atom+xml"));
+    let parsed = roxmltree::Document::parse(&body).expect("the body is XML");
+    let root = parsed.root_element();
+    assert_eq!(
+        root.tag_name().name(),
+        "rss",
+        "the root is an <rss> element"
+    );
+    assert!(
+        root.descendants()
+            .any(|node| node.tag_name().name() == "item"),
+        "the feed has items: {body}"
+    );
+}
+
+#[tokio::test]
+async fn rss_playlist_links_use_public_url() {
+    let (_status, body) = body_of(send("GET", "/rss/playlists/abc123", None).await).await;
+    assert!(
+        body.contains("http://127.0.0.1:8080/proxy/playlists/abc123"),
+        "the feed link uses the public base: {body}"
+    );
+}
+
+#[tokio::test]
+async fn rss_playlist_invalid_id_is_error() {
+    let response = send("GET", "/rss/playlists/", None).await;
+    assert!(
+        !response.status().is_success(),
+        "an empty playlist id is an error, got {:?}",
+        response.status()
+    );
+}
+
+#[tokio::test]
+async fn rss_playlist_not_found_matches_upstream() {
+    let (status, value) = json_of(send("GET", "/rss/playlists/notfound", None).await).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(value["error"], "not_found");
 }
 
 #[tokio::test]

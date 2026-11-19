@@ -6,17 +6,17 @@ releases and live streams; server-rendered web UI + Piped-compatible API (LibreT
 Decisions: docs/DECISIONS.md. Roadmap: PLAN.md.
 
 ## State
-- Phases 1–6 done; 7a done; 5k-fix: mobile_layout passes + auto-start playback; 5 smoke checks still known_broken (smoke-flow playback stall, evidence in .agent-tmp/5kfix-findings.md).
-- docs overhaul: AGENTS.md v2.1, docs/ split, workspace lints enforced, network tests `net_*`.
-- behind-nginx done: `api::client_addr` shared rule (unix socket / loopback peer = trusted proxy; X-Real-IP else last XFF else peer; unresolvable → one "unknown" bucket); login/register + inbound limits, Secure cookie, origin checks use it; nginx example on the unix socket with image proxy_cache.
+- Phases 1–7a–7b done; 5k-fix: mobile_layout passes + auto-start playback; 5 smoke checks still known_broken (smoke-flow stall, .agent-tmp/5kfix-findings.md).
+- behind-nginx done: `api::client_addr` shared rule (unix socket / loopback peer = trusted proxy); login/register limits, Secure cookie, origin checks use it.
 
 ## Done
 - behind-nginx: one client-address rule (unix/loopback proxy trust, X-Real-IP/XFF resolve) shared by login/register + inbound limits, Secure cookie, origin checks; nginx example uses the socket and caches proxied images
 - 5k-fix (part 2): mobile_layout passes (header fits 390 px); player.js auto-start kept; 5 checks remain known_broken (stall in smoke flow; deadline closeout)
 - review-fix: /proxy preflight no longer shadowed; shared HTTP client timeouts (10 s/30 s) + redirect policy (5 hops; proxy: https under allowed domains); `[rate_limit]` validation (zeros and backoff_max < initial rejected)
+- 7b: GET /rss/playlists/{id} → RSS 2.0 feed (rss_playlist_feed in feed_rss.rs, reuses escape_xml); atom+xml type, public s-maxage=600, feed link from public_url_proxy_base, blank id 400, not-found 404. /clips/{id} NOT built (vendored extractor can't resolve clip ids; PLAN Known gaps).
 
 ## Next
-- 7b (/rss/playlists, /clips), then cleanup, then Twitch source design (with the owner). The 5 known_broken smoke checks (playback stall in smoke flow) can be revisited with a fresh-session budget: probe the smoke browser context for the frozen-currentTime symptom before touching the checks.
+- cleanup (PLAN.md Now: mod.rs with impl, leftover #[allow], poisoned-mutex in login_limit.rs, files far over 300 lines, /c/{name} cache header, deleted playlists 502→404, expired-session sweep + per-user cap), then Sources design (with the owner).
 
 ## Notes / gotchas
 - Vendored rustypipe in vendor/ (patched, see vendor/rustypipe/PATCHES.md); [patch.crates-io] in workspace Cargo.toml.

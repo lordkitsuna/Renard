@@ -3,7 +3,11 @@
 
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use model::playlist::Playlist;
+use model::search::ContentItem;
 use model::streams::StreamItem;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc2822;
 
 /// One Atom feed document for the given title and entries, with the
 /// `application/atom+xml` content type.
@@ -25,6 +29,69 @@ pub(crate) fn atom_feed(title: String, entries: Vec<StreamItem>) -> Response {
         Ok(response) => response,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// One RSS 2.0 playlist feed, with the `application/atom+xml` content type
+/// and the `public, s-maxage=600` cache control header upstream uses for
+/// `GET /rss/playlists/{id}`. The playlist page link is built from
+/// `proxy_base` and the item entries come from the playlist's related
+/// streams.
+pub(crate) fn rss_playlist_feed(playlist: &Playlist, id: &str, proxy_base: &str) -> Response {
+    let name = playlist.name.as_deref().unwrap_or_default();
+    let uploader = playlist.uploader.as_deref().unwrap_or_default();
+    let link = format!("{proxy_base}/playlists/{id}");
+    let mut xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <rss version=\"2.0\">\n\
+         <channel>\n\
+         <title>{}</title>\n\
+         <author>{}</author>\n\
+         <description>{}</description>\n\
+         <link>{}</link>\n\
+         <pubDate>{}</pubDate>\n",
+        escape_xml(name),
+        escape_xml(uploader),
+        escape_xml(&format!("{name} - Piped")),
+        escape_xml(&link),
+        rss_pub_date()
+    );
+    for item in &playlist.related_streams {
+        if let ContentItem::Stream(stream) = item {
+            xml.push_str(&rss_playlist_entry(stream));
+        }
+    }
+    xml.push_str("</channel>\n</rss>\n");
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/atom+xml")
+        .header(header::CACHE_CONTROL, "public, s-maxage=600")
+        .body(axum::body::Body::from(xml))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// One `<item>` of an RSS 2.0 playlist feed.
+fn rss_playlist_entry(stream: &StreamItem) -> String {
+    let url = stream.url.clone().unwrap_or_default();
+    format!(
+        "<item>\n\
+         <author>{}</author>\n\
+         <link>{}</link>\n\
+         <guid>{}</guid>\n\
+         <title>{}</title>\n\
+         </item>\n",
+        escape_xml(stream.uploader_name.as_deref().unwrap_or_default()),
+        escape_xml(&url),
+        escape_xml(&url),
+        escape_xml(stream.title.as_deref().unwrap_or_default())
+    )
+}
+
+/// The current UTC time in RSS 2.0 (RFC 822) format, for the channel
+/// `<pubDate>`.
+fn rss_pub_date() -> String {
+    let now = OffsetDateTime::now_utc();
+    now.format(&Rfc2822)
+        .unwrap_or_else(|_| "Thu, 1 Jan 1970 00:00:00 GMT".to_string())
 }
 
 /// One `<entry>` of an Atom feed.
