@@ -20,17 +20,18 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   `/config` extensions list, browser smoke test (5k).
 - Phase 6 — release build verified as a real binary; systemd unit, example config, nginx
   example, `docs/INSTALL.md`; list fields accept missing/`null`. (6.1 dropped.)
+- behind-nginx — one client-address rule (`api::client_addr`): the unix socket and a
+  loopback TCP peer are always a trusted local proxy; login/registration limits, the
+  Secure cookie and the origin checks count the forwarded client; the nginx example
+  uses the socket and caches proxied images.
 - 7a — Piped compatibility gaps (`/c/{name}`, registered badge, opensearch suggestions,
   `OPTIONS`, `registrationDisabled`).
 - review-fix — review bugs: `/proxy` preflight no longer shadowed, outgoing clients get
   connect/read timeouts and bounded https-only redirect policy, `[rate_limit]` validated.
 
 ## Now (in order)
-1. **behind-nginx** — a unix-socket peer counts as the trusted local proxy (forwarded
-   headers, `Secure` cookie, per-client limits); login limiter uses the forwarded client
-   address; nginx example recommends the unix socket and caches proxied images.
-2. **7b** — `/rss/playlists/{id}`; `/clips/{id}` if the extractor can resolve clips.
-3. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
+1. **7b** — `/rss/playlists/{id}`; `/clips/{id}` if the extractor can resolve clips.
+2. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
    handling in `login_limit.rs`, files far over 300 lines, `/c/{name}` cache header,
    deleted playlists answering 502 instead of 404, expired-session sweep + per-user cap.
 

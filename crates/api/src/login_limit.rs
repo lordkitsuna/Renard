@@ -3,14 +3,9 @@
 //! the limiter never blocks and tests never sleep.
 
 use std::collections::HashMap;
-use std::convert::Infallible;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-use axum::extract::ConnectInfo;
-use axum::extract::FromRequestParts;
-use axum::http::request::Parts;
 
 /// How long a burst of failures is remembered, in seconds.
 pub const WINDOW_SECS: u64 = 900;
@@ -22,26 +17,6 @@ pub const ADDR_LIMIT: u32 = 100;
 pub const REGISTER_ADDR_LIMIT: u32 = 20;
 /// The most failure entries kept for all keys at once.
 pub const MAX_KEYS: usize = 10_000;
-
-/// The peer address of the request when the service was built with
-/// connect info; `None` for requests whose peer is unknown.
-#[derive(Debug, Clone, Copy)]
-pub struct PeerAddr(pub Option<IpAddr>);
-
-impl<S> FromRequestParts<S> for PeerAddr
-where
-    S: Send + Sync,
-{
-    type Rejection = Infallible;
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let addr = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|ConnectInfo(addr)| addr.ip());
-        Ok(Self(addr))
-    }
-}
 
 const SECONDS: u64 = 1;
 
@@ -145,61 +120,11 @@ pub fn name_key(name: &str) -> String {
     format!("name:{name}")
 }
 
-/// The key of a client address.
-pub fn addr_key(ip: IpAddr) -> String {
-    format!("addr:{ip}")
-}
-
-/// Whether a peer address is public: loopback, unspecified, private
-/// (10/8, 172.16/12, 192.168/16), link-local and unique-local IPv6 are
-/// not. Behind a reverse proxy every client shares the proxy's private
-/// address, and an address limit there would lock out everybody, so the
-/// address limits only apply to public peers.
-pub fn is_public_addr(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_public_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4() {
-                return is_public_v4(v4);
-            }
-            !v6.is_loopback()
-                && !v6.is_unspecified()
-                && !is_v6_link_local(v6)
-                && !v6.is_unique_local()
-        }
-    }
-}
-
-/// Whether an IPv6 address is link-local: the fe80::/10 range.
-fn is_v6_link_local(v6: Ipv6Addr) -> bool {
-    let octets = v6.octets();
-    octets[0] == 0xfe && octets[1] & 0xc0 == 0x80
-}
-
-/// Whether an IPv4 address is public: not loopback, unspecified,
-/// link-local, private, or the 100.64.0.0/10 carrier-sharing range.
-fn is_public_v4(v4: Ipv4Addr) -> bool {
-    let octets = v4.octets();
-    let first = octets[0];
-    if first == 0 || first == 10 {
-        return false;
-    }
-    if first == 127 {
-        return false;
-    }
-    if first == 172 && (16..=31).contains(&octets[1]) {
-        return false;
-    }
-    if first == 169 && octets[1] == 254 {
-        return false;
-    }
-    if first == 192 && octets[1] == 168 {
-        return false;
-    }
-    if first == 100 && (64..=127).contains(&octets[1]) {
-        return false;
-    }
-    true
+/// The key of a resolved client address: `addr:<address>`; requests whose
+/// client address cannot be resolved at all share the single "unknown"
+/// bucket.
+pub fn addr_key(client: Option<IpAddr>) -> String {
+    client.map_or_else(|| "unknown".to_string(), |ip| format!("addr:{ip}"))
 }
 
 #[cfg(test)]

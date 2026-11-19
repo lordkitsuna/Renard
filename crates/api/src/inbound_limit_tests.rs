@@ -1,5 +1,6 @@
-//! Unit tests for the limiter key: the forwarded headers count only when
-//! the peer is private or loopback, never from a public peer.
+//! Unit tests for the limiter key: the forwarded headers count only from
+//! a trusted local proxy (a Unix-socket connection, a loopback peer, or
+//! a TCP peer when the setting is on), never from a direct public peer.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -8,15 +9,18 @@ use axum::extract::ConnectInfo;
 use axum::http::Request;
 
 use super::ClientKey;
+use crate::client_addr::UnixPeer;
 
-/// A request with the given peer (absent: a Unix-socket connection) and
-/// headers.
-fn request(peer: Option<IpAddr>, headers: &[(&str, &str)]) -> Request<Body> {
+/// A request with the given TCP peer, Unix-socket marker and headers.
+fn request(peer: Option<IpAddr>, unix: bool, headers: &[(&str, &str)]) -> Request<Body> {
     let mut builder = Request::builder();
     for (name, value) in headers {
         builder = builder.header(*name, *value);
     }
     let mut request = builder.body(Body::empty()).expect("request builds");
+    if unix {
+        request.extensions_mut().insert(UnixPeer);
+    }
     if let Some(peer) = peer {
         request
             .extensions_mut()
@@ -31,27 +35,39 @@ fn ip(text: &str) -> IpAddr {
 
 #[test]
 fn forwarded_for_ignored_from_public_peer() {
-    let request = request(Some(ip("203.0.113.7")), &[("x-forwarded-for", "1.2.3.4")]);
+    let request = request(
+        Some(ip("203.0.113.7")),
+        false,
+        &[("x-forwarded-for", "1.2.3.4")],
+    );
     assert_eq!(
-        super::client_key(&request, true),
+        super::client_key(&request, false),
         ClientKey::Addr(ip("203.0.113.7")),
         "a public peer cannot choose its own key"
     );
 }
 
 #[test]
-fn forwarded_for_used_from_private_peer() {
-    let request = request(Some(ip("192.168.1.10")), &[("x-forwarded-for", "1.2.3.4")]);
+fn forwarded_for_used_from_private_proxy_peer() {
+    let request = request(
+        Some(ip("192.168.1.10")),
+        false,
+        &[("x-forwarded-for", "1.2.3.4")],
+    );
     assert_eq!(
         super::client_key(&request, true),
         ClientKey::Addr(ip("1.2.3.4")),
-        "a private proxy's header is trusted"
+        "a trusted proxy's header is trusted"
     );
 }
 
 #[test]
 fn forwarded_for_used_from_loopback_peer() {
-    let request = request(Some(ip("127.0.0.1")), &[("x-forwarded-for", "1.2.3.4")]);
+    let request = request(
+        Some(ip("127.0.0.1")),
+        false,
+        &[("x-forwarded-for", "1.2.3.4")],
+    );
     assert_eq!(
         super::client_key(&request, true),
         ClientKey::Addr(ip("1.2.3.4")),
@@ -61,23 +77,27 @@ fn forwarded_for_used_from_loopback_peer() {
 
 #[test]
 fn forwarded_for_ignored_when_trust_off() {
-    let request = request(Some(ip("192.168.1.10")), &[("x-forwarded-for", "1.2.3.4")]);
+    let request = request(
+        Some(ip("192.168.1.10")),
+        false,
+        &[("x-forwarded-for", "1.2.3.4")],
+    );
     assert_eq!(
         super::client_key(&request, false),
         ClientKey::Addr(ip("192.168.1.10")),
-        "with the flag off the peer address is always the key"
+        "with the flag off a non-loopback peer's own address is the key"
     );
 }
 
 #[test]
 fn real_ip_follows_same_rule() {
-    let public = request(Some(ip("203.0.113.7")), &[("x-real-ip", "1.2.3.4")]);
+    let public = request(Some(ip("203.0.113.7")), false, &[("x-real-ip", "1.2.3.4")]);
     assert_eq!(
-        super::client_key(&public, true),
+        super::client_key(&public, false),
         ClientKey::Addr(ip("203.0.113.7")),
         "a public peer cannot choose its own key"
     );
-    let loopback = request(Some(ip("127.0.0.1")), &[("x-real-ip", "1.2.3.4")]);
+    let loopback = request(Some(ip("127.0.0.1")), false, &[("x-real-ip", "1.2.3.4")]);
     assert_eq!(
         super::client_key(&loopback, true),
         ClientKey::Addr(ip("1.2.3.4")),
@@ -86,11 +106,21 @@ fn real_ip_follows_same_rule() {
 }
 
 #[test]
-fn unix_peer_ignores_forwarded_headers() {
-    let request = request(None, &[("x-forwarded-for", "1.2.3.4")]);
+fn unix_connection_trusts_forwarded_headers() {
+    let request = request(None, true, &[("x-forwarded-for", "1.2.3.4")]);
     assert_eq!(
         super::client_key(&request, true),
-        ClientKey::Unix,
-        "a connection without a peer keeps the shared Unix key"
+        ClientKey::Addr(ip("1.2.3.4")),
+        "a unix-socket connection is a local proxy and its headers count"
+    );
+}
+
+#[test]
+fn no_connection_info_shares_unknown_key() {
+    let request = request(None, false, &[]);
+    assert_eq!(
+        super::client_key(&request, true),
+        ClientKey::Unknown,
+        "a request with no resolvable client shares one bucket"
     );
 }

@@ -175,7 +175,8 @@ where
     if state.db.is_none() {
         return crate::pages::not_enabled_page();
     }
-    if !request_origin_ok(&headers, peer) {
+    let trust = state.limits.trust_forwarded_for();
+    if !request_origin_ok(&headers, peer, trust) {
         return text(StatusCode::FORBIDDEN, CROSS_SITE);
     }
     let session = match session {

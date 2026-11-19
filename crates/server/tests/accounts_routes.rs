@@ -554,15 +554,28 @@ async fn login_name_limit_is_case_insensitive_and_per_account() {
 async fn register_and_other_routes_unchanged_without_peer_address() {
     let test_db = TestDb::new().await;
     let router = registration_app(&test_db);
-    // The in-process router carries no peer address, so the per-address
-    // limits do not apply: registering more accounts than the register
-    // address limit still succeeds.
+    // The in-process router carries no peer address, so every register
+    // attempt shares the one "unknown" address bucket and the per-address
+    // limit applies after the register address limit.
     let mut last_token: Option<String> = None;
     for number in 1..=25 {
         let name = format!("user{number:02}");
         let body = json!({"username": name, "password": "correct horse battery"}).to_string();
         let (status, value) = post(router.clone(), "/register", &body, None).await;
-        assert_eq!(status, StatusCode::OK, "registering {name} succeeds");
+        let expected = if number <= 20 {
+            // REGISTER_ADDR_LIMIT (crates/api/src/login_limit.rs)
+            StatusCode::OK
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        assert_eq!(
+            status, expected,
+            "registering {name}: the shared unknown bucket limits it"
+        );
+        let value = match expected {
+            StatusCode::OK => value,
+            _ => continue,
+        };
         last_token = Some(
             value["token"]
                 .as_str()

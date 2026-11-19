@@ -22,8 +22,8 @@ use serde_json::json;
 
 use crate::accounts::{LoginOutcome, perform_login};
 use crate::api_error::ApiError;
+use crate::client_addr::{self, PeerAddr};
 use crate::config::ApiState;
-use crate::login_limit::{PeerAddr, is_public_addr};
 
 /// The name of the session cookie.
 pub const COOKIE_NAME: &str = "rp_session";
@@ -215,27 +215,28 @@ pub fn cookie_attributes(ttl_secs: i64, secure: bool) -> String {
     attributes
 }
 
-/// Whether the peer is private or loopback: behind a proxy the peer is
-/// the proxy's private address, so only from such peers are forwarded
-/// headers trusted.
-pub(crate) fn trusted_peer(peer: &PeerAddr) -> bool {
-    peer.0.is_some_and(|ip| !is_public_addr(ip))
+/// Whether the peer is a trusted local proxy under the instance's
+/// settings: the unix socket and loopback always are; the
+/// `trust_forwarded_for` setting adds non-loopback TCP peers. The rule
+/// itself lives only in [`client_addr::resolve`].
+fn trusted_peer(peer: PeerAddr, trust_extra: bool) -> bool {
+    client_addr::resolve(peer.0, &HeaderMap::new(), trust_extra).via_proxy
 }
 
 /// Whether the request arrived over https: `X-Forwarded-Proto: https`
-/// from a private or loopback peer only.
-pub fn is_https_request(headers: &HeaderMap, peer: PeerAddr) -> bool {
+/// from a trusted local proxy only.
+pub fn is_https_request(headers: &HeaderMap, peer: PeerAddr, trust_extra: bool) -> bool {
     let forwarded = headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.eq_ignore_ascii_case("https"));
-    forwarded && trusted_peer(&peer)
+    forwarded && trusted_peer(peer, trust_extra)
 }
 
 /// The host the request is seen under: `X-Forwarded-Host` when the peer
-/// is private or loopback, else the `Host` header.
-fn request_host(headers: &HeaderMap, peer: PeerAddr) -> Option<String> {
-    if let Some(host) = forwarded_host(headers, peer) {
+/// is a trusted local proxy, else the `Host` header.
+fn request_host(headers: &HeaderMap, peer: PeerAddr, trust_extra: bool) -> Option<String> {
+    if let Some(host) = forwarded_host(headers, peer, trust_extra) {
         return Some(host);
     }
     let host = headers.get(header::HOST)?.to_str().ok()?.trim();
@@ -247,11 +248,11 @@ fn request_host(headers: &HeaderMap, peer: PeerAddr) -> Option<String> {
 }
 
 /// The first entry of the `X-Forwarded-Host` header, trusted only from a
-/// private or loopback peer.
-fn forwarded_host(headers: &HeaderMap, peer: PeerAddr) -> Option<String> {
+/// trusted local proxy.
+fn forwarded_host(headers: &HeaderMap, peer: PeerAddr, trust_extra: bool) -> Option<String> {
     headers
         .get("x-forwarded-host")
-        .filter(|_| trusted_peer(&peer))?
+        .filter(|_| trusted_peer(peer, trust_extra))?
         .to_str()
         .ok()?
         .split(',')
@@ -262,8 +263,8 @@ fn forwarded_host(headers: &HeaderMap, peer: PeerAddr) -> Option<String> {
 
 /// Whether the request's `Origin` (or `Referer` when there is no Origin)
 /// carries the request host: scheme+host[:port] equal, case-insensitively.
-pub fn request_origin_ok(headers: &HeaderMap, peer: PeerAddr) -> bool {
-    let Some(host) = request_host(headers, peer) else {
+pub fn request_origin_ok(headers: &HeaderMap, peer: PeerAddr, trust_extra: bool) -> bool {
+    let Some(host) = request_host(headers, peer, trust_extra) else {
         return false;
     };
     let Some(value) = headers
@@ -402,7 +403,8 @@ where
     if body.len() > MAX_FORM_BODY {
         return text(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE);
     }
-    if !request_origin_ok(&headers, peer) {
+    let trust = state.limits.trust_forwarded_for();
+    if !request_origin_ok(&headers, peer, trust) {
         return text(StatusCode::FORBIDDEN, CROSS_SITE);
     }
     let mut fields = parse_form(&String::from_utf8_lossy(&body));
@@ -413,9 +415,9 @@ where
         }
         _ => return redirect("/ui/login?error=invalid"),
     };
-    match perform_login(&state, &peer, &username, &password).await {
+    match perform_login(&state, &peer, &headers, &username, &password).await {
         LoginOutcome::Success(token) => {
-            let secure = is_https_request(&headers, peer);
+            let secure = is_https_request(&headers, peer, trust);
             let cookie = format!(
                 "{}={}; {}",
                 COOKIE_NAME,
@@ -461,7 +463,8 @@ where
     if body.len() > MAX_FORM_BODY {
         return text(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE);
     }
-    if !request_origin_ok(&headers, peer) {
+    let trust = state.limits.trust_forwarded_for();
+    if !request_origin_ok(&headers, peer, trust) {
         return text(StatusCode::FORBIDDEN, CROSS_SITE);
     }
     // Without a valid session, log out is a no-op redirect to /ui/login.
@@ -486,7 +489,7 @@ where
         "{}={}; {}",
         COOKIE_NAME,
         "",
-        cookie_attributes(0, is_https_request(&headers, peer))
+        cookie_attributes(0, is_https_request(&headers, peer, trust))
     );
     // `Ok(false)` means the session row is already gone (for example a second
     // logout from another tab): the user is signed out either way.

@@ -97,9 +97,12 @@ ryd_enabled = true
 ryd_timeout_ms = 3000
 
 [limits]
-# Inbound per-IP rate limits (per second / burst). trust_forwarded_for
-# makes the limiter read X-Forwarded-For / X-Real-IP, but it only takes
-# effect for requests coming from a loopback or private proxy address.
+# Inbound per-IP rate limits (per second / burst). Requests that arrive
+# over the Unix socket or a loopback TCP peer are always treated as a
+# local proxy and their X-Forwarded-For / X-Real-IP headers name the real
+# client; trust_forwarded_for additionally trusts those headers from
+# non-loopback TCP peers (set it only if the proxy connects from another
+# host over TCP).
 enabled = true
 general_per_second = 30
 general_burst = 120

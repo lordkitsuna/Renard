@@ -20,11 +20,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::api_error::ApiError;
+use crate::client_addr::{self, PeerAddr};
 use crate::config::ApiState;
-use crate::login_limit::PeerAddr;
-use crate::login_limit::{
-    ADDR_LIMIT, NAME_LIMIT, REGISTER_ADDR_LIMIT, addr_key, is_public_addr, name_key,
-};
+use crate::login_limit::{ADDR_LIMIT, NAME_LIMIT, REGISTER_ADDR_LIMIT, addr_key, name_key};
 
 pub(crate) const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
@@ -117,17 +115,11 @@ fn login_limited(retry_after: u64) -> Response {
         .into_response()
 }
 
-/// The key of a register attempt, when the peer address is known and
-/// public: `reg:<address>`.
-fn register_key(peer: &PeerAddr) -> Option<String> {
-    public_peer(peer).map(|ip| format!("reg:{ip}"))
-}
-
-/// The peer address of the request, when connect info is present and the
-/// address is public: behind a reverse proxy the peers are the proxy's
-/// private addresses, and limiting those would lock out everybody.
-fn public_peer(peer: &PeerAddr) -> Option<IpAddr> {
-    peer.0.filter(|ip| is_public_addr(*ip))
+/// The key of a register attempt from the resolved client address:
+/// `reg:<address>`, the shared "unknown" bucket when the address cannot
+/// be resolved at all.
+fn register_key(client: Option<IpAddr>) -> String {
+    client.map_or_else(|| "unknown".to_string(), |ip| format!("reg:{ip}"))
 }
 
 /// The user and session behind the request's bearer token; a missing,
@@ -205,6 +197,7 @@ pub(crate) async fn check_password(password: &str, stored: &str) -> bool {
 pub(crate) async fn register<E>(
     State(state): State<ApiState<E>>,
     peer: PeerAddr,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let Some(db) = &state.db else {
@@ -217,14 +210,15 @@ pub(crate) async fn register<E>(
             .user_facing()
             .into_response();
     }
-    // Every register attempt from a public address counts, success or not.
+    // Every register attempt counts, success or not; a request whose
+    // client address cannot be resolved at all shares the "unknown" bucket.
     let now = Instant::now();
-    if let Some(key) = register_key(&peer) {
-        if let Err(retry_after) = state.login_limiter.check(&key, REGISTER_ADDR_LIMIT, now) {
-            return login_limited(retry_after);
-        }
-        state.login_limiter.record_failure(&key, now);
+    let client = client_addr::resolve(peer.0, &headers, state.limits.trust_forwarded_for()).client;
+    let key = register_key(client);
+    if let Err(retry_after) = state.login_limiter.check(&key, REGISTER_ADDR_LIMIT, now) {
+        return login_limited(retry_after);
     }
+    state.login_limiter.record_failure(&key, now);
     let (username, password) = match credentials(&body) {
         Ok(credentials) => credentials,
         Err(error) => return error.into_response(),
@@ -278,6 +272,7 @@ pub(crate) enum LoginOutcome {
 pub(crate) async fn perform_login<E>(
     state: &ApiState<E>,
     peer: &PeerAddr,
+    headers: &HeaderMap,
     username: &str,
     password: &str,
 ) -> LoginOutcome
@@ -285,17 +280,16 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let db = state.db.as_ref().expect("the caller checked the database");
-    // Failed attempts are limited per account name and, for public peers,
-    // per address; a blocked request answers before any lookup or hashing.
+    // Failed attempts are limited per account name and per resolved client
+    // address; a blocked request answers before any lookup or hashing.
     let now = Instant::now();
     let name_key = name_key(username);
-    let addr_key = public_peer(peer).map(addr_key);
+    let addr_key =
+        addr_key(client_addr::resolve(peer.0, headers, state.limits.trust_forwarded_for()).client);
     if let Err(retry_after) = state.login_limiter.check(&name_key, NAME_LIMIT, now) {
         return LoginOutcome::Limited(retry_after);
     }
-    if let Some(key) = &addr_key
-        && let Err(retry_after) = state.login_limiter.check(key, ADDR_LIMIT, now)
-    {
+    if let Err(retry_after) = state.login_limiter.check(&addr_key, ADDR_LIMIT, now) {
         return LoginOutcome::Limited(retry_after);
     }
     let name = username.to_lowercase();
@@ -314,16 +308,12 @@ where
             .await
             .expect("verify worker joined");
         state.login_limiter.record_failure(&name_key, now);
-        if let Some(key) = &addr_key {
-            state.login_limiter.record_failure(key, now);
-        }
+        state.login_limiter.record_failure(&addr_key, now);
         return LoginOutcome::Invalid;
     };
     if !check_password(password, &user.password_hash).await {
         state.login_limiter.record_failure(&name_key, now);
-        if let Some(key) = &addr_key {
-            state.login_limiter.record_failure(key, now);
-        }
+        state.login_limiter.record_failure(&addr_key, now);
         return LoginOutcome::Invalid;
     };
     state.login_limiter.clear(&name_key);
@@ -337,6 +327,7 @@ where
 pub(crate) async fn login<E>(
     State(state): State<ApiState<E>>,
     peer: PeerAddr,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response
 where
@@ -351,7 +342,7 @@ where
         Ok(credentials) => credentials,
         Err(error) => return error.into_response(),
     };
-    match perform_login(&state, &peer, &username, &password).await {
+    match perform_login(&state, &peer, &headers, &username, &password).await {
         LoginOutcome::Success(token) => Json(TokenResponse { token }).into_response(),
         LoginOutcome::Invalid => ApiError::unauthorized(BAD_CREDENTIALS)
             .user_facing()

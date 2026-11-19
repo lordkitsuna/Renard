@@ -72,16 +72,20 @@ fn cookie_attributes_with_secure_for_forwarded_https() {
         "x-forwarded-proto",
         "https".parse().expect("the header parses"),
     );
-    let private = PeerAddr(Some("127.0.0.1".parse().expect("the address parses")));
-    let public = PeerAddr(Some("203.0.113.5".parse().expect("the address parses")));
+    let private = PeerAddr(client_addr::Peer::Tcp(
+        "127.0.0.1".parse().expect("the address parses"),
+    ));
+    let public = PeerAddr(client_addr::Peer::Tcp(
+        "203.0.113.5".parse().expect("the address parses"),
+    ));
     // From a private or loopback peer the forwarded proto is trusted.
-    assert!(is_https_request(&headers, private));
+    assert!(is_https_request(&headers, private, false));
     assert_eq!(
-        cookie_attributes(60, is_https_request(&headers, private)),
+        cookie_attributes(60, is_https_request(&headers, private, false)),
         "HttpOnly; SameSite=Lax; Path=/ui; Max-Age=60; Secure"
     );
     // From a public peer the forwarded proto is ignored.
-    assert!(!is_https_request(&headers, public));
+    assert!(!is_https_request(&headers, public, false));
     assert_eq!(cookie_attributes(60, false), cookie_attributes(60, false));
 }
 
@@ -138,7 +142,9 @@ fn csrf_token_is_stable_and_constant_time_compared() {
 
 #[test]
 fn origin_check_matches_host() {
-    let private = PeerAddr(Some("127.0.0.1".parse().expect("the address parses")));
+    let private = PeerAddr(client_addr::Peer::Tcp(
+        "127.0.0.1".parse().expect("the address parses"),
+    ));
     let mut headers = HeaderMap::new();
     headers.insert(
         header::HOST,
@@ -148,13 +154,13 @@ fn origin_check_matches_host() {
         header::ORIGIN,
         "http://example.com".parse().expect("the header parses"),
     );
-    assert!(request_origin_ok(&headers, private));
+    assert!(request_origin_ok(&headers, private, false));
     // The comparison is case-insensitive.
     headers.insert(
         header::HOST,
         "Example.COM".parse().expect("the header parses"),
     );
-    assert!(request_origin_ok(&headers, private));
+    assert!(request_origin_ok(&headers, private, false));
     // The Referer is used when the Origin header is absent.
     let mut referer = headers.clone();
     referer.remove(header::ORIGIN);
@@ -164,7 +170,7 @@ fn origin_check_matches_host() {
             .parse()
             .expect("the header parses"),
     );
-    assert!(request_origin_ok(&referer, private));
+    assert!(request_origin_ok(&referer, private, false));
     // A forwarded host is trusted from a private peer.
     let mut forwarded = HeaderMap::new();
     forwarded.insert(
@@ -181,28 +187,30 @@ fn origin_check_matches_host() {
             .parse()
             .expect("the header parses"),
     );
-    assert!(request_origin_ok(&forwarded, private));
+    assert!(request_origin_ok(&forwarded, private, false));
 }
 
 #[test]
 fn origin_check_rejects_missing_and_mismatch() {
-    let private = PeerAddr(Some("127.0.0.1".parse().expect("the address parses")));
+    let private = PeerAddr(client_addr::Peer::Tcp(
+        "127.0.0.1".parse().expect("the address parses"),
+    ));
     let mut headers = HeaderMap::new();
     headers.insert(
         header::HOST,
         "example.com".parse().expect("the header parses"),
     );
     // Neither Origin nor Referer is a cross-site rejection.
-    assert!(!request_origin_ok(&headers, private));
+    assert!(!request_origin_ok(&headers, private, false));
     // A different host is a cross-site rejection.
     headers.insert(
         header::ORIGIN,
         "http://evil.example".parse().expect("the header parses"),
     );
-    assert!(!request_origin_ok(&headers, private));
+    assert!(!request_origin_ok(&headers, private, false));
     // The opaque origin `null` is a cross-site rejection.
     headers.insert(header::ORIGIN, "null".parse().expect("the header parses"));
-    assert!(!request_origin_ok(&headers, private));
+    assert!(!request_origin_ok(&headers, private, false));
     // A port mismatch is a cross-site rejection.
     headers.insert(
         header::ORIGIN,
@@ -210,9 +218,11 @@ fn origin_check_rejects_missing_and_mismatch() {
             .parse()
             .expect("the header parses"),
     );
-    assert!(!request_origin_ok(&headers, private));
+    assert!(!request_origin_ok(&headers, private, false));
     // A forwarded host is not trusted from a public peer.
-    let public = PeerAddr(Some("203.0.113.5".parse().expect("the address parses")));
+    let public = PeerAddr(client_addr::Peer::Tcp(
+        "203.0.113.5".parse().expect("the address parses"),
+    ));
     let mut forwarded = headers.clone();
     forwarded.remove(header::ORIGIN);
     forwarded.insert(
@@ -225,7 +235,7 @@ fn origin_check_rejects_missing_and_mismatch() {
             .parse()
             .expect("the header parses"),
     );
-    assert!(!request_origin_ok(&forwarded, public));
+    assert!(!request_origin_ok(&forwarded, public, false));
 }
 
 #[test]

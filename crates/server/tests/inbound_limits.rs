@@ -1,6 +1,6 @@
 //! Inbound rate limit tests: per-IP bursts, the stricter search limits, the
-//! exempt paths, forwarded-IP keying (private/loopback peers only) and the
-//! shared Unix key.
+//! exempt paths, forwarded-IP keying (from the local proxy) and the shared
+//! unknown bucket for requests without any peer address.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -333,7 +333,7 @@ async fn disabled_limits_never_429() {
 }
 
 #[tokio::test]
-async fn unix_connections_share_one_key() {
+async fn requests_without_a_peer_address_share_one_key() {
     let config = limits(true, 1, 1, 1, 20, false);
     let router = build_router(&config);
     assert_eq!(
@@ -349,7 +349,9 @@ async fn unix_connections_share_one_key() {
 
 #[tokio::test]
 async fn public_peer_cannot_spoof_the_forwarded_address() {
-    let config = limits(true, 1, 5, 1, 20, true);
+    // With the flag off, a non-loopback TCP peer is a direct client: its
+    // forwarded headers are ignored and the peer address is the key.
+    let config = limits(true, 1, 5, 1, 20, false);
     let router = build_router(&config);
     let client = peer("203.0.113.7");
     for value in ["1.1.1.1", "2.2.2.2", "3.3.3.3", "4.4.4.4", "5.5.5.5"] {

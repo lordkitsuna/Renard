@@ -17,7 +17,7 @@ use governor::RateLimiter;
 use governor::clock::{Clock, DefaultClock, QuantaInstant};
 
 use crate::api_error::ApiError;
-use crate::login_limit::PeerAddr;
+use crate::client_addr::{self, Peer, UnixPeer};
 
 /// The runtime inbound rate limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,12 +50,12 @@ impl Default for LimitsConfig {
     }
 }
 
-/// The client a request is attributed to: its IP address, or one shared key
-/// for Unix-socket connections that carry no peer address.
+/// The client a request is attributed to: its resolved client address, or
+/// one shared key for requests whose client cannot be resolved at all.
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
 enum ClientKey {
     Addr(IpAddr),
-    Unix,
+    Unknown,
 }
 
 /// The inbound rate limiters.
@@ -87,6 +87,13 @@ impl InboundLimits {
     /// Whether the limits are enforced at all.
     pub fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Whether forwarded headers may name the client: unix-socket and
+    /// loopback connections are always trusted, and the
+    /// `trust_forwarded_for` setting adds non-loopback TCP peers.
+    pub fn trust_forwarded_for(&self) -> bool {
+        self.trust_forwarded_for
     }
 
     /// Evict the entries of clients we have not seen recently.
@@ -122,42 +129,22 @@ pub async fn limit(
     next.run(request).await
 }
 
-/// The client a request is attributed to: the forwarded address when the
-/// headers are trusted and the peer is private or loopback (else the peer
-/// address), or the shared Unix key for connections without a peer.
+/// The client a request is attributed to: the address the shared rule
+/// (`client_addr::resolve`) resolves for the request's peer and headers.
 fn client_key(request: &Request<Body>, trust_forwarded_for: bool) -> ClientKey {
-    let peer_ip = request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(addr)| addr.ip());
-    if trust_forwarded_for
-        && crate::web_session::trusted_peer(&PeerAddr(peer_ip))
-        && let Some(ip) = forwarded_address(request)
-    {
-        return ClientKey::Addr(ip);
-    }
-    peer_ip.map(ClientKey::Addr).unwrap_or(ClientKey::Unix)
-}
-
-/// The client address the trusted forwarding headers name, if any:
-/// `X-Forwarded-For` (last address) then `X-Real-IP`.
-fn forwarded_address(request: &Request<Body>) -> Option<IpAddr> {
-    let value = request
-        .headers()
-        .get("x-forwarded-for")
-        .or_else(|| request.headers().get("x-real-ip"))?;
-    let text = value.to_str().ok()?;
-    header_address(text)
-}
-
-/// The last address of a forwarding-header value, `ip` or `ip:port`.
-fn header_address(value: &str) -> Option<IpAddr> {
-    let last = value.rsplit(',').next()?.trim();
-    if let Ok(ip) = last.parse() {
-        return Some(ip);
-    }
-    let address = last.rsplit_once(':')?.0;
-    address.parse().ok()
+    let extensions = request.extensions();
+    let peer = if extensions.get::<UnixPeer>().is_some() {
+        Peer::Unix
+    } else {
+        match extensions.get::<ConnectInfo<SocketAddr>>() {
+            Some(ConnectInfo(addr)) => Peer::Tcp(addr.ip()),
+            None => Peer::Unknown,
+        }
+    };
+    client_addr::resolve(peer, request.headers(), trust_forwarded_for)
+        .client
+        .map(ClientKey::Addr)
+        .unwrap_or(ClientKey::Unknown)
 }
 
 /// A governor quota for the given per-second rate and burst.

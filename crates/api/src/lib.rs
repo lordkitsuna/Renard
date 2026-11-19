@@ -7,6 +7,7 @@ mod accounts;
 mod api_error;
 mod cache_control;
 mod channel;
+pub mod client_addr;
 mod comments;
 mod config;
 mod dash_manifest;
@@ -39,13 +40,13 @@ mod web_session;
 
 pub use crate::api_error::ApiError;
 pub use crate::channel::valid_channel_id;
+pub use crate::client_addr::PeerAddr;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::feed::ChannelFeedCache;
 pub use crate::feed::authenticated_feed_items;
 pub use crate::feed::items_from_channel;
 pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
-pub use crate::login_limit::PeerAddr;
 pub use crate::piped_compat::preflight;
 pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,

@@ -6,6 +6,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use axum::Extension;
 use tokio::signal::unix::{SignalKind, signal};
 
 use extractor::CachedExtractor;
@@ -202,6 +203,11 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
             fs::set_permissions(&path, fs::Permissions::from_mode(config.socket_mode))
                 .map_err(|source| ServerError::SetPermissions { source })?;
             eprintln!("rustpiped listening on {}", path.display());
+            // A unix-socket connection has no connect info of its own; the
+            // marker tells the api's client-address rule
+            // (`api::client_addr`) that a local proxy is in front, so its
+            // forwarded headers count.
+            let router = router.layer(Extension(api::client_addr::UnixPeer));
             axum::serve(listener, router)
                 .with_graceful_shutdown(shutdown_signal())
                 .await

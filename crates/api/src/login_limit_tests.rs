@@ -1,7 +1,7 @@
 //! Unit tests of the in-memory login limiter; time is advanced with
 //! `Instant` arithmetic, so no test sleeps.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -144,62 +144,11 @@ fn name_key_trims_lowercases_and_caps_length() {
     assert_eq!(key.len(), "name:".len() + 200, "the name part is capped");
     assert!(key.starts_with("name:"));
     assert_eq!(
-        addr_key("8.8.8.8".parse::<IpAddr>().unwrap()),
+        addr_key(Some("8.8.8.8".parse::<IpAddr>().unwrap())),
         "addr:8.8.8.8"
     );
-}
-
-#[test]
-fn is_public_addr_classifies_ranges() {
-    let parse = |text: &str| text.parse::<IpAddr>().unwrap();
-    for text in [
-        "127.0.0.1",
-        "10.1.2.3",
-        "172.16.0.1",
-        "172.31.255.255",
-        "192.168.0.1",
-        "169.254.1.1",
-        "::1",
-        "fc00::",
-        "fe80::1",
-        "0.0.0.0",
-        "::",
-        "100.64.0.1",
-        "100.127.255.255",
-        "::ffff:192.168.0.1",
-        "::ffff:10.0.0.1",
-    ] {
-        assert!(!is_public_addr(parse(text)), "{text} is not public");
-    }
-    for text in [
-        "8.8.8.8",
-        "172.32.0.1",
-        "172.15.255.255",
-        "192.167.0.1",
-        "192.169.0.1",
-        "2001:4860::8888",
-        "2606:4700:4700::1111",
-        "100.63.0.1",
-        "100.128.0.1",
-        "::ffff:8.8.8.8",
-    ] {
-        assert!(is_public_addr(parse(text)), "{text} is public");
-    }
-    // The private ranges are exactly as named.
-    assert!(!is_public_addr(Ipv4Addr::new(10, 0, 0, 1).into()));
-    assert!(!is_public_addr(Ipv4Addr::new(172, 16, 0, 1).into()));
-    assert!(!is_public_addr(Ipv4Addr::new(172, 31, 255, 255).into()));
-    assert!(is_public_addr(Ipv4Addr::new(172, 32, 0, 1).into()));
-    assert!(!is_public_addr(Ipv4Addr::new(192, 168, 0, 1).into()));
-    assert!(!is_public_addr(
-        Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 1).into()
-    ));
-    assert!(!is_public_addr(
-        Ipv6Addr::new(0xfdff, 0, 0, 0, 0, 0, 0, 1).into()
-    ));
-    assert!(!is_public_addr(
-        Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1).into()
-    ));
+    // A request without any resolvable client address shares one bucket.
+    assert_eq!(addr_key(None), "unknown");
 }
 
 #[test]

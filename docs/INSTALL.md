@@ -92,16 +92,25 @@ paths and the upstream at your setup, then validate with
 UI, media proxy) straight through. If you serve rustpiped from a path
 prefix instead of the site root, also set `public_url` to that prefix.
 
+The example uses a Unix-socket upstream, matching
+`listen = "unix:/run/rustpiped/rustpiped.sock"` in the rustpiped config
+(the recommended variant); the commented `server 127.0.0.1:8080` line is
+the TCP alternative.
+
 Key points the example encodes:
 
 - `client_max_body_size 2000k` — rustpiped's largest accepted body is
   the subscription import (~2 MB); web forms are 4 KB.
-- `proxy_buffering off` — video playback must stream, not buffer.
-- The forwarded headers (`X-Forwarded-Proto`, `X-Forwarded-Host`) are
-  trusted by rustpiped only from private/loopback peers, so run nginx
-  on the same host.
-- With `listen = "unix:..."` in the rustpiped config, point
-  `proxy_pass` at the socket instead of `127.0.0.1:8080`.
+- `proxy_buffering off` on the video route — playback must stream, not
+  buffer; nginx caches only the image paths under `/proxy/`
+  (`proxy_cache rustpiped_images`), never `videoplayback` or the
+  rewritten manifests.
+- The forwarded headers (`X-Real-IP`, `X-Forwarded-For`,
+  `X-Forwarded-Proto`, `X-Forwarded-Host`) name the real client and are
+  trusted by rustpiped only from a local proxy: a Unix-socket
+  connection or a loopback TCP peer always counts; a non-loopback TCP
+  peer needs `trust_forwarded_for = true` in the rustpiped config.
+  Run nginx on the same host.
 
 ## Backups
 

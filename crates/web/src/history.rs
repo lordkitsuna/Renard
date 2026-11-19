@@ -77,7 +77,8 @@ where
     if history_body_too_large(body.len()) {
         return crate::subscriptions::text(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE);
     }
-    if !request_origin_ok(&headers, peer) {
+    let trust = state.limits.trust_forwarded_for();
+    if !request_origin_ok(&headers, peer, trust) {
         return crate::subscriptions::text(StatusCode::FORBIDDEN, CROSS_SITE);
     }
     let fields = parse_form(&String::from_utf8_lossy(&body));
