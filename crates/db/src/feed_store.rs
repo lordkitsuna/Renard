@@ -15,6 +15,12 @@ pub const FEED_INTERVAL_INITIAL_SECS: i64 = 1800;
 pub const FEED_INTERVAL_MIN_SECS: i64 = 900;
 /// Largest refresh interval for a channel, in seconds.
 pub const FEED_INTERVAL_MAX_SECS: i64 = 21600;
+/// Refresh interval for a channel once it has been seen gone three or
+/// more consecutive times, in seconds (bypasses the normal clamp).
+pub const FEED_INTERVAL_GONE_SECS: i64 = 86400;
+/// Consecutive gone refreshes before the channel backs off to
+/// [`FEED_INTERVAL_GONE_SECS`] and is shown as unavailable.
+pub const GONE_THRESHOLD: i64 = 3;
 /// Lease added to `next_refresh_at` when a channel is claimed, in seconds.
 /// It must outlast the worst-case tick: `ceil(CLAIM_LIMIT / CONCURRENCY)`
 /// channels times the per-channel timeout, plus margin, so a crashed
@@ -147,9 +153,9 @@ impl Db {
 
     /// Finish one refresh round for a channel: advance the interval by
     /// the same rule as [`next_interval_secs`], stamp the refresh (and,
-    /// when a new video was found, that time), and schedule the next
-    /// refresh with up to 20% positive jitter. Returns whether a row
-    /// was updated.
+    /// when a new video was found, that time), clear the gone state, and
+    /// schedule the next refresh with up to 20% positive jitter.
+    /// Returns whether a row was updated.
     pub async fn finish_channel_refresh(
         &self,
         channel_id: &str,
@@ -165,6 +171,8 @@ impl Db {
                  WHERE service = 'youtube' AND channel_id = $1) \
              UPDATE channel_feed_state \
              SET interval_secs = n.secs, \
+                  gone_count = 0, \
+                  gone_since = NULL, \
                  last_refresh_at = now(), \
                  last_new_video_at = CASE WHEN $2 THEN now() ELSE last_new_video_at END, \
                  next_refresh_at = now() \
@@ -178,6 +186,54 @@ impl Db {
         .execute(&self.pool)
         .await?;
         Ok(result.rows_affected() > 0)
+    }
+
+    /// Record one gone refresh round for a channel (its feed or the
+    /// channel itself reported as not found): increment the gone count,
+    /// stamp the first gone observation, and, once the channel has been
+    /// gone [`GONE_THRESHOLD`] times in a row, hold it at the 24 h
+    /// gone interval (bypassing the normal clamp). The next refresh is
+    /// scheduled with up to 20% positive jitter, like
+    /// [`finish_channel_refresh`]. Returns whether a row was updated.
+    pub async fn record_gone_channel(&self, channel_id: &str) -> Result<bool, DbError> {
+        let result = sqlx::query(
+            "UPDATE channel_feed_state \
+              SET gone_count = gone_count + 1, \
+                  gone_since = COALESCE(gone_since, now()), \
+                  last_refresh_at = now(), \
+                  interval_secs = CASE WHEN gone_count + 1 >= $2 \
+                                       THEN 86400 ELSE interval_secs END, \
+                  next_refresh_at = now() \
+                      + (CASE WHEN gone_count + 1 >= $2 \
+                              THEN 86400 ELSE interval_secs END \
+                          * (1 + random() * 0.2))::bigint * interval '1 second' \
+              WHERE service = 'youtube' AND channel_id = $1",
+        )
+        .bind(channel_id)
+        .bind(GONE_THRESHOLD)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// The channel ids (service youtube) that are considered gone, among
+    /// the given ids: their gone count is at least [`GONE_THRESHOLD`].
+    pub async fn gone_channel_ids(&self, channel_ids: &[String]) -> Result<Vec<String>, DbError> {
+        if channel_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<&str> = channel_ids.iter().map(String::as_str).collect();
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT channel_id \
+             FROM channel_feed_state \
+             WHERE service = 'youtube' AND gone_count >= $2 \
+               AND channel_id = ANY($1::text[])",
+        )
+        .bind(&ids)
+        .bind(GONE_THRESHOLD)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(channel_id,)| channel_id).collect())
     }
 
     /// Delete the feed-state rows (service youtube) whose channel is no

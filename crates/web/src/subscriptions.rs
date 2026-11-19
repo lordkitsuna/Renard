@@ -133,6 +133,13 @@ fn subscription_row(row: &SubscriptionRow, csrf: &str) -> Markup {
     } else {
         html! {}
     };
+    let unavailable = if row.gone {
+        html! {
+            span class="sub-unavailable" title="Deleted or terminated channel" { "Unavailable" }
+        }
+    } else {
+        html! {}
+    };
     html! {
         li class="sub-row" {
             @if let Some(avatar) = avatar {
@@ -141,6 +148,7 @@ fn subscription_row(row: &SubscriptionRow, csrf: &str) -> Markup {
             a class="sub-name" href=(format!("/ui/channel/{}", row.channel_id)) {
                 (row.name.clone())
                 (verified)
+                (unavailable)
             }
             form class="sub-unsub" method="post" action="/ui/unsubscribe" hx-boost="false" {
                 input type="hidden" name="channel_id" value=(row.channel_id) ;

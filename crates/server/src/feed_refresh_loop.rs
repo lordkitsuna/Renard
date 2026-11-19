@@ -9,6 +9,7 @@ use db::Db;
 use db::DueChannel;
 use extractor::Extractor;
 
+use crate::feed_refresh::RefreshError;
 use crate::feed_refresh::refresh_channel;
 
 /// The period between two refresh cycles.
@@ -45,7 +46,8 @@ pub async fn maintain_once(db: &Db) {
 /// One refresh cycle: claim up to [`CLAIM_LIMIT`] due channels and refresh
 /// them with at most [`CONCURRENCY`] running at once. A failed or timed-out
 /// refresh still finishes its channel with no new video, backing the
-/// interval off (the claim lease already prevents an immediate retry).
+/// interval off (the claim lease already prevents an immediate retry); a
+/// gone channel is recorded in its gone state instead.
 /// Returns the number of channels claimed.
 pub async fn refresh_once<E>(
     db: &Db,
@@ -101,8 +103,10 @@ async fn refresh_slot<E>(
     }
 }
 
-/// Refreshes one claimed channel within the per-channel timeout and finishes
-/// its refresh, regardless of the outcome.
+/// Refreshes one claimed channel within the per-channel timeout and records
+/// the outcome: a channel reported as gone is tracked in its gone state
+/// (backing the interval off to 24 h once it has been gone three times in a
+/// row), every other outcome finishes the refresh with no new video.
 async fn refresh_due_channel<E>(
     db: &Db,
     extractor: &E,
@@ -112,18 +116,25 @@ async fn refresh_due_channel<E>(
 ) where
     E: Extractor + Send + Sync,
 {
-    let found_new = match tokio::time::timeout(
+    let result = tokio::time::timeout(
         Duration::from_secs(CHANNEL_TIMEOUT_SECS),
         refresh_channel(db, extractor, client, rss_base, &channel.channel_id),
     )
     .await
-    {
-        Ok(Ok(found_new)) => found_new,
-        _ => false,
-    };
-    let _ = db
-        .finish_channel_refresh(&channel.channel_id, found_new)
-        .await;
+    .ok();
+    match result {
+        Some(Err(RefreshError::NotFound)) => {
+            let _ = db.record_gone_channel(&channel.channel_id).await;
+        }
+        Some(Ok(found_new)) => {
+            let _ = db
+                .finish_channel_refresh(&channel.channel_id, found_new)
+                .await;
+        }
+        Some(Err(_)) | None => {
+            let _ = db.finish_channel_refresh(&channel.channel_id, false).await;
+        }
+    }
 }
 
 /// Spawns the detached background refresher: the first tick runs the

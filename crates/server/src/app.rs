@@ -59,6 +59,7 @@ where
     let state = ApiState {
         extractor: Arc::new(extractor),
         public_url_proxy_base: config.public_url.proxy_base(),
+        public_url: config.public_url.base(),
         hash_secret: config.proxy.hash_secret.clone(),
         sponsorblock: Arc::new(SponsorBlockClient::new(relay_config.clone())),
         dearrow: Arc::new(DeArrowClient::new(relay_config.clone())),

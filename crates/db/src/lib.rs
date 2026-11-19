@@ -23,9 +23,9 @@ pub use bookmarks::Bookmark;
 pub use db::Db;
 pub use error::DbError;
 pub use feed_store::{
-    CLAIM_LEASE_SECS, DueChannel, FEED_INTERVAL_INITIAL_SECS, FEED_INTERVAL_MAX_SECS,
-    FEED_INTERVAL_MIN_SECS, FeedItemRow, StoredFeedItem, next_interval_secs,
-    recently_refreshed_channel_ids,
+    CLAIM_LEASE_SECS, DueChannel, FEED_INTERVAL_GONE_SECS, FEED_INTERVAL_INITIAL_SECS,
+    FEED_INTERVAL_MAX_SECS, FEED_INTERVAL_MIN_SECS, FeedItemRow, GONE_THRESHOLD, StoredFeedItem,
+    next_interval_secs, recently_refreshed_channel_ids,
 };
 pub use groups::SubscriptionGroup;
 pub use history::{HistoryRow, clamp_position};

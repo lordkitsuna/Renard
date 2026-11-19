@@ -348,7 +348,7 @@ async fn rss_playlist_is_valid_xml_with_items() {
 async fn rss_playlist_links_use_public_url() {
     let (_status, body) = body_of(send("GET", "/rss/playlists/abc123", None).await).await;
     assert!(
-        body.contains("http://127.0.0.1:8080/proxy/playlists/abc123"),
+        body.contains("http://127.0.0.1:8080/playlists/abc123"),
         "the feed link uses the public base: {body}"
     );
 }

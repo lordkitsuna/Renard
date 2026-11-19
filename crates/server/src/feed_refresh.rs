@@ -8,15 +8,19 @@ use api::StreamItem;
 use api::items_from_channel;
 use db::Db;
 use db::FeedItemRow;
+use extractor::ExtractError;
 use extractor::Extractor;
 use serde_json::Value;
 
+use crate::feed_rss::RssError;
 use crate::feed_rss::fetch_channel_feed;
 
 /// The error classes a channel refresh can fail with; the variants carry no
 /// payloads so nothing from upstream or the database leaks.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum RefreshError {
+    /// The channel or its feed was reported as gone (deleted or terminated).
+    NotFound,
     /// The extractor could not fetch the channel's videos.
     Extractor,
     /// The database could not be read from or written to.
@@ -56,16 +60,18 @@ where
         Ok(entries) => entries
             .iter()
             .any(|entry| !stored_ids.contains(entry.video_id.as_str())),
+        Err(RssError::Http(404)) => return Err(RefreshError::NotFound),
         Err(_) => true,
     };
     if !rss_has_new_id {
         return Ok(false);
     }
 
-    let channel = extractor
-        .channel(channel_id)
-        .await
-        .map_err(|_| RefreshError::Extractor)?;
+    let channel = match extractor.channel(channel_id).await {
+        Ok(channel) => channel,
+        Err(ExtractError::NotFound) => return Err(RefreshError::NotFound),
+        Err(_) => return Err(RefreshError::Extractor),
+    };
     let found_new =
         store_extractor_items(db, channel_id, &items_from_channel(channel), &stored_ids).await?;
     Ok(found_new)

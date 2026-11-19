@@ -3,9 +3,11 @@
 
 use axum::body::to_bytes;
 use axum::http::{StatusCode, header};
+use model::playlist::Playlist;
+use model::search::ContentItem;
 use model::streams::StreamItem;
 
-use crate::feed_rss::{apply_filter, atom_feed, escape_xml};
+use crate::feed_rss::{apply_filter, atom_feed, escape_xml, rss_playlist_feed};
 
 fn item(title: &str, is_short: bool) -> StreamItem {
     StreamItem {
@@ -92,4 +94,29 @@ async fn atom_feed_with_no_entries_is_a_valid_feed() {
     assert!(body.contains("<title>rustpiped feed</title>"));
     assert!(!body.contains("<entry>"));
     assert!(body.trim_end().ends_with("</feed>"));
+}
+
+#[tokio::test]
+async fn rss_playlist_feed_links_are_absolute() {
+    let stream = StreamItem {
+        title: Some("Episode 1".to_owned()),
+        url: Some("/watch?v=abc123".to_owned()),
+        ..Default::default()
+    };
+    let playlist = Playlist {
+        name: Some("Test Playlist".to_owned()),
+        uploader: Some("Test Channel".to_owned()),
+        related_streams: vec![ContentItem::Stream(stream)],
+        ..Default::default()
+    };
+    let response = rss_playlist_feed(&playlist, "PLtest", "https://example.org");
+    let body = feed_body(response).await;
+    assert!(
+        body.contains("<link>https://example.org/playlists/PLtest</link>"),
+        "the playlist link is absolute: {body}"
+    );
+    assert!(
+        body.contains("<link>https://example.org/watch?v=abc123</link>"),
+        "the item links are absolute: {body}"
+    );
 }

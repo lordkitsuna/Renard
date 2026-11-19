@@ -443,6 +443,9 @@ pub struct SubscriptionRow {
     pub name: String,
     pub avatar_url: Option<String>,
     pub verified: bool,
+    /// Whether the channel has been gone on enough refresh rounds to be
+    /// shown as unavailable.
+    pub gone: bool,
 }
 
 /// The account's subscriptions.
@@ -454,11 +457,17 @@ pub async fn list_user_subscriptions(
         .list_subscriptions(user_id, SERVICE)
         .await
         .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?;
+    let ids: Vec<String> = rows.iter().map(|row| row.channel_id.clone()).collect();
+    let gone = db
+        .gone_channel_ids(&ids)
+        .await
+        .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?;
     Ok(rows
         .into_iter()
         .map(|row| {
             let name = row.name.unwrap_or_else(|| row.channel_id.clone());
             SubscriptionRow {
+                gone: gone.contains(&row.channel_id),
                 channel_id: row.channel_id,
                 name,
                 avatar_url: row.avatar_url,

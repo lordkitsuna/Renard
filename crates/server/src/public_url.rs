@@ -14,8 +14,15 @@ impl PublicUrl {
     pub fn proxy_base(&self) -> String {
         // A special-scheme URL serializes its empty path as "/", which would
         // double the slash before "proxy"; strip any trailing slashes.
-        let base = self.0.as_str().trim_end_matches('/');
+        let base = self.base();
         format!("{base}/proxy")
+    }
+
+    /// The public base URL (scheme, host, port, optional path prefix),
+    /// without a trailing slash.
+    #[must_use]
+    pub fn base(&self) -> String {
+        self.0.as_str().trim_end_matches('/').to_owned()
     }
 }
 
@@ -90,6 +97,16 @@ mod tests {
         let url = PublicUrl::try_from("https://example.com/piped".to_string())
             .expect("path prefix parses");
         assert_eq!(url.proxy_base(), "https://example.com/piped/proxy");
+    }
+
+    #[test]
+    fn base_is_the_url_without_trailing_slash() {
+        let url = PublicUrl::try_from("https://piped.example.com/".to_string())
+            .expect("trailing slash is allowed");
+        assert_eq!(url.base(), "https://piped.example.com");
+        let url = PublicUrl::try_from("https://example.com/piped".to_string())
+            .expect("path prefix parses");
+        assert_eq!(url.base(), "https://example.com/piped");
     }
 
     #[test]

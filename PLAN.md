@@ -33,11 +33,15 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   `public, s-maxage=600`, feed link `{public_url_proxy_base}/playlists/{id}`, blank id →
   400, not found → 404 JSON like the other routes. `/clips/{id}` NOT built: the vendored
   extractor cannot resolve YouTube clip URLs (Known gap below).
+- dead-channels — deleted/terminated channels and playlists classify as NotFound (deleted
+  playlist → 404), the refresher backs them off (`gone_count`/`gone_since`, 24 h at 3+
+  strikes), the subscriptions page shows an "Unavailable" badge, and playlist RSS links
+  use the configured public URL.
 
 ## Now (in order)
 1. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
    handling in `login_limit.rs`, files far over 300 lines, `/c/{name}` cache header,
-   deleted playlists answering 502 instead of 404, expired-session sweep + per-user cap.
+   expired-session sweep + per-user cap.
 
 ## Phase 7 — Twitch and the rest (owner order, 11-17)
 1. **Sources design** (with the owner, before code): a source layer for items

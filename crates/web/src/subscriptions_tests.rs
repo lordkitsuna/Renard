@@ -14,6 +14,7 @@ fn row(channel_id: &str, name: &str) -> SubscriptionRow {
         name: name.to_string(),
         avatar_url: None,
         verified: false,
+        gone: false,
     }
 }
 
@@ -74,6 +75,24 @@ fn subscriptions_page_rows_have_unsubscribe_forms_with_csrf() {
         "the next field: {page}"
     );
     assert!(page.contains(">Unsubscribe<"), "the button label: {page}");
+}
+
+#[test]
+fn subscriptions_page_gone_row_has_unavailable_badge() {
+    let row = SubscriptionRow {
+        channel_id: "UCaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+        name: "alpha".to_string(),
+        avatar_url: None,
+        verified: false,
+        gone: true,
+    };
+    let page = subscriptions_body(vec![row], "csrf-token").into_string();
+    assert!(
+        page.contains(
+            r#"<span class="sub-unavailable" title="Deleted or terminated channel">Unavailable</span>"#
+        ),
+        "the gone row carries the badge: {page}"
+    );
 }
 
 #[test]

@@ -25,7 +25,7 @@ use model::video_id::VideoId;
 use crate::feed_refresh::{RefreshError, refresh_channel, to_feed_row};
 
 /// An extractor whose `channel` returns the configured uploads, counting its
-/// calls; failing stubs answer `NotFound`. Every other method errors.
+/// calls; failing stubs answer `Throttled`. Every other method errors.
 pub(crate) struct StubExtractor {
     uploads: HashMap<String, Vec<StreamItem>>,
     failing: bool,
@@ -80,7 +80,7 @@ impl Extractor for StubExtractor {
     async fn channel(&self, id: &str) -> Result<Channel, ExtractError> {
         self.channel_calls.fetch_add(1, Ordering::SeqCst);
         if self.failing {
-            return Err(ExtractError::NotFound);
+            return Err(ExtractError::Throttled);
         }
         let items = self.uploads.get(id).cloned().unwrap_or_default();
         let related_streams: Vec<ContentItem> =
@@ -267,7 +267,7 @@ async fn refresh_channel_rss_failure_falls_back_to_extractor() {
     let (listener, base) = bind_listener().await;
     let task = tokio::spawn(serve_raw_response(
         listener,
-        http_error_response(404, "Not Found"),
+        http_error_response(500, "Internal Server Error"),
     ));
     let uploads = vec![("UCtest", vec![item("/watch?v=ccccccccccc", 1000)])];
     let extractor = stub(&uploads, false);
@@ -323,10 +323,7 @@ async fn refresh_channel_identical_second_fetch_is_not_new() {
     )];
 
     let (listener, base) = bind_listener().await;
-    let task = tokio::spawn(serve_raw_response(
-        listener,
-        http_error_response(404, "Not Found"),
-    ));
+    let task = tokio::spawn(serve_body(listener, rss_body(&["ddddddddddd"])));
     let extractor = stub(&uploads, false);
     let first = refresh_channel(db, &extractor, &reqwest::Client::new(), &base, "UCtest")
         .await
@@ -335,10 +332,7 @@ async fn refresh_channel_identical_second_fetch_is_not_new() {
     assert!(first, "the first refresh finds new videos");
 
     let (listener, base) = bind_listener().await;
-    let task = tokio::spawn(serve_raw_response(
-        listener,
-        http_error_response(404, "Not Found"),
-    ));
+    let task = tokio::spawn(serve_body(listener, rss_body(&["ddddddddddd"])));
     let found = refresh_channel(db, &extractor, &reqwest::Client::new(), &base, "UCtest")
         .await
         .expect("the second refresh succeeds");

@@ -397,3 +397,127 @@ async fn feed_tables_service_defaults_to_youtube() {
             .expect("item check succeeds");
     assert_eq!(item_service, "youtube", "the item row defaults to youtube");
 }
+
+/// Seeds one feed-state row with the given interval and gone count.
+async fn seed_state(db: &crate::Db, channel_id: &str, interval_secs: i64, gone_count: i64) {
+    sqlx::query(
+        "INSERT INTO channel_feed_state \
+         (service, channel_id, next_refresh_at, interval_secs, gone_count) \
+         VALUES ('youtube', $1, now(), $2, $3)",
+    )
+    .bind(channel_id)
+    .bind(interval_secs)
+    .bind(gone_count)
+    .execute(&db.pool)
+    .await
+    .expect("seed succeeds");
+}
+
+/// The (gone count, gone-since set, interval, next refresh in the future).
+async fn gone_state(db: &crate::Db, channel_id: &str) -> (i32, bool, i64, bool) {
+    sqlx::query_as::<_, (i32, bool, i64, bool)>(
+        "SELECT gone_count, gone_since IS NOT NULL, interval_secs, next_refresh_at > now() \
+         FROM channel_feed_state \
+         WHERE service = 'youtube' AND channel_id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&db.pool)
+    .await
+    .expect("the state row reads")
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_state_record_gone_below_threshold_keeps_interval() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    seed_state(db, "ch-gone", 1800, 0).await;
+
+    for round in 1..=2 {
+        assert!(
+            db.record_gone_channel("ch-gone")
+                .await
+                .expect("the record succeeds")
+        );
+        let (count, since, interval, future) = gone_state(db, "ch-gone").await;
+        assert_eq!(count, round, "the gone count increments");
+        assert!(since, "the first gone time is stamped");
+        assert_eq!(interval, 1800, "below the threshold the interval holds");
+        assert!(future, "the next refresh is scheduled in the future");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_state_record_gone_at_threshold_holds_24_hours() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    seed_state(db, "ch-gone", 1800, 2).await;
+
+    assert!(
+        db.record_gone_channel("ch-gone")
+            .await
+            .expect("the record succeeds")
+    );
+    let (count, since, interval, future) = gone_state(db, "ch-gone").await;
+    assert_eq!(count, 3, "the gone count reaches the threshold");
+    assert!(since, "the gone time stays set");
+    assert_eq!(
+        interval, 86400,
+        "at the threshold the interval jumps to 24 h"
+    );
+    assert!(future, "the next refresh is in the future");
+    let far: bool = sqlx::query_scalar(
+        "SELECT next_refresh_at >= now() + interval '86400 seconds' \
+         FROM channel_feed_state WHERE service = 'youtube' AND channel_id = 'ch-gone'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .expect("the far check succeeds");
+    assert!(far, "the next refresh is at least 24 h away");
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_state_finish_resets_the_gone_state() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    seed_state(db, "ch-gone", 86400, 3).await;
+
+    assert!(
+        db.finish_channel_refresh("ch-gone", true)
+            .await
+            .expect("the finish succeeds")
+    );
+    let (count, since, interval, future) = gone_state(db, "ch-gone").await;
+    assert_eq!(count, 0, "the gone count resets");
+    assert!(!since, "the gone time clears");
+    assert_eq!(interval, 43200, "a found video halves the gone interval");
+    assert!(future, "the next refresh is scheduled in the future");
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_state_gone_channel_ids_filters_by_threshold() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    seed_state(db, "ch-gone", 86400, 3).await;
+    seed_state(db, "ch-alive", 1800, 2).await;
+
+    let gone = db
+        .gone_channel_ids(&["ch-alive".to_string(), "ch-gone".to_string()])
+        .await
+        .expect("the gone ids read");
+    assert_eq!(
+        gone,
+        vec!["ch-gone".to_string()],
+        "only the threshold channel is gone"
+    );
+    assert!(
+        db.gone_channel_ids(&[])
+            .await
+            .expect("the empty read succeeds")
+            .is_empty(),
+        "no ids, no query, no rows"
+    );
+}

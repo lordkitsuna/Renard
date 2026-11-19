@@ -316,7 +316,7 @@ async fn refresh_once_processes_due_channel_and_reschedules() {
     let (listener, base) = bind_listener().await;
     let task = tokio::spawn(serve_raw_response(
         listener,
-        http_error_response(404, "Not Found"),
+        http_error_response(500, "Internal Server Error"),
     ));
     let uploads = vec![(
         "UCtest",
@@ -361,7 +361,7 @@ async fn refresh_once_extractor_failure_still_reschedules() {
     let (listener, base) = bind_listener().await;
     let task = tokio::spawn(serve_raw_response(
         listener,
-        http_error_response(404, "Not Found"),
+        http_error_response(500, "Internal Server Error"),
     ));
     let extractor = stub(&[], true);
     let claimed = refresh_once(db, &extractor, &reqwest::Client::new(), &base).await;
@@ -432,7 +432,7 @@ async fn refresh_once_claims_at_most_50_per_cycle() {
     let (listener, base) = bind_listener().await;
     let task = tokio::spawn(serve_many(
         listener,
-        http_error_response(404, "Not Found"),
+        http_error_response(500, "Internal Server Error"),
         60,
     ));
     let extractor = stub(&[], false);
@@ -466,7 +466,7 @@ async fn refresh_once_runs_at_most_4_channels_at_once() {
     let (listener, base) = bind_listener().await;
     let task = tokio::spawn(serve_many(
         listener,
-        http_error_response(404, "Not Found"),
+        http_error_response(500, "Internal Server Error"),
         6,
     ));
     let extractor = SlowStub {
@@ -486,5 +486,50 @@ async fn refresh_once_runs_at_most_4_channels_at_once() {
     let max_in_flight = extractor.max_in_flight.load(Ordering::SeqCst);
     assert!(max_in_flight <= 4, "at most 4 channels run at once");
     assert!(max_in_flight >= 2, "at least 2 channels overlap");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn refresh_once_gone_channel_is_recorded_not_finished() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    subscribe(db, "alice", "UCgone").await;
+    maintain_once(db).await;
+    make_all_due(db).await;
+
+    let (listener, base) = bind_listener().await;
+    let task = tokio::spawn(serve_raw_response(
+        listener,
+        http_error_response(404, "Not Found"),
+    ));
+    let extractor = stub(&[], false);
+    let claimed = refresh_once(db, &extractor, &reqwest::Client::new(), &base).await;
+    let _request = task.await.expect("the server task ends");
+
+    assert_eq!(claimed, 1, "the due channel is claimed");
+    assert_eq!(
+        extractor.channel_calls.load(Ordering::SeqCst),
+        0,
+        "a 404 feed is gone, not an extractor call"
+    );
+    let (gone_count, gone_since, future, interval) = sqlx::query_as::<_, (i32, bool, bool, i64)>(
+        "SELECT gone_count, gone_since IS NOT NULL, next_refresh_at > now(), interval_secs \
+             FROM channel_feed_state \
+             WHERE service = 'youtube' AND channel_id = $1",
+    )
+    .bind("UCgone")
+    .fetch_one(db.pool())
+    .await
+    .expect("the state row reads");
+    assert_eq!(gone_count, 1, "the gone count increments");
+    assert!(gone_since, "the first gone time is stamped");
+    assert!(future, "the next refresh is scheduled in the future");
+    assert_eq!(interval, 1800, "below the threshold the interval holds");
+    let stored = db
+        .latest_feed_items(&["UCgone".to_string()], 10)
+        .await
+        .expect("the stored items read");
+    assert!(stored.is_empty(), "nothing is stored");
     test_db.drop_schema().await;
 }

@@ -67,6 +67,8 @@ pub struct ApiState<E> {
     pub extractor: Arc<E>,
     /// The base of the proxy URLs handed out in API responses.
     pub public_url_proxy_base: String,
+    /// The public base URL the server is reached at (no trailing slash).
+    pub public_url: String,
     /// When set, proxied URLs carry a matching `qhash`.
     pub hash_secret: Option<String>,
     /// The SponsorBlock relay client.
@@ -94,6 +96,7 @@ impl<E> Clone for ApiState<E> {
         Self {
             extractor: Arc::clone(&self.extractor),
             public_url_proxy_base: self.public_url_proxy_base.clone(),
+            public_url: self.public_url.clone(),
             hash_secret: self.hash_secret.clone(),
             sponsorblock: Arc::clone(&self.sponsorblock),
             dearrow: Arc::clone(&self.dearrow),

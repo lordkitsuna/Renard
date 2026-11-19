@@ -26,9 +26,5 @@ where
         ));
     }
     let playlist = state.extractor.playlist(&id).await?;
-    Ok(rss_playlist_feed(
-        &playlist,
-        &id,
-        &state.public_url_proxy_base,
-    ))
+    Ok(rss_playlist_feed(&playlist, &id, &state.public_url))
 }

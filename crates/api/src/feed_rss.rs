@@ -33,13 +33,13 @@ pub(crate) fn atom_feed(title: String, entries: Vec<StreamItem>) -> Response {
 
 /// One RSS 2.0 playlist feed, with the `application/atom+xml` content type
 /// and the `public, s-maxage=600` cache control header upstream uses for
-/// `GET /rss/playlists/{id}`. The playlist page link is built from
-/// `proxy_base` and the item entries come from the playlist's related
-/// streams.
-pub(crate) fn rss_playlist_feed(playlist: &Playlist, id: &str, proxy_base: &str) -> Response {
+/// `GET /rss/playlists/{id}`. The playlist page link and the item links are
+/// absolute, built from the public base URL, and the item entries come from
+/// the playlist's related streams.
+pub(crate) fn rss_playlist_feed(playlist: &Playlist, id: &str, base: &str) -> Response {
     let name = playlist.name.as_deref().unwrap_or_default();
     let uploader = playlist.uploader.as_deref().unwrap_or_default();
-    let link = format!("{proxy_base}/playlists/{id}");
+    let link = format!("{base}/playlists/{id}");
     let mut xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <rss version=\"2.0\">\n\
@@ -57,7 +57,7 @@ pub(crate) fn rss_playlist_feed(playlist: &Playlist, id: &str, proxy_base: &str)
     );
     for item in &playlist.related_streams {
         if let ContentItem::Stream(stream) = item {
-            xml.push_str(&rss_playlist_entry(stream));
+            xml.push_str(&rss_playlist_entry(stream, base));
         }
     }
     xml.push_str("</channel>\n</rss>\n");
@@ -69,9 +69,11 @@ pub(crate) fn rss_playlist_feed(playlist: &Playlist, id: &str, proxy_base: &str)
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-/// One `<item>` of an RSS 2.0 playlist feed.
-fn rss_playlist_entry(stream: &StreamItem) -> String {
+/// One `<item>` of an RSS 2.0 playlist feed, with an absolute link built
+/// from the public base URL.
+fn rss_playlist_entry(stream: &StreamItem, base: &str) -> String {
     let url = stream.url.clone().unwrap_or_default();
+    let url = format!("{base}{url}");
     format!(
         "<item>\n\
          <author>{}</author>\n\
