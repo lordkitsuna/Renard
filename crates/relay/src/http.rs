@@ -17,6 +17,11 @@ const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A client with connect and read timeouts and a bounded, `https`-only
 /// redirect policy.
+///
+/// # Panics
+///
+/// Only if the static builder configuration is invalid; it is always
+/// valid, so this never happens in practice.
 pub fn base_client() -> reqwest::Client {
     let policy = Policy::custom(|attempt| {
         let too_many = attempt.previous().len() > MAX_REDIRECTS;

@@ -35,6 +35,11 @@ pub fn redirect_allowed(target: &Url, allowed_domains: &[String]) -> bool {
 /// The proxy client with connect and read timeouts and the allowlist
 /// redirect policy; a redirect that is not allowed is returned to the
 /// caller instead of being followed.
+///
+/// # Panics
+///
+/// Only if the static builder configuration is invalid; it is always
+/// valid, so this never happens in practice.
 pub fn client(allowed_domains: &[String]) -> reqwest::Client {
     let domains = allowed_domains.to_vec();
     let policy = reqwest::redirect::Policy::custom(move |attempt| {

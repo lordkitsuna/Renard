@@ -356,6 +356,7 @@
     slot.appendChild(box);
 
     addSubtitleTracks(subtitles);
+    beginPlayback(video);
     return true;
   }
 
@@ -377,6 +378,63 @@
   function showLoadError() {
     clearSlot();
     errorMessage(true);
+  }
+
+  /* Start playback as soon as the media element is ready. If the browser's
+     autoplay policy rejects it (NotAllowedError) it retries muted and shows
+     an unmute control so the user can unmute; any other rejection is logged
+     to the console and playback can be started manually. */
+  function beginPlayback(media) {
+    if (!media || typeof media.play !== "function" || media.rpAutoStarted) {
+      return;
+    }
+    media.rpAutoStarted = true;
+    function showUnmute() {
+      var shell = media.parentNode;
+      if (!shell || shell.querySelector(".player-unmute")) {
+        return;
+      }
+      var button = document.createElement("button");
+      button.setAttribute("class", "player-unmute");
+      button.setAttribute("type", "button");
+      button.textContent = "Unmute";
+      button.addEventListener("click", function () {
+        media.muted = false;
+        if (typeof button.remove === "function") {
+          button.remove();
+        }
+      });
+      shell.appendChild(button);
+    }
+    function attempt(muted) {
+      var promise;
+      try {
+        promise = media.play();
+      } catch (err) {
+        console.warn("playback could not start", err);
+        return;
+      }
+      if (promise && typeof promise.catch === "function") {
+        promise.catch(function (err) {
+          if (!muted && err && err.name === "NotAllowedError") {
+            media.muted = true;
+            showUnmute();
+            attempt(true);
+            return;
+          }
+          console.warn("playback start failed", err);
+        });
+      }
+    }
+    if (media.readyState >= 1) {
+      attempt(false);
+    } else {
+      var onLoaded = function () {
+        media.removeEventListener("loadedmetadata", onLoaded);
+        attempt(false);
+      };
+      media.addEventListener("loadedmetadata", onLoaded);
+    }
   }
 
   /* The Shaka path (5d-2b): DASH manifest for VOD, HLS playlist for live.
@@ -624,6 +682,7 @@
           }
         }
         addShakaSubtitles(player, payload.subtitles || null);
+        beginPlayback(media);
         announceReady(payload);
       })
       .catch(function () {

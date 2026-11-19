@@ -26,14 +26,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   connect/read timeouts and bounded https-only redirect policy, `[rate_limit]` validated.
 
 ## Now (in order)
-1. **5k-fix** — the 6 known_broken browser checks (playback stalls in the smoke flow,
-   failed `/proxy/videoplayback` requests, mini-player not advancing, resume position,
-   play/pause key) and the header overflow at 390 px.
-2. **behind-nginx** — a unix-socket peer counts as the trusted local proxy (forwarded
+1. **behind-nginx** — a unix-socket peer counts as the trusted local proxy (forwarded
    headers, `Secure` cookie, per-client limits); login limiter uses the forwarded client
    address; nginx example recommends the unix socket and caches proxied images.
-3. **7b** — `/rss/playlists/{id}`; `/clips/{id}` if the extractor can resolve clips.
-4. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
+2. **7b** — `/rss/playlists/{id}`; `/clips/{id}` if the extractor can resolve clips.
+3. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
    handling in `login_limit.rs`, files far over 300 lines, `/c/{name}` cache header,
    deleted playlists answering 502 instead of 404, expired-session sweep + per-user cap.
 
@@ -54,7 +51,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Admin health/metrics. Server-side SABR only if the canary test fires.
 
 ## Known gaps
-- 6 browser smoke checks known_broken (see Now 2); header overflow on phones.
+- 5 browser smoke checks known_broken (watch_plays, watch_seek, keyboard_toggle,
+  resume_position, mini_player — playback stalls in the smoke flow; evidence in
+  `.agent-tmp/5kfix-findings.md`).
 - Live badges: the web UI shows none for stream items (no positive live signal yet).
 - `/c/{name}` lacks upstream's `Cache-Control: public, max-age=600`.
 - Deleted playlists answer 502 (extractor reports "unavailable", not "not found").
