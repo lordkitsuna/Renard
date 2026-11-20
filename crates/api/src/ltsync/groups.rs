@@ -36,7 +36,10 @@ pub(crate) struct GroupEntry {
 /// The body of POST/PATCH group routes; the client id is ignored.
 #[derive(Deserialize)]
 struct GroupBody {
-    #[allow(dead_code)]
+    #[expect(
+        dead_code,
+        reason = "the client id is ignored, but the field must exist for deserialization"
+    )]
     id: Option<String>,
     title: Option<String>,
 }

@@ -33,7 +33,10 @@ pub fn clamp_position(position_seconds: i64, duration: Option<i64>) -> i64 {
 impl Db {
     /// Record (or update) a watch of a video for the user: one row per video,
     /// latest watch wins; the metadata snapshot is filled in only where `None`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each parameter is a distinct snapshot column of the watch"
+    )]
     pub async fn record_watch(
         &self,
         user_id: Uuid,

@@ -39,10 +39,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   use the configured public URL.
 
 ## Now (in order)
-1. **cleanup (part 2)** — `mod.rs` files with implementation, leftover `#[allow]`s,
-   poisoned-mutex handling in `login_limit.rs`, files far over 300 lines. (Part 1 done:
-   RSS/Atom links absolute on the public base, deleted playlist → 404, `/c/{name}` cache
-   header, expired-session sweep + per-user cap, player.js `var` → `const`/`let`.)
+1. **cleanup (part 3)** — remaining files far over 300 lines if any. (Part 2 done:
+   no `#[allow]` in product code, `mod.rs` → named modules, split playlists/ltsync/
+   web_session; subscriptions split skipped this round. Part 1 done: RSS/Atom links
+   absolute on the public base, deleted playlist → 404, `/c/{name}` cache header,
+   expired-session sweep + per-user cap, player.js `var` → `const`/`let`.)
 
 ## Phase 7 — Twitch and the rest (owner order, 11-17)
 1. **Sources design** (with the owner, before code): a source layer for items

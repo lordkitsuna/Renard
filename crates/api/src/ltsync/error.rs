@@ -32,8 +32,7 @@ impl LtError {
         Self::new(StatusCode::BAD_REQUEST, message)
     }
 
-    /// Missing or invalid credentials (401); used by the later sync routes.
-    #[allow(dead_code)]
+    /// Missing or invalid credentials (401).
     pub(crate) fn unauthorized(message: impl Into<String>) -> Self {
         Self::new(StatusCode::UNAUTHORIZED, message)
     }
@@ -43,14 +42,12 @@ impl LtError {
         Self::new(StatusCode::NOT_FOUND, message)
     }
 
-    /// A conflict with existing state (409); used by the later sync routes.
-    #[allow(dead_code)]
+    /// A conflict with existing state (409).
     pub(crate) fn conflict(message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, message)
     }
 
-    /// A disabled feature (403); used by the later sync routes.
-    #[allow(dead_code)]
+    /// A disabled feature (403).
     pub(crate) fn disabled(message: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, message)
     }
