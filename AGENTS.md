@@ -42,6 +42,9 @@ every session; they keep your context small and cut compactions.
 - Your context is the scarce resource; helpers' is not. Helpers do ALL bulk reading:
   whole files, `rg` sweeps, reference/upstream code, vendor/, crate docs, logs. You read only
   the exact ranges you are about to edit (about 60 lines at a time as a guide).
+- Helpers and builders have small context windows too: a job's context is throwaway, but it is
+  still limited. ONE narrow question per helper job (one topic, a few files). Split anything
+  bigger across helpers; never hand one helper a list of unrelated lookups.
 - Parallel by default: give independent jobs to different helpers in the same turn (up to all
   four): context scouting, reading/searching code, "find every caller of X", web or crate-doc
   lookups, analysis. Ask for answers, not dumps ("which lines must change and why"); aim for about 40 lines, longer
