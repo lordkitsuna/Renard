@@ -1,5 +1,7 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+- cleanup-1: RSS playlist link + atom entry link/id absolute on public base; deleted playlist 400 → 404 (extractor playlist path only); /c success Cache-Control public max-age=600; expired-session sweep + 50/user cap on create; player.js var → const/let
+
 ## Archived from PROGRESS.md (sources-1)
 
 - cleanup-2: no #[allow] in product code (expect(dead_code)/expect(too_many_arguments) instead), 5× mod.rs → named modules, split playlists + ltsync + web_session (subscriptions skipped)

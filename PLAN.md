@@ -51,7 +51,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    Scaffolding built (`crates/sources`: `Source` trait + `YouTubeSource`, shared types in
    `model::source`); nothing calls it yet.
 2. **Twitch**: playback (GQL token → HLS, proxied), live status in the combined feed (live
-   pinned first), VODs, clips, low latency, theater mode.
+   pinned first), VODs, clips, low latency, theater mode. (2a done: `TwitchSource` in
+   `crates/sources` — public web GQL `users` query: `resolve_channel` + batched `live_status`
+   (100/batch); `channel_items`/`playback` still Unavailable.)
 3. **Chat**: one relay for Twitch chat (read; send via device-code login; emotes, badges,
    notices, BTTV/FFZ/7TV) and read-only YouTube live chat / chat replay.
 4. **Optional ad-free Twitch** via a pasted, encrypted per-user session token.

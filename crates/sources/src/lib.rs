@@ -8,6 +8,7 @@
 
 mod error;
 mod source;
+mod twitch;
 mod youtube;
 
 #[cfg(test)]
@@ -15,4 +16,5 @@ mod tests;
 
 pub use error::SourceError;
 pub use source::Source;
+pub use twitch::TwitchSource;
 pub use youtube::YouTubeSource;

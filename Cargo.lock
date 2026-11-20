@@ -2545,8 +2545,12 @@ version = "0.1.0"
 dependencies = [
  "extractor",
  "model",
+ "reqwest",
+ "serde",
+ "serde_json",
  "thiserror",
  "tokio",
+ "url",
 ]
 
 [[package]]

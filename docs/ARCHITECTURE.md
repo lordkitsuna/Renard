@@ -16,7 +16,7 @@ to it over TCP or a unix socket.
 | `auth` | argon2id password hashing, session tokens, validators. |
 | `proxy` | Media/image/manifest proxy under `/proxy` (host allowlist, optional `qhash` signing, Range passthrough, CORS for third-party players). |
 | `relay` | SponsorBlock, DeArrow and Return YouTube Dislike relays (cached). |
-| `sources` | `Source` trait (service-agnostic items, live status, playback) and the YouTube implementation wrapping a shared `Extractor`; shared types in `model::source`. Unused yet. |
+| `sources` | `Source` trait (service-agnostic items, live status, playback); `YouTubeSource` wrapping a shared `Extractor` and `TwitchSource` over the public web GQL `users` query (resolve + batched live status; items/playback not yet); shared types in `model::source`. Unused yet. |
 | `api` | axum handlers: the Piped-compatible API, `/x/*` extensions, LibreTube sync (`/meta`, `/v1/*`), and the cookie-session/feed/history logic used by the web UI. |
 | `web` | maud pages under `/ui`, YouTube-style URL redirects, embedded static assets (htmx, Shaka, player JS, CSS). Talks to the database only through `api`. |
 | `server` | Config (`--config` TOML, no env overrides), CLI (`create-user`), wiring, background tasks, tokio runtime (8 MiB worker stacks). |
