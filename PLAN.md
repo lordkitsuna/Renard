@@ -38,12 +38,16 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   strikes), the subscriptions page shows an "Unavailable" badge, and playlist RSS links
   use the configured public URL.
 
-## Now (in order)
-1. **cleanup (part 3)** — remaining files far over 300 lines if any. (Part 2 done:
-   no `#[allow]` in product code, `mod.rs` → named modules, split playlists/ltsync/
-   web_session; subscriptions split skipped this round. Part 1 done: RSS/Atom links
-   absolute on the public base, deleted playlist → 404, `/c/{name}` cache header,
-   expired-session sweep + per-user cap, player.js `var` → `const`/`let`.)
+## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
+1. **x-hls** — `/x/hls/{id}.m3u8` (+ variant playlists, `?maxHeight=`, live passthrough).
+2. **sources-2b** — Twitch follows (paste list), live poller, combined feed with live pinned
+   first; `/x/feed` (discovery-time order, cursor, flags), `/x/streams/{service}/{id}`,
+   `/x/subscriptions`.
+3. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
+4. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
+5. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
+   (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
+   session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)
 
 ## Phase 7 — Twitch and the rest (owner order, 11-17)
 1. **Sources design** (with the owner, before code): a source layer for items
