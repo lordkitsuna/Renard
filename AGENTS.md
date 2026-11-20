@@ -32,15 +32,40 @@ when the prompt points you there.
   existing test seems wrong, do not change it: list it (file:line, evidence) and report.
 - Scratch files only under `.agent-tmp/` (never `/tmp`).
 
-## Helpers and builders (when available)
-Helpers (read-only scouts) and builders (cargo runners) keep your context small. Use them
-whenever they are available; if they are offline (no response or a connection error) or the
-prompt says so,
-work alone (see "Solo mode").
-- Context scout first: before editing, start one helper per group of related files (up to all
-  four) in parallel. Each returns a brief of at most 40 lines: exact line ranges to change,
-  public signatures, the nearest existing pattern, all with file:line. Then read only those
-  ranges. Scouting finishes before any builder runs (they share the same machines).
+## Helpers and builders (always use them)
+Exact agent names: helpers `helper1` `helper2` `helper3` `helper4`; builders `builder1`
+`builder2` `builder3` `builder4`. Helper N and builder N run on the same machine N. Use them in
+every session; they keep your context small and cut compactions.
+- Your context is the scarce resource; helpers' is not. Helpers do ALL bulk reading:
+  whole files, `rg` sweeps, reference/upstream code, vendor/, crate docs, logs. You read only
+  the exact ranges you are about to edit (about 60 lines at a time as a guide).
+- Parallel by default: give independent jobs to different helpers in the same turn (up to all
+  four): context scouting, reading/searching code, "find every caller of X", web or crate-doc
+  lookups, analysis. Ask for answers, not dumps ("which lines must change and why"); aim for about 40 lines, longer
+  only when the question needs it.
+- Mid-session questions ("where is Y handled?", "what does Z return on error?") go to a
+  helper, not to your own reads. After a compaction, ask a helper for a fresh brief of the
+  files you were editing instead of re-reading them yourself.
+- Context scout first: before editing, start one helper per group of related files in
+  parallel. Each returns a brief (target about 40 lines, longer if needed): exact line ranges to change, public
+  signatures, the nearest existing pattern, all with file:line. Then read only those ranges.
+- Builders run in PARALLEL, each in its own target folder (builders share the machine's CPU
+  and disk, not a lock). Fixed split, all sent in the same turn:
+  `builder1`: `cargo fmt --all -- --check`, `cargo build --workspace`,
+              `cargo clippy --workspace --all-targets -- -D warnings` (default `target/`)
+  `builder2`: `cargo test --workspace --target-dir target/b2`
+  `builder3`: `cargo test --workspace --target-dir target/b3 --no-fail-fast -- --ignored --skip known_broken --skip net_`
+  `builder4`: network and browser tests when the step needs them, with `--target-dir target/b4`
+              (e.g. `cargo test --workspace --target-dir target/b4 --no-fail-fast -- --ignored net_ --skip known_broken`)
+  Write each command exactly like that (the `--target-dir` flag goes before `--`). Never give
+  two builders the same target folder, and run no cargo yourself while builders run. Reruns of
+  a failed command go back to the same builder (its folder is warm). If database tests fail
+  with PoolTimedOut while builder2 runs in parallel, rerun builder3's command alone once.
+- Never end your turn to wait for a helper or builder: their replies arrive only while you are
+  working. If you have nothing else to do, do the next small item or re-check the plan.
+- "not available" / unknown agent = you used a wrong name: use the exact names above. A harness
+  or connection error from one builder: give its job (same `--target-dir`) to an idle builder. Solo mode only
+  when all four builders failed in this session.
 - Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports
   into a helper prompt.
 - Helper briefs can be wrong or invented: spot-check every fact you rely on with one `rg -n`
@@ -55,13 +80,12 @@ work alone (see "Solo mode").
 - `DENIED: <command>` means the command broke the builder rules, not that the builder is
   offline: fix the command and resend it. Never probe a builder with `pwd`, `ls`, `true` etc.
   (always denied). Offline = no response, or a connection/model error.
-- ONE builder at a time per workspace (cargo locks `target/`). Send all checks to it; after
-  fixing errors send only the failed commands again. The final, committed state needs one full
+- After fixing errors send only the failed commands again, each to its builder. The final, committed state needs one full
   passing run with no code edits after it.
 - Builder summaries have been wrong before: compute the totals yourself from the returned
   `test result:` lines, and judge each binary by its own line.
 
-## Solo mode (only when builders are offline, as defined above)
+## Solo mode (only when all four builders failed, as defined above)
 Shell calls die after about 300 s. Run every cargo command (and any long script) detached:
 `nohup sh -c 'CMD > .agent-tmp/NAME.log 2>&1; echo EXIT=$? >> .agent-tmp/NAME.log' >/dev/null 2>&1 &`
 then poll with `sleep 60; tail -n 5 .agent-tmp/NAME.log`. Read logs with `rg`/`tail`; never
