@@ -20,11 +20,12 @@ when the prompt points you there.
 
 ## How to work (context is small; re-reading is the main cost)
 - One sub-step per session, one commit. Never `--amend`.
-- Read in ranges: `rg -n` first, then `sed -n A,Bp`. Never read a file of more than 150 lines
-  whole. Never re-read a range you already have.
+- Bulk reading goes to helpers (see "Helpers and builders"). Your own reads are ranges:
+  `rg -n` first, then `sed -n A,Bp`. Never read a file of more than 150 lines whole. Never re-read a range you already have.
 - After the first read batch your next call is a Write. Prefer writing a NEW file and
   registering it with a one-line `sed -i`/`printf >>` over Edit-with-exact-old-text.
-- Let the compiler tell you what is missing: build right after the first Write.
+- Let the compiler tell you what is missing: right after the first Write, send
+  `cargo build --workspace -j 4` to `builder1` (yourself only in solo mode).
 - Never guess an API: use only signatures seen in this session or in a compiler message.
 - If the prompt contains a patch (`git apply` block), apply it first, exactly; then only fix
   what the compiler or tests name.
@@ -35,75 +36,100 @@ when the prompt points you there.
   existing test seems wrong, do not change it: list it (file:line, evidence) and report.
 - Scratch files only under `.agent-tmp/` (never `/tmp`).
 
-## Helpers and builders (always use them)
+## Helpers and builders (the one authoritative procedure; always use them)
 Exact agent names: helpers `helper1` `helper2` `helper3` `helper4`; builders `builder1`
-`builder2` `builder3` `builder4`. Helper N and builder N run on the same machine N. Use them in
-every session; they keep your context small and cut compactions.
-- Your context is the scarce resource; helpers' is not. Helpers do ALL bulk reading:
-  whole files, `rg` sweeps, reference/upstream code, vendor/, crate docs, logs. You read only
-  the exact ranges you are about to edit (about 60 lines at a time as a guide).
-- Helpers and builders have small context windows too: a job's context is throwaway, but it is
-  still limited. ONE narrow question per helper job (one topic, a few files). Split anything
-  bigger across helpers; never hand one helper a list of unrelated lookups.
-- Parallel by default: give independent jobs to different helpers in the same turn (up to all
-  four): context scouting, reading/searching code, "find every caller of X", web or crate-doc
-  lookups, analysis. Ask for answers, not dumps ("which lines must change and why"); aim for about 40 lines, longer
-  only when the question needs it.
-- Mid-session questions ("where is Y handled?", "what does Z return on error?") go to a
-  helper, not to your own reads. After a compaction, ask a helper for a fresh brief of the
-  files you were editing instead of re-reading them yourself.
-- Context scout first: before editing, start one helper per group of related files in
-  parallel. Each returns a brief (target about 40 lines, longer if needed): exact line ranges to change, public
-  signatures, the nearest existing pattern, all with file:line. Then read only those ranges.
-- Builders: all four in PARALLEL, sent in the same turn, each in its own target folder and
-  capped with `-j 4` (container has 32 GB). Write the commands exactly like this:
+`builder2` `builder3` `builder4`. Helper N and builder N run on the same machine N. They exist
+to keep YOUR context small: your context is the scarce resource. Every helper and builder also
+has a small context window: a job's context is throwaway, but it is still limited.
+
+### Helpers: decompose, then distribute
+Before dispatching research, write down (in your reply text, briefly):
+1. the independent questions that must be answered;
+2. which of them can be researched at the same time;
+3. the files, symbols or sources for each;
+4. the expected output of each (e.g. "signatures + file:line", "which lines change and why");
+5. which helpers are free.
+Then send each question to a different free helper, all in the same turn.
+- One narrow objective per helper job. Several files are fine when they answer the same
+  question. Never send one helper unrelated lookups, a whole feature's requirements, or
+  "investigate everything needed for X". A set of related requirements is several questions.
+- Use all four when there are four useful, independent questions; never invent jobs just to
+  keep helpers busy, and never ask two helpers the same thing.
+- Do not queue more work onto a busy helper while another is idle. If a job turns out bigger
+  than expected, split the REMAINING part into new questions for idle helpers; do not keep
+  expanding the original job.
+- Ask for findings, not dumps: file:line ranges, exact signatures, the nearest existing
+  pattern, unresolved questions. Aim for about 40 lines per brief, longer only when needed.
+- Helpers do ALL bulk reading: whole files, `rg` sweeps, reference/upstream code, vendor/,
+  crate docs, logs, web research. You read only the exact ranges you are about to edit
+  (about 60 lines at a time as a guide), plus a spot-check `rg -n` to verify a fact.
+- Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports
+  into a helper prompt.
+- Helper briefs can be wrong or invented: spot-check every fact you rely on with one `rg -n`
+  at the quoted file:line before using it in code or docs.
+
+### Scouting (start of every step)
+- First turn: identify the distinct code areas the step touches and send one scouting
+  question per area to separate helpers in parallel (the prompt may already list them).
+- Stop researching once you have what you need, and start writing from the briefs. Do not
+  re-read the same files yourself unless a brief is contradicted or a question is open.
+- Mid-session questions ("where is Y handled?", "what does Z return on error?") also go to a
+  free helper. After a compaction, ask a free helper for a fresh brief of the files you were
+  editing instead of re-reading them yourself.
+
+### Builders: parallel validation in separate target folders
+Builders run CONCURRENTLY. Independent checks go to different builders in the same turn, each
+with its own target folder, so they never share cargo's lock. Never serialize builder work just
+because another builder is running. Commands, exactly like this (`-j 4` each; the container has
+32 GB):
   `builder1`: `cargo fmt --all --check`, `cargo build --workspace -j 4`,
               `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (default `target/`)
   `builder2`: `cargo test -q --workspace --target-dir target/b2 -j 4`
   `builder3`: `cargo test -q --workspace --target-dir target/b3 -j 4 --no-fail-fast -- --ignored --skip known_broken --skip net_`
   `builder4`: network/browser tests when the step needs them:
               `cargo test -q --workspace --target-dir target/b4 -j 4 --no-fail-fast -- --ignored net_ --skip known_broken`
-  Flags go before `--`. Format check is `cargo fmt --all --check` (the builders do not allow
-  the `-- --check` form). Never give two builders the same target folder; never send a job to
-  a builder that has not answered its previous job (that started duplicate cargo processes);
-  run no cargo yourself while builders run. Reruns go back to the same builder (warm folder).
+- Builder N always uses its own folder (`target/` for builder1, `target/bN` otherwise); never
+  give two builders the same folder, and never run conflicting operations against one folder.
+  Run no cargo yourself while builders run. Reruns go back to the same builder (warm folder).
+- Never send a job to a builder that has not answered its previous job (that started duplicate
+  cargo processes).
+- Command rules (unchanged): plain cargo commands only, one per line, exactly as they should
+  run. No redirects, pipes, `;`, `&&`, `echo EXIT=$?`, `bash -c`, log paths or env-var
+  prefixes. Builders allow only `cargo build|check|clippy|test|tree ...` and
+  `cargo fmt --all --check` (not the `-- --check` form); everything else is denied.
+  Never probe a builder with `pwd`, `ls`, `true` etc. `DENIED: <command>` means the command
+  broke the rules, not that the builder is offline: fix the command and resend it.
 - `-q` on every builder `cargo test` keeps the `test result:` lines but drops one line per
   passing test (the full output overflowed a builder and it reported 70 of 86 binaries).
-- A builder report is valid only if it has a `test result:` line for every test binary (86
-  on 11-20; the count only grows). Otherwise ask that builder once for all `test result:`
-  lines; if it still falls short, run that one command yourself.
-- Never end your turn to wait for a helper or builder: their replies arrive only while you are
-  working. If you have nothing else to do, do the next small item or re-check the plan.
-- "not available" / unknown agent = you used a wrong name: use the exact names above. A harness
-  or connection error from one builder: give its job (same `--target-dir`) to an idle builder. Solo mode only
-  when all four builders failed in this session.
-- Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports
-  into a helper prompt.
-- Helper briefs can be wrong or invented: spot-check every fact you rely on with one `rg -n`
-  at the quoted file:line before using it in code or docs.
+- The builder's report is the result: every `test result:` line, each failing test with its
+  panic message, verbatim errors/warnings. Don't ask builders for log files. A report is valid
+  only if it has a `test result:` line for every test binary (86 on 11-20; the count only
+  grows); otherwise ask that builder once, and if it still falls short run that one command
+  yourself. Builder summaries have been wrong before: compute totals yourself from the
+  `test result:` lines and judge each binary by its own line.
+- After fixing errors, send only the failed commands again, each to its builder. The final,
+  committed state needs one full passing run with no code edits after it.
 - Only you edit files. Run `cargo fmt --all` yourself first (it rewrites files).
-- Builder jobs: plain cargo commands only, one per line, exactly as they should run. No
-  redirects, pipes, `;`, `&&`, `echo EXIT=$?`, `bash -c`, log paths or env-var prefixes.
-  Builders allow only `cargo build|check|clippy|test|tree ...` and `cargo fmt --all --check`;
-  everything else is denied.
-- The builder's report is the result: it holds every `test result:` line, each failing test
-  with its panic message, and verbatim errors/warnings. Don't ask builders for log files.
-- `DENIED: <command>` means the command broke the builder rules, not that the builder is
-  offline: fix the command and resend it. Never probe a builder with `pwd`, `ls`, `true` etc.
-  (always denied). Offline = no response, or a connection/model error.
-- After fixing errors send only the failed commands again, each to its builder. The final, committed state needs one full
-  passing run with no code edits after it.
-- Builder summaries have been wrong before: compute the totals yourself from the returned
-  `test result:` lines, and judge each binary by its own line.
 
-## Solo mode (only when all four builders failed, as defined above)
+### Waiting and outages (temporary, never a new policy)
+- Never end your turn to wait for a helper or builder: their replies arrive only while you are
+  working. Meanwhile do the next independent item.
+- "not available" / unknown agent = you used a wrong name: use the exact names above.
+- Offline = no response, or a connection/model error. Treat it as temporary: give that job (for
+  a builder, with the same `--target-dir`) to a free worker, keep doing work that doesn't need
+  it, try the failed worker again on its next job, and go back to normal parallel use as soon
+  as it answers. One failure never changes how you use the others.
+- Solo mode only while ALL four builders are failing; leave it as soon as one answers.
+
+## Solo mode (only while all four builders are failing; see above)
 Shell calls die after about 300 s. Run every cargo command (and any long script) detached:
 `nohup sh -c 'CMD > .agent-tmp/NAME.log 2>&1; echo EXIT=$? >> .agent-tmp/NAME.log' >/dev/null 2>&1 &`
 then poll with `sleep 60; tail -n 5 .agent-tmp/NAME.log`. Read logs with `rg`/`tail`; never
 truncate with `head`. Before trusting a log, check it is from this run (delete old logs first).
 Logs, redirects and `awk` totals belong to solo mode only.
 
-## Checks before every commit (in this order, all after the last code edit)
+## Checks before every commit (all after the last code edit)
+With builders, run these in parallel as split above; in solo mode, in this order.
 1. `cargo fmt --all --check` (if it fails: `cargo fmt --all` once, re-run)
 2. `cargo build --workspace` (0 warnings)
 3. `cargo clippy --workspace --all-targets -- -D warnings`
