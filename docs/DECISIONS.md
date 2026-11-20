@@ -84,6 +84,31 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   (2) Twitch follows (paste list + sign-in import) and live status in the feed; (3) Twitch
   live playback; (4) VODs and clips; (5) chat incl. read-only YouTube live chat.
 
+## jellyfin-rs backend extensions (owner 11-20)
+rustpiped is the only backend of jellyfin-rs's "remote channels" library (another owner
+project). All additions are under `/x/`; the Piped API stays untouched. Order (interleaved
+with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscriptions`) →
+**api-keys** → Twitch live playback → Twitch VODs.
+- `GET /x/hls/{id}.m3u8`: master playlist of our own variant playlists
+  (`/x/hls/{id}/{itag}.m3u8`, fMP4 byte ranges, H.264 + AAC only, separate AAC
+  `EXT-X-MEDIA` group); `BANDWIDTH`, `RESOLUTION`, `CODECS`, `FRAME-RATE` per variant;
+  `?maxHeight=N`; for a live item the same URL returns the proxied live HLS. Contract: a fresh
+  master is valid ≥ 2 h (stream cache ≤ 4 h, media URLs ~6 h); longer sessions refetch.
+- `GET /x/feed?since=<epoch_ms>&cursor=&channels=service:id,...`: YouTube + Twitch, ordered
+  by DISCOVERY time (when our refresher first stored the item; new column, set once), opaque
+  cursor (discoveredAt, service, id), stable, no gaps/duplicates. Items: `service`, `id`,
+  `channelId`, `kind` (video|live|upcoming|vod), `scheduledStartMs`, `membersOnly`,
+  `ageRestricted` (null = not yet known), plus StreamItem fields incl. `uploaded`.
+- `GET /x/streams/{service}/{id}`: detail view with the same flags.
+- `GET /x/subscriptions`: `service`, `id`, `name`, `avatar`, `available`, `banner`,
+  `description` (when stored).
+- API keys: per user, created/revoked in the web UI (Settings → API keys), stored hashed,
+  shown once, long-lived; sent as `Authorization: Key <key>` (plain Piped tokens unchanged);
+  requests with a key get a per-key rate-limit bucket instead of the per-address one.
+- Twitch: `thumbnailTemplate` (proxied, `{width}x{height}`) plus `thumbnail` at 640x360; VOD
+  `expiresAt` (created + channel retention) and muted segments if the same GQL call has them.
+- Not doing for them: retention config key, YouTube thumbnail size arrays, clips, push.
+
 ## Twitch (Phase 7)
 - Own Twitch source: public web GQL (the web client's public client id, as streamlink does;
   no account needed to watch) → playback token → HLS, played by Shaka; proxy hosts
