@@ -48,6 +48,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 ## Phase 7 — Twitch and the rest (owner order, 11-17)
 1. **Sources design** (with the owner, before code): a source layer for items
    (video | live | vod), live status, channel uploads and chat, shared by YouTube and Twitch.
+   Scaffolding built (`crates/sources`: `Source` trait + `YouTubeSource`, shared types in
+   `model::source`); nothing calls it yet.
 2. **Twitch**: playback (GQL token → HLS, proxied), live status in the combined feed (live
    pinned first), VODs, clips, low latency, theater mode.
 3. **Chat**: one relay for Twitch chat (read; send via device-code login; emotes, badges,

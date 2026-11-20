@@ -6,7 +6,7 @@ to it over TCP or a unix socket.
 
 ## Crates (dependency direction: left uses right)
 `server` → `web` → `api` → `extractor` → `model`; `api` also uses `db`, `auth`, `proxy`,
-`relay`.
+`relay`; `sources` → `extractor` + `model` (nothing calls it yet).
 
 | Crate | Role |
 |---|---|
@@ -16,6 +16,7 @@ to it over TCP or a unix socket.
 | `auth` | argon2id password hashing, session tokens, validators. |
 | `proxy` | Media/image/manifest proxy under `/proxy` (host allowlist, optional `qhash` signing, Range passthrough, CORS for third-party players). |
 | `relay` | SponsorBlock, DeArrow and Return YouTube Dislike relays (cached). |
+| `sources` | `Source` trait (service-agnostic items, live status, playback) and the YouTube implementation wrapping a shared `Extractor`; shared types in `model::source`. Unused yet. |
 | `api` | axum handlers: the Piped-compatible API, `/x/*` extensions, LibreTube sync (`/meta`, `/v1/*`), and the cookie-session/feed/history logic used by the web UI. |
 | `web` | maud pages under `/ui`, YouTube-style URL redirects, embedded static assets (htmx, Shaka, player JS, CSS). Talks to the database only through `api`. |
 | `server` | Config (`--config` TOML, no env overrides), CLI (`create-user`), wiring, background tasks, tokio runtime (8 MiB worker stacks). |
@@ -41,8 +42,12 @@ to it over TCP or a unix socket.
 - Browser smoke test: `tests/browser/ui_smoke.cjs` (Playwright, headless Chromium), run by
   the ignored Rust test `net_browser_ui_smoke`.
 
-## Planned: sources (before the Twitch work)
-A source layer so YouTube and Twitch share one shape: items (video | live | vod), live
-status, channel uploads, chat. The feed store and per-user tables already carry a
-`service` column; the item card is already source-agnostic. The `Extractor` trait stays
-YouTube-specific behind it.
+## Sources layer (built, unused yet)
+`sources` is the layer where YouTube and Twitch share one shape: the `Source` trait
+(extracting `Item`s, live status, playback) and `YouTubeSource`, which wraps a shared
+`Extractor` (no new fetch logic). Shared types (`Service`, `Item`, `ItemKind`,
+`ChannelRef`, `LiveStatus`, `Playback`) live in `model::source` so later consumers (feed
+store, Twitch source) can name them. Live status is derived from the channel's first page
+of items (no extra fetches); playback reuses the watch page's DASH path for VODs and the
+extractor's HLS manifest URL for live. Twitch (chat, uploads) comes before anything calls
+this crate.

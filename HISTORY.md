@@ -1,5 +1,9 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+## Archived from PROGRESS.md (sources-1)
+
+- cleanup-2: no #[allow] in product code (expect(dead_code)/expect(too_many_arguments) instead), 5× mod.rs → named modules, split playlists + ltsync + web_session (subscriptions skipped)
+
 ## Archived from PROGRESS.md (7a)
 
 - 6.3: release build verified as a real binary (all-default profile, 35 MB ELF, live smoke + manual tables pass no-db & db, RSS ~45.5 MiB, SIGTERM clean; release db binary left running on 8099)

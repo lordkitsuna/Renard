@@ -1,0 +1,17 @@
+[package]
+name = "sources"
+description = "Source-agnostic item layer (Source trait, YouTube implementation)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+extractor = { path = "../extractor" }
+model = { path = "../model" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true

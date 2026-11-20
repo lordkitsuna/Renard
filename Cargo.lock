@@ -2540,6 +2540,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sources"
+version = "0.1.0"
+dependencies = [
+ "extractor",
+ "model",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

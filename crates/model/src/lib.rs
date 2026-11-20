@@ -11,6 +11,7 @@ pub mod comments;
 pub mod music_search;
 pub mod playlist;
 pub mod search;
+pub mod source;
 pub mod streams;
 pub mod video_id;
 
@@ -20,6 +21,7 @@ pub use playlist::Playlist;
 pub use search::{
     ChannelItem, ContentItem, InvalidSearchFilter, PlaylistItem, SearchFilter, SearchResult,
 };
+pub use source::{ChannelRef, Item, ItemKind, LiveStatus, Playback, PlaybackFormat, Service};
 pub use streams::{
     ChapterSegment, MetaInfo, PipedStream, PreviewFrames, StreamItem, Streams, Subtitle,
 };
