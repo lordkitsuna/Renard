@@ -8,9 +8,12 @@ front (TLS, HTTP/2, caching); the app never does TLS itself. PostgreSQL is the o
 service.
 
 ## Read first (every session)
-1. `PROGRESS.md` (state, next step, gotchas). It is not loaded automatically.
-2. `git status --short`. If anything is modified that your prompt did not create, STOP and report.
-3. The prompt. It is the contract for this session; it lists the files you may touch.
+1. Update main: `git pull --ff-only https://github.com/lordkitsuna/rustpiped.git main` (the
+   `origin` remote does not resolve inside the container; always use this URL). If it fails,
+   STOP and report: never work on a stale checkout.
+2. `PROGRESS.md` (state, next step, gotchas). It is not loaded automatically.
+3. `git status --short`. If anything is modified that your prompt did not create, STOP and report.
+4. The prompt. It is the contract for this session; it lists the files you may touch.
 Read `STYLE.md` before your first Rust or JavaScript edit. `docs/DECISIONS.md` (owner
 decisions), `docs/ARCHITECTURE.md` and `docs/inventory/*.md` (reference tables): read only
 when the prompt points you there.
@@ -49,18 +52,20 @@ every session; they keep your context small and cut compactions.
 - Context scout first: before editing, start one helper per group of related files in
   parallel. Each returns a brief (target about 40 lines, longer if needed): exact line ranges to change, public
   signatures, the nearest existing pattern, all with file:line. Then read only those ranges.
-- Builders run in PARALLEL, each in its own target folder (builders share the machine's CPU
-  and disk, not a lock). Fixed split, all sent in the same turn:
-  `builder1`: `cargo fmt --all -- --check`, `cargo build --workspace`,
-              `cargo clippy --workspace --all-targets -- -D warnings` (default `target/`)
-  `builder2`: `cargo test --workspace --target-dir target/b2`
-  `builder3`: `cargo test --workspace --target-dir target/b3 --no-fail-fast -- --ignored --skip known_broken --skip net_`
-  `builder4`: network and browser tests when the step needs them, with `--target-dir target/b4`
-              (e.g. `cargo test --workspace --target-dir target/b4 --no-fail-fast -- --ignored net_ --skip known_broken`)
-  Write each command exactly like that (the `--target-dir` flag goes before `--`). Never give
-  two builders the same target folder, and run no cargo yourself while builders run. Reruns of
-  a failed command go back to the same builder (its folder is warm). If database tests fail
-  with PoolTimedOut while builder2 runs in parallel, rerun builder3's command alone once.
+- Builders: all four in PARALLEL, sent in the same turn, each in its own target folder and
+  capped with `-j 4` (container has 32 GB). Write the commands exactly like this:
+  `builder1`: `cargo fmt --all --check`, `cargo build --workspace -j 4`,
+              `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (default `target/`)
+  `builder2`: `cargo test --workspace --target-dir target/b2 -j 4`
+  `builder3`: `cargo test --workspace --target-dir target/b3 -j 4 --no-fail-fast -- --ignored --skip known_broken --skip net_`
+  `builder4`: network/browser tests when the step needs them:
+              `cargo test --workspace --target-dir target/b4 -j 4 --no-fail-fast -- --ignored net_ --skip known_broken`
+  Flags go before `--`. Format check is `cargo fmt --all --check` (the builders do not allow
+  the `-- --check` form). Never give two builders the same target folder; never send a job to
+  a builder that has not answered its previous job (that started duplicate cargo processes);
+  run no cargo yourself while builders run. Reruns go back to the same builder (warm folder).
+- A builder report without `test result:` lines is not a result: ask that builder once for
+  the verbatim `test result:` lines; if it cannot give them, run that one command yourself.
 - Never end your turn to wait for a helper or builder: their replies arrive only while you are
   working. If you have nothing else to do, do the next small item or re-check the plan.
 - "not available" / unknown agent = you used a wrong name: use the exact names above. A harness
@@ -73,7 +78,7 @@ every session; they keep your context small and cut compactions.
 - Only you edit files. Run `cargo fmt --all` yourself first (it rewrites files).
 - Builder jobs: plain cargo commands only, one per line, exactly as they should run. No
   redirects, pipes, `;`, `&&`, `echo EXIT=$?`, `bash -c`, log paths or env-var prefixes.
-  Builders allow only `cargo build|check|clippy|test|tree ...` and `cargo fmt --all -- --check`;
+  Builders allow only `cargo build|check|clippy|test|tree ...` and `cargo fmt --all --check`;
   everything else is denied.
 - The builder's report is the result: it holds every `test result:` line, each failing test
   with its panic message, and verbatim errors/warnings. Don't ask builders for log files.
@@ -93,7 +98,7 @@ truncate with `head`. Before trusting a log, check it is from this run (delete o
 Logs, redirects and `awk` totals belong to solo mode only.
 
 ## Checks before every commit (in this order, all after the last code edit)
-1. `cargo fmt --all -- --check` (if it fails: `cargo fmt --all` once, re-run)
+1. `cargo fmt --all --check` (if it fails: `cargo fmt --all` once, re-run)
 2. `cargo build --workspace` (0 warnings)
 3. `cargo clippy --workspace --all-targets -- -D warnings`
 4. `cargo test --workspace`
@@ -121,8 +126,9 @@ If database tests fail with PoolTimedOut: STOP and report, no commit.
 - Never touch `/work/.browser-tools` (use its `run.sh` only) or install anything.
 - Only open local URLs (127.0.0.1) in the browser; never sign in to real external accounts.
 - Git: commit as the configured identity. After a commit whose checks passed, push `main`:
-  `git push origin main` (if that remote does not resolve:
-  `git push https://github.com/lordkitsuna/rustpiped.git main`). Never force-push, never push
+  `git push https://github.com/lordkitsuna/rustpiped.git main`. If the push is rejected
+  because main moved, `git pull --no-rebase` from the same URL, rerun nothing unless files
+  overlap, then push again. Never force-push, never push
   other branches or tags, never delete branches.
 
 ## Finish

@@ -22,5 +22,5 @@ Decisions: docs/DECISIONS.md. Roadmap: PLAN.md.
 ## Notes / gotchas
 - Vendored rustypipe in vendor/ (patched, see vendor/rustypipe/PATCHES.md); [patch.crates-io] in workspace Cargo.toml.
 - sqlx 0.9: dynamic SQL needs SqlSafeStr; use sqlx::AssertSqlSafe(format!(...)) (owned String).
-- Builders run only plain cargo build|check|clippy|test|tree and fmt --check (no shell operators); `DENIED` = fix the command, not offline. See AGENTS.md.
+- Builders run only plain cargo build|check|clippy|test|tree and `cargo fmt --all --check` (no shell operators); `DENIED` = fix the command, not offline. See AGENTS.md.
 - Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.
