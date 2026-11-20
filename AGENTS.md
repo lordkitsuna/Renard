@@ -56,16 +56,19 @@ every session; they keep your context small and cut compactions.
   capped with `-j 4` (container has 32 GB). Write the commands exactly like this:
   `builder1`: `cargo fmt --all --check`, `cargo build --workspace -j 4`,
               `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (default `target/`)
-  `builder2`: `cargo test --workspace --target-dir target/b2 -j 4`
-  `builder3`: `cargo test --workspace --target-dir target/b3 -j 4 --no-fail-fast -- --ignored --skip known_broken --skip net_`
+  `builder2`: `cargo test -q --workspace --target-dir target/b2 -j 4`
+  `builder3`: `cargo test -q --workspace --target-dir target/b3 -j 4 --no-fail-fast -- --ignored --skip known_broken --skip net_`
   `builder4`: network/browser tests when the step needs them:
-              `cargo test --workspace --target-dir target/b4 -j 4 --no-fail-fast -- --ignored net_ --skip known_broken`
+              `cargo test -q --workspace --target-dir target/b4 -j 4 --no-fail-fast -- --ignored net_ --skip known_broken`
   Flags go before `--`. Format check is `cargo fmt --all --check` (the builders do not allow
   the `-- --check` form). Never give two builders the same target folder; never send a job to
   a builder that has not answered its previous job (that started duplicate cargo processes);
   run no cargo yourself while builders run. Reruns go back to the same builder (warm folder).
-- A builder report without `test result:` lines is not a result: ask that builder once for
-  the verbatim `test result:` lines; if it cannot give them, run that one command yourself.
+- `-q` on every builder `cargo test` keeps the `test result:` lines but drops one line per
+  passing test (the full output overflowed a builder and it reported 70 of 86 binaries).
+- A builder report is valid only if it has a `test result:` line for every test binary (86
+  on 11-20; the count only grows). Otherwise ask that builder once for all `test result:`
+  lines; if it still falls short, run that one command yourself.
 - Never end your turn to wait for a helper or builder: their replies arrive only while you are
   working. If you have nothing else to do, do the next small item or re-check the plan.
 - "not available" / unknown agent = you used a wrong name: use the exact names above. A harness
