@@ -61,10 +61,35 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   audio-only, PiP, sleep timer), clickable timestamps, feed paging/filters + `/x/streams?ids=`
   (with the LibreTube fork work), admin metrics.
 
+## Sources layer (11-19, owner-approved design)
+- A `Source` trait, one implementation per service: `resolve_channel` (URL/handle/login →
+  stable channel ref), `channel_items` (uploads/VODs/clips as common `Item`s),
+  `live_status` (batched), `playback` (proxied manifest URL + live flag), later `chat`.
+  The YouTube source wraps the existing `Extractor` with no behaviour change.
+- `Item` = service, id, kind (video | live | vod | clip), title, channel, thumbnail,
+  published, duration, live_since, viewers. One combined feed: live pinned first with a
+  LIVE badge, the rest by date.
+- Twitch is web UI + `/x/` only; it never appears in the Piped-compatible JSON
+  (LibreTube cannot play it).
+- Twitch video goes through our proxy by default (privacy, works everywhere); a config switch
+  lets the browser fetch Twitch's video hosts directly to save server bandwidth.
+- Twitch follows: import by pasting a list of channel names, and by signing in with Twitch
+  (OAuth device-code flow, admin-registered client id, read-only follows scope); the same
+  sign-in is reused for chat sending.
+- YouTube live status: shown only when already visible in data we fetch anyway; no extra
+  per-channel live-tab polling for now (revisit later).
+- URLs: `/ui/tw/{login}` (live channel), `/ui/tw/v/{id}` (VOD), `/ui/tw/clip/{slug}`. No
+  root-level Twitch-style redirects (they would clash with our routes).
+- Build order, one step each: (1) Source trait + YouTube implementation, no behaviour change;
+  (2) Twitch follows (paste list + sign-in import) and live status in the feed; (3) Twitch
+  live playback; (4) VODs and clips; (5) chat incl. read-only YouTube live chat.
+
 ## Twitch (Phase 7)
-- Own Twitch source (GQL playback token → HLS) behind a source abstraction shared with
-  YouTube (designed with the owner before coding); proxy hosts `ttvnw.net`, `jtvnw.net`.
-- Live status in one combined subscription feed, live pinned first.
+- Own Twitch source: public web GQL (the web client's public client id, as streamlink does;
+  no account needed to watch) → playback token → HLS, played by Shaka; proxy hosts
+  `ttvnw.net`, `jtvnw.net`. Channels stored by Twitch numeric user id; login kept for display.
+- Live status: one batched GQL query per 100 followed channels, every 2 minutes, only for
+  channels someone follows.
 - Chat relay: anonymous read-only; sending via OAuth device-code flow (admin registers a
   client id; chat scopes only); emotes, badges, sub/raid notices, BTTV/FFZ/7TV.
 - Optional ad-free viewing via a separately pasted Twitch session token, stored encrypted
