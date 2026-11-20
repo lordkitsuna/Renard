@@ -11,6 +11,7 @@ use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
 use rustypipe::client::RustyPipe;
+use rustypipe::error::{Error, ExtractionError};
 use rustypipe::model::{PlaylistItem, UrlTarget, VideoItem, YouTubeItem};
 use rustypipe::param::ChannelVideoTab;
 use rustypipe::param::search_filter::{ItemType, SearchFilter as RustySearchFilter};
@@ -264,7 +265,12 @@ impl Extractor for RustyPipeExtractor {
 
     async fn playlist(&self, id: &str) -> Result<Playlist, ExtractError> {
         let query = self.client.query();
-        let rusty_playlist = Box::pin(query.playlist(id)).await.map_err(map_error)?;
+        let rusty_playlist = Box::pin(query.playlist(id)).await.map_err(|e| match e {
+            // Browsing a deleted or nonexistent playlist gets an HTTP 400 from
+            // YouTube rather than a 404; clients expect "not found" here.
+            Error::Extraction(ExtractionError::BadRequest(_)) => ExtractError::NotFound,
+            other => map_error(other),
+        })?;
         Ok(playlist_convert::playlist(&rusty_playlist))
     }
 

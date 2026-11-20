@@ -39,9 +39,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   use the configured public URL.
 
 ## Now (in order)
-1. **cleanup** — `mod.rs` files with implementation, leftover `#[allow]`s, poisoned-mutex
-   handling in `login_limit.rs`, files far over 300 lines, `/c/{name}` cache header,
-   expired-session sweep + per-user cap.
+1. **cleanup (part 2)** — `mod.rs` files with implementation, leftover `#[allow]`s,
+   poisoned-mutex handling in `login_limit.rs`, files far over 300 lines. (Part 1 done:
+   RSS/Atom links absolute on the public base, deleted playlist → 404, `/c/{name}` cache
+   header, expired-session sweep + per-user cap, player.js `var` → `const`/`let`.)
 
 ## Phase 7 — Twitch and the rest (owner order, 11-17)
 1. **Sources design** (with the owner, before code): a source layer for items
@@ -64,8 +65,6 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   resume_position, mini_player — playback stalls in the smoke flow; evidence in
   `.agent-tmp/5kfix-findings.md`).
 - Live badges: the web UI shows none for stream items (no positive live signal yet).
-- `/c/{name}` lacks upstream's `Cache-Control: public, max-age=600`.
-- Deleted playlists answer 502 (extractor reports "unavailable", not "not found").
 - `GET /clips/{id}` (upstream `resolveClipId`, `StreamHandlers.java:314`): NOT implemented.
   Upstream live-POSTs `navigation/resolve_url` with `url = https://www.youtube.com/clip/{id}`
   per request and returns `{"videoId": "..."}`. To build it we would need: (1) a new

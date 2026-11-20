@@ -64,7 +64,11 @@ async fn atom_feed_renders_entries_with_escaping() {
         short_description: Some("a & b".to_owned()),
         ..Default::default()
     };
-    let response = atom_feed("rustpiped feed".to_owned(), vec![entry]);
+    let response = atom_feed(
+        "rustpiped feed".to_owned(),
+        vec![entry],
+        "https://example.org",
+    );
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response
@@ -88,12 +92,39 @@ async fn atom_feed_renders_entries_with_escaping() {
 
 #[tokio::test]
 async fn atom_feed_with_no_entries_is_a_valid_feed() {
-    let response = atom_feed("rustpiped feed".to_owned(), Vec::new());
+    let response = atom_feed(
+        "rustpiped feed".to_owned(),
+        Vec::new(),
+        "https://example.org",
+    );
     let body = feed_body(response).await;
     assert!(body.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
     assert!(body.contains("<title>rustpiped feed</title>"));
     assert!(!body.contains("<entry>"));
     assert!(body.trim_end().ends_with("</feed>"));
+}
+
+#[tokio::test]
+async fn atom_feed_links_and_ids_are_absolute() {
+    let entry = StreamItem {
+        title: Some("Episode 1".to_owned()),
+        url: Some("/watch?v=abc123".to_owned()),
+        ..Default::default()
+    };
+    let response = atom_feed(
+        "rustpiped feed".to_owned(),
+        vec![entry],
+        "https://example.org",
+    );
+    let body = feed_body(response).await;
+    assert!(
+        body.contains("<link href=\"https://example.org/watch?v=abc123\" />"),
+        "the entry link is absolute: {body}"
+    );
+    assert!(
+        body.contains("<id>https://example.org/watch?v=abc123</id>"),
+        "the entry id is absolute: {body}"
+    );
 }
 
 #[tokio::test]
@@ -112,7 +143,7 @@ async fn rss_playlist_feed_links_are_absolute() {
     let response = rss_playlist_feed(&playlist, "PLtest", "https://example.org");
     let body = feed_body(response).await;
     assert!(
-        body.contains("<link>https://example.org/playlists/PLtest</link>"),
+        body.contains("<link>https://example.org/playlist?list=PLtest</link>"),
         "the playlist link is absolute: {body}"
     );
     assert!(

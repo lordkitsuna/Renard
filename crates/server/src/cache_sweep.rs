@@ -1,8 +1,9 @@
-//! Periodic cleanup of the Postgres metadata cache: rows older than the
-//! 7-day fallback age are deleted at startup and every 6 hours. Runs only
-//! when a database is configured; a database failure (or a panic) in the
-//! sweep must never affect request handling or startup, so errors are
-//! swallowed silently.
+//! Periodic cleanup of the Postgres metadata cache and expired login
+//! sessions: cache rows older than the 7-day fallback age and expired
+//! sessions are deleted at startup and every 6 hours. Runs only when a
+//! database is configured; a database failure (or a panic) in the sweep
+//! must never affect request handling or startup, so errors are swallowed
+//! silently.
 
 use std::time::Duration;
 
@@ -15,9 +16,11 @@ pub(crate) const SWEEP_PERIOD: Duration = Duration::from_secs(6 * 60 * 60);
 /// fallback age so the sweep and the cache stay in lockstep.
 pub(crate) const SWEEP_MAX_AGE_SECS: i64 = PERSISTENT_MAX_AGE_SECS;
 
-/// Deletes metadata cache rows older than `max_age_secs` and returns the
-/// number of rows deleted. Returns 0 on any database error (silent).
+/// Deletes metadata cache rows older than `max_age_secs` and all expired
+/// sessions; returns the number of cache rows deleted. Returns 0 on any
+/// database error (silent).
 pub async fn sweep_once(db: &db::Db, max_age_secs: i64) -> u64 {
+    db.delete_expired_sessions().await.unwrap_or_default();
     db.delete_cached_metadata_older_than(max_age_secs)
         .await
         .unwrap_or_default()

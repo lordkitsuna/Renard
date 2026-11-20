@@ -390,11 +390,11 @@
     }
     media.rpAutoStarted = true;
     function showUnmute() {
-      var shell = media.parentNode;
+      const shell = media.parentNode;
       if (!shell || shell.querySelector(".player-unmute")) {
         return;
       }
-      var button = document.createElement("button");
+      const button = document.createElement("button");
       button.setAttribute("class", "player-unmute");
       button.setAttribute("type", "button");
       button.textContent = "Unmute";
@@ -407,7 +407,7 @@
       shell.appendChild(button);
     }
     function attempt(muted) {
-      var promise;
+      let promise;
       try {
         promise = media.play();
       } catch (err) {
@@ -429,7 +429,7 @@
     if (media.readyState >= 1) {
       attempt(false);
     } else {
-      var onLoaded = function () {
+      const onLoaded = function () {
         media.removeEventListener("loadedmetadata", onLoaded);
         attempt(false);
       };

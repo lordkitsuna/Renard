@@ -158,6 +158,86 @@ async fn delete_expired_sessions_removes_only_expired() {
 
 #[tokio::test]
 #[ignore = "requires test database"]
+async fn session_cap_removes_oldest_beyond_cap() {
+    use crate::sessions::MAX_USER_SESSIONS;
+
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    for n in 0..=MAX_USER_SESSIONS {
+        db.create_session(user.id, format!("hash-{n}").as_bytes(), 3600)
+            .await
+            .expect("session created");
+    }
+    // Backdate the first session so it is unambiguously the oldest.
+    sqlx::query(
+        "UPDATE sessions SET created_at = now() - make_interval(secs => 86400) \
+         WHERE token_hash = 'hash-0'",
+    )
+    .execute(db.pool())
+    .await
+    .expect("backdate succeeds");
+
+    let removed = db
+        .delete_user_sessions_beyond_cap(user.id)
+        .await
+        .expect("cap delete succeeds");
+    assert_eq!(removed, 1, "only the session beyond the cap is removed");
+    assert!(
+        db.session_user(b"hash-0")
+            .await
+            .expect("lookup succeeds")
+            .is_none(),
+        "the oldest session is gone"
+    );
+    let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sessions")
+        .fetch_one(db.pool())
+        .await
+        .expect("count succeeds");
+    assert_eq!(
+        count, MAX_USER_SESSIONS,
+        "exactly the cap of sessions remains"
+    );
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn session_cap_below_cap_removes_nothing() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    db.create_session(user.id, b"hash-a", 3600)
+        .await
+        .expect("session created");
+
+    let removed = db
+        .delete_user_sessions_beyond_cap(user.id)
+        .await
+        .expect("cap delete succeeds");
+    assert_eq!(removed, 0, "a session within the cap is kept");
+    assert!(
+        db.session_user(b"hash-a")
+            .await
+            .expect("lookup succeeds")
+            .is_some(),
+        "the session survives the cap check"
+    );
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
 async fn deleting_a_user_cascades_its_sessions() {
     let test_db = TestDb::new().await;
     let db = test_db.db();

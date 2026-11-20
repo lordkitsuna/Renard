@@ -154,6 +154,8 @@ pub(crate) async fn start_session(
     db.create_session(user.id, &token.hash, ttl_secs)
         .await
         .map_err(|_| ApiError::unavailable("session storage failed").user_facing())?;
+    // Enforce the per-user session cap; a failure here must not break login.
+    let _ = db.delete_user_sessions_beyond_cap(user.id).await;
     Ok(token.token)
 }
 

@@ -1,4 +1,5 @@
-//! Ignored tests: the periodic metadata cache cleanup sweep.
+//! Ignored tests: the periodic metadata cache and expired session cleanup
+//! sweep.
 
 use std::time::Duration;
 
@@ -47,6 +48,40 @@ async fn cache_sweep_once_on_empty_table_returns_zero() {
     let test_db = db::TestDb::new().await;
     let db = test_db.db();
     assert_eq!(server::cache_sweep::sweep_once(db, 3600).await, 0);
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn sweep_once_also_deletes_expired_sessions() {
+    let test_db = db::TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    db.create_session(user.id, b"hash-expired", -1)
+        .await
+        .expect("expired session created");
+    db.create_session(user.id, b"hash-live", 3600)
+        .await
+        .expect("live session created");
+
+    let removed = server::cache_sweep::sweep_once(db, 3600).await;
+    assert_eq!(removed, 0, "no metadata rows are affected");
+    assert!(
+        db.session_user(b"hash-expired")
+            .await
+            .expect("lookup succeeds")
+            .is_none(),
+        "the expired session is deleted by the sweep"
+    );
+    assert!(
+        db.session_user(b"hash-live")
+            .await
+            .expect("lookup succeeds")
+            .is_some(),
+        "the live session survives the sweep"
+    );
 }
 
 #[tokio::test]

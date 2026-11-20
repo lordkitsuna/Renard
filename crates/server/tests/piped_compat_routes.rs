@@ -172,6 +172,20 @@ async fn c_name_behaves_like_upstream() {
 }
 
 #[tokio::test]
+async fn c_name_success_has_upstream_cache_control() {
+    let response = send("GET", "/c/channel", None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+            .expect("a cache control header is set on success"),
+        "public, max-age=600"
+    );
+}
+
+#[tokio::test]
 async fn c_name_unknown_is_error() {
     let (status, value) = json_of(send("GET", "/c/nobody", None).await).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -348,7 +362,7 @@ async fn rss_playlist_is_valid_xml_with_items() {
 async fn rss_playlist_links_use_public_url() {
     let (_status, body) = body_of(send("GET", "/rss/playlists/abc123", None).await).await;
     assert!(
-        body.contains("http://127.0.0.1:8080/playlists/abc123"),
+        body.contains("http://127.0.0.1:8080/playlist?list=abc123"),
         "the feed link uses the public base: {body}"
     );
 }
@@ -366,6 +380,15 @@ async fn rss_playlist_invalid_id_is_error() {
 #[tokio::test]
 async fn rss_playlist_not_found_matches_upstream() {
     let (status, value) = json_of(send("GET", "/rss/playlists/notfound", None).await).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(value["error"], "not_found");
+}
+
+/// The plain playlist route maps an unknown playlist to a 404, the way a
+/// deleted playlist should once the extractor maps YouTube's 400 answer.
+#[tokio::test]
+async fn playlist_not_found_returns_404() {
+    let (status, value) = json_of(send("GET", "/playlists/notfound", None).await).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(value["error"], "not_found");
 }

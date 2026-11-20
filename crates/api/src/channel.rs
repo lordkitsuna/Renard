@@ -5,6 +5,7 @@ use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::HeaderValue;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::response::IntoResponse;
@@ -155,12 +156,19 @@ where
         return channel_redirect_for_name(&state, &name).await;
     }
     match state.extractor.channel_by_name(&name).await {
-        Ok(channel) => Json(crate::proxy_images::proxy_channel(
-            channel,
-            &state.public_url_proxy_base,
-            state.hash_secret.as_deref(),
-        ))
-        .into_response(),
+        Ok(channel) => {
+            let mut response = Json(crate::proxy_images::proxy_channel(
+                channel,
+                &state.public_url_proxy_base,
+                state.hash_secret.as_deref(),
+            ))
+            .into_response();
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=600"),
+            );
+            response
+        }
         Err(error) => ApiError::from(error).into_response(),
     }
 }

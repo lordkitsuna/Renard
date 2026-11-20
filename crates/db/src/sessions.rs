@@ -117,7 +117,25 @@ impl Db {
             .await?;
         Ok(result.rows_affected())
     }
+
+    /// Delete the user's oldest sessions beyond [`MAX_USER_SESSIONS`],
+    /// returning how many were removed.
+    pub async fn delete_user_sessions_beyond_cap(&self, user_id: Uuid) -> Result<u64, DbError> {
+        let query = "DELETE FROM sessions WHERE id IN (\
+                     SELECT id FROM sessions WHERE user_id = $1 \
+                     ORDER BY created_at DESC, id DESC OFFSET $2)";
+        let result = sqlx::query(query)
+            .bind(user_id)
+            .bind(MAX_USER_SESSIONS)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected())
+    }
 }
+
+/// The maximum number of sessions kept per user: when a new session is
+/// created, the oldest ones beyond this cap are deleted.
+pub const MAX_USER_SESSIONS: i64 = 50;
 
 #[cfg(test)]
 #[path = "sessions_tests.rs"]

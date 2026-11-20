@@ -11,14 +11,14 @@ use time::format_description::well_known::Rfc2822;
 
 /// One Atom feed document for the given title and entries, with the
 /// `application/atom+xml` content type.
-pub(crate) fn atom_feed(title: String, entries: Vec<StreamItem>) -> Response {
+pub(crate) fn atom_feed(title: String, entries: Vec<StreamItem>, base: &str) -> Response {
     let mut xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <feed xmlns=\"http://www.w3.org/2005/Atom\">\n  <title>{}</title>\n",
         escape_xml(&title)
     );
     for entry in &entries {
-        xml.push_str(&atom_entry(entry));
+        xml.push_str(&atom_entry(entry, base));
     }
     xml.push_str("</feed>\n");
     match Response::builder()
@@ -39,7 +39,7 @@ pub(crate) fn atom_feed(title: String, entries: Vec<StreamItem>) -> Response {
 pub(crate) fn rss_playlist_feed(playlist: &Playlist, id: &str, base: &str) -> Response {
     let name = playlist.name.as_deref().unwrap_or_default();
     let uploader = playlist.uploader.as_deref().unwrap_or_default();
-    let link = format!("{base}/playlists/{id}");
+    let link = format!("{base}/playlist?list={id}");
     let mut xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <rss version=\"2.0\">\n\
@@ -96,13 +96,15 @@ fn rss_pub_date() -> String {
         .unwrap_or_else(|_| "Thu, 1 Jan 1970 00:00:00 GMT".to_string())
 }
 
-/// One `<entry>` of an Atom feed.
-fn atom_entry(item: &StreamItem) -> String {
+/// One `<entry>` of an Atom feed, with an absolute link and id built from
+/// the public base URL.
+fn atom_entry(item: &StreamItem, base: &str) -> String {
+    let url = format!("{}{}", base, item.url.as_deref().unwrap_or_default());
     format!(
         "  <entry>\n    <title>{}</title>\n    <link href=\"{}\" />\n    <id>{}</id>\n    <updated>{}</updated>\n    <content type=\"html\">{}</content>\n  </entry>\n",
         escape_xml(item.title.as_deref().unwrap_or_default()),
-        escape_xml(item.url.as_deref().unwrap_or_default()),
-        escape_xml(item.url.as_deref().unwrap_or_default()),
+        escape_xml(&url),
+        escape_xml(&url),
         escape_xml(item.uploaded_date.as_deref().unwrap_or_default()),
         escape_xml(item.short_description.as_deref().unwrap_or_default())
     )
