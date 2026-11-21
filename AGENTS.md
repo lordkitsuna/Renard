@@ -111,6 +111,15 @@ because another builder is running. Commands, exactly like this (`-j 4` each; th
   committed state needs one full passing run with no code edits after it.
 - Only you edit files. Run `cargo fmt --all` yourself first (it rewrites files).
 
+### Disk: builder folders are temporary (the disk filled up once, 11-21)
+- Builder folders `target/b2`, `target/b3`, `target/b4` are scratch. Before dispatching the
+  first builders of a session run `df -h /work`; if free space is under 100G, stop and report.
+- After the push (or when you stop for any reason), delete exactly those three folders with
+  one shell call each: `rm -rf target/b2`, `rm -rf target/b3`, `rm -rf target/b4`. Keep
+  `target/` (builder1's warm folder). Delete nothing else, and never use a glob or `cargo clean`.
+  If a builder is still running, wait for it first.
+- Report `du -sh target` and `df -h /work` (free space) in the final report.
+
 ### Waiting and outages (temporary, never a new policy)
 - Never end your turn to wait for a helper or builder: their replies arrive only while you are
   working. Meanwhile do the next independent item.
@@ -171,5 +180,5 @@ If database tests fail with PoolTimedOut: STOP and report, no commit.
   5 lines move the oldest to `HISTORY.md`; keep PROGRESS.md under 2,500 chars).
 - STYLE.md final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` in chunks of
   ≤ 200 lines; report real violations as `file:line | rule | fix`, or "none".
-- Commit with the prompt's message, push, then report: hash + `git log -1 --format='%an <%ae>'`,
+- Commit with the prompt's message, push, clean up the builder folders (Disk section), then report: hash + `git log -1 --format='%an <%ae>'`,
   files changed, check totals, final-review result, plus whatever the prompt asks for. STOP.
