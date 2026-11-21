@@ -13,6 +13,8 @@ use crate::config::ApiState;
 pub const DASH_MANIFEST: &str = "dash-manifest";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
+/// `/x/hls/{videoId}.m3u8`, `/x/hls/{videoId}/{itag}.m3u8`: HLS master and byte-range media playlists.
+pub const HLS: &str = "hls";
 /// `/v1/*` and `/meta`: the LibreTube sync API (account routes need a database).
 pub const LTSYNC_V1: &str = "ltsync-v1";
 /// `/search` music filters (`music_songs`, `music_videos`, `music_albums`, `music_playlists`, `music_artists`).
@@ -36,6 +38,7 @@ pub const YOUTUBE_URLS: &str = "youtube-urls";
 pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
     let mut names = vec![
         DASH_MANIFEST,
+        HLS,
         MUSIC_SEARCH,
         SPONSORBLOCK_RELAY,
         WEB_UI,
@@ -111,6 +114,7 @@ mod tests {
         }
         for present in [
             DASH_MANIFEST,
+            HLS,
             MUSIC_SEARCH,
             RYD,
             SPONSORBLOCK_RELAY,

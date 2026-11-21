@@ -37,15 +37,15 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   playlist → 404), the refresher backs them off (`gone_count`/`gone_since`, 24 h at 3+
   strikes), the subscriptions page shows an "Unavailable" badge, and playlist RSS links
   use the configured public URL.
+- x-hls — `/x/hls/{id}.m3u8` (+ variant playlists, `?maxHeight=`, live passthrough).
 
 ## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
-1. **x-hls** — `/x/hls/{id}.m3u8` (+ variant playlists, `?maxHeight=`, live passthrough).
-2. **sources-2b** — Twitch follows (paste list), live poller, combined feed with live pinned
+1. **sources-2b** — Twitch follows (paste list), live poller, combined feed with live pinned
    first; `/x/feed` (discovery-time order, cursor, flags), `/x/streams/{service}/{id}`,
    `/x/subscriptions`.
-3. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
-4. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
-5. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
+2. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
+3. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
+4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)
 

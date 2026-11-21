@@ -17,6 +17,7 @@ mod feed;
 mod feed_rss;
 mod feed_stored;
 mod history;
+mod hls;
 mod inbound_limit;
 mod login_limit;
 mod ltsync;

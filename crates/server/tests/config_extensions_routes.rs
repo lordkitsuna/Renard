@@ -14,6 +14,7 @@ use tower::ServiceExt;
 /// The exact extension names of the no-database app (RYD on by default).
 const NO_DB_NAMES: &[&str] = &[
     "dash-manifest",
+    "hls",
     "music-search",
     "ryd",
     "sponsorblock-relay",
@@ -25,6 +26,7 @@ const NO_DB_NAMES: &[&str] = &[
 const WITH_DB_NAMES: &[&str] = &[
     "dash-manifest",
     "history",
+    "hls",
     "ltsync-v1",
     "music-search",
     "playlist-prefs",

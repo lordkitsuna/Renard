@@ -28,6 +28,7 @@ use crate::history::{
     clear_history, delete_watch, get_history_settings, list_history, record_watch,
     set_history_settings,
 };
+use crate::hls::{hls_master, hls_media};
 use crate::inbound_limit::{InboundLimits, limit};
 use crate::ltsync::{
     ltsync_add_group_channel, ltsync_add_playlist_videos, ltsync_clear_watch_history,
@@ -400,6 +401,8 @@ where
             put(set_playlist_pref).delete(delete_playlist_pref),
         )
         .route("/x/dash/{video_id}", get(dash_manifest))
+        .route("/x/hls/{video_id}", get(hls_master))
+        .route("/x/hls/{video_id}/{itag}", get(hls_media))
         .route("/x/import/subscriptions", post(import_subscriptions))
         .route("/x/export/subscriptions", get(export_subscriptions))
         .route(

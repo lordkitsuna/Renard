@@ -25,7 +25,9 @@ Note: the old backend also serves additive endpoints not in the spec — /sugges
 ## Extensions (`/config` → `extensions`)
 
 `/config` lists the non-upstream capability groups in an `extensions` key
-(as of 5j-2): `dash-manifest` (`/x/dash/{videoId}`), `history`
+(as of 5j-2): `dash-manifest` (`/x/dash/{videoId}`), `hls`
+(`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range
+media playlists), `history`
 (`/x/history*`), `ltsync-v1` (`/meta`, `/v1/*`), `music-search` (`/search`
 music filters), `playlist-prefs` (`/x/playlist-prefs*`), `ryd` (dislikes
 merged into `/streams/{videoId}`, only when the ryd section is enabled),

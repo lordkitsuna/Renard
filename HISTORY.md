@@ -2,6 +2,15 @@
 
 - cleanup-1: RSS playlist link + atom entry link/id absolute on public base; deleted playlist 400 → 404 (extractor playlist path only); /c success Cache-Control public max-age=600; expired-session sweep + 50/user cap on create; player.js var → const/let
 
+## Archived from PROGRESS.md (7b)
+
+- 7b: GET /rss/playlists/{id} -> RSS 2.0 feed (rss_playlist_feed in feed_rss.rs, reuses escape_xml); atom+xml type, public s-maxage=600, feed link from public_url_proxy_base, blank id 400, not-found 404. /clips/{id} NOT built (vendored extractor can't resolve clip ids; PLAN Known gaps).
+
+## Archived from PROGRESS.md (x-hls)
+
+- x-hls: /x/hls/{id}.m3u8 master (H.264-only variants with BANDWIDTH/RESOLUTION/CODECS/FRAME-RATE/AUDIO, one AAC EXT-X-MEDIA group default=highest bitrate, ?maxHeight=N, no-H.264 -> 404) + /x/hls/{id}/{itag}.m3u8 byte-range media playlists (EXT-X-VERSION:7, VOD, EXT-X-MAP BYTERANGE, EXTINF+EXT-X-BYTERANGE per sidx reference, ENDLIST); pure sidx v0/v1 parser crates/api/src/hls/sidx.rs (hand-built unit tests), moka cache 4 h, the shared proxy::client (built per cache miss) fetches the sidx byte range; live video -> 307 to the proxied HLS URL; extension "hls" in /config
+- x-hls tests: 9 unit (master/byte-range builders + sidx parser) + 10 route (content type/cache, maxHeight, no-H.264 404, invalid id 400, live 307, media 404/400) + 1 ignored net (real video dQw4w9WgXcQ)
+
 ## Archived from PROGRESS.md (sources-1)
 
 - cleanup-2: no #[allow] in product code (expect(dead_code)/expect(too_many_arguments) instead), 5× mod.rs → named modules, split playlists + ltsync + web_session (subscriptions skipped)
