@@ -1,5 +1,8 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+- x-hls-fix: master audio renditions point at real playlists `URI="{public_url}/x/hls/{id}/{audio-itag}.m3u8"` (hls_media now accepts a video or AAC audio itag; the proxied fallback stays AAC-only); `AUTOSELECT=YES`; sidx `first_offset` is no longer added to the media base twice (parser folds it into the first offset, base = index_end+1). Tests: master audio line + AUTOSELECT assertions, unit `media_playlist_counts_first_offset_once`, net test fetches the default audio playlist.
+- dead-channels: deleted channels/playlists → NotFound (deleted playlist 404 not 502); refresher gone_count/gone_since backoff, 24 h at 3+ strikes, reset on success; "Unavailable" badge on subscriptions; playlist RSS links absolute on public URL
+
 - cleanup-1: RSS playlist link + atom entry link/id absolute on public base; deleted playlist 400 → 404 (extractor playlist path only); /c success Cache-Control public max-age=600; expired-session sweep + 50/user cap on create; player.js var → const/let
 
 ## Archived from PROGRESS.md (7b)

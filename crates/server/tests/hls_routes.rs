@@ -244,7 +244,10 @@ async fn hls_master_ok_has_content_type_and_cache() {
     assert!(body.contains("FRAME-RATE=30"));
     assert!(body.contains("#EXT-X-MEDIA:TYPE=AUDIO"));
     assert!(body.contains("DEFAULT=YES"));
+    assert!(body.contains("AUTOSELECT=YES"));
     assert!(body.contains(&format!("/x/hls/{ID}/137.m3u8")));
+    // The audio rendition points at its own media playlist.
+    assert!(body.contains(&format!("/x/hls/{ID}/140.m3u8")));
     assert!(
         !body.contains("youtube.com/videoplayback"),
         "no raw upstream URL: {body}"
@@ -356,6 +359,7 @@ async fn net_hls_master_and_media_playlist() {
         .strip_prefix(config.public_url.base().as_str())
         .unwrap_or(variant);
     let response = router
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(path)
@@ -383,10 +387,46 @@ async fn net_hls_master_and_media_playlist() {
         media.lines().any(|line| line.starts_with("#EXTINF:")),
         "the media has at least one segment: {media}"
     );
+    let audio_line = master
+        .lines()
+        .find(|line| line.starts_with("#EXT-X-MEDIA:TYPE=AUDIO") && line.contains("DEFAULT=YES"))
+        .expect("the master lists a default audio rendition");
+    let audio_uri = audio_line
+        .split("URI=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("the audio rendition has a URI");
+    let audio_path = audio_uri
+        .strip_prefix(config.public_url.base().as_str())
+        .unwrap_or(audio_uri);
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri(audio_path)
+                .body(Body::empty())
+                .expect("request builds"),
+        )
+        .await
+        .expect("request succeeds");
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "the audio playlist is 200"
+    );
+    let audio_bytes = to_bytes(response.into_body(), 1 << 20)
+        .await
+        .expect("body reads");
+    let audio = String::from_utf8_lossy(&audio_bytes);
+    assert!(
+        audio.lines().any(|line| line.starts_with("#EXTINF:")),
+        "the audio playlist has at least one segment: {audio}"
+    );
     let sample = format!(
-        "{}\n--- first 8 media lines ---\n{}\n",
+        "{}\n--- first 8 media lines ---\n{}\n--- audio rendition line ---\n{}\n--- first 6 audio lines ---\n{}\n",
         master.lines().take(12).collect::<Vec<_>>().join("\n"),
-        media.lines().take(8).collect::<Vec<_>>().join("\n")
+        media.lines().take(8).collect::<Vec<_>>().join("\n"),
+        audio_line,
+        audio.lines().take(6).collect::<Vec<_>>().join("\n")
     );
     if let Err(error) = std::fs::create_dir_all(".agent-tmp") {
         eprintln!("creating the sample dir failed: {error}");

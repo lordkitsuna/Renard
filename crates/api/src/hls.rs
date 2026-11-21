@@ -138,12 +138,13 @@ fn build_master(
     if let Some(default) = default_audio {
         for (index, track) in aac.iter().enumerate() {
             let is_default = track.itag == default.itag;
-            let uri = track.url.clone().unwrap_or_default();
             out.push_str(&format!(
-                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"main\",NAME=\"AAC {}\",DEFAULT={},AUTOSELECT=yes,URI=\"{}\"\n",
+                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"main\",NAME=\"AAC {}\",DEFAULT={},AUTOSELECT=YES,URI=\"{}/x/hls/{}/{}.m3u8\"\n",
                 index + 1,
                 if is_default { "YES" } else { "NO" },
-                uri
+                public_url,
+                video_id,
+                track.itag
             ));
         }
     }
@@ -185,8 +186,9 @@ fn build_master(
 /// parsed `sidx`, whose media file the client reaches at `media_url`.
 fn build_media(stream: &PipedStream, sidx: &sidx::Sidx, media_url: &str) -> String {
     let init_len = (stream.init_end.saturating_sub(stream.init_start)) as u64 + 1;
-    // The box's offsets are relative to the first byte after the index range.
-    let base = (stream.index_end.max(0) as u64).saturating_add(1) + sidx.first_offset;
+    // The box's offsets are relative to the first byte after the index
+    // range; the parser already folded in the box's first offset.
+    let base = (stream.index_end.max(0) as u64).saturating_add(1);
     let target_duration = sidx.segments.iter().fold(0.0f64, |max, seg| {
         max.max(seg.duration_secs(sidx.timescale))
     });
@@ -279,7 +281,8 @@ where
 }
 
 /// The GET /x/hls/{videoId}/{itag}.m3u8 handler: the byte-range media
-/// playlist of one H.264 variant, built from its fMP4 `sidx`.
+/// playlist of one H.264 variant or one AAC audio rendition, built from its
+/// fMP4 `sidx`.
 pub async fn hls_media<E>(
     State(state): State<ApiState<E>>,
     Path((video_id, itag)): Path<(String, String)>,
@@ -302,6 +305,12 @@ where
         .video_streams
         .iter()
         .find(|stream| stream.itag == itag)
+        .or_else(|| {
+            streams
+                .audio_streams
+                .iter()
+                .find(|stream| stream.itag == itag && is_aac(stream.codec.as_deref()))
+        })
         .ok_or_else(|| ApiError::not_found("no such variant"))?
         .clone();
     let sidx = sidx_for(&stream).await?;
@@ -314,6 +323,12 @@ where
         .video_streams
         .iter()
         .find(|stream| stream.itag == itag)
+        .or_else(|| {
+            proxied
+                .audio_streams
+                .iter()
+                .find(|stream| stream.itag == itag && is_aac(stream.codec.as_deref()))
+        })
         .and_then(|stream| stream.url.clone())
         .unwrap_or_default();
     Ok(playlist_response(build_media(&stream, &sidx, &media_url)))
@@ -394,8 +409,12 @@ mod tests {
         assert!(body.contains("#EXT-X-MEDIA:TYPE=AUDIO"));
         assert!(body.contains("GROUP-ID=\"main\""));
         assert!(body.contains("DEFAULT=YES"));
+        assert!(body.contains("AUTOSELECT=YES"));
         assert!(body.contains("AUDIO=\"main\""));
         assert!(body.contains("http://localhost/x/hls/abc123/137.m3u8"));
+        // The audio rendition points at its own media playlist, not the
+        // raw upstream URL.
+        assert!(body.contains("AUTOSELECT=YES,URI=\"http://localhost/x/hls/abc123/140.m3u8\""));
     }
 
     #[test]
@@ -447,6 +466,18 @@ mod tests {
         assert!(body.contains("#EXTINF:5.000,\n#EXT-X-BYTERANGE:1000@2001"));
         assert!(body.contains("#EXTINF:2.500,\n#EXT-X-BYTERANGE:500@4001"));
         assert!(body.contains("#EXT-X-ENDLIST"));
+    }
+
+    #[test]
+    fn media_playlist_counts_first_offset_once() {
+        let stream = video(137, "avc1.640028", 1280, 720, 30, 2_500_000);
+        let sidx = sidx::parse(&build_test_sidx(&[(5000, 1000), (5000, 1000)], 100, 1000))
+            .expect("parses");
+        // The box's first offset of 100 is relative to the first byte after
+        // the index range (2001); the media playlist must not add it twice.
+        let body = build_media(&stream, &sidx, "http://localhost/proxy/video");
+        assert!(body.contains("#EXTINF:5.000,\n#EXT-X-BYTERANGE:1000@2101"));
+        assert!(body.contains("#EXTINF:5.000,\n#EXT-X-BYTERANGE:1000@3101"));
     }
 
     /// A version 0 `sidx` with the given `first_offset`; each entry is
