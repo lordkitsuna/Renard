@@ -157,6 +157,13 @@ binaries). Name any failing test even if a rerun passes.
 Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.
 If database tests fail with PoolTimedOut: STOP and report, no commit.
 
+### Small edits allowed anywhere (owner 11-21)
+Outside the prompt's file list you may still: (a) make an existing item `pub(crate)` to reuse
+it instead of copying it, (b) add one-line `mod`/route/registration entries, (c) add a field to
+`ApiState` when the step needs it. List each such edit in the report. Everything else outside
+the file list stays forbidden (Cargo.toml/Cargo.lock, existing migrations, vendor/,
+config/deploy, secrets, other modules' logic).
+
 ## Rules that never bend
 - Do not weaken, skip, delete or loosen existing tests or assertions (adding is fine).
 - No `#[allow(...)]` in new code. No new dependencies unless the prompt allows them.
