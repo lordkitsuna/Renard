@@ -40,9 +40,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - x-hls — `/x/hls/{id}.m3u8` (+ variant playlists, `?maxHeight=`, live passthrough).
 
 ## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
-1. **sources-2b** — Twitch follows (paste list), live poller, combined feed with live pinned
-   first; `/x/feed` (discovery-time order, cursor, flags), `/x/streams/{service}/{id}`,
-   `/x/subscriptions`.
+1. **sources-2b** — `/x/feed` (discovery-time order, opaque cursor),
+   `/x/streams/{service}/{id}`, `/x/subscriptions` done (2b1). Remaining: Twitch follows
+   (paste list), live poller, combined feed with live pinned first (2b2).
 2. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
 3. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
@@ -70,6 +70,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Admin health/metrics. Server-side SABR only if the canary test fires.
 
 ## Known gaps
+- The feed-contract routes (`/x/feed`, `/x/streams/{service}/{id}`) report
+  `membersOnly` and `ageRestricted` as `null` (YouTube carries no such flags in the
+  data we store; fill in when a source exposes them).
 - 5 browser smoke checks known_broken (watch_plays, watch_seek, keyboard_toggle,
   resume_position, mini_player — playback stalls in the smoke flow; evidence in
   `.agent-tmp/5kfix-findings.md`).

@@ -11,6 +11,8 @@ use crate::config::ApiState;
 
 /// `/x/dash/{videoId}.mpd`: the server-generated DASH manifest.
 pub const DASH_MANIFEST: &str = "dash-manifest";
+/// The /x/feed discovery endpoint with cursor paging.
+pub const FEED: &str = "feed";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
 /// `/x/hls/{videoId}.m3u8`, `/x/hls/{videoId}/{itag}.m3u8`: HLS master and byte-range media playlists.
@@ -25,6 +27,10 @@ pub const PLAYLIST_PREFS: &str = "playlist-prefs";
 pub const RYD: &str = "ryd";
 /// `/sponsors/{videoId}`: the SponsorBlock relay.
 pub const SPONSORBLOCK_RELAY: &str = "sponsorblock-relay";
+/// `/x/streams/{service}/{id}`: stream metadata with feed fields (youtube only).
+pub const STREAMS_DETAIL: &str = "streamsDetail";
+/// `/x/subscriptions`: the user's subscriptions with availability flags (needs a database).
+pub const SUBSCRIPTIONS: &str = "subscriptions";
 /// `/x/import/subscriptions`, `/x/export/subscriptions`: subscription import/export (needs a database).
 pub const SUBSCRIPTIONS_IO: &str = "subscriptions-io";
 /// The web UI under `/ui`.
@@ -41,6 +47,7 @@ pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
         HLS,
         MUSIC_SEARCH,
         SPONSORBLOCK_RELAY,
+        STREAMS_DETAIL,
         WEB_UI,
         YOUTUBE_URLS,
     ];
@@ -48,7 +55,14 @@ pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
         names.push(RYD);
     }
     if has_db {
-        names.extend([HISTORY, LTSYNC_V1, PLAYLIST_PREFS, SUBSCRIPTIONS_IO]);
+        names.extend([
+            FEED,
+            HISTORY,
+            LTSYNC_V1,
+            PLAYLIST_PREFS,
+            SUBSCRIPTIONS,
+            SUBSCRIPTIONS_IO,
+        ]);
     }
     names.sort_unstable();
     names.dedup();
@@ -98,6 +112,10 @@ mod tests {
                 "names are unique: {names:?}"
             );
             for name in &names {
+                // `streamsDetail` is camelCase by the feed contract.
+                if *name == STREAMS_DETAIL {
+                    continue;
+                }
                 assert_kebab(name);
             }
         }

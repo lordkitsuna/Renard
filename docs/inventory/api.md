@@ -25,18 +25,21 @@ Note: the old backend also serves additive endpoints not in the spec — /sugges
 ## Extensions (`/config` → `extensions`)
 
 `/config` lists the non-upstream capability groups in an `extensions` key
-(as of 5j-2): `dash-manifest` (`/x/dash/{videoId}`), `hls`
+(as of 5j-2): `dash-manifest` (`/x/dash/{videoId}`), `feed`
+(`/x/feed` discovery-order cursor-paged feed), `hls`
 (`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range
 media playlists), `history`
 (`/x/history*`), `ltsync-v1` (`/meta`, `/v1/*`), `music-search` (`/search`
 music filters), `playlist-prefs` (`/x/playlist-prefs*`), `ryd` (dislikes
 merged into `/streams/{videoId}`, only when the ryd section is enabled),
-`sponsorblock-relay` (`/sponsors/{videoId}`), `subscriptions-io`
+`sponsorblock-relay` (`/sponsors/{videoId}`), `streamsDetail`
+(`/x/streams/{service}/{id}` stream metadata with feed fields),
+`subscriptions` (`/x/subscriptions`), `subscriptions-io`
 (`/x/import/subscriptions`, `/x/export/subscriptions`), `web-ui` (`/ui*`),
 `youtube-urls` (YouTube-style URLs redirect to `/ui*`; `feed-extras` was
 removed with 5j-2).
-`history`, `ltsync-v1`, `playlist-prefs` and `subscriptions-io` are omitted
-when no database is configured; `ryd` is omitted when its section is
-disabled. A new extension must add its name to this list AND to the const
+`feed`, `history`, `ltsync-v1`, `playlist-prefs`, `subscriptions` and
+`subscriptions-io` are omitted when no database is configured; `ryd` is
+omitted when its section is disabled. A new extension must add its name to this list AND to the const
 list in `crates/api/src/extensions.rs` (the single source of truth that the
 `extensions` key is built from).

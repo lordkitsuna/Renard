@@ -61,6 +61,7 @@ use crate::subscriptions::{
 use crate::subscriptions_io::{export_subscriptions, import_subscriptions};
 use crate::trending::trending;
 use crate::web_session::ui_router;
+use crate::x_feed::{x_feed, x_streams, x_subscriptions};
 
 /// The state of the public API, generic over the [`Extractor`] it hands out.
 pub struct ApiState<E> {
@@ -405,6 +406,9 @@ where
         .route("/x/hls/{video_id}/{itag}", get(hls_media))
         .route("/x/import/subscriptions", post(import_subscriptions))
         .route("/x/export/subscriptions", get(export_subscriptions))
+        .route("/x/feed", get(x_feed))
+        .route("/x/streams/{service}/{video_id}", get(x_streams))
+        .route("/x/subscriptions", get(x_subscriptions))
         .route(
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),

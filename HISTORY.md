@@ -1,5 +1,8 @@
 # rustpiped — history (archived from PROGRESS.md)
 
+- sources-2b1: /x/feed (discovered_at order, opaque `micros.service.id` cursor, since, channels=youtube:id filter, limit 1..=200), /x/streams/{service}/{id} (youtube, kind video/upcoming/live), /x/subscriptions (availability incl. gone badge); migration 20261121000001_feed_discovered_at; fixes: decode_cursor micros×1_000 (was ×1_000_000), subscribe test helper uses JSON 200 response
+- sources-1: crates/sources crate (Source trait, SourceError, YouTubeSource over shared Extractor) + model::source types (Service, Item, ItemKind, ChannelRef, LiveStatus, Playback); 13 unit tests; unused yet
+
 - x-hls-fix: master audio renditions point at real playlists `URI="{public_url}/x/hls/{id}/{audio-itag}.m3u8"` (hls_media now accepts a video or AAC audio itag; the proxied fallback stays AAC-only); `AUTOSELECT=YES`; sidx `first_offset` is no longer added to the media base twice (parser folds it into the first offset, base = index_end+1). Tests: master audio line + AUTOSELECT assertions, unit `media_playlist_counts_first_offset_once`, net test fetches the default audio playlist.
 - dead-channels: deleted channels/playlists → NotFound (deleted playlist 404 not 502); refresher gone_count/gone_since backoff, 24 h at 3+ strikes, reset on success; "Unavailable" badge on subscriptions; playlist RSS links absolute on public URL
 

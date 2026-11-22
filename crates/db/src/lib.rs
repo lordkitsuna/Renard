@@ -18,6 +18,7 @@ mod sessions;
 mod subscriptions;
 mod testing;
 mod users;
+mod x_feed;
 
 pub use bookmarks::Bookmark;
 pub use db::Db;
@@ -38,6 +39,7 @@ pub use sessions::Session;
 pub use subscriptions::Subscription;
 pub use testing::TestDb;
 pub use users::User;
+pub use x_feed::{XFeedCursor, XFeedItem, XSubscription};
 
 #[cfg(test)]
 #[path = "migrations_tests.rs"]

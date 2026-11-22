@@ -189,7 +189,7 @@ fn proxy_stream_items(
 /// The user behind a feed request: the `authToken` query parameter wins over
 /// the Authorization header. A missing token is a 400, an unknown or expired
 /// one a 401.
-async fn session_user<E>(
+pub(crate) async fn session_user<E>(
     state: &ApiState<E>,
     token: Option<&str>,
     headers: &HeaderMap,

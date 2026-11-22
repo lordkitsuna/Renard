@@ -1,0 +1,295 @@
+//! The feed-contract /x endpoints: /x/feed with a discovery cursor,
+//! /x/streams/{service}/{id} with feed metadata, and /x/subscriptions.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use time::OffsetDateTime;
+
+use extractor::Extractor;
+use model::video_id::VideoId;
+
+use crate::accounts::NOT_ENABLED;
+use crate::api_error::ApiError;
+use crate::config::ApiState;
+use crate::feed::session_user;
+
+/// The query parameters of /x/feed.
+#[derive(Deserialize)]
+pub(crate) struct XFeedQuery {
+    /// The lower bound on discovered_at, in epoch milliseconds.
+    since: Option<i64>,
+    /// An opaque cursor from a previous response.
+    cursor: Option<String>,
+    /// The page size, 1..=200.
+    limit: Option<u32>,
+    /// Comma-separated `service:channelId` entries to restrict the feed to.
+    channels: Option<String>,
+    /// The session token; wins over the Authorization header.
+    #[serde(rename = "authToken")]
+    auth_token: Option<String>,
+}
+
+/// `GET /x/feed`: the user's feed in discovery order, cursor-paged.
+pub(crate) async fn x_feed<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    Query(params): Query<XFeedQuery>,
+) -> Result<Response, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
+    };
+    let user = session_user(&state, params.auth_token.as_deref(), &headers).await?;
+    let limit = params.limit.unwrap_or(100);
+    if limit == 0 || limit > 200 {
+        return Err(ApiError::invalid_request("limit must be between 1 and 200").user_facing());
+    }
+    let since = match params.since {
+        None => None,
+        Some(millis) => Some(
+            OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis).saturating_mul(1_000_000))
+                .map_err(|_| ApiError::invalid_request("since is out of range").user_facing())?,
+        ),
+    };
+    let mut channels = Vec::new();
+    if let Some(list) = params.channels.as_deref().filter(|list| !list.is_empty()) {
+        for entry in list.split(',') {
+            let Some((service, id)) = entry.split_once(':') else {
+                return Err(ApiError::invalid_request(
+                    "channels entries must look like service:channelId",
+                )
+                .user_facing());
+            };
+            if service != "youtube" || id.is_empty() {
+                return Err(ApiError::invalid_request(
+                    "channels entries must look like service:channelId",
+                )
+                .user_facing());
+            }
+            channels.push(id.to_string());
+        }
+    }
+    let cursor = match params.cursor.as_deref() {
+        None => None,
+        Some(raw) => Some(decode_cursor(raw)?),
+    };
+    let rows = db
+        .x_feed(user.id, &channels, since, cursor, limit)
+        .await
+        .map_err(|_| ApiError::unavailable("feed query failed").user_facing())?;
+    let now_millis = now_millis();
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let mut value = stored_item_value(&row.payload);
+        let upcoming = row.uploaded_ms > now_millis;
+        value["service"] = serde_json::json!(row.service);
+        value["id"] = serde_json::json!(row.video_id);
+        value["channelId"] = serde_json::json!(row.channel_id);
+        let discovered_ms = row.discovered_at.unix_timestamp_nanos() / 1_000_000;
+        value["discoveredAt"] = serde_json::json!(discovered_ms);
+        value["kind"] = serde_json::json!(if upcoming { "upcoming" } else { "video" });
+        value["scheduledStartMs"] = serde_json::json!(if upcoming {
+            Some(row.uploaded_ms)
+        } else {
+            None::<i64>
+        });
+        value["membersOnly"] = serde_json::Value::Null;
+        value["ageRestricted"] = serde_json::Value::Null;
+        items.push(value);
+    }
+    let next_cursor = if items.len() as u32 == limit {
+        let last = rows.last().expect("a full page has a last row");
+        Some(encode_cursor(
+            (last.discovered_at.unix_timestamp_nanos() / 1_000) as i64,
+            &last.service,
+            &last.video_id,
+        ))
+    } else {
+        None
+    };
+    let response =
+        Json(serde_json::json!({ "items": items, "nextCursor": next_cursor })).into_response();
+    Ok(response)
+}
+
+/// `GET /x/streams/{service}/{id}`: the stream metadata with feed metadata.
+pub(crate) async fn x_streams<E>(
+    State(state): State<ApiState<E>>,
+    Path((service, video_id)): Path<(String, String)>,
+) -> Result<Response, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if service != "youtube" {
+        return Err(ApiError::not_found("unsupported service").user_facing());
+    }
+    let id =
+        VideoId::try_new(&video_id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
+    let streams = state.extractor.streams(&id).await?;
+    let now_millis = now_millis();
+    let upcoming = !streams.livestream && streams.uploaded > now_millis;
+    let kind = if streams.livestream {
+        "live"
+    } else if upcoming {
+        "upcoming"
+    } else {
+        "video"
+    };
+    let channel_id = streams
+        .uploader_url
+        .as_deref()
+        .and_then(|url| url.strip_prefix("/channel/"))
+        .filter(|id| !id.is_empty())
+        .map(str::to_string);
+    let mut value = serde_json::to_value(&streams).expect("the streams value serializes");
+    value["service"] = serde_json::json!("youtube");
+    value["id"] = serde_json::json!(video_id);
+    value["channelId"] = serde_json::json!(channel_id);
+    value["kind"] = serde_json::json!(kind);
+    value["scheduledStartMs"] = serde_json::json!(if upcoming {
+        Some(streams.uploaded)
+    } else {
+        None::<i64>
+    });
+    value["membersOnly"] = serde_json::Value::Null;
+    value["ageRestricted"] = serde_json::Value::Null;
+    Ok(Json(value).into_response())
+}
+
+/// The query parameters of /x/subscriptions.
+#[derive(Deserialize)]
+pub(crate) struct XSubscriptionsQuery {
+    /// The session token; wins over the Authorization header.
+    #[serde(rename = "authToken")]
+    auth_token: Option<String>,
+}
+
+/// `GET /x/subscriptions`: the user's subscriptions with availability.
+pub(crate) async fn x_subscriptions<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    Query(params): Query<XSubscriptionsQuery>,
+) -> Result<Response, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
+    };
+    let user = session_user(&state, params.auth_token.as_deref(), &headers).await?;
+    let subscriptions = db
+        .x_subscriptions(user.id)
+        .await
+        .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?;
+    let items = subscriptions
+        .into_iter()
+        .map(|subscription| {
+            serde_json::json!({
+                "service": subscription.service,
+                "id": subscription.channel_id,
+                "name": subscription.name,
+                "avatar": subscription.avatar_url,
+                "available": subscription.gone_since.is_none(),
+                "banner": serde_json::Value::Null,
+                "description": serde_json::Value::Null,
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(Json(items).into_response())
+}
+
+/// The stored feed payload as the item value, falling back to the raw payload
+/// when it no longer parses as a StreamItem.
+fn stored_item_value(payload: &serde_json::Value) -> serde_json::Value {
+    serde_json::from_value::<model::streams::StreamItem>(payload.clone())
+        .ok()
+        .map(|item| serde_json::to_value(&item).expect("the item serializes"))
+        .unwrap_or_else(|| payload.clone())
+}
+
+/// The current time in epoch milliseconds.
+fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|age| age.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Encodes the /x/feed cursor as `{discovered_at_micros}.{service}.{video_id}`;
+/// the service is lowercase letters and the id is [A-Za-z0-9_-], so `.` never
+/// appears inside a part.
+fn encode_cursor(micros: i64, service: &str, video_id: &str) -> String {
+    format!("{micros}.{service}.{video_id}")
+}
+
+/// Decodes an /x/feed cursor, 400 when it is not one.
+fn decode_cursor(raw: &str) -> Result<db::XFeedCursor, ApiError> {
+    let invalid = || ApiError::invalid_request("invalid cursor").user_facing();
+    let mut parts = raw.splitn(3, '.');
+    let micros = parts
+        .next()
+        .and_then(|part| part.parse::<i64>().ok())
+        .ok_or_else(invalid)?;
+    let service = parts
+        .next()
+        .filter(|part| !part.is_empty())
+        .ok_or_else(invalid)?;
+    let video_id = parts
+        .next()
+        .filter(|part| !part.is_empty())
+        .ok_or_else(invalid)?;
+    let discovered_at =
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(micros).saturating_mul(1_000))
+            .ok()
+            .ok_or_else(invalid)?;
+    Ok(db::XFeedCursor {
+        discovered_at,
+        service: service.to_string(),
+        video_id: video_id.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_round_trips() {
+        for (micros, video_id) in [
+            (0, "dQw4w9WgXcQ"),
+            (1_700_000_000_000_123, "abc_def-012"),
+            // The year-9999 end of the range `time` can represent; bigger
+            // values are not real timestamps and decode to a 400.
+            (253_402_214_399_999_999, "z"),
+        ] {
+            let encoded = encode_cursor(micros, "youtube", video_id);
+            let decoded = decode_cursor(&encoded).expect("the cursor decodes");
+            assert_eq!(
+                (decoded.discovered_at.unix_timestamp_nanos() / 1_000) as i64,
+                micros
+            );
+            assert_eq!(decoded.service, "youtube");
+            assert_eq!(decoded.video_id, video_id);
+        }
+    }
+
+    #[test]
+    fn cursors_reject_garbage() {
+        for raw in [
+            "",
+            "1700000000000000",
+            "1700000000000000.youtube",
+            "x.youtube.v",
+            "1700000000000000..v",
+        ] {
+            assert!(decode_cursor(raw).is_err(), "{raw:?} is not a valid cursor");
+        }
+    }
+}

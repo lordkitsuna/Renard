@@ -18,6 +18,7 @@ const NO_DB_NAMES: &[&str] = &[
     "music-search",
     "ryd",
     "sponsorblock-relay",
+    "streamsDetail",
     "web-ui",
     "youtube-urls",
 ];
@@ -25,6 +26,7 @@ const NO_DB_NAMES: &[&str] = &[
 /// The exact extension names of the database app.
 const WITH_DB_NAMES: &[&str] = &[
     "dash-manifest",
+    "feed",
     "history",
     "hls",
     "ltsync-v1",
@@ -32,6 +34,8 @@ const WITH_DB_NAMES: &[&str] = &[
     "playlist-prefs",
     "ryd",
     "sponsorblock-relay",
+    "streamsDetail",
+    "subscriptions",
     "subscriptions-io",
     "web-ui",
     "youtube-urls",

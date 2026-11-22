@@ -39,6 +39,7 @@ mod subscriptions_io;
 mod trending;
 mod web_feed;
 mod web_session;
+mod x_feed;
 
 pub use crate::api_error::ApiError;
 pub use crate::channel::valid_channel_id;
