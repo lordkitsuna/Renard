@@ -123,6 +123,10 @@ because another builder is running. Commands, exactly like this (`-j 4` each; th
 ### Waiting and outages (temporary, never a new policy)
 - Never end your turn to wait for a helper or builder: their replies arrive only while you are
   working. Meanwhile do the next independent item.
+- The question tool is disabled (nobody answers it). Never use it to wait or to ask permission;
+  the prompt and AGENTS.md are your instructions.
+- If every helper/builder you started shows as finished but you never got its reply, do not
+  wait: run that check yourself (solo mode commands) and continue.
 - "not available" / unknown agent = you used a wrong name: use the exact names above.
 - Offline = no response, or a connection/model error. Treat it as temporary: give that job (for
   a builder, with the same `--target-dir`) to a free worker, keep doing work that doesn't need
