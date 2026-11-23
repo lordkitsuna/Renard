@@ -47,6 +47,8 @@ pub struct XSubscription {
     pub avatar_url: Option<String>,
     /// When the channel was found gone, or null when it is still there.
     pub gone_since: Option<OffsetDateTime>,
+    /// The Twitch login of a follow, or null for YouTube subscriptions.
+    pub handle: Option<String>,
 }
 
 impl Db {
@@ -57,7 +59,7 @@ impl Db {
     pub async fn x_feed(
         &self,
         user_id: uuid::Uuid,
-        channels: &[String],
+        channels: &[(String, String)],
         since: Option<OffsetDateTime>,
         cursor: Option<XFeedCursor>,
         limit: u32,
@@ -65,7 +67,8 @@ impl Db {
         let mut builder = QueryBuilder::<Postgres>::new(
             "SELECT service, channel_id, video_id, uploaded_ms, discovered_at, payload \
              FROM feed_items \
-             WHERE channel_id = ANY (SELECT channel_id FROM subscriptions WHERE user_id = ",
+             WHERE (service, channel_id) IN \
+                 (SELECT service, channel_id FROM subscriptions WHERE user_id = ",
         );
         builder.push_bind(user_id);
         builder.push(")");
@@ -83,12 +86,16 @@ impl Db {
             builder.push(")");
         }
         if !channels.is_empty() {
-            builder.push(" AND channel_id IN (");
-            for (index, channel) in channels.iter().enumerate() {
+            builder.push(" AND (service, channel_id) IN (");
+            for (index, (service, channel_id)) in channels.iter().enumerate() {
                 if index > 0 {
                     builder.push(", ");
                 }
-                builder.push_bind(channel);
+                builder.push("(");
+                builder.push_bind(service.clone());
+                builder.push(", ");
+                builder.push_bind(channel_id.clone());
+                builder.push(")");
             }
             builder.push(")");
         }
@@ -107,7 +114,8 @@ impl Db {
         user_id: uuid::Uuid,
     ) -> Result<Vec<XSubscription>, DbError> {
         let rows = sqlx::query_as::<_, XSubscription>(
-            "SELECT s.service, s.channel_id, s.name, s.avatar_url, cfs.gone_since \
+            "SELECT s.service, s.channel_id, s.name, s.avatar_url, cfs.gone_since, \
+                s.handle \
              FROM subscriptions s \
              LEFT JOIN channel_feed_state cfs \
                  ON cfs.service = s.service AND cfs.channel_id = s.channel_id \
@@ -120,3 +128,7 @@ impl Db {
         Ok(rows)
     }
 }
+
+#[cfg(test)]
+#[path = "x_feed_tests.rs"]
+mod tests;

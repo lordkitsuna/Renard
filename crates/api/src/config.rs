@@ -62,6 +62,7 @@ use crate::subscriptions_io::{export_subscriptions, import_subscriptions};
 use crate::trending::trending;
 use crate::web_session::ui_router;
 use crate::x_feed::{x_feed, x_streams, x_subscriptions};
+use crate::x_twitch::{x_delete_subscription, x_import_twitch};
 
 /// The state of the public API, generic over the [`Extractor`] it hands out.
 pub struct ApiState<E> {
@@ -91,6 +92,8 @@ pub struct ApiState<E> {
     pub accounts: AccountsSettings,
     /// The per-channel upload cache of the feed routes.
     pub feed_cache: ChannelFeedCache,
+    /// The Twitch source, used by the follow-import routes.
+    pub twitch: Arc<sources::TwitchSource>,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -109,6 +112,7 @@ impl<E> Clone for ApiState<E> {
             db: self.db.clone(),
             accounts: self.accounts.clone(),
             feed_cache: self.feed_cache.clone(),
+            twitch: Arc::clone(&self.twitch),
         }
     }
 }
@@ -409,6 +413,11 @@ where
         .route("/x/feed", get(x_feed))
         .route("/x/streams/{service}/{video_id}", get(x_streams))
         .route("/x/subscriptions", get(x_subscriptions))
+        .route("/x/import/twitch", post(x_import_twitch))
+        .route(
+            "/x/subscriptions/{service}/{id}",
+            delete(x_delete_subscription),
+        )
         .route(
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),

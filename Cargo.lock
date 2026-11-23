@@ -104,6 +104,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "sources",
  "time",
  "tokio",
  "uuid",

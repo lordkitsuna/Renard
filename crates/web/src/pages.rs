@@ -51,6 +51,10 @@ where
                 api::sub_formats::MAX_IMPORT_BYTES + 16 * 1024,
             )),
         )
+        .route(
+            "/ui/import/twitch",
+            post(crate::subscriptions_io::twitch_import_post),
+        )
         .route("/ui/playlist/{id}", get(crate::playlist::playlist_page))
         .route(
             "/ui/playlist/{id}/more",

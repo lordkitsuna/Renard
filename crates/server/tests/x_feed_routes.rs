@@ -417,7 +417,7 @@ async fn x_feed_filters_by_channels_and_rejects_bad_entries() {
         "both channels' items are served"
     );
 
-    for entry in ["nocolon", "twitch:UCaaaaaaaaaaaaaaaaaaaaaaaa", "youtube:"] {
+    for entry in ["nocolon", "vimeo:UCaaaaaaaaaaaaaaaaaaaaaaaa", "youtube:"] {
         let (status, body) = x_feed(&test_db, &token, &format!("&channels={entry}")).await;
         assert_eq!(
             status,

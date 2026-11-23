@@ -4,17 +4,28 @@ use maud::html;
 
 use crate::layout::{SessionView, layout};
 use crate::subscriptions::{channel_actions, subscriptions_body};
-use crate::subscriptions_io::subscriptions_page_body;
-use api::SubscriptionRow;
+use crate::subscriptions_io::{ImportNotice, import_notice, subscriptions_page_body};
+use api::{SubscriptionRow, TwitchImportResponse};
 
 /// A subscription row with the given id and name, no avatar, unverified.
 fn row(channel_id: &str, name: &str) -> SubscriptionRow {
     SubscriptionRow {
         channel_id: channel_id.to_string(),
+        service: "youtube".to_string(),
         name: name.to_string(),
         avatar_url: None,
         verified: false,
+        handle: None,
         gone: false,
+    }
+}
+
+/// A Twitch follow row: no avatar, the login as handle.
+fn twitch_row(channel_id: &str, name: &str, login: &str) -> SubscriptionRow {
+    SubscriptionRow {
+        service: "twitch".to_string(),
+        handle: Some(login.to_string()),
+        ..row(channel_id, name)
     }
 }
 
@@ -81,9 +92,11 @@ fn subscriptions_page_rows_have_unsubscribe_forms_with_csrf() {
 fn subscriptions_page_gone_row_has_unavailable_badge() {
     let row = SubscriptionRow {
         channel_id: "UCaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+        service: "youtube".to_string(),
         name: "alpha".to_string(),
         avatar_url: None,
         verified: false,
+        handle: None,
         gone: true,
     };
     let page = subscriptions_body(vec![row], "csrf-token").into_string();
@@ -210,7 +223,8 @@ fn subscriptions_page_import_form_has_csrf_and_multipart() {
 
 #[test]
 fn subscriptions_page_shows_imported_notice() {
-    let page = subscriptions_page_body(Vec::new(), "csrf-token", Some(3)).into_string();
+    let page = subscriptions_page_body(Vec::new(), "csrf-token", Some(ImportNotice::Youtube(3)))
+        .into_string();
     assert!(
         page.contains(r#"class="sub-notice""#),
         "the notice box: {page}"
@@ -239,4 +253,111 @@ fn layout_shows_subscriptions_link_only_with_session() {
         !anonymous.contains("/ui/subscriptions"),
         "the anonymous layout has no subscription link: {anonymous}"
     );
+}
+
+#[test]
+fn subscriptions_page_shows_twitch_row_service_and_link() {
+    let page = subscriptions_body(vec![twitch_row("12826", "Twitch", "twitch")], "csrf-token")
+        .into_string();
+    assert!(
+        page.contains(r#"class="sub-service""#),
+        "the service badge: {page}"
+    );
+    assert!(page.contains(">Twitch</span>"), "the badge label: {page}");
+    assert!(
+        page.contains(r#"href="/ui/tw/twitch""#),
+        "the Twitch page link: {page}"
+    );
+    assert!(
+        !page.contains(r#"<img class="sub-avatar""#),
+        "a Twitch row has no avatar: {page}"
+    );
+}
+
+#[test]
+fn subscriptions_page_twitch_unsub_form_names_service() {
+    let page = subscriptions_body(vec![twitch_row("12826", "Twitch", "twitch")], "csrf-token")
+        .into_string();
+    assert!(
+        page.contains(r#"action="/ui/unsubscribe""#),
+        "the unsubscribe form: {page}"
+    );
+    assert!(
+        page.contains(r#"name="channel_id" value="12826""#),
+        "the channel id field: {page}"
+    );
+    assert!(
+        page.contains(r#"name="service" value="twitch""#),
+        "the service field: {page}"
+    );
+    let row = subscriptions_body(vec![row("UCaaaaaaaaaaaaaaaaaaaaaa", "Alpha")], "csrf-token")
+        .into_string();
+    assert!(
+        !row.contains(r#"name="service""#),
+        "a YouTube row carries no service field: {row}"
+    );
+}
+
+#[test]
+fn subscriptions_page_has_twitch_import_form() {
+    let page = subscriptions_page_body(Vec::new(), "csrf-token", None).into_string();
+    assert!(
+        page.contains(r#"action="/ui/import/twitch""#),
+        "the Twitch import form: {page}"
+    );
+    assert!(
+        page.contains(r#"name="csrf" value="csrf-token""#),
+        "the CSRF field: {page}"
+    );
+    assert!(
+        page.contains(r#"textarea name="logins""#),
+        "the paste textarea: {page}"
+    );
+}
+
+#[test]
+fn import_notice_reads_both_import_params() {
+    let mut query = std::collections::HashMap::new();
+    query.insert("imported".to_string(), "3".to_string());
+    assert!(matches!(
+        import_notice(&query),
+        Some(ImportNotice::Youtube(3))
+    ));
+
+    let mut query = std::collections::HashMap::new();
+    query.insert("added".to_string(), "2".to_string());
+    query.insert("existing".to_string(), "1".to_string());
+    query.insert("notFound".to_string(), "a,b".to_string());
+    let notice = import_notice(&query);
+    assert!(matches!(notice, Some(ImportNotice::Twitch(_))));
+    let Some(ImportNotice::Twitch(result)) = notice else {
+        return;
+    };
+    assert_eq!((result.added, result.existing), (2, 1));
+    assert_eq!(result.not_found, vec!["a".to_string(), "b".to_string()]);
+
+    assert!(import_notice(&std::collections::HashMap::new()).is_none());
+    let mut bad = std::collections::HashMap::new();
+    bad.insert("added".to_string(), "many".to_string());
+    assert!(import_notice(&bad).is_none());
+}
+
+#[test]
+fn subscriptions_page_shows_twitch_notice() {
+    let notice = ImportNotice::Twitch(TwitchImportResponse {
+        added: 2,
+        existing: 1,
+        not_found: vec!["nosuchuser".to_string()],
+    });
+    let page = subscriptions_page_body(Vec::new(), "csrf-token", Some(notice)).into_string();
+    assert!(
+        page.contains(r#"class="sub-notice""#),
+        "the notice box: {page}"
+    );
+    assert!(page.contains("added 2"), "the added count: {page}");
+    assert!(
+        page.contains("already followed 1"),
+        "the existing count: {page}"
+    );
+    assert!(page.contains("nosuchuser"), "the missing login: {page}");
 }

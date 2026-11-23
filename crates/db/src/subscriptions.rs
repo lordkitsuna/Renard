@@ -11,6 +11,8 @@ pub struct Subscription {
     pub name: Option<String>,
     pub avatar_url: Option<String>,
     pub verified: bool,
+    /// The Twitch login of a follow; `None` for YouTube subscriptions.
+    pub handle: Option<String>,
 }
 
 impl Db {
@@ -32,6 +34,31 @@ impl Db {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Creates the account's follow of a Twitch channel without looking
+    /// anything up: `channel_id` is the numeric user id, `name` the display
+    /// name (fallback: the login) and `handle` the login, so the UI can link
+    /// to the channel. A second call for the same channel is a no-op.
+    pub async fn subscribe_twitch(
+        &self,
+        user_id: uuid::Uuid,
+        channel_id: &str,
+        name: &str,
+        handle: &str,
+    ) -> Result<bool, DbError> {
+        let result = sqlx::query(
+            "INSERT INTO subscriptions (user_id, service, channel_id, name, handle) \
+             VALUES ($1, 'twitch', $2, $3, $4) \
+             ON CONFLICT (user_id, service, channel_id) DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(channel_id)
+        .bind(name)
+        .bind(handle)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
     }
 
     /// Unsubscribe the user from a channel; `true` when a row was removed.
@@ -77,7 +104,7 @@ impl Db {
         service: &str,
     ) -> Result<Vec<Subscription>, DbError> {
         let rows = sqlx::query_as::<_, Subscription>(
-            "SELECT channel_id, name, avatar_url, verified FROM subscriptions \
+            "SELECT channel_id, name, avatar_url, verified, handle FROM subscriptions \
              WHERE user_id = $1 AND service = $2",
         )
         .bind(user_id)

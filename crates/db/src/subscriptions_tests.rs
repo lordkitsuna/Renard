@@ -249,3 +249,44 @@ async fn deleting_user_cascades_subscriptions() {
 
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn twitch_follow_stores_handle_and_stays_out_of_youtube_list() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create succeeds");
+
+    db.subscribe_twitch(user.id, "12826", "Twitch", "twitch")
+        .await
+        .expect("twitch follow succeeds");
+    db.subscribe_twitch(user.id, "12826", "Twitch", "twitch")
+        .await
+        .expect("second follow succeeds");
+
+    let rows = db
+        .list_subscriptions(user.id, "twitch")
+        .await
+        .expect("list succeeds");
+    assert_eq!(rows.len(), 1, "the duplicate is not stored twice");
+    assert_eq!(rows[0].channel_id, "12826");
+    assert_eq!(rows[0].name.as_deref(), Some("Twitch"));
+    assert_eq!(rows[0].handle.as_deref(), Some("twitch"));
+
+    let youtube = db
+        .list_subscriptions(user.id, "youtube")
+        .await
+        .expect("list succeeds");
+    assert!(youtube.is_empty(), "the follow is not a YouTube row");
+
+    let removed = db
+        .unsubscribe(user.id, "twitch", "12826")
+        .await
+        .expect("unsubscribe succeeds");
+    assert!(removed, "the stored follow is removed");
+
+    test_db.drop_schema().await;
+}

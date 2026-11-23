@@ -15,8 +15,8 @@ use maud::{Markup, html};
 use api::PeerAddr;
 use api::sub_formats::ExportChannel;
 use api::{
-    ApiError, ApiState, WebSession, WebSessionRejection, export_parts, request_origin_ok,
-    sub_formats, verify_csrf,
+    ApiError, ApiState, TwitchImportResponse, WebSession, WebSessionRejection, export_parts,
+    request_origin_ok, sub_formats, verify_csrf,
 };
 
 use crate::subscriptions::{subscriptions_body, text};
@@ -40,18 +40,67 @@ const UNKNOWN_FORMAT: &str = "Unknown export format.";
 /// The login redirect target for the subscription routes.
 const LOGIN_TARGET: &str = "/ui/login?next=/ui/subscriptions";
 
+/// A one-shot notice shown above the subscription list, set through the
+/// redirect query of the import handlers.
+pub enum ImportNotice {
+    /// The YouTube file import added this many channels.
+    Youtube(u32),
+    /// The Twitch paste import reported this result.
+    Twitch(TwitchImportResponse),
+}
+
+/// Reads the one-shot import notice from the page query: `imported=N` for
+/// the file import, or `added=N&existing=M&notFound=a,b` for the Twitch
+/// paste import.
+pub fn import_notice(query: &HashMap<String, String>) -> Option<ImportNotice> {
+    if let Some(count) = query
+        .get("imported")
+        .and_then(|value| value.parse::<u32>().ok())
+    {
+        return Some(ImportNotice::Youtube(count));
+    }
+    let added = query.get("added")?.parse::<usize>().ok()?;
+    let not_found = query
+        .get("notFound")
+        .filter(|value| !value.is_empty())
+        .map(|value| value.split(',').map(str::to_string).collect())
+        .unwrap_or_default();
+    Some(ImportNotice::Twitch(TwitchImportResponse {
+        added,
+        existing: query
+            .get("existing")
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0),
+        not_found,
+    }))
+}
+
 /// The body of the subscription list page: the import notice (when the
 /// query carries a valid count), the channel list, the export section with
-/// one link per format, and the CSRF-protected import form.
+/// one link per format, the CSRF-protected import form and the Twitch
+/// follow form.
 pub fn subscriptions_page_body(
     rows: Vec<api::SubscriptionRow>,
     csrf: &str,
-    imported: Option<u32>,
+    notice: Option<ImportNotice>,
 ) -> Markup {
-    let notice = match imported {
-        Some(count) => html! {
+    let notice = match notice {
+        Some(ImportNotice::Youtube(count)) => html! {
             p class="sub-notice" { "Imported " (count) " channels." }
         },
+        Some(ImportNotice::Twitch(result)) => {
+            let mut line = format!(
+                "Twitch import: added {}, already followed {}",
+                result.added, result.existing
+            );
+            if !result.not_found.is_empty() {
+                line.push_str(", not found: ");
+                line.push_str(&result.not_found.join(", "));
+            }
+            html! {
+                p class="sub-notice" { (line) }
+            }
+        }
         None => html! {},
     };
     html! {
@@ -59,6 +108,7 @@ pub fn subscriptions_page_body(
         (subscriptions_body(rows, csrf))
         (export_section())
         (import_form(csrf))
+        (twitch_import_form(csrf))
     }
 }
 
@@ -91,6 +141,26 @@ pub fn import_form(csrf: &str) -> Markup {
                     input type="file" name="file" accept=".json,.csv,.db,.txt,application/json,text/csv,text/plain" ;
                 }
                 button type="submit" { "Import" }
+            }
+        }
+    }
+}
+
+/// The Twitch section of the subscription list page: the CSRF-protected
+/// paste form. Entries are Twitch logins, @handles or channel URLs, one
+/// per line; they are stored as follows of service `twitch`, which the
+/// Piped-compatible endpoints never show.
+pub fn twitch_import_form(csrf: &str) -> Markup {
+    html! {
+        section class="sub-import sub-import-twitch" {
+            h2 { "Import Twitch follows" }
+            form class="sub-import-form" method="post" action="/ui/import/twitch" hx-boost="false" {
+                input type="hidden" name="csrf" value=(csrf) ;
+                label { "Twitch logins, one per line"
+                    textarea name="logins" rows="6" spellcheck="false" {
+                    }
+                }
+                button type="submit" { "Follow on Twitch" }
             }
         }
     }
@@ -257,4 +327,78 @@ where
         }
     };
     crate::pages::redirect(&format!("/ui/subscriptions?imported={imported}")).into_response()
+}
+
+/// The 400 text for a paste with too many entries.
+const TOO_MANY_LOGINS: &str = "At most 500 Twitch logins per import.";
+/// The largest paste accepted by the web form (same as the /x route).
+const MAX_TWITCH_LOGINS: usize = 500;
+
+/// `POST /ui/import/twitch`: the paste form of Twitch follows, with the
+/// same checks as the file import in the same order (body size via the
+/// default limit, Origin or Referer, session, CSRF). The entries are split
+/// on commas and line breaks, resolved against Twitch by the shared import
+/// helper, stored as follows of service `twitch`, and a success redirects
+/// to the list page with the counts and the unresolved entries.
+pub async fn twitch_import_post<E>(
+    state: State<ApiState<E>>,
+    session: Result<WebSession, WebSessionRejection>,
+    peer: PeerAddr,
+    headers: HeaderMap,
+    form: axum::Form<HashMap<String, String>>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if state.db.is_none() {
+        return crate::pages::not_enabled_page();
+    }
+    let trust = state.limits.trust_forwarded_for();
+    if !request_origin_ok(&headers, peer, trust) {
+        return text(StatusCode::FORBIDDEN, CROSS_SITE);
+    }
+    let session = match session {
+        Ok(session) => session,
+        Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
+        Err(WebSessionRejection::Unauthorized) => return crate::pages::redirect(LOGIN_TARGET),
+    };
+    if !verify_csrf(
+        &session,
+        form.get("csrf").map(String::as_str).unwrap_or_default(),
+    ) {
+        return text(StatusCode::FORBIDDEN, INVALID_CSRF);
+    }
+    let logins: Vec<String> = form
+        .get("logins")
+        .map(|value| {
+            value
+                .split(['\r', '\n', ','])
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if logins.len() > MAX_TWITCH_LOGINS {
+        return text(StatusCode::BAD_REQUEST, TOO_MANY_LOGINS);
+    }
+    let db = state.db.as_ref().expect("the database was checked above");
+    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
+        return crate::pages::redirect(LOGIN_TARGET);
+    };
+    let result = match api::import_twitch_follows(&state, db, user.id, &logins).await {
+        Ok(result) => result,
+        Err(error) => return error.into_response(),
+    };
+    let mut target = format!(
+        "/ui/subscriptions?added={}&existing={}",
+        result.added, result.existing
+    );
+    if !result.not_found.is_empty() {
+        target.push_str(&format!(
+            "&notFound={}",
+            crate::urlenc::url_encode(&result.not_found.join(","))
+        ));
+    }
+    crate::pages::redirect(&target).into_response()
 }

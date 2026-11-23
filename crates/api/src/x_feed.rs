@@ -58,7 +58,7 @@ where
                 .map_err(|_| ApiError::invalid_request("since is out of range").user_facing())?,
         ),
     };
-    let mut channels = Vec::new();
+    let mut channels: Vec<(String, String)> = Vec::new();
     if let Some(list) = params.channels.as_deref().filter(|list| !list.is_empty()) {
         for entry in list.split(',') {
             let Some((service, id)) = entry.split_once(':') else {
@@ -67,13 +67,13 @@ where
                 )
                 .user_facing());
             };
-            if service != "youtube" || id.is_empty() {
+            if (!matches!(service, "youtube" | "twitch")) || id.is_empty() {
                 return Err(ApiError::invalid_request(
                     "channels entries must look like service:channelId",
                 )
                 .user_facing());
             }
-            channels.push(id.to_string());
+            channels.push((service.to_string(), id.to_string()));
         }
     }
     let cursor = match params.cursor.as_deref() {
@@ -199,6 +199,7 @@ where
                 "available": subscription.gone_since.is_none(),
                 "banner": serde_json::Value::Null,
                 "description": serde_json::Value::Null,
+                "handle": subscription.handle,
             })
         })
         .collect::<Vec<_>>();

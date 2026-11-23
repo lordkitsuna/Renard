@@ -34,7 +34,9 @@ music filters), `playlist-prefs` (`/x/playlist-prefs*`), `ryd` (dislikes
 merged into `/streams/{videoId}`, only when the ryd section is enabled),
 `sponsorblock-relay` (`/sponsors/{videoId}`), `streamsDetail`
 (`/x/streams/{service}/{id}` stream metadata with feed fields),
-`subscriptions` (`/x/subscriptions`), `subscriptions-io`
+`subscriptions` (`/x/subscriptions`, `POST /x/import/twitch`,
+`DELETE /x/subscriptions/{service}/{id}` — Twitch follows are served here and
+in `/ui/subscriptions` only, never in the Piped JSON), `subscriptions-io`
 (`/x/import/subscriptions`, `/x/export/subscriptions`), `web-ui` (`/ui*`),
 `youtube-urls` (YouTube-style URLs redirect to `/ui*`; `feed-extras` was
 removed with 5j-2).

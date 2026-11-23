@@ -41,8 +41,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 
 ## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
 1. **sources-2b** — `/x/feed` (discovery-time order, opaque cursor),
-   `/x/streams/{service}/{id}`, `/x/subscriptions` done (2b1). Remaining: Twitch follows
-   (paste list), live poller, combined feed with live pinned first (2b2).
+   `/x/streams/{service}/{id}`, `/x/subscriptions` done (2b1); Twitch follows done
+   (2b2a: paste import, unfollow, service-correct feed matching). Remaining: live poller,
+   combined feed with live pinned first (2b2b).
 2. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
 3. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.

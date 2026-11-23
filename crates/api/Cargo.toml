@@ -15,6 +15,7 @@ model = { path = "../model" }
 moka.workspace = true
 proxy = { path = "../proxy" }
 relay = { path = "../relay" }
+sources = { path = "../sources" }
 serde.workspace = true
 serde_json.workspace = true
 time.workspace = true

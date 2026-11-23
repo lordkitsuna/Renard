@@ -40,6 +40,7 @@ mod trending;
 mod web_feed;
 mod web_session;
 mod x_feed;
+mod x_twitch;
 
 pub use crate::api_error::ApiError;
 pub use crate::channel::valid_channel_id;
@@ -50,6 +51,7 @@ pub use crate::feed::authenticated_feed_items;
 pub use crate::feed::items_from_channel;
 pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
+pub use crate::login_limit::LoginLimiter;
 pub use crate::piped_compat::preflight;
 pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
@@ -60,7 +62,9 @@ pub use crate::web_session::{
     WebSession, WebSessionRejection, cookie_token, parse_form, request_origin_ok, sanitize_next,
     security_headers, verify_csrf,
 };
+pub use crate::x_twitch::{TwitchImportResponse, import_twitch_follows};
 pub use model::streams::StreamItem;
+pub use sources::TwitchSource;
 
 mod web_history;
 mod web_playlist_prefs;

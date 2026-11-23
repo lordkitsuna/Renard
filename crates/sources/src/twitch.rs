@@ -87,6 +87,51 @@ impl TwitchSource {
         }
         Ok(parsed.data.and_then(|d| d.users).unwrap_or_default())
     }
+
+    /// Resolves many channel inputs (logins, `@handles` or `twitch.tv`
+    /// URLs) at once: each input is parsed with [`parse_login`] (invalid
+    /// inputs are reported as unresolved without any HTTP request), the
+    /// unique logins are looked up in batches of [`BATCH_SIZE`], and the
+    /// results are returned in input order.
+    pub async fn resolve_logins(
+        &self,
+        inputs: &[String],
+    ) -> Result<Vec<(String, Option<ChannelRef>)>, SourceError> {
+        let parsed: Vec<Option<String>> = inputs.iter().map(|i| parse_login(i)).collect();
+        let mut unique: Vec<String> = Vec::new();
+        for login in parsed.iter().flatten() {
+            if !unique.iter().any(|u| u == login) {
+                unique.push(login.clone());
+            }
+        }
+        let mut resolved: Vec<Option<GqlUser>> = Vec::with_capacity(unique.len());
+        for chunk in unique.chunks(BATCH_SIZE) {
+            let logins: Vec<&str> = chunk.iter().map(String::as_str).collect();
+            resolved.extend(self.users(&logins).await?);
+        }
+        Ok(inputs
+            .iter()
+            .enumerate()
+            .map(|(i, input)| {
+                let user = parsed[i]
+                    .as_deref()
+                    .and_then(|login| {
+                        unique
+                            .iter()
+                            .position(|u| u == login)
+                            .and_then(|p| resolved.get(p).cloned())
+                            .flatten()
+                    })
+                    .map(|user| ChannelRef {
+                        service: Service::Twitch,
+                        id: user.id,
+                        login_or_handle: parsed[i].clone(),
+                        name: user.display_name,
+                    });
+                (input.clone(), user)
+            })
+            .collect())
+    }
 }
 
 impl Source for TwitchSource {
@@ -525,6 +570,86 @@ mod tests {
         let source = stub.source();
         let err = source.resolve_channel("somechan").await.unwrap_err();
         assert!(matches!(&err, SourceError::Other(msg) if msg == "boom"));
+    }
+
+    #[tokio::test]
+    async fn resolve_logins_batches_and_keeps_input_order() {
+        let stub = Stub::start().await;
+        let mut first = Vec::new();
+        for i in 0..100 {
+            first.push(user_body(
+                &format!("chan{i:04}"),
+                &format!("{i}"),
+                json!(null),
+            ));
+        }
+        stub.push(200, &gql_body(first));
+        let mut second = Vec::new();
+        for i in 100..108 {
+            second.push(user_body(
+                &format!("chan{i:04}"),
+                &format!("{i}"),
+                json!(null),
+            ));
+        }
+        stub.push(200, &gql_body(second));
+        let inputs: Vec<String> = (0..108)
+            .map(|i| format!("chan{i:04}"))
+            .chain(std::iter::once("chan0000".to_owned()))
+            .collect();
+        let source = stub.source();
+        let out = source.resolve_logins(&inputs).await.unwrap();
+        assert_eq!(out.len(), 109);
+        assert_eq!(stub.request_count(), 2);
+        for (i, (input, channel)) in out.iter().enumerate().take(108) {
+            assert_eq!(input, &format!("chan{i:04}"));
+            let channel = channel
+                .as_ref()
+                .unwrap_or_else(|| panic!("chan{i:04} resolves"));
+            assert_eq!(channel.id, i.to_string());
+            assert_eq!(channel.login_or_handle.as_deref(), Some(inputs[i].as_str()));
+        }
+        assert_eq!(out[108].1.as_ref().unwrap().id, "0");
+        assert_eq!(out[107].1.as_ref().unwrap().id, "107");
+    }
+
+    #[tokio::test]
+    async fn resolve_logins_invalid_inputs_make_no_request() {
+        let stub = Stub::start().await;
+        let inputs = vec!["ab".to_owned(), "@".to_owned(), "not a login".to_owned()];
+        let source = stub.source();
+        let out = source.resolve_logins(&inputs).await.unwrap();
+        assert_eq!(out.len(), 3);
+        assert!(out.iter().all(|(_, c)| c.is_none()));
+        assert_eq!(stub.request_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn resolve_logins_unknown_login_is_none() {
+        let stub = Stub::start().await;
+        stub.push(
+            200,
+            &gql_body(vec![json!(null), user_body("known", "7", json!(null))]),
+        );
+        let source = stub.source();
+        let inputs = vec!["nobody".to_owned(), "@Known".to_owned()];
+        let out = source.resolve_logins(&inputs).await.unwrap();
+        assert!(out[0].1.is_none());
+        let known = out[1].1.as_ref().unwrap();
+        assert_eq!(known.id, "7");
+        assert_eq!(known.login_or_handle.as_deref(), Some("known"));
+    }
+
+    #[tokio::test]
+    async fn resolve_logins_outage_propagates() {
+        let stub = Stub::start().await;
+        stub.push(429, "{}");
+        let source = stub.source();
+        let inputs = vec!["somechan".to_owned()];
+        assert!(matches!(
+            source.resolve_logins(&inputs).await,
+            Err(SourceError::Throttled)
+        ));
     }
 
     #[tokio::test]

@@ -70,6 +70,7 @@ where
         db: None,
         accounts: AccountsSettings::default(),
         feed_cache: ChannelFeedCache::new(),
+        twitch: Arc::new(api::TwitchSource::web()),
     }
     .with_db(database)
     .with_accounts(AccountsSettings {

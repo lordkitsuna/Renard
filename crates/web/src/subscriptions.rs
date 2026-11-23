@@ -51,9 +51,7 @@ pub async fn subscriptions_page<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let imported = query
-        .get("imported")
-        .and_then(|value| value.parse::<u32>().ok());
+    let imported = crate::subscriptions_io::import_notice(&query);
     let session = match session {
         Ok(session) => session,
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
@@ -121,6 +119,7 @@ pub fn subscriptions_body(rows: Vec<SubscriptionRow>, csrf: &str) -> Markup {
 /// linking the channel page with the verified mark, and the unsubscribe
 /// form with the hidden channel, CSRF and next fields.
 fn subscription_row(row: &SubscriptionRow, csrf: &str) -> Markup {
+    let twitch = row.service == "twitch";
     let avatar = row.avatar_url.as_deref().and_then(safe_href).map(|src| {
         html! {
             img class="sub-avatar" src=(src) alt="" width="48" height="48" ;
@@ -140,18 +139,35 @@ fn subscription_row(row: &SubscriptionRow, csrf: &str) -> Markup {
     } else {
         html! {}
     };
+    let service_badge = if twitch {
+        html! {
+            span class="sub-service" { "Twitch" }
+        }
+    } else {
+        html! {}
+    };
+    let href = if twitch {
+        let login = row.handle.as_deref().unwrap_or(&row.channel_id);
+        format!("/ui/tw/{login}")
+    } else {
+        format!("/ui/channel/{}", row.channel_id)
+    };
     html! {
         li class="sub-row" {
             @if let Some(avatar) = avatar {
                 (avatar)
             }
-            a class="sub-name" href=(format!("/ui/channel/{}", row.channel_id)) {
+            a class="sub-name" href=(href) {
                 (row.name.clone())
                 (verified)
                 (unavailable)
+                (service_badge)
             }
             form class="sub-unsub" method="post" action="/ui/unsubscribe" hx-boost="false" {
                 input type="hidden" name="channel_id" value=(row.channel_id) ;
+                @if twitch {
+                    input type="hidden" name="service" value="twitch" ;
+                }
                 input type="hidden" name="csrf" value=(csrf) ;
                 input type="hidden" name="next" value="/ui/subscriptions" ;
                 button type="submit" { "Unsubscribe" }
@@ -252,11 +268,17 @@ where
             .user_facing()
             .into_response();
     }
+    let is_twitch = fields.get("service").map(|s| s.as_str()) == Some("twitch");
     let db = state.db.as_ref().expect("the database was checked above");
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect("/ui/login");
     };
-    let result = if subscribe {
+    let result = if is_twitch && !subscribe {
+        db.unsubscribe(user.id, "twitch", channel_id)
+            .await
+            .map(|_| ())
+            .map_err(|_| ApiError::unavailable("subscription storage failed").user_facing())
+    } else if subscribe {
         subscribe_user(db, user.id, channel_id).await
     } else {
         unsubscribe_user(db, user.id, channel_id).await

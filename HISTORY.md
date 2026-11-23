@@ -852,3 +852,27 @@ Auth: header `Authorization: <token>` (raw token; also accept "Bearer <token>").
 - RSS/Atom absolute links: `rss_playlist_feed` channel link is `{public_url_proxy_base}/playlist?list={id}` and `atom_feed`/`atom_entry` take the public base, so every atom `<link>` and `<id>` is absolute on it (crates/api/src/feed_rss.rs, feed.rs passes `state.public_url` at both call sites); unit tests in feed_rss_tests.rs and the `rss_playlist_links_use_public_url` route test.
 - Deleted-playlist 404: the extractor's `playlist` path maps the vendored `ExtractionError::BadRequest` (YouTube's HTTP 400 answer for a missing playlist; `NotFound` was already mapped) to `ExtractError::NotFound` — playlist call site only, other paths unchanged; stub test `playlist_not_found_returns_404` (`/playlists/notfound` → 404).
 - `/c/{name}` success answers `Cache-Control: public, max-age=600` like upstream (crates/api/src/channel.rs); expired sessions are deleted in the periodic cache sweep (`sweep_once`) and a per-user cap of 50 (`MAX_USER_SESSIONS`) deletes the oldest sessions on every new one (login never fails for it); player.js `beginPlayback` `var` → `const`/`let`.
+
+### sources-2b2a (as built)
+- Twitch follows: `resolve_logins` (crates/sources/src/twitch.rs) resolves pasted channel
+  logins to ids via the Kraken users endpoint in 50-id batches, input order, deduped,
+  unreachable/failed batch → `Err` so nothing is stored; `POST /x/import/twitch`
+  (crates/api/src/x_twitch.rs, session required, ≤500 entries → 400, `{"added":n,
+  "existing":n,"notFound":[...]}`, `added` = committed this request) + web paste form.
+- Storage/matching: follows are `subscriptions` rows `service='twitch'`
+  (`subscribe_twitch(user_id, channel_id, name, handle)`); new migration
+  `20261122000001_subscriptions_handle.sql` adds `subscriptions.handle` (Twitch display
+  name, NULL for YouTube); `x_feed` upsert and queries now match `(service, channel_id)`
+  together, so the same id under two services stays two feeds; feed-store `channels`
+  accepts `youtube:`/`twitch:` prefixes (crates/db/src/x_feed.rs).
+- `DELETE /x/subscriptions/{service}/{id}` (session): 404 unknown user, 400 empty id/bad
+  service, idempotent 204. Piped `/subscriptions` and import/export stay YouTube-only
+  (`service='youtube'` filters); `/x/subscriptions` and the web page list both services
+  with a Service column, live badge and per-service unfollow; `/config` extensions
+  unchanged.
+- review-fix: /proxy preflight no longer shadowed; shared HTTP client timeouts (10 s/30 s) + redirect policy (5 hops; proxy: https under allowed domains); `[rate_limit]` validation (zeros and backoff_max < initial rejected)
+
+### Moved notes (PROGRESS.md trimming)
+- sources-2a: TwitchSource (twitch.rs + twitch/gql.rs): public web GQL `users(logins:)` resolve (login/@handle/URL, 4–25 [a-z0-9_], unknown→NotFound) + live_status batched 100 (type≠live→offline); 429→Throttled; 8 stub-server unit tests + 1 ignored net test
+- x-hls: /x/hls/{id}.m3u8 master (H.264 variants, AAC group, maxHeight, no-H.264→404) + {itag} byte-range media playlists via sidx parser; live→307; 10 unit + 10 route + 1 net tests
+- sidx layout (authoritative, verified vs real YouTube data): full box = reference_ID u32 (both versions), timescale u32, earliest_presentation_time (v0: u32 / v1: u64), first_offset (v0: u32 / v1: u64), reserved u16 + reference_count u16; 12-byte entries: u32 (bit31 type + 31-bit size), subsegment_duration u32, SAP info u32. Offsets relative to indexEnd+1 (the parser starts the accumulator at first_offset, so it is already folded in), cumulative; media base = index_end+1 only — never add first_offset again.
