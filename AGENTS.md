@@ -25,7 +25,7 @@ when the prompt points you there.
 - After the first read batch your next call is a Write. Prefer writing a NEW file and
   registering it with a one-line `sed -i`/`printf >>` over Edit-with-exact-old-text.
 - Let the compiler tell you what is missing: right after the first Write, send
-  `cargo build --workspace -j 4` to `builder1` (yourself only in solo mode).
+  `cargo build --workspace -j 8` to `builder1` (yourself only in solo mode).
 - Never guess an API: use only signatures seen in this session or in a compiler message.
 - If the prompt contains a patch (`git apply` block), apply it first, exactly; then only fix
   what the compiler or tests name.
@@ -80,14 +80,15 @@ Then send each question to a different free helper, all in the same turn.
 ### Builders: parallel validation in separate target folders
 Builders run CONCURRENTLY. Independent checks go to different builders in the same turn, each
 with its own target folder, so they never share cargo's lock. Never serialize builder work just
-because another builder is running. Commands, exactly like this (`-j 4` each; the container has
-32 GB):
-  `builder1`: `cargo fmt --all --check`, `cargo build --workspace -j 4`,
-              `cargo clippy --workspace --all-targets -j 4 -- -D warnings` (default `target/`)
-  `builder2`: `cargo test -q --workspace --target-dir target/b2 -j 4`
-  `builder3`: `cargo test -q --workspace --target-dir target/b3 -j 4 --no-fail-fast -- --ignored --skip known_broken --skip net_`
+because another builder is running. Commands, exactly like this (`-j 8` each; the container has
+64 GB. Tested on 11-22: all four builders cold-compiling at `-j 8` at once, no kills; an out-of-memory kill
+happened earlier at 16 GB):
+  `builder1`: `cargo fmt --all --check`, `cargo build --workspace -j 8`,
+              `cargo clippy --workspace --all-targets -j 8 -- -D warnings` (default `target/`)
+  `builder2`: `cargo test -q --workspace --target-dir target/b2 -j 8`
+  `builder3`: `cargo test -q --workspace --target-dir target/b3 -j 8 --no-fail-fast -- --ignored --skip known_broken --skip net_`
   `builder4`: network/browser tests when the step needs them:
-              `cargo test -q --workspace --target-dir target/b4 -j 4 --no-fail-fast -- --ignored net_ --skip known_broken`
+              `cargo test -q --workspace --target-dir target/b4 -j 8 --no-fail-fast -- --ignored net_ --skip known_broken`
 - Builder N always uses its own folder (`target/` for builder1, `target/bN` otherwise); never
   give two builders the same folder, and never run conflicting operations against one folder.
   Run no cargo yourself while builders run. Reruns go back to the same builder (warm folder).
