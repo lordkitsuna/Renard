@@ -105,6 +105,29 @@ pub fn feed_body(
     }
 }
 
+/// The "Live now" strip atop the feed page: the followed Twitch channels
+/// that are live right now, plain text. Empty markup while nothing is live,
+/// so the section is simply absent.
+pub fn live_strip(rows: &[api::TwitchLiveRow]) -> Markup {
+    if rows.is_empty() {
+        return html! {};
+    }
+    html! {
+        section class="live-now" {
+            h2 class="live-now-head" { "Live now" }
+            ul class="live-now-list" {
+                @for row in rows {
+                    li class="live-now-row" {
+                        span class="live-now-name" { (row.login) }
+                        span class="live-now-title" { (row.title) }
+                        span class="live-now-viewers" { (format!("{} viewers", row.viewers)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The body of the load-more fragment: the next page of cards and the next
 /// load-more control while more items remain.
 pub fn feed_fragment(ordered: &[StreamItem], offset: usize, filters: &FeedFilters) -> Markup {
@@ -235,12 +258,20 @@ where
                 // when it cannot be written.
                 let _ = api::touch_feed_seen(db, &user).await;
             }
+            // Best-effort like the visit record: a lookup failure just means
+            // no strip.
+            let live = api::twitch_live_for_user(db.pool(), user.id)
+                .await
+                .unwrap_or_default();
             Html(
                 layout(
                     "Feed",
                     Some(&view),
                     "",
-                    feed_body(items, group, &filters, no_previous_visit),
+                    html! {
+                        (live_strip(&live))
+                        (feed_body(items, group, &filters, no_previous_visit))
+                    },
                 )
                 .into_string(),
             )

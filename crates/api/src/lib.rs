@@ -40,6 +40,7 @@ mod trending;
 mod web_feed;
 mod web_session;
 mod x_feed;
+mod x_live;
 mod x_twitch;
 
 pub use crate::api_error::ApiError;
@@ -63,7 +64,12 @@ pub use crate::web_session::{
     security_headers, verify_csrf,
 };
 pub use crate::x_twitch::{TwitchImportResponse, import_twitch_follows};
+pub use db::TwitchLiveRow;
+pub use db::twitch_live_for_user;
+pub use model::source::{ChannelRef, LiveStatus, Service};
 pub use model::streams::StreamItem;
+pub use sources::Source;
+pub use sources::SourceError;
 pub use sources::TwitchSource;
 
 mod web_history;

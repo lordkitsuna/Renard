@@ -159,6 +159,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         None => CachedExtractor::new(rate_limited, config.cache.to_cache_config()),
     });
     let feed_db = database.clone();
+    let live_db = database.clone();
     let router = app_with_database(
         &config,
         std::sync::Arc::clone(&extractor),
@@ -174,6 +175,13 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
             extractor,
             client,
             server::feed_rss::RSS_BASE_URL.to_string(),
+        );
+    }
+    if let Some(db) = live_db {
+        let _poller = server::twitch_live_loop::spawn_twitch_live_loop(
+            db,
+            api::TwitchSource::web(),
+            std::time::Duration::from_secs(server::twitch_live_loop::TWITCH_LIVE_TICK_SECS),
         );
     }
     match config.listen {

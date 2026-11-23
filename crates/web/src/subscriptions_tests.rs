@@ -17,6 +17,7 @@ fn row(channel_id: &str, name: &str) -> SubscriptionRow {
         verified: false,
         handle: None,
         gone: false,
+        live: false,
     }
 }
 
@@ -98,6 +99,7 @@ fn subscriptions_page_gone_row_has_unavailable_badge() {
         verified: false,
         handle: None,
         gone: true,
+        live: false,
     };
     let page = subscriptions_body(vec![row], "csrf-token").into_string();
     assert!(

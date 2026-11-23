@@ -17,6 +17,7 @@ mod playlists_v1;
 mod sessions;
 mod subscriptions;
 mod testing;
+mod twitch_live;
 mod users;
 mod x_feed;
 
@@ -38,6 +39,10 @@ pub use playlists_v1::{V1Playlist, V1Video};
 pub use sessions::Session;
 pub use subscriptions::Subscription;
 pub use testing::TestDb;
+pub use twitch_live::{
+    TwitchFollow, TwitchLiveRow, TwitchLiveStatus, twitch_apply_round, twitch_follow_channels,
+    twitch_live_flags, twitch_live_for_user,
+};
 pub use users::User;
 pub use x_feed::{XFeedCursor, XFeedItem, XSubscription};
 

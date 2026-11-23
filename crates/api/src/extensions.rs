@@ -15,6 +15,8 @@ pub const DASH_MANIFEST: &str = "dash-manifest";
 pub const FEED: &str = "feed";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
+/// `/x/live`: the followed Twitch channels that are live right now (needs a database).
+pub const LIVE: &str = "live";
 /// `/x/hls/{videoId}.m3u8`, `/x/hls/{videoId}/{itag}.m3u8`: HLS master and byte-range media playlists.
 pub const HLS: &str = "hls";
 /// `/v1/*` and `/meta`: the LibreTube sync API (account routes need a database).
@@ -58,6 +60,7 @@ pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
         names.extend([
             FEED,
             HISTORY,
+            LIVE,
             LTSYNC_V1,
             PLAYLIST_PREFS,
             SUBSCRIPTIONS,

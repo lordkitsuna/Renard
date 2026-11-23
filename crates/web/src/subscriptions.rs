@@ -146,6 +146,13 @@ fn subscription_row(row: &SubscriptionRow, csrf: &str) -> Markup {
     } else {
         html! {}
     };
+    let live_badge = if twitch && row.live {
+        html! {
+            span class="sub-live" title="Live now" { "LIVE" }
+        }
+    } else {
+        html! {}
+    };
     let href = if twitch {
         let login = row.handle.as_deref().unwrap_or(&row.channel_id);
         format!("/ui/tw/{login}")
@@ -162,6 +169,7 @@ fn subscription_row(row: &SubscriptionRow, csrf: &str) -> Markup {
                 (verified)
                 (unavailable)
                 (service_badge)
+                (live_badge)
             }
             form class="sub-unsub" method="post" action="/ui/unsubscribe" hx-boost="false" {
                 input type="hidden" name="channel_id" value=(row.channel_id) ;

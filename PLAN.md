@@ -38,12 +38,16 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   strikes), the subscriptions page shows an "Unavailable" badge, and playlist RSS links
   use the configured public URL.
 - x-hls — `/x/hls/{id}.m3u8` (+ variant playlists, `?maxHeight=`, live passthrough).
+- sources-2b2b — Twitch live poller (`twitch_live_loop`, 120 s tick, keeps last state on
+  error), `twitch_live` table, one feed item per stream (`live-{started_ms}`), live fields
+  (`kind`/`live`/`viewers`/`startedMs`) in `/x/feed`, `GET /x/live` (viewers DESC), `live`
+  extension, web "Live now" strip + LIVE badge; Piped JSON stays YouTube-only.
 
 ## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
 1. **sources-2b** — `/x/feed` (discovery-time order, opaque cursor),
    `/x/streams/{service}/{id}`, `/x/subscriptions` done (2b1); Twitch follows done
-   (2b2a: paste import, unfollow, service-correct feed matching). Remaining: live poller,
-   combined feed with live pinned first (2b2b).
+   (2b2a: paste import, unfollow, service-correct feed matching); Twitch live poller +
+   `/x/live` + live items in `/x/feed` + web live strip done (2b2b).
 2. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
 3. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.

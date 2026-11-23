@@ -29,7 +29,10 @@ Note: the old backend also serves additive endpoints not in the spec — /sugges
 (`/x/feed` discovery-order cursor-paged feed), `hls`
 (`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range
 media playlists), `history`
-(`/x/history*`), `ltsync-v1` (`/meta`, `/v1/*`), `music-search` (`/search`
+(`/x/history*`), `live` (`/x/live`: followed Twitch channels that are live
+now, viewers first; `/x/feed` items carry `kind: "live"` plus `live`,
+`viewers` and `startedMs` for them), `ltsync-v1` (`/meta`, `/v1/*`),
+`music-search` (`/search`
 music filters), `playlist-prefs` (`/x/playlist-prefs*`), `ryd` (dislikes
 merged into `/streams/{videoId}`, only when the ryd section is enabled),
 `sponsorblock-relay` (`/sponsors/{videoId}`), `streamsDetail`
@@ -40,7 +43,7 @@ in `/ui/subscriptions` only, never in the Piped JSON), `subscriptions-io`
 (`/x/import/subscriptions`, `/x/export/subscriptions`), `web-ui` (`/ui*`),
 `youtube-urls` (YouTube-style URLs redirect to `/ui*`; `feed-extras` was
 removed with 5j-2).
-`feed`, `history`, `ltsync-v1`, `playlist-prefs`, `subscriptions` and
+`feed`, `history`, `live`, `ltsync-v1`, `playlist-prefs`, `subscriptions` and
 `subscriptions-io` are omitted when no database is configured; `ryd` is
 omitted when its section is disabled. A new extension must add its name to this list AND to the const
 list in `crates/api/src/extensions.rs` (the single source of truth that the

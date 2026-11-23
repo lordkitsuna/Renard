@@ -450,6 +450,9 @@ pub struct SubscriptionRow {
     /// Whether the channel has been gone on enough refresh rounds to be
     /// shown as unavailable.
     pub gone: bool,
+    /// Whether a Twitch row's channel is live right now; `false` for YouTube
+    /// rows.
+    pub live: bool,
 }
 
 /// The account's subscriptions: YouTube rows with their lazily resolved
@@ -483,10 +486,19 @@ pub async fn list_user_subscriptions(
                 avatar_url: row.avatar_url,
                 verified: row.verified,
                 handle: None,
+                live: false,
             }
         })
         .collect();
+    let twitch_channel_ids: Vec<String> = twitch.iter().map(|row| row.channel_id.clone()).collect();
+    let live_channels = db::twitch_live_flags(db.pool(), &twitch_channel_ids)
+        .await
+        .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?
+        .into_iter()
+        .map(|row| row.channel_id)
+        .collect::<std::collections::HashSet<String>>();
     out.extend(twitch.into_iter().map(|row| {
+        let live = live_channels.contains(&row.channel_id);
         let name = row.name.unwrap_or_else(|| row.channel_id.clone());
         SubscriptionRow {
             gone: false,
@@ -496,6 +508,7 @@ pub async fn list_user_subscriptions(
             avatar_url: None,
             verified: false,
             handle: row.handle,
+            live,
         }
     }));
     Ok(out)

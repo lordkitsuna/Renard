@@ -84,6 +84,13 @@ where
         .x_feed(user.id, &channels, since, cursor, limit)
         .await
         .map_err(|_| ApiError::unavailable("feed query failed").user_facing())?;
+    let live_rows = db::twitch_live_flags(db.pool(), &twitch_channels(&rows))
+        .await
+        .map_err(|_| ApiError::unavailable("live lookup failed").user_facing())?;
+    let live_by_channel: std::collections::HashMap<&str, &db::TwitchLiveRow> = live_rows
+        .iter()
+        .map(|row| (row.channel_id.as_str(), row))
+        .collect();
     let now_millis = now_millis();
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -94,7 +101,22 @@ where
         value["channelId"] = serde_json::json!(row.channel_id);
         let discovered_ms = row.discovered_at.unix_timestamp_nanos() / 1_000_000;
         value["discoveredAt"] = serde_json::json!(discovered_ms);
-        value["kind"] = serde_json::json!(if upcoming { "upcoming" } else { "video" });
+        if row.service == "twitch" {
+            // A Twitch row is the live item of one stream: it is live while a
+            // `twitch_live` row for the channel still carries the same start.
+            let live = live_by_channel
+                .get(row.channel_id.as_str())
+                .filter(|live| live.started_ms == row.uploaded_ms);
+            value["kind"] = serde_json::json!("live");
+            value["live"] = serde_json::json!(live.is_some());
+            value["startedMs"] = serde_json::json!(row.uploaded_ms);
+            value["viewers"] = match live {
+                Some(live) => serde_json::json!(live.viewers),
+                None => serde_json::Value::Null,
+            };
+        } else {
+            value["kind"] = serde_json::json!(if upcoming { "upcoming" } else { "video" });
+        }
         value["scheduledStartMs"] = serde_json::json!(if upcoming {
             Some(row.uploaded_ms)
         } else {
@@ -204,6 +226,18 @@ where
         })
         .collect::<Vec<_>>();
     Ok(Json(items).into_response())
+}
+
+/// The distinct Twitch channel ids on the page, for the live-state lookup.
+fn twitch_channels(rows: &[db::XFeedItem]) -> Vec<String> {
+    let mut ids: Vec<String> = rows
+        .iter()
+        .filter(|row| row.service == "twitch")
+        .map(|row| row.channel_id.clone())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 /// The stored feed payload as the item value, falling back to the raw payload

@@ -3,7 +3,7 @@
 use model::StreamItem;
 
 use crate::card::{ItemKind, stream_kind};
-use crate::feed::{feed_body, feed_fragment, group_by_channel, order_feed};
+use crate::feed::{feed_body, feed_fragment, group_by_channel, live_strip, order_feed};
 use crate::feed_filter::FeedFilters;
 
 fn item(title: &str, duration: i64, uploaded: i64) -> StreamItem {
@@ -183,4 +183,38 @@ fn feed_empty_has_search_link() {
         page.contains("not subscribed"),
         "the friendly empty text: {page}"
     );
+}
+
+fn live_row(login: &str, title: &str, viewers: i64) -> api::TwitchLiveRow {
+    api::TwitchLiveRow {
+        channel_id: "100000001".to_string(),
+        login: login.to_string(),
+        name: login.to_string(),
+        title: title.to_string(),
+        viewers,
+        started_ms: 1_000,
+    }
+}
+
+#[test]
+fn live_strip_hidden_when_nothing_live() {
+    assert_eq!(
+        live_strip(&[]).into_string(),
+        "",
+        "no live channels means no markup at all"
+    );
+}
+
+#[test]
+fn live_strip_lists_login_title_and_viewers() {
+    let strip = live_strip(&[live_row("onair", "Building things", 42)]).into_string();
+    assert!(strip.contains(r#"class="live-now""#), "{strip}");
+    assert!(strip.contains("Live now"), "{strip}");
+    assert!(
+        !strip.contains("href="),
+        "the strip is plain text until the /ui/tw pages exist: {strip}"
+    );
+    assert!(strip.contains("onair"), "{strip}");
+    assert!(strip.contains("Building things"), "{strip}");
+    assert!(strip.contains("42 viewers"), "{strip}");
 }
