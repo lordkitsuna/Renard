@@ -87,6 +87,19 @@ pub(crate) fn token_from_headers(headers: &HeaderMap) -> Option<String> {
     }
 }
 
+/// The raw API key of the request: the `Authorization` header value with
+/// a case-insensitive `Key ` prefix; `None` when the header is missing,
+/// unparsable, or the key is empty.
+pub(crate) fn key_from_headers(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let trimmed = value.trim();
+    if trimmed.len() <= 4 || !trimmed[..4].eq_ignore_ascii_case("key ") {
+        return None;
+    }
+    let key = trimmed[4..].trim();
+    (!key.is_empty()).then_some(key)
+}
+
 /// The credentials of a request body; missing, blank or unparsable fields
 /// are a 400 "Invalid request sent."
 fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
@@ -122,15 +135,63 @@ fn register_key(client: Option<IpAddr>) -> String {
     client.map_or_else(|| "unknown".to_string(), |ip| format!("reg:{ip}"))
 }
 
-/// The user and session behind the request's bearer token; a missing,
-/// unknown or expired token is a 401 "An invalid Session ID was provided."
+/// What the bearer credential of a request turned out to be.
+pub(crate) enum AuthSource {
+    /// A normal login session.
+    Session,
+    /// A per-user API key sent as `Authorization: Key <key>`.
+    Key,
+}
+
+/// The user behind the request's bearer credential: a login session
+/// token, or an API key sent as `Authorization: Key <key>`; a missing,
+/// unknown or expired credential is a 401 "An invalid Session ID was
+/// provided." An accepted key's `last_used_at` is stamped (at most once
+/// per minute). Endpoints that manage the account itself must use
+/// [`authenticate_session`] instead.
 pub(crate) async fn authenticate<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+) -> Result<(db::User, AuthSource), ApiError> {
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
+    };
+    if let Some(key) = key_from_headers(headers) {
+        let hash = auth::hash_token(key);
+        let found = db
+            .api_key_user_by_hash(&hash)
+            .await
+            .map_err(|_| ApiError::unavailable("key lookup failed").user_facing())?
+            .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
+        let _ = db.touch_api_key(found.1.id).await;
+        return Ok((found.0, AuthSource::Key));
+    }
+    let Some(token) = token_from_headers(headers) else {
+        return Err(ApiError::unauthorized(INVALID_SESSION).user_facing());
+    };
+    let hash = auth::hash_token(&token);
+    let session = db
+        .session_user(&hash)
+        .await
+        .map_err(|_| ApiError::unavailable("session lookup failed").user_facing())?
+        .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
+    Ok((session.0, AuthSource::Session))
+}
+
+/// The user and session behind the request's bearer token, API keys
+/// refused: for endpoints that manage the account itself (logout,
+/// account deletion, API key management), where a long-lived key must
+/// not stand in for a login session.
+pub(crate) async fn authenticate_session<E>(
     state: &ApiState<E>,
     headers: &HeaderMap,
 ) -> Result<(db::User, db::Session), ApiError> {
     let Some(db) = &state.db else {
         return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
+    if key_from_headers(headers).is_some() {
+        return Err(ApiError::unauthorized(INVALID_SESSION).user_facing());
+    }
     let Some(token) = token_from_headers(headers) else {
         return Err(ApiError::unauthorized(INVALID_SESSION).user_facing());
     };
@@ -362,7 +423,7 @@ pub(crate) async fn logout<E>(
     let Some(db) = &state.db else {
         return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
-    authenticate(&state, &headers).await?;
+    authenticate_session(&state, &headers).await?;
     let token = token_from_headers(&headers).expect("the token was just validated");
     let hash = auth::hash_token(&token);
     db.delete_session(&hash)
@@ -382,7 +443,7 @@ pub(crate) async fn delete_user<E>(
     let Some(db) = &state.db else {
         return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
-    let (user, _session) = authenticate(&state, &headers).await?;
+    let (user, _session) = authenticate_session(&state, &headers).await?;
     let parsed: PasswordBody = serde_json::from_slice(&body)
         .map_err(|_| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
     let password = parsed

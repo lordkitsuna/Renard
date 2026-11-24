@@ -3,6 +3,7 @@
 //! Runtime queries only: `sqlx::query_as::<_, T>()` + `FromRow`, never the
 //! `query!` macros. Migrations are embedded with `sqlx::migrate!`.
 
+mod api_keys;
 mod bookmarks;
 mod db;
 mod error;
@@ -21,6 +22,7 @@ mod twitch_live;
 mod users;
 mod x_feed;
 
+pub use api_keys::ApiKey;
 pub use bookmarks::Bookmark;
 pub use db::Db;
 pub use error::DbError;

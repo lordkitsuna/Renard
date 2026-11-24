@@ -49,6 +49,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    (2b2a: paste import, unfollow, service-correct feed matching); Twitch live poller +
    `/x/live` + live items in `/x/feed` + web live strip done (2b2b).
 2. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
+   Done (11-23: hashed keys in `api_keys`, `Authorization: Key` accepted wherever
+   tokens are, session-only for key management/logout/account delete, `/x/api-keys*`
+   + `/ui/settings` section, per-key inbound bucket, `apiKeys` extension).
 3. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,

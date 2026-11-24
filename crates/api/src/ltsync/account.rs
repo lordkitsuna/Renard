@@ -13,7 +13,7 @@ use crate::accounts::{
     CreateAccountError, NOT_ENABLED, check_password, create_account, start_session,
 };
 use crate::config::ApiState;
-use crate::ltsync::error::{LtError, authenticated};
+use crate::ltsync::error::{LtError, authenticated_session};
 
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const REGISTRATION_DISABLED: &str = "Registration is disabled on this instance.";
@@ -122,7 +122,7 @@ pub(crate) async fn ltsync_delete<E>(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<(), LtError> {
-    let (db, user) = authenticated(&state, &headers).await?;
+    let (db, user) = authenticated_session(&state, &headers).await?;
     let parsed: PasswordBody =
         serde_json::from_slice(&body).map_err(|_| LtError::bad_request(INVALID_REQUEST))?;
     let password = parsed

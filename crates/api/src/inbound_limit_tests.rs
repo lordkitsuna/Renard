@@ -124,3 +124,40 @@ fn no_connection_info_shares_unknown_key() {
         "a request with no resolvable client shares one bucket"
     );
 }
+
+#[test]
+fn api_key_requests_get_their_own_buckets() {
+    let peer = ip("203.0.113.7");
+    let key_a = super::client_key(
+        &request(Some(peer), false, &[("authorization", "Key rpk_aaaa")]),
+        false,
+    );
+    let key_b = super::client_key(
+        &request(Some(peer), false, &[("authorization", "Key rpk_bbbb")]),
+        false,
+    );
+    let address = super::client_key(&request(Some(peer), false, &[]), false);
+    assert!(
+        matches!(key_a, ClientKey::ApiKey(_)),
+        "a request with a key gets a key bucket"
+    );
+    assert_ne!(key_a, key_b, "two keys never share a bucket");
+    assert_eq!(
+        address,
+        ClientKey::Addr(peer),
+        "plain requests stay per-address"
+    );
+    assert_ne!(key_a, address, "a key does not consume the address bucket");
+}
+
+#[test]
+fn non_key_authorization_stays_per_address() {
+    let peer = ip("203.0.113.7");
+    for value in ["Bearer tok", "tok", "Key ", "keyless"] {
+        let key = super::client_key(
+            &request(Some(peer), false, &[("authorization", value)]),
+            false,
+        );
+        assert_eq!(key, ClientKey::Addr(peer), "no key bucket for {value:?}");
+    }
+}

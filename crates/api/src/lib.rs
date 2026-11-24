@@ -5,6 +5,7 @@
 
 mod accounts;
 mod api_error;
+mod api_keys;
 mod cache_control;
 mod channel;
 pub mod client_addr;
@@ -44,6 +45,7 @@ mod x_live;
 mod x_twitch;
 
 pub use crate::api_error::ApiError;
+pub use crate::api_keys::{NewApiKey, new_api_key};
 pub use crate::channel::valid_channel_id;
 pub use crate::client_addr::PeerAddr;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
@@ -64,8 +66,8 @@ pub use crate::web_session::{
     security_headers, verify_csrf,
 };
 pub use crate::x_twitch::{TwitchImportResponse, import_twitch_follows};
-pub use db::TwitchLiveRow;
 pub use db::twitch_live_for_user;
+pub use db::{ApiKey, TwitchLiveRow};
 pub use model::source::{ChannelRef, LiveStatus, Service};
 pub use model::streams::StreamItem;
 pub use sources::Source;

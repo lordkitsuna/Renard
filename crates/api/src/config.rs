@@ -18,6 +18,7 @@ use relay::RydClient;
 use relay::SponsorBlockClient;
 
 use crate::accounts::{delete_user, login, logout, register};
+use crate::api_keys::{x_create_api_key, x_list_api_keys, x_revoke_api_key};
 use crate::cache_control::cache_control;
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
 use crate::comments::{comments, comments_next};
@@ -420,6 +421,8 @@ where
             "/x/subscriptions/{service}/{id}",
             delete(x_delete_subscription),
         )
+        .route("/x/api-keys", get(x_list_api_keys).post(x_create_api_key))
+        .route("/x/api-keys/{id}", delete(x_revoke_api_key))
         .route(
             "/subscriptions/unauthenticated",
             get(unauthenticated_get).post(unauthenticated_post),

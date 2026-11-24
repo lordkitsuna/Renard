@@ -51,6 +51,15 @@ where
                 api::sub_formats::MAX_IMPORT_BYTES + 16 * 1024,
             )),
         )
+        .route("/ui/settings", get(crate::api_keys::settings_page))
+        .route(
+            "/ui/settings/api-keys",
+            post(crate::api_keys::api_key_create_post),
+        )
+        .route(
+            "/ui/settings/api-keys/revoke",
+            post(crate::api_keys::api_key_revoke_post),
+        )
         .route(
             "/ui/import/twitch",
             post(crate::subscriptions_io::twitch_import_post),

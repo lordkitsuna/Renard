@@ -3,7 +3,7 @@
 use axum::http::HeaderMap;
 use axum::http::header;
 
-use super::token_from_headers;
+use super::{key_from_headers, token_from_headers};
 
 fn headers_with(value: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
@@ -47,4 +47,29 @@ fn empty_token_is_rejected() {
 fn missing_header_is_rejected() {
     let headers = HeaderMap::new();
     assert!(token_from_headers(&headers).is_none());
+}
+
+#[test]
+fn key_scheme_is_parsed() {
+    assert_eq!(
+        key_from_headers(&headers_with("Key rpk_abc")),
+        Some("rpk_abc")
+    );
+    assert_eq!(
+        key_from_headers(&headers_with("key rpk_abc")),
+        Some("rpk_abc")
+    );
+    assert_eq!(
+        key_from_headers(&headers_with("  Key  rpk_abc  ")),
+        Some("rpk_abc")
+    );
+}
+
+#[test]
+fn key_scheme_absent_is_none() {
+    assert!(key_from_headers(&headers_with("Bearer tok")).is_none());
+    assert!(key_from_headers(&headers_with("tok")).is_none());
+    assert!(key_from_headers(&headers_with("Key")).is_none());
+    assert!(key_from_headers(&headers_with("Key ")).is_none());
+    assert!(key_from_headers(&HeaderMap::new()).is_none());
 }

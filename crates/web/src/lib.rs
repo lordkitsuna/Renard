@@ -3,6 +3,7 @@
 //! 5b adds the layout shell, the sign-in and home pages, the embedded
 //! stylesheet, and the source-agnostic item card.
 
+mod api_keys;
 mod assets;
 mod card;
 mod channel;
@@ -33,6 +34,10 @@ pub use card::{
 };
 pub use layout::{SessionView, layout};
 pub use pages::router;
+
+#[cfg(test)]
+#[path = "api_keys_tests.rs"]
+mod api_keys_tests;
 
 #[cfg(test)]
 #[path = "assets_tests.rs"]

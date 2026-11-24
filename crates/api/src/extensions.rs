@@ -11,6 +11,8 @@ use crate::config::ApiState;
 
 /// `/x/dash/{videoId}.mpd`: the server-generated DASH manifest.
 pub const DASH_MANIFEST: &str = "dash-manifest";
+/// `/x/api-keys`: per-user API keys with their own rate-limit bucket (needs a database).
+pub const API_KEYS: &str = "apiKeys";
 /// The /x/feed discovery endpoint with cursor paging.
 pub const FEED: &str = "feed";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
@@ -58,6 +60,7 @@ pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
     }
     if has_db {
         names.extend([
+            API_KEYS,
             FEED,
             HISTORY,
             LIVE,
@@ -115,8 +118,9 @@ mod tests {
                 "names are unique: {names:?}"
             );
             for name in &names {
-                // `streamsDetail` is camelCase by the feed contract.
-                if *name == STREAMS_DETAIL {
+                // `streamsDetail` and `apiKeys` are camelCase by their
+                // contracts.
+                if *name == STREAMS_DETAIL || *name == API_KEYS {
                     continue;
                 }
                 assert_kebab(name);

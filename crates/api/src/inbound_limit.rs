@@ -1,5 +1,6 @@
 //! Inbound per-client rate limits for the public API: one general limiter
-//! and one stricter limiter for the search routes, keyed by client IP.
+//! and one stricter limiter for the search routes, keyed by client IP —
+//! except requests carrying an API key, which get their own bucket.
 
 use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
@@ -50,11 +51,13 @@ impl Default for LimitsConfig {
     }
 }
 
-/// The client a request is attributed to: its resolved client address, or
-/// one shared key for requests whose client cannot be resolved at all.
+/// The client a request is attributed to: a request with an API key gets
+/// its own bucket for the key, everything else its resolved client
+/// address, or one shared key when the client cannot be resolved at all.
 #[derive(Clone, Debug, Hash, Eq, PartialEq)]
 enum ClientKey {
     Addr(IpAddr),
+    ApiKey(String),
     Unknown,
 }
 
@@ -130,8 +133,13 @@ pub async fn limit(
 }
 
 /// The client a request is attributed to: the address the shared rule
-/// (`client_addr::resolve`) resolves for the request's peer and headers.
+/// (`client_addr::resolve`) resolves for the request's peer and headers,
+/// except for `Authorization: Key <key>` requests, which get a bucket of
+/// their own for the key.
 fn client_key(request: &Request<Body>, trust_forwarded_for: bool) -> ClientKey {
+    if let Some(key) = crate::accounts::key_from_headers(request.headers()) {
+        return ClientKey::ApiKey(key_bucket(key));
+    }
     let extensions = request.extensions();
     let peer = if extensions.get::<UnixPeer>().is_some() {
         Peer::Unix
@@ -145,6 +153,16 @@ fn client_key(request: &Request<Body>, trust_forwarded_for: bool) -> ClientKey {
         .client
         .map(ClientKey::Addr)
         .unwrap_or(ClientKey::Unknown)
+}
+
+/// The bucket id of an API key: hex of its sha256. It identifies the key
+/// exactly (the table's unique index is on that hash) without making the
+/// limiter depend on the database.
+fn key_bucket(key: &str) -> String {
+    auth::hash_token(key)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// A governor quota for the given per-second rate and burst.

@@ -25,6 +25,7 @@ const NO_DB_NAMES: &[&str] = &[
 
 /// The exact extension names of the database app.
 const WITH_DB_NAMES: &[&str] = &[
+    "apiKeys",
     "dash-manifest",
     "feed",
     "history",

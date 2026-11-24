@@ -853,3 +853,71 @@ button:hover {
   color: var(--text-muted);
   font-size: 0.85rem;
 }
+
+/* Settings page: the API keys section. */
+.api-keys {
+  margin-top: 1.5rem;
+}
+
+.api-keys-hint {
+  color: var(--text-muted);
+}
+
+.api-keys-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.api-keys-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: baseline;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--bg-hover);
+}
+
+.api-keys-name {
+  font-weight: 600;
+}
+
+.api-keys-prefix,
+.api-keys-value {
+  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+}
+
+.api-keys-meta {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.api-keys-revoke {
+  margin-left: auto;
+}
+
+.api-keys-empty {
+  color: var(--text-muted);
+}
+
+.api-keys-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.api-keys-value {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bg-hover);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: all;
+}
+
+.api-keys-warning {
+  font-weight: 600;
+}

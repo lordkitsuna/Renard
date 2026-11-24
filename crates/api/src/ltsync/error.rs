@@ -7,7 +7,7 @@ use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
 
-use crate::accounts::{NOT_ENABLED, authenticate};
+use crate::accounts::{NOT_ENABLED, authenticate, authenticate_session};
 use crate::api_error::ApiError;
 use crate::config::ApiState;
 
@@ -91,6 +91,20 @@ pub(crate) async fn authenticated<'a, E>(
     headers: &HeaderMap,
 ) -> Result<(&'a db::Db, db::User), LtError> {
     let user = require_user(state, headers).await?;
+    let db = state
+        .db
+        .as_ref()
+        .ok_or_else(|| LtError::not_found(NOT_ENABLED))?;
+    Ok((db, user))
+}
+
+/// The authenticated database and user through a real login session; API
+/// keys are refused, for /v1/account/delete.
+pub(crate) async fn authenticated_session<'a, E>(
+    state: &'a ApiState<E>,
+    headers: &HeaderMap,
+) -> Result<(&'a db::Db, db::User), LtError> {
+    let (user, _session) = authenticate_session(state, headers).await?;
     let db = state
         .db
         .as_ref()

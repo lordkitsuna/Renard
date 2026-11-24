@@ -12,6 +12,8 @@ axum = { workspace = true, features = ["multipart"] }
 extractor = { path = "../extractor" }
 maud.workspace = true
 model = { path = "../model" }
+time = { workspace = true, features = ["macros"] }
+uuid.workspace = true
 
 [lints]
 workspace = true
