@@ -26,6 +26,9 @@ pub enum ProxyError {
     /// The `host` query parameter does not form a valid URL.
     #[error(transparent)]
     BadUrl(#[from] url::ParseError),
+    /// The request path is not of the form this route serves.
+    #[error("bad path")]
+    BadPath,
     /// The upstream request failed.
     #[error("upstream request failed")]
     Upstream(#[from] reqwest::Error),

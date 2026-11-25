@@ -19,6 +19,7 @@ mod playlist_prefs;
 mod search;
 mod subscriptions;
 mod subscriptions_io;
+mod twitch;
 mod urlenc;
 mod watch;
 mod youtube_urls;
@@ -78,6 +79,10 @@ mod search_tests;
 #[cfg(test)]
 #[path = "subscriptions_tests.rs"]
 mod subscriptions_tests;
+
+#[cfg(test)]
+#[path = "twitch_tests.rs"]
+mod twitch_tests;
 
 #[cfg(test)]
 #[path = "urlenc_tests.rs"]

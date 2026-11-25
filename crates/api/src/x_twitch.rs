@@ -6,7 +6,9 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use extractor::Extractor;
 use sources::SourceError;
@@ -15,6 +17,7 @@ use crate::accounts::NOT_ENABLED;
 use crate::api_error::ApiError;
 use crate::config::ApiState;
 use crate::feed::session_user;
+use crate::twitch_hls::normalize_login;
 
 /// The service tag Twitch follows are stored under.
 const TWITCH: &str = "twitch";
@@ -44,10 +47,59 @@ pub struct TwitchImportResponse {
 pub(crate) fn upstream_error(error: SourceError) -> ApiError {
     match error {
         SourceError::NotFound => ApiError::not_found("channel not found"),
-        SourceError::Unavailable { reason } => ApiError::unavailable(reason),
+        SourceError::Unavailable { reason } => ApiError::service_unavailable(reason),
         SourceError::Throttled => ApiError::throttled("Twitch is rate limiting us, try later"),
         SourceError::Other(detail) => ApiError::upstream(detail),
     }
+}
+
+/// `GET /x/streams/twitch/{login}`: the live stream info of a channel that
+/// is currently streaming, with proxied HLS URLs. Twitch stays out of the
+/// Piped-compatible API, so this is our own shape: stream metadata plus the
+/// URL of our live master playlist and the variant list for the quality
+/// selector. Offline channels get "channel is offline" (503 via the
+/// shared mapping); unknown channels 404.
+pub(crate) async fn x_twitch_streams<E>(
+    state: &ApiState<E>,
+    input: &str,
+) -> Result<Response, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let login =
+        normalize_login(input).ok_or_else(|| ApiError::not_found("invalid channel login"))?;
+    let playback = state
+        .twitch
+        .playback(&login)
+        .await
+        .map_err(upstream_error)?;
+    let variants: Vec<serde_json::Value> = playback
+        .variants
+        .iter()
+        .map(|variant| {
+            json!({
+                "label": variant.label,
+                "height": variant.height,
+                "width": variant.width,
+                "bandwidth": variant.bandwidth,
+                "frameRate": variant.frame_rate,
+                "audioOnly": variant.audio_only,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "service": "twitch",
+        "id": playback.channel_id,
+        "login": playback.login,
+        "name": playback.channel_name,
+        "title": playback.title,
+        "game": playback.game,
+        "viewers": playback.viewers,
+        "startedMs": playback.started_ms,
+        "playlistUrl": format!("{}/x/hls/twitch/{}.m3u8", state.public_url, playback.login),
+        "variants": variants,
+    }))
+    .into_response())
 }
 
 /// Resolves the paste against Twitch and stores the follows, one row per

@@ -42,6 +42,13 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   error), `twitch_live` table, one feed item per stream (`live-{started_ms}`), live fields
   (`kind`/`live`/`viewers`/`startedMs`) in `/x/feed`, `GET /x/live` (viewers DESC), `live`
   extension, web "Live now" strip + LIVE badge; Piped JSON stays YouTube-only.
+- twitch-live-playback — `TwitchSource::playback` (GQL `PlaybackAccessToken` + usher master
+  playlist → `model::source::LivePlayback` with parsed variants); `GET
+  /x/streams/twitch/{login}` answers live info with our own `playlistUrl` + variant list
+  (offline 503, unknown 404); `/x/hls/twitch/{login}[/{quality}]` rewrites both playlist
+  levels and `/proxy/twitch/*` streams the media (https, `ttvnw.net`/`jtvnw.net` only);
+  `/ui/tw/{login}` is a Shaka page with LIVE badge, title, viewers and a quality selector
+  (audio-only included). Twitch stays out of every Piped response.
 
 ## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
 1. **sources-2b** — `/x/feed` (discovery-time order, opaque cursor),
@@ -52,7 +59,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    Done (11-23: hashed keys in `api_keys`, `Authorization: Key` accepted wherever
    tokens are, session-only for key management/logout/account delete, `/x/api-keys*`
    + `/ui/settings` section, per-key inbound bucket, `apiKeys` extension).
-3. **Twitch live playback**, then **Twitch VODs** (`expiresAt`, muted segments), then chat.
+3. **Twitch VODs** (`expiresAt`, muted segments), then chat. (Live playback done:
+   `TwitchSource::playback` + `/x/streams/twitch/{login}` + `/ui/tw/{login}`.)
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)
@@ -65,7 +73,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 2. **Twitch**: playback (GQL token → HLS, proxied), live status in the combined feed (live
    pinned first), VODs, clips, low latency, theater mode. (2a done: `TwitchSource` in
    `crates/sources` — public web GQL `users` query: `resolve_channel` + batched `live_status`
-   (100/batch); `channel_items`/`playback` still Unavailable.)
+   (100/batch); live `playback` done (twitch-live-playback: GQL token → HLS, proxied);
+   `channel_items` and VOD playback still Unavailable.)
 3. **Chat**: one relay for Twitch chat (read; send via device-code login; emotes, badges,
    notices, BTTV/FFZ/7TV) and read-only YouTube live chat / chat replay.
 4. **Optional ad-free Twitch** via a pasted, encrypted per-user session token.

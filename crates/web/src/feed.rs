@@ -106,8 +106,8 @@ pub fn feed_body(
 }
 
 /// The "Live now" strip atop the feed page: the followed Twitch channels
-/// that are live right now, plain text. Empty markup while nothing is live,
-/// so the section is simply absent.
+/// that are live right now, each linking to its watch page. Empty markup
+/// while nothing is live, so the section is simply absent.
 pub fn live_strip(rows: &[api::TwitchLiveRow]) -> Markup {
     if rows.is_empty() {
         return html! {};
@@ -118,7 +118,7 @@ pub fn live_strip(rows: &[api::TwitchLiveRow]) -> Markup {
             ul class="live-now-list" {
                 @for row in rows {
                     li class="live-now-row" {
-                        span class="live-now-name" { (row.login) }
+                        a class="live-now-name" href=(format!("/ui/tw/{}", row.login)) { (row.login) }
                         span class="live-now-title" { (row.title) }
                         span class="live-now-viewers" { (format!("{} viewers", row.viewers)) }
                     }

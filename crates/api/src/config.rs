@@ -61,6 +61,7 @@ use crate::subscriptions::{
 };
 use crate::subscriptions_io::{export_subscriptions, import_subscriptions};
 use crate::trending::trending;
+use crate::twitch_hls::{twitch_master, twitch_variant};
 use crate::web_session::ui_router;
 use crate::x_feed::{x_feed, x_streams, x_subscriptions};
 use crate::x_live::x_live;
@@ -410,6 +411,8 @@ where
         .route("/x/dash/{video_id}", get(dash_manifest))
         .route("/x/hls/{video_id}", get(hls_master))
         .route("/x/hls/{video_id}/{itag}", get(hls_media))
+        .route("/x/hls/twitch/{login}", get(twitch_master))
+        .route("/x/hls/twitch/{login}/{name}", get(twitch_variant))
         .route("/x/import/subscriptions", post(import_subscriptions))
         .route("/x/export/subscriptions", get(export_subscriptions))
         .route("/x/feed", get(x_feed))

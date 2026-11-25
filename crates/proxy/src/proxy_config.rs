@@ -18,6 +18,8 @@ impl Default for ProxyConfig {
                 "ytimg.com".to_string(),
                 "ggpht.com".to_string(),
                 "googleusercontent.com".to_string(),
+                "ttvnw.net".to_string(),
+                "jtvnw.net".to_string(),
             ],
             hash_secret: None,
         }

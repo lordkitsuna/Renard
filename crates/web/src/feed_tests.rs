@@ -211,8 +211,8 @@ fn live_strip_lists_login_title_and_viewers() {
     assert!(strip.contains(r#"class="live-now""#), "{strip}");
     assert!(strip.contains("Live now"), "{strip}");
     assert!(
-        !strip.contains("href="),
-        "the strip is plain text until the /ui/tw pages exist: {strip}"
+        strip.contains(r#"href="/ui/tw/onair""#),
+        "each entry links to its watch page: {strip}"
     );
     assert!(strip.contains("onair"), "{strip}");
     assert!(strip.contains("Building things"), "{strip}");

@@ -149,6 +149,9 @@ pub(crate) async fn x_streams<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
+    if service == "twitch" {
+        return crate::x_twitch::x_twitch_streams(&state, &video_id).await;
+    }
     if service != "youtube" {
         return Err(ApiError::not_found("unsupported service").user_facing());
     }

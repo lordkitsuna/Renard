@@ -8,6 +8,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use common::accounts::{NOT_ENABLED, app, register, registration_app};
 use db::TestDb;
+use db::TwitchLiveStatus;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 use web::{css_hash, ui_hash};
@@ -527,5 +528,107 @@ async fn every_ui_page_has_mini_player_container() {
             "{path} keeps the preserved mini-player container"
         );
     }
+    test_db.drop_schema().await;
+}
+
+// --- the Twitch watch page (`/ui/tw/{login}`) -------------------------------
+
+#[tokio::test]
+async fn ui_twitch_watch_rejects_an_unrouteable_login() {
+    let router = app(&ServerConfig::default(), None);
+    let (status, _headers, body) =
+        send(router, "GET", "/ui/tw/not%20a%20login", None, None, "").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "a bad login is a 404");
+    assert!(
+        body.contains("That is not a Twitch channel login."),
+        "the page says why: {body}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ui_twitch_watch_of_a_channel_never_seen_live_is_offline() {
+    let (test_db, router) = accounted_app().await;
+    let token = ui_login_token(&router, CORRECT_LOGIN).await;
+    let cookie = format!("rp_session={token}");
+    let (status, _headers, body) =
+        send(router, "GET", "/ui/tw/neverlive", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "an offline channel is a page");
+    assert!(
+        body.contains("not live"),
+        "the page says the channel is offline: {body}"
+    );
+    assert!(
+        !body.contains(r#"id="player-slot""#),
+        "an offline channel gets no player: {body}"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ui_twitch_watch_page_shows_the_live_channel_and_the_player_slot() {
+    let (test_db, router) = accounted_app().await;
+    let token = ui_login_token(&router, CORRECT_LOGIN).await;
+    let cookie = format!("rp_session={token}");
+    let db = test_db.db();
+    let user = db
+        .user_by_username("alice")
+        .await
+        .expect("the lookup works")
+        .expect("alice is registered");
+    db.subscribe_twitch(user.id, "4242424242", "On Air", "onair")
+        .await
+        .expect("the follow inserts");
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock after the epoch")
+        .as_millis()
+        .try_into()
+        .expect("clock in i64 range");
+    let mut fallback = std::collections::HashMap::new();
+    fallback.insert("4242424242".to_string(), "onair".to_string());
+    let mut tx = db.pool().begin().await.expect("the tx begins");
+    db::twitch_apply_round(
+        &mut tx,
+        &[TwitchLiveStatus {
+            channel_id: "4242424242".to_string(),
+            live: true,
+            title: Some("Building a parser".to_string()),
+            viewers: Some(1234),
+            started_ms: Some(now_ms - 60_000),
+        }],
+        &fallback,
+        now_ms,
+    )
+    .await
+    .expect("the round applies");
+    tx.commit().await.expect("the round commits");
+
+    let (status, _headers, body) =
+        send(router, "GET", "/ui/tw/onair", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "the live page renders");
+    assert!(
+        body.contains(r#"class="badge badge-live""#) && body.contains(">LIVE<"),
+        "the page carries the LIVE badge: {body}"
+    );
+    assert!(body.contains("On Air"), "the channel name is shown: {body}");
+    assert!(
+        body.contains("Building a parser"),
+        "the stream title is shown: {body}"
+    );
+    assert!(
+        body.contains("viewers"),
+        "the viewer count is shown: {body}"
+    );
+    assert!(
+        body.contains(r#"id="player-slot""#)
+            && body.contains(r#"data-player-src="/ui/static/twitch.js?v="#),
+        "the slot names the player island to load: {body}"
+    );
+    assert!(
+        body.contains(r#"data-twitch-login="onair""#),
+        "the slot carries the login: {body}"
+    );
     test_db.drop_schema().await;
 }

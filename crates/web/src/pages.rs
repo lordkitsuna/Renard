@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, Query};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::from_fn;
 use axum::response::{Html, IntoResponse, Response};
@@ -93,9 +93,79 @@ where
         )
         .route("/ui/static/shaka.js", get(crate::assets::static_shaka))
         .route("/ui/static/ui.js", get(crate::assets::static_ui))
+        .route("/ui/static/twitch.js", get(crate::assets::static_twitch))
+        .route("/ui/tw/{login}", get(twitch_page))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())
         .with_state(state)
+}
+
+/// `GET /ui/tw/{login}`: the minimal Twitch watch page. Logins that cannot
+/// be routed (not `[A-Za-z0-9_]{1,30}`) get a not-found page; logins the
+/// live-status table does not know get a short "not live" page. Only the
+/// login is echoed back, escaped by the markup builder.
+async fn twitch_page<E>(
+    state: State<ApiState<E>>,
+    session: Result<WebSession, WebSessionRejection>,
+    Path(login): Path<String>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if !is_twitch_login(&login) {
+        return html_page(StatusCode::NOT_FOUND, crate::twitch::render_not_found(None));
+    }
+    let signed_in = session.as_ref().ok();
+    let live = live_twitch_channel(&state, signed_in, &login).await;
+    let view = signed_in.map(SessionView::from_session);
+    let page = match live {
+        Some(live) => crate::twitch::render(&live, view.as_ref()),
+        None => crate::twitch::render_offline_page(&login, view.as_ref()),
+    };
+    html_page(StatusCode::OK, page)
+}
+
+/// The login grammar Twitch itself documents: 1-30 letters, numbers and
+/// underscores. Anything else is not routable here.
+fn is_twitch_login(login: &str) -> bool {
+    (1..=30).contains(&login.len())
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Looks the login up in the poller's live table, for signed-in users
+/// only (the table is keyed by follow). A missing session, a missing
+/// channel or a database failure all read as "not live": the page
+/// degrades to text, never to a broken player slot.
+async fn live_twitch_channel<E>(
+    state: &ApiState<E>,
+    session: Option<&WebSession>,
+    login: &str,
+) -> Option<crate::twitch::TwitchLiveView>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let session = session?;
+    let db = state.db.as_ref()?;
+    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
+        return None;
+    };
+    let rows = api::twitch_live_for_user(db.pool(), user.id).await.ok()?;
+    rows.iter()
+        .find(|row| row.login.eq_ignore_ascii_case(login))
+        .map(|row| crate::twitch::TwitchLiveView {
+            login: row.login.clone(),
+            name: row.name.clone(),
+            title: row.title.clone(),
+            viewers: row.viewers,
+            started_ms: row.started_ms,
+        })
+}
+
+/// A page served with `text/html` and the route's security headers.
+fn html_page(status: StatusCode, page: String) -> Response {
+    (status, Html(page)).into_response()
 }
 
 /// A 303 redirect to `target`.

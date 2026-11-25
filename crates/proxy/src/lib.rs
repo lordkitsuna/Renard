@@ -17,12 +17,14 @@ mod proxy_error;
 mod query_hash;
 mod query_pairs;
 mod response_headers;
+mod twitch_media;
 mod upstream_url;
 mod video_playback;
 mod video_playback_post;
 
+pub use crate::host_match::is_host_under;
 pub use crate::http_client::{client, redirect_allowed};
-pub use crate::proxied_url::proxied_url;
+pub use crate::proxied_url::{proxied_url, proxied_url_with_prefix};
 pub use crate::proxy_config::ProxyConfig;
 pub use crate::proxy_error::ProxyError;
 pub use crate::video_playback::{ProxyState, router};

@@ -21,6 +21,7 @@ serde_json.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 uuid = { workspace = true, features = ["serde"] }
+url.workspace = true
 
 [dev-dependencies]
 roxmltree.workspace = true

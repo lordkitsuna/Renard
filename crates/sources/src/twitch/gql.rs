@@ -22,6 +22,16 @@ pub const USERS_QUERY: &str = "query Users($logins: [String!]) { users(logins: $
 /// more, but 100 keeps requests small and matches the live-status cadence).
 pub const BATCH_SIZE: usize = 100;
 
+/// The GQL query for live playback: the short-lived playback access token
+/// (a `value`/`signature` pair the usher playlist endpoint requires) plus
+/// the channel's current stream metadata in the same request. A channel that
+/// is offline comes back with `streamPlaybackAccessToken` and `stream` both
+/// `null`; an unknown login with `user` itself `null`.
+pub const PLAYBACK_QUERY: &str = "query PlaybackAccessToken($name: String!) { \
+     streamPlaybackAccessToken(channelName: $name, platform: \"web\") { value signature } \
+     user(login: $name) { id login displayName stream { id title viewersCount createdAt \
+     type game { displayName } } } }";
+
 /// A GQL request body.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +60,10 @@ impl GqlResponse {
 #[derive(Debug, Deserialize)]
 pub struct GqlData {
     pub users: Option<Vec<Option<GqlUser>>>,
+    #[serde(default, rename = "streamPlaybackAccessToken")]
+    pub playback_token: Option<GqlPlaybackToken>,
+    #[serde(default)]
+    pub user: Option<GqlUser>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +76,8 @@ pub struct GqlError {
 #[serde(rename_all = "camelCase")]
 pub struct GqlUser {
     pub id: String,
+    #[serde(default)]
+    pub login: Option<String>,
     #[serde(default)]
     pub display_name: Option<String>,
     #[serde(default)]
@@ -82,4 +98,23 @@ pub struct GqlStream {
     pub created_at: Option<String>,
     #[serde(default, rename = "type")]
     pub stream_type: Option<String>,
+    #[serde(default)]
+    pub game: Option<GqlGame>,
+}
+
+/// The game or category a live stream is listed under.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlGame {
+    #[serde(default)]
+    pub display_name: Option<String>,
+}
+
+/// The playback access token: `value` is a short-lived JSON blob and
+/// `signature` signs it; both are required query params of the usher
+/// master playlist URL.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlPlaybackToken {
+    pub value: String,
+    pub signature: String,
 }

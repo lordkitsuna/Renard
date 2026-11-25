@@ -64,6 +64,12 @@ impl ApiError {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, "unavailable", message)
     }
 
+    /// A live stream that exists but is not streaming right now (503: the
+    /// caller can retry later, unlike [`ApiError::unavailable`]).
+    pub fn service_unavailable(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
+    }
+
     /// A failure while talking to the upstream service.
     pub fn upstream(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_GATEWAY, "upstream", message)

@@ -874,7 +874,23 @@ Auth: header `Authorization: <token>` (raw token; also accept "Bearer <token>").
   unchanged.
 - review-fix: /proxy preflight no longer shadowed; shared HTTP client timeouts (10 s/30 s) + redirect policy (5 hops; proxy: https under allowed domains); `[rate_limit]` validation (zeros and backoff_max < initial rejected)
 
+### twitch-live-playback (as built)
+- `TwitchSource::playback(login)`: GQL `PlaybackAccessToken` (+ the same query's `user.stream`
+  for title/game/viewers/createdAt) → usher master URL (token, sig, allow_source,
+  allow_audio_only, fast_bread, p, supported_codecs) → `LivePlayback { metadata, master_url,
+  master, variants }`; offline is `Unavailable`, unknown `NotFound`, never a panic. Unit tests
+  use inline recorded fixtures; one ignored `net_twitch_live_playback` checks a real live channel.
+- `/x/streams/twitch/{login}` (the existing route, dispatched by service) answers our own shape
+  with `playlistUrl` and the variant list; `/x/hls/twitch/{login}.m3u8` and
+  `/x/hls/twitch/{login}/{quality}.m3u8` rewrite variant and media URLs to `/proxy/twitch/*`,
+  refusing any URL that is not https under `ttvnw.net` or `jtvnw.net`; playlists are
+  `private, no-store` and the token is fetched per request (never cached).
+- `/ui/tw/{login}` renders the poller's live row (LIVE badge, name, title, viewers, since) and
+  a `#player-slot` naming `twitch.js`, which plays the proxied master through Shaka with a
+  bandwidth-matched quality selector (audio-only variant included); offline channels get a text
+  page. The feed "Live now" strip entries now link to it (the subscriptions LIVE row already did).
 ### Moved notes (PROGRESS.md trimming)
+- api-keys: migration api_keys (user FK cascade, key_hash unique, prefix, last_used_at throttled 60 s); authenticate() returns AuthSource; per-key governor bucket keyed by sha256 of the key; /x/api-keys GET/POST/DELETE (cap 20, 409, 204/404); /ui/settings create + revoke forms; tests: db, api, web, routes, buckets
 - sources-2a: TwitchSource (twitch.rs + twitch/gql.rs): public web GQL `users(logins:)` resolve (login/@handle/URL, 4–25 [a-z0-9_], unknown→NotFound) + live_status batched 100 (type≠live→offline); 429→Throttled; 8 stub-server unit tests + 1 ignored net test
 - x-hls: /x/hls/{id}.m3u8 master (H.264 variants, AAC group, maxHeight, no-H.264→404) + {itag} byte-range media playlists via sidx parser; live→307; 10 unit + 10 route + 1 net tests
 - sidx layout (authoritative, verified vs real YouTube data): full box = reference_ID u32 (both versions), timescale u32, earliest_presentation_time (v0: u32 / v1: u64), first_offset (v0: u32 / v1: u64), reserved u16 + reference_count u16; 12-byte entries: u32 (bit31 type + 31-bit size), subsegment_duration u32, SAP info u32. Offsets relative to indexEnd+1 (the parser starts the accumulator at first_offset, so it is already folded in), cumulative; media base = index_end+1 only — never add first_offset again.

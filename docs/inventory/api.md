@@ -31,7 +31,8 @@ Note: the old backend also serves additive endpoints not in the spec — /sugges
 in `/ui/settings`), `dash-manifest` (`/x/dash/{videoId}`), `feed`
 (`/x/feed` discovery-order cursor-paged feed), `hls`
 (`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range
-media playlists), `history`
+media playlists, plus the Twitch live pair `/x/hls/twitch/{login}.m3u8` and
+`/x/hls/twitch/{login}/{quality}.m3u8`), `history`
 (`/x/history*`), `live` (`/x/live`: followed Twitch channels that are live
 now, viewers first; `/x/feed` items carry `kind: "live"` plus `live`,
 `viewers` and `startedMs` for them), `ltsync-v1` (`/meta`, `/v1/*`),
@@ -40,6 +41,21 @@ music filters), `playlist-prefs` (`/x/playlist-prefs*`), `ryd` (dislikes
 merged into `/streams/{videoId}`, only when the ryd section is enabled),
 `sponsorblock-relay` (`/sponsors/{videoId}`), `streamsDetail`
 (`/x/streams/{service}/{id}` stream metadata with feed fields),
+`twitch-live-playback` is not an extension name: live Twitch playback is served
+by the existing `streamsDetail` and `hls` paths —
+`GET /x/streams/twitch/{login}` answers our own (never Piped) shape for a live
+channel: `service`, `id`, `login`, `name`, `title`, `game`, `viewers`,
+`startedMs`, `playlistUrl` (our `/x/hls/twitch/{login}.m3u8`) and `variants`
+(`label`, `height`, `width`, `bandwidth`, `frameRate`, `audioOnly`) for the
+quality selector; both playlist levels are rewritten to our own URLs
+(`{playlistUrl}` → `GET /x/hls/twitch/{login}/{name}.m3u8?u=…`, where `u` is
+the percent-encoded upstream variant URL, re-validated before any fetch) and the
+segments and init maps are streamed through `/proxy/twitch/{path}?host=…`,
+which fetches only https URLs under `ttvnw.net` or `jtvnw.net` and refuses
+anything else. Playlists are `Cache-Control: private, no-store` (the GQL
+access token is fetched per request and never cached). Offline channels answer
+503 "channel is offline", unknown logins 404, and Twitch never appears in any
+Piped-compatible response.
 `subscriptions` (`/x/subscriptions`, `POST /x/import/twitch`,
 `DELETE /x/subscriptions/{service}/{id}` — Twitch follows are served here and
 in `/ui/subscriptions` only, never in the Piped JSON), `subscriptions-io`

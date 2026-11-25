@@ -18,6 +18,10 @@ pub const HTMX: &str = include_str!("../assets/htmx.min.js");
 /// The hand-written player island, served at `/ui/static/player.js`.
 pub const PLAYER: &str = include_str!("../assets/player.js");
 
+/// The hand-written Twitch live player island, served at
+/// `/ui/static/twitch.js`.
+pub const TWITCH: &str = include_str!("../assets/twitch.js");
+
 /// The SponsorBlock + chapters island, served at `/ui/static/player-sb.js`.
 pub const PLAYER_SB: &str = include_str!("../assets/player-sb.js");
 
@@ -89,6 +93,13 @@ pub fn shaka_hash() -> &'static str {
 pub fn ui_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| first16(UI))
+}
+
+/// The Twitch island version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`TWITCH`].
+pub fn twitch_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(TWITCH))
 }
 
 /// The first 16 hex characters of the sha256 of `content`, computed with
@@ -253,6 +264,26 @@ pub async fn static_ui(query: Query<HashMap<String, String>>) -> Response {
             (header::CACHE_CONTROL, cache),
         ],
         UI,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/twitch.js`: the Twitch watch-player island;
+/// `Cache-Control` is immutable only when the `?v=` parameter matches
+/// [`twitch_hash`].
+pub async fn static_twitch(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == twitch_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        TWITCH,
     )
         .into_response()
 }

@@ -96,6 +96,55 @@ pub enum PlaybackFormat {
     Hls,
 }
 
+/// One video quality variant of a live HLS master playlist.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveVariant {
+    /// The selector label: the upstream quality name ("1080p60", "audio_only")
+    /// or a fallback ("auto", "v2").
+    pub label: String,
+    /// The variant height in pixels; 0 for audio-only variants.
+    pub height: i32,
+    /// The variant width in pixels; 0 for audio-only variants.
+    pub width: i32,
+    /// The peak bandwidth in bits per second.
+    pub bandwidth: i64,
+    /// The frame rate; 0 when the playlist does not state one.
+    pub frame_rate: f64,
+    /// Whether the variant carries audio without video.
+    pub audio_only: bool,
+    /// The absolute upstream URL of the variant playlist.
+    pub url: String,
+}
+
+/// Live playback for a channel: metadata plus a fetched HLS master playlist
+/// with its parsed variants.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LivePlayback {
+    /// The channel's numeric id as the source knows it.
+    pub channel_id: String,
+    /// The channel's login as the source knows it.
+    pub login: String,
+    /// The channel's display name.
+    pub channel_name: Option<String>,
+    /// The stream title.
+    pub title: Option<String>,
+    /// The game or category being streamed.
+    pub game: Option<String>,
+    /// Current viewer count.
+    pub viewers: Option<i64>,
+    /// When the stream started, in epoch milliseconds.
+    pub started_ms: Option<i64>,
+    /// The absolute upstream URL the master playlist was fetched from
+    /// (the base for resolving its variant URLs).
+    pub master_url: String,
+    /// The raw master playlist text.
+    pub master: String,
+    /// The variants parsed from the master playlist.
+    pub variants: Vec<LiveVariant>,
+}
+
 /// Where to fetch the media for an item.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Playback {

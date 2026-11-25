@@ -20,6 +20,7 @@ use crate::proxy_config::ProxyConfig;
 use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
 use crate::response_headers::response_headers;
+use crate::twitch_media::twitch_media;
 use crate::upstream_url::upstream_url;
 use crate::video_playback_post::video_playback_post;
 
@@ -60,7 +61,10 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/manifest/{*rest}",
             get(manifest_proxy).options(preflight),
-        );
+        )
+        // Twitch media (segments, init maps, parts) with the upstream path
+        // carried after the /twitch prefix.
+        .route("/twitch/{*rest}", get(twitch_media).options(preflight));
     // Catch-all: every other path goes to the image handler, which rejects
     // non-image hosts with a 400.
     router

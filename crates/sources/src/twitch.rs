@@ -3,18 +3,24 @@
 //!
 //! `resolve_channel` and the batched `live_status` work against the
 //! unauthenticated GQL endpoint (the same public web Client-ID every
-//! browser sends); `channel_items` and `playback` are not implemented yet.
+//! browser sends); `playback` for a live login fetches a playback access
+//! token and the usher master playlist; `channel_items` is not implemented
+//! yet.
 
 use std::future::Future;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use url::Url;
 
-use model::source::{ChannelRef, Item, LiveStatus, Playback, Service};
+use model::source::{ChannelRef, Item, LivePlayback, LiveStatus, LiveVariant, Playback, Service};
 
 use crate::error::SourceError;
 use crate::source::Source;
 use crate::twitch::gql::GqlUser;
-use crate::twitch::gql::{BATCH_SIZE, GqlRequest, GqlResponse, USERS_QUERY, WEB_CLIENT_ID};
+use crate::twitch::gql::{
+    BATCH_SIZE, GqlPlaybackToken, GqlRequest, GqlResponse, PLAYBACK_QUERY, USERS_QUERY,
+    WEB_CLIENT_ID,
+};
 
 mod gql;
 
@@ -22,6 +28,7 @@ mod gql;
 pub struct TwitchSource {
     http: reqwest::Client,
     base_url: Url,
+    usher_url: Url,
 }
 
 impl TwitchSource {
@@ -43,18 +50,38 @@ impl TwitchSource {
 
     /// Builds a source against an arbitrary GQL endpoint (tests point this
     /// at a local stub).
+    ///
+    /// # Panics
+    /// Panics if the hardcoded usher base URL is not a valid `Url`.
     pub fn new(http: reqwest::Client, base_url: Url) -> Self {
-        Self { http, base_url }
+        Self {
+            http,
+            base_url,
+            usher_url: Url::parse("https://usher.ttvnw.net/api/channel/hls/").expect("a valid url"),
+        }
     }
 
-    /// Sends one GQL `users` request and maps the transport errors onto
-    /// [`SourceError`] (429 -> [`SourceError::Throttled`], 5xx and timeouts
-    /// -> [`SourceError::Other`]).
-    async fn users(&self, logins: &[&str]) -> Result<Vec<Option<GqlUser>>, SourceError> {
+    /// Points the usher master-playlist fetch at another base (tests point
+    /// this at a local stub).
+    #[must_use]
+    pub fn with_usher_base(mut self, usher_url: Url) -> Self {
+        self.usher_url = usher_url;
+        self
+    }
+
+    /// Sends one GQL request and maps transport errors onto [`SourceError`]
+    /// (429 -> [`SourceError::Throttled`], failures ->
+    /// [`SourceError::Other`]). GQL-level errors come back inside the body.
+    async fn gql(
+        &self,
+        operation_name: &str,
+        variables: serde_json::Value,
+        query: &str,
+    ) -> Result<GqlResponse, SourceError> {
         let body = GqlRequest {
-            operation_name: "Users",
-            variables: serde_json::json!({ "logins": logins }),
-            query: USERS_QUERY,
+            operation_name,
+            variables,
+            query,
         };
         let body = serde_json::to_string(&body).expect("the gql request serializes");
         let response = match self
@@ -85,7 +112,145 @@ impl TwitchSource {
         if let Some(message) = parsed.first_error() {
             return Err(SourceError::Other(message.to_owned()));
         }
+        Ok(parsed)
+    }
+
+    /// Sends one GQL `users` request and maps the transport errors onto
+    /// [`SourceError`] (429 -> [`SourceError::Throttled`], 5xx and timeouts
+    /// -> [`SourceError::Other`]).
+    async fn users(&self, logins: &[&str]) -> Result<Vec<Option<GqlUser>>, SourceError> {
+        let parsed = self
+            .gql(
+                "Users",
+                serde_json::json!({ "logins": logins }),
+                USERS_QUERY,
+            )
+            .await?;
         Ok(parsed.data.and_then(|d| d.users).unwrap_or_default())
+    }
+
+    /// Live playback for the channel `login`: the GQL playback access token
+    /// and stream metadata, then the usher master playlist fetched with it.
+    /// Unknown logins give [`SourceError::NotFound`]; a channel that exists
+    /// but does not currently stream gives
+    /// [`SourceError::Unavailable`] with reason "channel is offline".
+    pub async fn playback(&self, login: &str) -> Result<LivePlayback, SourceError> {
+        let parsed = self
+            .gql(
+                "PlaybackAccessToken",
+                serde_json::json!({ "name": login }),
+                PLAYBACK_QUERY,
+            )
+            .await?;
+        let data = parsed
+            .data
+            .ok_or_else(|| SourceError::Other("twitch playback response has no data".to_owned()))?;
+        let Some(user) = data.user else {
+            return Err(SourceError::NotFound);
+        };
+        let login = user.login.clone().unwrap_or_else(|| login.to_owned());
+        let Some(stream) = user.stream.as_ref() else {
+            return Err(SourceError::Unavailable {
+                reason: "channel is offline".to_owned(),
+            });
+        };
+        if stream.stream_type.as_deref() != Some("live") {
+            return Err(SourceError::Unavailable {
+                reason: "channel is offline".to_owned(),
+            });
+        }
+        let Some(token) = data.playback_token else {
+            return Err(SourceError::Unavailable {
+                reason: "channel is offline".to_owned(),
+            });
+        };
+        let master_url = self.usher_master_url(&login, &token)?;
+        let master = self.fetch_manifest(&master_url).await?;
+        let variants = parse_master(&master, &master_url);
+        Ok(LivePlayback {
+            channel_id: user.id,
+            login,
+            channel_name: user.display_name,
+            title: stream.title.clone(),
+            game: stream
+                .game
+                .as_ref()
+                .and_then(|game| game.display_name.clone()),
+            viewers: stream.viewers_count,
+            started_ms: stream.created_at.as_deref().and_then(parse_utc_z),
+            master_url,
+            master,
+            variants,
+        })
+    }
+
+    /// The usher master-playlist URL for `login` with `token` and the usual
+    /// web-player parameters.
+    fn usher_master_url(
+        &self,
+        login: &str,
+        token: &GqlPlaybackToken,
+    ) -> Result<String, SourceError> {
+        let random = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos()
+            % 10_000;
+        let mut url = self
+            .usher_url
+            .join(&format!("{login}.m3u8"))
+            .map_err(|_| SourceError::Other("bad usher url".to_owned()))?;
+        url.query_pairs_mut()
+            .append_pair("allow_source", "true")
+            .append_pair("allow_audio_only", "true")
+            .append_pair("allow_spectre", "true")
+            .append_pair("fast_bread", "true")
+            .append_pair("player_backend", "html5")
+            .append_pair("player_version", "1.46.0")
+            .append_pair("supported_codecs", "avc1.4d001f,avc1.640028,mp4a.40.2")
+            .append_pair("p", &random.to_string())
+            .append_pair("sig", &token.signature)
+            .append_pair("token", &token.value);
+        Ok(url.to_string())
+    }
+
+    /// Fetches an HLS manifest (master or variant playlist) and returns its
+    /// text. Only playlist-shaped responses are accepted.
+    pub async fn fetch_manifest(&self, url: &str) -> Result<String, SourceError> {
+        let response = match self
+            .http
+            .get(url)
+            .header("User-Agent", USHER_USER_AGENT)
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(_) => return Err(SourceError::Other("twitch playlist request failed".into())),
+        };
+        let status = response.status();
+        if status.as_u16() == 429 {
+            return Err(SourceError::Throttled);
+        }
+        if status.as_u16() == 404 {
+            return Err(SourceError::NotFound);
+        }
+        if !status.is_success() {
+            return Err(SourceError::Other(format!("twitch playlist http {status}")));
+        }
+        let is_playlist = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("mpegurl") || value.starts_with("text/"));
+        if !is_playlist {
+            return Err(SourceError::Other(
+                "twitch response is not a playlist".to_owned(),
+            ));
+        }
+        response
+            .text()
+            .await
+            .map_err(|_| SourceError::Other("twitch playlist body unreadable".into()))
     }
 
     /// Resolves many channel inputs (logins, `@handles` or `twitch.tv`
@@ -215,6 +380,115 @@ fn parse_login(input: &str) -> Option<String> {
 }
 
 /// Builds the [`LiveStatus`] for one channel from its GQL user (and stream).
+/// The user agent the usher playlist fetches send: twitch serves the web
+/// variant lineup to browser agents.
+const USHER_USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0";
+
+/// Parses the `#EXT-X-STREAM-INF` variants of a live master playlist. The
+/// URL line following a `#EXT-X-STREAM-INF` line is the variant; relative
+/// URLs resolve against `base`, unresolvable lines are skipped.
+fn parse_master(text: &str, base: &str) -> Vec<LiveVariant> {
+    let Ok(base) = Url::parse(base) else {
+        return Vec::new();
+    };
+    let mut variants: Vec<LiveVariant> = Vec::new();
+    let mut pending: Option<LiveVariant> = None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(attributes) = trimmed.strip_prefix("#EXT-X-STREAM-INF:") {
+            pending = Some(master_variant(attributes));
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some(mut variant) = pending.take() else {
+            continue;
+        };
+        let Ok(resolved) = base.join(trimmed) else {
+            continue;
+        };
+        variant.url = resolved.to_string();
+        variant.label = variant_label(&resolved, &variant, variants.len() + 1);
+        variants.push(variant);
+    }
+    variants
+}
+
+/// The variant fields stated by a `#EXT-X-STREAM-INF` attribute list.
+fn master_variant(attributes: &str) -> LiveVariant {
+    let mut variant = LiveVariant::default();
+    for (key, value) in stream_inf_attributes(attributes) {
+        match key.as_str() {
+            "BANDWIDTH" => variant.bandwidth = value.parse().unwrap_or(0),
+            "FRAME-RATE" => variant.frame_rate = value.parse().unwrap_or(0.0),
+            "RESOLUTION" => {
+                let (width, height) = value.split_once('x').unwrap_or(("0", "0"));
+                variant.width = width.parse().unwrap_or(0);
+                variant.height = height.parse().unwrap_or(0);
+            }
+            _ => {}
+        }
+    }
+    variant.audio_only = variant.height == 0;
+    variant
+}
+
+/// Splits a `#EXT-X-STREAM-INF` attribute list on commas that are outside
+/// quoted values, upper-casing the keys and unquoting the values.
+fn stream_inf_attributes(attributes: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for c in attributes.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                out.push(attribute_pair(&current));
+                current.clear();
+            }
+            _ => current.push(c),
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(attribute_pair(&current));
+    }
+    out.into_iter().filter(|(key, _)| !key.is_empty()).collect()
+}
+
+/// Splits one `KEY=VALUE` attribute.
+fn attribute_pair(pair: &str) -> (String, String) {
+    let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+    (
+        key.trim().to_ascii_uppercase(),
+        value.trim().trim_matches('"').to_owned(),
+    )
+}
+
+/// The selector label for a variant: the `quality` query param of the
+/// usher URL ("1080p60", "audio_only"), else "audio" for audio-only
+/// variants, else "v{n}" by position.
+fn variant_label(url: &Url, variant: &LiveVariant, position: usize) -> String {
+    let quality = url
+        .query_pairs()
+        .find(|(key, _)| key == "quality")
+        .map(|(_, value)| value.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let sanitized: String = quality
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect();
+    if !sanitized.is_empty() {
+        return sanitized;
+    }
+    if variant.audio_only {
+        "audio".to_owned()
+    } else {
+        format!("v{position}")
+    }
+}
+
 fn status_of(channel: &ChannelRef, user: Option<GqlUser>) -> LiveStatus {
     let Some(stream) = user.and_then(|u| u.stream) else {
         return LiveStatus {
@@ -304,7 +578,7 @@ mod tests {
     struct Stub {
         addr: SocketAddr,
         requests: Arc<AtomicUsize>,
-        canned: Arc<Mutex<VecDeque<(u16, String)>>>,
+        canned: Arc<Mutex<VecDeque<(u16, String, String)>>>,
     }
 
     impl Stub {
@@ -326,14 +600,23 @@ mod tests {
         }
 
         fn push(&self, status: u16, body: &str) {
-            self.canned
-                .lock()
-                .unwrap()
-                .push_back((status, body.to_owned()));
+            self.push_ct(status, body, "application/json");
+        }
+
+        fn push_ct(&self, status: u16, body: &str, content_type: &str) {
+            self.canned.lock().unwrap().push_back((
+                status,
+                body.to_owned(),
+                content_type.to_owned(),
+            ));
         }
 
         fn url(&self) -> Url {
             Url::parse(&format!("http://{}/gql", self.addr)).unwrap()
+        }
+
+        fn hls_url(&self) -> Url {
+            Url::parse(&format!("http://{}/api/channel/hls/", self.addr)).unwrap()
         }
 
         fn request_count(&self) -> usize {
@@ -343,12 +626,16 @@ mod tests {
         fn source(&self) -> TwitchSource {
             TwitchSource::new(reqwest::Client::new(), self.url())
         }
+
+        fn playback_source(&self) -> TwitchSource {
+            self.source().with_usher_base(self.hls_url())
+        }
     }
 
     async fn serve_loop(
         listener: tokio::net::TcpListener,
         requests: Arc<AtomicUsize>,
-        canned: Arc<Mutex<VecDeque<(u16, String)>>>,
+        canned: Arc<Mutex<VecDeque<(u16, String, String)>>>,
     ) {
         loop {
             let Ok((socket, _)) = listener.accept().await else {
@@ -365,24 +652,24 @@ mod tests {
     async fn serve_one(
         socket: tokio::net::TcpStream,
         requests: &AtomicUsize,
-        canned: &Mutex<VecDeque<(u16, String)>>,
+        canned: &Mutex<VecDeque<(u16, String, String)>>,
     ) -> std::io::Result<()> {
         use tokio::io::AsyncWriteExt;
         let mut socket = socket;
         requests.fetch_add(1, Ordering::SeqCst);
         drain_request(&mut socket).await?;
-        let (status, body) = canned
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or((500, json!({ "errors": [] }).to_string()));
+        let (status, body, content_type) = canned.lock().unwrap().pop_front().unwrap_or((
+            500,
+            json!({ "errors": [] }).to_string(),
+            "application/json".to_owned(),
+        ));
         let reason = match status {
             200 => "OK",
             429 => "Too Many Requests",
             _ => "Internal Server Error",
         };
         let response = format!(
-            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n\
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\n\
              Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
@@ -666,5 +953,199 @@ mod tests {
             .await
             .expect("live status for one channel");
         assert_eq!(statuses.len(), 1);
+    }
+
+    fn playback_user(stream: serde_json::Value) -> serde_json::Value {
+        json!({
+            "id": "12826",
+            "login": "coolchan",
+            "displayName": "CoolChan",
+            "stream": stream,
+        })
+    }
+
+    fn playback_token() -> serde_json::Value {
+        json!({
+            "value": "{\"token\":\"deadbeef\",\"expires\":\"2026-11-21T10:00:00Z\"}",
+            "signature": "abc123def456",
+        })
+    }
+
+    fn playback_body(user: serde_json::Value, token: Option<serde_json::Value>) -> String {
+        json!({
+            "data": { "streamPlaybackAccessToken": token, "user": user },
+            "errors": [],
+        })
+        .to_string()
+    }
+
+    fn live_stream_with_game() -> serde_json::Value {
+        json!({
+            "id": "43000000001",
+            "title": "Long run",
+            "viewersCount": 4242,
+            "createdAt": "2026-11-20T06:38:51Z",
+            "type": "live",
+            "game": { "displayName": "Just Chatting" },
+        })
+    }
+
+    const USHER_MASTER: &str = "#EXTM3U\n\
+        #EXT-X-INDEPENDENT-SEGMENTS\n\
+        #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio_0\",NAME=\"audio\",DEFAULT=YES,URI=\"https://usher.example/api/channel/hls/coolchan.m3u8?sig=1&token=t&quality=audio_only\"\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=5505600,AVERAGE-BANDWIDTH=5124300,RESOLUTION=1280x720,FRAME-RATE=60.000,CODECS=\"avc1.640020,mp4a.40.2\",AUDIO=\"audio_0\"\n\
+        https://usher.example/api/channel/hls/coolchan.m3u8?sig=1&token=t&quality=720p60\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=405600,AVERAGE-BANDWIDTH=405600,RESOLUTION=0x0,CODECS=\"mp4a.40.2\",AUDIO=\"audio_0\"\n\
+        https://usher.example/api/channel/hls/coolchan.m3u8?sig=1&token=t&quality=audio_only\n";
+
+    #[tokio::test]
+    async fn playback_live_returns_master_and_variants() {
+        let stub = Stub::start().await;
+        stub.push(
+            200,
+            &playback_body(
+                playback_user(live_stream_with_game()),
+                Some(playback_token()),
+            ),
+        );
+        stub.push_ct(200, USHER_MASTER, "application/vnd.apple.mpegurl");
+        let playback = stub
+            .playback_source()
+            .playback("coolchan")
+            .await
+            .expect("live playback");
+        assert_eq!(playback.channel_id, "12826");
+        assert_eq!(playback.login, "coolchan");
+        assert_eq!(playback.channel_name.as_deref(), Some("CoolChan"));
+        assert_eq!(playback.title.as_deref(), Some("Long run"));
+        assert_eq!(playback.game.as_deref(), Some("Just Chatting"));
+        assert_eq!(playback.viewers, Some(4242));
+        assert!(playback.started_ms.unwrap_or(0) > 0, "started parsed");
+        assert!(playback.master_url.contains("coolchan.m3u8"), "master url");
+        assert!(playback.master_url.contains("sig=abc123def456"), "sig sent");
+        assert!(playback.master_url.contains("token=%7B"), "token encoded");
+        assert!(
+            playback.master_url.contains("allow_source=true"),
+            "params sent"
+        );
+        assert!(
+            playback.master_url.contains("supported_codecs=avc1"),
+            "codecs sent"
+        );
+        assert_eq!(playback.variants.len(), 2, "both STREAM-INF variants");
+        let video = &playback.variants[0];
+        assert_eq!(video.label, "720p60");
+        assert_eq!((video.width, video.height), (1280, 720));
+        assert_eq!(video.bandwidth, 5505600);
+        assert!((video.frame_rate - 60.0).abs() < f64::EPSILON, "frame rate");
+        assert!(!video.audio_only, "the video variant carries video");
+        let audio = &playback.variants[1];
+        assert_eq!(audio.label, "audio_only");
+        assert!(audio.audio_only, "the 0x0 variant is audio-only");
+        assert_eq!(stub.request_count(), 2, "one token plus one master");
+    }
+
+    #[tokio::test]
+    async fn playback_offline_channel_is_unavailable() {
+        let stub = Stub::start().await;
+        stub.push(
+            200,
+            &playback_body(playback_user(serde_json::Value::Null), None),
+        );
+        let error = stub
+            .playback_source()
+            .playback("coolchan")
+            .await
+            .expect_err("offline");
+        assert!(
+            matches!(&error, SourceError::Unavailable { reason }
+                if reason == "channel is offline"),
+            "{error:?}"
+        );
+        assert_eq!(stub.request_count(), 1, "no playlist fetch for offline");
+    }
+
+    #[tokio::test]
+    async fn playback_unknown_channel_is_not_found() {
+        let stub = Stub::start().await;
+        stub.push(200, &playback_body(serde_json::Value::Null, None));
+        assert!(matches!(
+            stub.playback_source().playback("nopechan").await,
+            Err(SourceError::NotFound)
+        ));
+    }
+
+    #[tokio::test]
+    async fn playback_live_without_token_is_unavailable() {
+        let stub = Stub::start().await;
+        stub.push(
+            200,
+            &playback_body(playback_user(live_stream_with_game()), None),
+        );
+        assert!(matches!(
+            stub.playback_source().playback("coolchan").await,
+            Err(SourceError::Unavailable { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn playback_rerun_counts_as_offline() {
+        let stub = Stub::start().await;
+        let rerun = json!({
+            "id": "43000000002", "title": "R", "viewersCount": 3,
+            "createdAt": "2026-11-20T06:00:00Z", "type": "rerun",
+        });
+        stub.push(
+            200,
+            &playback_body(playback_user(rerun), Some(playback_token())),
+        );
+        assert!(matches!(
+            stub.playback_source().playback("coolchan").await,
+            Err(SourceError::Unavailable { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn fetch_manifest_rejects_non_playlists() {
+        let stub = Stub::start().await;
+        stub.push_ct(200, "{}", "application/json");
+        let url = format!("http://{}/api/channel/hls/x.m3u8", stub.addr);
+        assert!(matches!(
+            stub.source().fetch_manifest(&url).await,
+            Err(SourceError::Other(_))
+        ));
+    }
+
+    #[test]
+    fn parse_master_resolves_relative_and_labels() {
+        let master = "#EXTM3U\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS=\"avc1.4d001f,mp4a.40.2\"\n\
+            low.m3u8?sig=7\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=120000,CODECS=\"mp4a.40.2\"\n\
+            /audio/index.m3u8\n\
+            #EXT-X-ENDLIST\n";
+        let variants = parse_master(master, "https://usher.example/api/channel/hls/c.m3u8");
+        assert_eq!(variants.len(), 2, "both variants parse");
+        assert_eq!(variants[0].label, "v1", "no quality param falls back");
+        assert_eq!(
+            variants[0].url, "https://usher.example/api/channel/hls/low.m3u8?sig=7",
+            "a bare name resolves like any relative URL, against the master's directory"
+        );
+        assert!(
+            (variants[0].frame_rate - 0.0).abs() < f64::EPSILON,
+            "no fps"
+        );
+        assert_eq!(variants[1].label, "audio", "audio-only fallback");
+        assert!(variants[1].audio_only, "no RESOLUTION is audio-only");
+        assert_eq!(variants[1].url, "https://usher.example/audio/index.m3u8");
+    }
+
+    #[test]
+    fn master_variant_survives_quoted_commas() {
+        let variant =
+            master_variant("BANDWIDTH=6000,CODECS=\"avc1.640032,mp4a.40.2\",RESOLUTION=1920x1080");
+        assert_eq!(variant.bandwidth, 6000);
+        assert_eq!((variant.width, variant.height), (1920, 1080));
+        assert!(!variant.audio_only, "a real resolution is video");
     }
 }

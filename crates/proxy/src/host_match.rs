@@ -1,7 +1,7 @@
 //! The shared check for hosts equal to a domain or subdomains of it.
 
 /// Whether `host` equals `domain` or is a subdomain of it.
-pub(crate) fn is_host_under(host: &str, domain: &str) -> bool {
+pub fn is_host_under(host: &str, domain: &str) -> bool {
     host == domain || host.ends_with(&format!(".{domain}"))
 }
 

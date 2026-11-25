@@ -10,6 +10,19 @@ use crate::query_pairs::query_pairs;
 /// `qhash` pair. Returns `None` when `original` is not an https URL with a
 /// host. The existing query pairs keep their order and percent encoding.
 pub fn proxied_url(proxy_base: &str, original: &str, hash_secret: Option<&str>) -> Option<String> {
+    proxied_url_with_prefix(proxy_base, "", original, hash_secret)
+}
+
+/// The same as [`proxied_url`], inserting `prefix` (e.g. `/twitch`) between
+/// the proxy base and the upstream path, so the request reaches a route that
+/// serves that family of upstreams. The `qhash` still signs the upstream
+/// path, without the prefix.
+pub fn proxied_url_with_prefix(
+    proxy_base: &str,
+    prefix: &str,
+    original: &str,
+    hash_secret: Option<&str>,
+) -> Option<String> {
     let original = Url::parse(original).ok()?;
     if original.scheme() != "https" {
         return None;
@@ -28,7 +41,7 @@ pub fn proxied_url(proxy_base: &str, original: &str, hash_secret: Option<&str>) 
         .map(|(key, value)| format!("{key}={value}"))
         .collect::<Vec<_>>()
         .join("&");
-    Some(format!("{proxy_base}{}?{query}", original.path()))
+    Some(format!("{proxy_base}{prefix}{}?{query}", original.path()))
 }
 
 #[cfg(test)]

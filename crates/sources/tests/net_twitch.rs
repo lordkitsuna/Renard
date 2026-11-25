@@ -30,3 +30,46 @@ async fn net_twitch_import_resolves() {
         assert_eq!(user.expect("twitch resolves").id, "12826");
     }
 }
+
+/// Playback for a live channel: the first candidate that is currently live
+/// must yield a master playlist with variants. Skips cleanly when no
+/// candidate is live.
+#[tokio::test]
+#[ignore = "net_twitch_live_playback: hits the public Twitch GQL and usher endpoints"]
+async fn net_twitch_live_playback() {
+    let source = sources::TwitchSource::web();
+    let candidates = [
+        "chillhopmusic",
+        "lofigirl",
+        "monstercat",
+        "thejoshizone",
+        "rubbernecker",
+    ];
+    let mut live = None;
+    for login in candidates {
+        if let Ok(playback) = source.playback(login).await {
+            live = Some((login, playback));
+            break;
+        }
+    }
+    let Some((login, playback)) = live else {
+        eprintln!("none of the candidate channels is live right now, skipping");
+        return;
+    };
+    assert!(
+        playback.master.contains("#EXT-X-STREAM-INF"),
+        "the master of {login} has variant tags: {}",
+        &playback.master[..playback.master.len().min(200)]
+    );
+    assert!(
+        !playback.variants.is_empty(),
+        "the master of {login} has variants"
+    );
+    assert!(
+        playback
+            .variants
+            .iter()
+            .all(|v| v.url.starts_with("https://")),
+        "variant URLs are absolute https"
+    );
+}

@@ -921,3 +921,13 @@ button:hover {
 .api-keys-warning {
   font-weight: 600;
 }
+
+/* The Twitch watch page: header line above the player slot. */
+.twitch-watch-head h1 {
+  font-size: 1.25rem;
+}
+
+.twitch-watch-meta {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}

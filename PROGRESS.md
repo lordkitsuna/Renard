@@ -6,33 +6,34 @@ releases and live streams; server-rendered web UI + Piped-compatible API (LibreT
 Decisions: docs/DECISIONS.md. Roadmap: PLAN.md.
 
 ## State
-api-keys complete (11-23): keys `rpk_…` sha256-hashed in `api_keys`, `Authorization: Key`
-accepted wherever tokens are (session-only for key management, logout, account delete),
-`/x/api-keys*` + `/ui/settings` section, per-key inbound rate bucket, `apiKeys` extension.
-Phases 1–7b, behind-nginx, dead-channels, cleanup-1/2, sources-1/2a/2b1/2b2a/2b2b,
-x-hls(+fix) done; 5 smoke checks still known_broken (.agent-tmp/5kfix-findings.md).
+twitch-live-playback complete (11-24): live Twitch channels play through us — GQL
+`PlaybackAccessToken` → usher master → our rewritten `/x/hls/twitch/*` playlists and
+`/proxy/twitch/*` media (https, `ttvnw.net`/`jtvnw.net` only), page `/ui/tw/{login}`.
+Twitch stays out of every Piped response. Phases 1–7b, behind-nginx, dead-channels,
+cleanup-1/2, sources-1/2a/2b1/2b2a/2b2b, x-hls(+fix), api-keys done; 5 smoke checks
+still known_broken (.agent-tmp/5kfix-findings.md).
 
 ## Done
-- api-keys: migration api_keys (user FK cascade, key_hash unique, prefix, last_used_at
-  throttled 60 s); authenticate() returns AuthSource; per-key governor bucket keyed by
-  sha256 of the key (same value as the hash column); /x/api-keys GET/POST/DELETE (cap 20,
-  409, 204/404); /ui/settings create + revoke forms; tests: db, api, web, routes, buckets
+- twitch-live-playback: `playback` (token+usher+variants), `/x/streams/twitch/{login}`,
+  `/x/hls/twitch/*` + `/proxy/twitch/*`, `/ui/tw/{login}` Shaka page (quality selector,
+  audio-only), live-strip links; route/web/source tests; 1 ignored net test
 - (older Done items archived in HISTORY.md)
 
 ## Next
-- Twitch live playback, then VODs (expiresAt, muted segments), then chat.
+- Twitch VODs (`expiresAt`, muted segments), then Twitch chat. Live playback is done.
 - cleanup part 3 still open (subscriptions.rs ~508).
 
 ## Notes / gotchas
-- /x/feed cursor (opaque, URL-safe): `{discovered_at_micros}.{service}.{video_id}`, malformed → 400.
-- Twitch follow invisible to the live poller unless subscriptions.handle is non-empty
+- Twitch live: the access token is fetched per request, never cached; both playlist levels
+  are `private, no-store`; only https under `ttvnw.net`/`jtvnw.net` is ever fetched — a bad
+  `u` parameter is 400, a foreign host inside a fetched playlist fails that playlist (502).
+- `/ui/tw/{login}` reads the poller's `twitch_live` row (no game column), so the page shows
+  name/title/viewers only; the island loads via `#player-slot` + `data-player-src` (ui.js)
+  and mounts itself.
+- Twitch follows are invisible to the live poller unless subscriptions.handle is non-empty
   (twitch_follow_channels needs COALESCE(s.handle,'') <> ''); subscribe via handle.
-- API keys are never logged and never returned after creation; the rate bucket identity
-  is sha256(key), stable and non-secret (same value as the key_hash index).
-- sidx layout verified vs real YouTube data; offsets cumulative from indexEnd+1 (first_offset
-  already folded in) — never add it again. Details: HISTORY.md 'sidx layout'.
-- Vendored rustypipe in vendor/ (patched, see vendor/rustypipe/PATCHES.md); [patch.crates-io].
-- sqlx 0.9: dynamic SQL needs SqlSafeStr; use sqlx::AssertSqlSafe(format!(...)) (owned String).
-- Builders run only plain cargo build|check|clippy|test|tree and `cargo fmt --all --check`;
-  `DENIED` = fix the command, not offline. See AGENTS.md.
-- Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.
+- API keys are never logged nor returned after creation; the rate bucket identity is
+  sha256(key) (same value as the key_hash index).
+- /x/feed cursor (opaque, URL-safe): `{discovered_at_micros}.{service}.{video_id}`, malformed → 400.
+- Older gotchas (sidx layout, vendored rustypipe, sqlx 0.9 dynamic SQL, builder rules, the
+  known flake) live in HISTORY.md ("Moved notes") and AGENTS.md.

@@ -643,11 +643,11 @@ async fn x_streams_rejects_other_services_and_bad_ids() {
     let test_db = TestDb::new().await;
     let (status, body) = get_json(
         db_app(&test_db, db_extractor()),
-        "/x/streams/twitch/abc123def45",
+        "/x/streams/dailymotion/abc123def45",
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "twitch is not supported yet");
+    assert_eq!(status, StatusCode::NOT_FOUND, "an unserved service");
     assert_eq!(
         body["message"].as_str().expect("a message"),
         "unsupported service"
