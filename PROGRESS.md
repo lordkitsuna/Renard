@@ -10,17 +10,20 @@ twitch-live-playback complete (11-24): live Twitch channels play through us — 
 `PlaybackAccessToken` → usher master → our rewritten `/x/hls/twitch/*` playlists and
 `/proxy/twitch/*` media (https, `ttvnw.net`/`jtvnw.net` only), page `/ui/tw/{login}`.
 Twitch stays out of every Piped response. Phases 1–7b, behind-nginx, dead-channels,
-cleanup-1/2, sources-1/2a/2b1/2b2a/2b2b, x-hls(+fix), api-keys done; 5 smoke checks
-still known_broken (.agent-tmp/5kfix-findings.md).
+cleanup-1/2, sources-1/2a/2b1/2b2a/2b2b, x-hls(+fix), api-keys done; browser smoke
+`net_browser_ui_smoke` green (11-25, all 9 checks).
 
 ## Done
+- smoke-fix: 5 known_broken smoke checks fixed — ui_smoke.cjs multi-arg evaluate bug,
+  player.js Shaka path now saves rp:pos; mini_player window suppresses only Chromium's
+  single-use-MSE blob ERR_FILE_NOT_FOUND; wrapper renamed net_browser_ui_smoke
 - twitch-live-playback: `playback` (token+usher+variants), `/x/streams/twitch/{login}`,
   `/x/hls/twitch/*` + `/proxy/twitch/*`, `/ui/tw/{login}` Shaka page (quality selector,
   audio-only), live-strip links; route/web/source tests; 1 ignored net test
 - (older Done items archived in HISTORY.md)
 
 ## Next
-- Twitch VODs (`expiresAt`, muted segments), then Twitch chat. Live playback is done.
+- Twitch VODs (`expiresAt`, muted segments), then Twitch chat.
 - cleanup part 3 still open (subscriptions.rs ~508).
 
 ## Notes / gotchas

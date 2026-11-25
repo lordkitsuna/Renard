@@ -66,8 +66,7 @@ async fn wait_for_healthcheck(base: &str) {
 }
 
 #[tokio::test]
-#[ignore = "known_broken: watch_plays, watch_seek, keyboard_toggle, resume_position, mini_player"]
-async fn net_browser_ui_smoke_known_broken() {
+async fn net_browser_ui_smoke() {
     let deadline = Duration::from_secs(240);
 
     let port = free_port();

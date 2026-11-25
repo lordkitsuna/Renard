@@ -155,8 +155,7 @@ With builders, run these in parallel as split above; in solo mode, in this order
    Name every new network test `net_<what>`.
 6. Any change under `crates/web/assets/` (JavaScript, CSS): run the browser smoke test
    (`cargo test -p server --test browser_smoke -- --ignored net_browser_ui_smoke`) and
-   `node --check` on each changed file. While the test is marked `known_broken`, it must
-   not fail any check beyond the ones listed in its ignore reason; report the JSON lines.
+   `node --check` on each changed file. Report the JSON lines.
 Report totals per check by summing all `test result:` lines (passed/failed/ignored, number of
 binaries). Name any failing test even if a rerun passes.
 Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.

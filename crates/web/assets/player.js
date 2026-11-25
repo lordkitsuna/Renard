@@ -729,6 +729,11 @@
             shell.appendChild(media);
             slot.appendChild(shell);
             video = media;
+            /* The native path wires these in buildPlayer; the Shaka path
+               must save the resume position (rp:pos:<id>) the same way. */
+            media.addEventListener("timeupdate", onTimeUpdate);
+            media.addEventListener("pause", savePosition);
+            media.addEventListener("ended", onEnded);
             var start = payload.livestream === true ? 0 : initialPosition();
             tryShaka(media, payload, videoId, start).then(function (ok) {
               if (ok) {

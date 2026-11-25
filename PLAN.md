@@ -90,9 +90,12 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - The feed-contract routes (`/x/feed`, `/x/streams/{service}/{id}`) report
   `membersOnly` and `ageRestricted` as `null` (YouTube carries no such flags in the
   data we store; fill in when a source exposes them).
-- 5 browser smoke checks known_broken (watch_plays, watch_seek, keyboard_toggle,
-  resume_position, mini_player — playback stalls in the smoke flow; evidence in
-  `.agent-tmp/5kfix-findings.md`).
+- Browser smoke `net_browser_ui_smoke` now passes all 9 checks (11-25). The five
+  known_broken failures were a Puppeteer-vs-Playwright bug in `tests/browser/ui_smoke.cjs`
+  (multi-arg `page.evaluate` drops args; only the first is passed), plus one real bug:
+  the Shaka path never attached the `rp:pos:` save listeners. The mini_player window
+  suppresses only Chromium's single-use-MSE-blob `ERR_FILE_NOT_FOUND` on `blob:` URLs
+  when the live `<video>` is re-parented during a boosted swap (playback verified).
 - Live badges: the web UI shows none for stream items (no positive live signal yet).
 - `GET /clips/{id}` (upstream `resolveClipId`, `StreamHandlers.java:314`): NOT implemented.
   Upstream live-POSTs `navigation/resolve_url` with `url = https://www.youtube.com/clip/{id}`
