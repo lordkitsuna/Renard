@@ -32,13 +32,41 @@ pub const PLAYBACK_QUERY: &str = "query PlaybackAccessToken($name: String!) { \
      user(login: $name) { id login displayName stream { id title viewersCount createdAt \
      type game { displayName } } } }";
 
-/// A GQL request body.
+/// Persisted-query hash of the web player's `PlaybackAccessToken` operation
+/// for VODs. Sent as `extensions.persistedQuery` with the variables
+/// `{"isLive": false, "login": "", "isVod": true, "vodID": <id>,
+/// "playerType": "embed", "platform": "site"}`; the answer arrives as
+/// `data.videoPlaybackAccessToken`. Probed against the live endpoint.
+pub const VOD_TOKEN_PERSISTED_HASH: &str =
+    "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9";
+
+/// Plain (non-persisted) GQL query listing a channel's saved broadcasts,
+/// newest first. `videos` has no cursor argument, so pagination is done by
+/// fetching a window (see `vod::list_vods`). The `owner { login }` field
+/// gives the channel login without a second request.
+pub const VOD_LIST_QUERY: &str = "query VodTower($login: String!, $first: Int!) { user(login: \
+     $login) { id videos(first: $first, type: ARCHIVE, sort: TIME) { edges { node { id title \
+     publishedAt lengthSeconds viewCount previewThumbnailURL game { displayName } \
+     owner { login } } } } } }";
+
+/// Builds the `extensions` object of a persisted-query request.
+#[must_use]
+pub fn persisted_extensions(sha256_hash: &str) -> serde_json::Value {
+    serde_json::json!({ "persistedQuery": { "version": 1, "sha256Hash": sha256_hash } })
+}
+
+/// A GQL request body. A persisted-query request sets `extensions` and sends
+/// no `query`; a plain request does the opposite (both are accepted
+/// together, but only one is needed).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GqlRequest<'a> {
     pub operation_name: &'a str,
     pub variables: serde_json::Value,
-    pub query: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<serde_json::Value>,
 }
 
 /// A GQL response body.
@@ -64,6 +92,13 @@ pub struct GqlData {
     pub playback_token: Option<GqlPlaybackToken>,
     #[serde(default)]
     pub user: Option<GqlUser>,
+    /// VOD token from the persisted `PlaybackAccessToken` query.
+    #[serde(default, rename = "videoPlaybackAccessToken")]
+    pub vod_playback_token: Option<GqlPlaybackToken>,
+    /// Single VOD from the `video(id:)` lookup (`null` when deleted or the
+    /// id is unknown).
+    #[serde(default)]
+    pub video: Option<GqlVideo>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,6 +117,9 @@ pub struct GqlUser {
     pub display_name: Option<String>,
     #[serde(default)]
     pub stream: Option<GqlStream>,
+    /// Saved broadcasts requested by [`VOD_LIST_QUERY`].
+    #[serde(default)]
+    pub videos: Option<GqlVideoConnection>,
 }
 
 /// The channel's current stream, if any. `type` is `"live"` for a live
@@ -117,4 +155,145 @@ pub struct GqlGame {
 pub struct GqlPlaybackToken {
     pub value: String,
     pub signature: String,
+}
+
+/// Relay-style connection of saved broadcasts (`user.videos`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlVideoConnection {
+    #[serde(default)]
+    pub edges: Vec<GqlVideoEdge>,
+}
+
+/// One entry of a video connection.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlVideoEdge {
+    #[serde(default)]
+    pub node: Option<GqlVideo>,
+}
+
+/// A saved broadcast (VOD) as the web GQL reports it. `published_at` is a
+/// UTC timestamp like `2026-11-14T10:03:52Z`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlVideo {
+    pub id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub published_at: Option<String>,
+    #[serde(default)]
+    pub length_seconds: Option<i64>,
+    #[serde(default)]
+    pub view_count: Option<i64>,
+    #[serde(default, rename = "previewThumbnailURL")]
+    pub preview_thumbnail_url: Option<String>,
+    #[serde(default)]
+    pub game: Option<GqlGame>,
+    #[serde(default)]
+    pub owner: Option<GqlVideoOwner>,
+}
+
+/// The channel that owns a VOD.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlVideoOwner {
+    #[serde(default)]
+    pub login: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn request_without_extensions_omits_the_field() {
+        let body = GqlRequest {
+            operation_name: "Users",
+            variables: json!({ "logins": ["x"] }),
+            query: Some(USERS_QUERY),
+            extensions: None,
+        };
+        let text = serde_json::to_string(&body).expect("the request serializes");
+        let parsed: serde_json::Value = serde_json::from_str(&text).expect("valid json");
+        assert!(
+            parsed.get("extensions").is_none(),
+            "extensions must be absent, got {parsed}"
+        );
+        assert_eq!(parsed["operationName"], "Users");
+        assert_eq!(parsed["query"], USERS_QUERY);
+    }
+
+    #[test]
+    fn persisted_request_sends_extensions_without_query() {
+        let body = GqlRequest {
+            operation_name: "PlaybackAccessToken",
+            variables: json!({ "isVod": true, "vodID": "1" }),
+            query: None,
+            extensions: Some(persisted_extensions(VOD_TOKEN_PERSISTED_HASH)),
+        };
+        let text = serde_json::to_string(&body).expect("the request serializes");
+        let parsed: serde_json::Value = serde_json::from_str(&text).expect("valid json");
+        assert!(parsed.get("query").is_none(), "query must be absent");
+        assert_eq!(parsed["extensions"]["persistedQuery"]["version"], 1);
+        assert_eq!(
+            parsed["extensions"]["persistedQuery"]["sha256Hash"],
+            VOD_TOKEN_PERSISTED_HASH
+        );
+    }
+
+    #[test]
+    fn vod_list_response_deserializes() {
+        let response: GqlResponse = serde_json::from_value(json!({
+            "data": { "user": { "id": "9", "videos": { "edges": [
+                { "node": { "id": "100", "title": "First stream",
+                    "publishedAt": "2026-11-14T10:03:52Z", "lengthSeconds": 52775,
+                    "viewCount": 6166564, "previewThumbnailURL": "https://thumb/{w}x{h}",
+                    "game": { "displayName": "League of Legends" },
+                    "owner": { "login": "caedrel" } } },
+                { "node": null }
+            ] } } }
+        }))
+        .expect("the canned response deserializes");
+        let videos = response
+            .data
+            .expect("data")
+            .user
+            .expect("user")
+            .videos
+            .expect("videos");
+        assert_eq!(videos.edges.len(), 2, "both edges are kept");
+        let node = videos.edges[0].node.as_ref().expect("first node");
+        assert_eq!(node.id, "100");
+        assert_eq!(node.length_seconds, Some(52775));
+        assert_eq!(node.view_count, Some(6166564));
+        assert_eq!(
+            node.game.as_ref().expect("game").display_name.as_deref(),
+            Some("League of Legends")
+        );
+        assert_eq!(
+            node.owner.as_ref().expect("owner").login.as_deref(),
+            Some("caedrel")
+        );
+        assert!(videos.edges[1].node.is_none(), "null nodes stay null");
+    }
+
+    #[test]
+    fn vod_token_and_video_deserialize() {
+        let response: GqlResponse = serde_json::from_value(json!({
+            "data": {
+                "videoPlaybackAccessToken": { "value": "v", "signature": "s" },
+                "video": { "id": "100", "title": "T", "publishedAt": "2026-11-14T10:03:52Z",
+                    "lengthSeconds": 10, "owner": { "login": "caedrel" } }
+            }
+        }))
+        .expect("the canned response deserializes");
+        let data = response.data.expect("data");
+        let token = data.vod_playback_token.expect("token");
+        assert_eq!(token.value, "v");
+        assert_eq!(token.signature, "s");
+        let video = data.video.expect("video");
+        assert_eq!(video.id, "100");
+        assert_eq!(video.published_at.as_deref(), Some("2026-11-14T10:03:52Z"));
+    }
 }

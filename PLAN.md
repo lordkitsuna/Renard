@@ -60,7 +60,14 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    tokens are, session-only for key management/logout/account delete, `/x/api-keys*`
    + `/ui/settings` section, per-key inbound bucket, `apiKeys` extension).
 3. **Twitch VODs** (`expiresAt`, muted segments), then chat. (Live playback done:
-   `TwitchSource::playback` + `/x/streams/twitch/{login}` + `/ui/tw/{login}`.)
+   `TwitchSource::playback` + `/x/streams/twitch/{login}` + `/ui/tw/{login}`. Source
+   layer done (twitch-vod-1a): `TwitchSource::list_vods` (plain `videos` connection +
+   offset cursor — the persisted tower query's cursor is integrity-challenged off-
+   browser) and `vod_playback` (persisted VOD token → usher `/vod/{id}.m3u8`; expiry =
+   publish + 60 days; muted segments not exposed to the public web client id).
+   Still open (vod-1b): `/x/streams/twitch/vod/{id}`, `/x/hls/twitch/vod/{id}.m3u8`,
+   `/x/channels/twitch/{login}/videos`, `twitchVods` capability, proxy allow-list
+   learned from the VOD master.)
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)

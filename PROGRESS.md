@@ -6,37 +6,38 @@ releases and live streams; server-rendered web UI + Piped-compatible API (LibreT
 Decisions: docs/DECISIONS.md. Roadmap: PLAN.md.
 
 ## State
-twitch-live-playback complete (11-24): live Twitch channels play through us — GQL
-`PlaybackAccessToken` → usher master → our rewritten `/x/hls/twitch/*` playlists and
-`/proxy/twitch/*` media (https, `ttvnw.net`/`jtvnw.net` only), page `/ui/tw/{login}`.
-Twitch stays out of every Piped response. Phases 1–7b, behind-nginx, dead-channels,
-cleanup-1/2, sources-1/2a/2b1/2b2a/2b2b, x-hls(+fix), api-keys done; browser smoke
-`net_browser_ui_smoke` green (11-25, all 9 checks).
+twitch-vod-1a complete (11-25): the VOD SOURCE LAYER exists in crates/sources —
+`TwitchSource::list_vods(login, cursor)` (plain `videos` connection, offset cursor) and
+`vod_playback(id)` (persisted VOD token → usher `/vod/{id}.m3u8`; expiresAt = publish +
+60 days, muted segments not exposed publicly). No routes/proxy/web yet. Live Twitch
+playback, phases 1–7b, x-hls, api-keys, browser smoke all green (see HISTORY.md).
 
 ## Done
-- smoke-fix: 5 known_broken smoke checks fixed — ui_smoke.cjs multi-arg evaluate bug,
-  player.js Shaka path now saves rp:pos; mini_player window suppresses only Chromium's
-  single-use-MSE blob ERR_FILE_NOT_FOUND; wrapper renamed net_browser_ui_smoke
-- twitch-live-playback: `playback` (token+usher+variants), `/x/streams/twitch/{login}`,
-  `/x/hls/twitch/*` + `/proxy/twitch/*`, `/ui/tw/{login}` Shaka page (quality selector,
-  audio-only), live-strip links; route/web/source tests; 1 ignored net test
+- twitch-vod-1a: gql extensions + VOD token/list queries + structs; vod.rs list_vods +
+  vod_playback; 12 unit + 1 ignored net_twitch_vod tests
+- smoke-fix: 5 known_broken smoke checks fixed (see HISTORY.md)
+- twitch-live-playback: `playback`, `/x/streams/twitch/{login}`, `/x/hls/twitch/*`,
+  `/proxy/twitch/*`, `/ui/tw/{login}` page (see HISTORY.md)
 - (older Done items archived in HISTORY.md)
 
 ## Next
-- Twitch VODs (`expiresAt`, muted segments), then Twitch chat.
+- twitch-vod-1b: routes `/x/streams/twitch/vod/{id}`, `/x/hls/twitch/vod/{id}.m3u8`,
+  `/x/channels/twitch/{login}/videos`; `twitchVods` capability in
+  crates/api/src/extensions.rs; proxy allow-list learned from the VOD master (rotating
+  CloudFront hosts under ttvnw.net/jtvnw.net); web page + links. Then Twitch chat.
 - cleanup part 3 still open (subscriptions.rs ~508).
 
 ## Notes / gotchas
-- Twitch live: the access token is fetched per request, never cached; both playlist levels
-  are `private, no-store`; only https under `ttvnw.net`/`jtvnw.net` is ever fetched — a bad
-  `u` parameter is 400, a foreign host inside a fetched playlist fails that playlist (502).
-- `/ui/tw/{login}` reads the poller's `twitch_live` row (no game column), so the page shows
-  name/title/viewers only; the island loads via `#player-slot` + `data-player-src` (ui.js)
-  and mounts itself.
-- Twitch follows are invisible to the live poller unless subscriptions.handle is non-empty
-  (twitch_follow_channels needs COALESCE(s.handle,'') <> ''); subscribe via handle.
-- API keys are never logged nor returned after creation; the rate bucket identity is
-  sha256(key) (same value as the key_hash index).
-- /x/feed cursor (opaque, URL-safe): `{discovered_at_micros}.{service}.{video_id}`, malformed → 400.
-- Older gotchas (sidx layout, vendored rustypipe, sqlx 0.9 dynamic SQL, builder rules, the
-  known flake) live in HISTORY.md ("Moved notes") and AGENTS.md.
+- Twitch VODs: the persisted FilterableVideoTower_Videos cursor fails
+  IntegrityCheckFailed from non-browser clients (probed) → offset cursor `o<n>`, scan
+  cap 100; no muted-segment fields for the web client id;usher VOD master params:
+  sig/token/allow_source/allow_audio_only/p.
+- Twitch live: token fetched per request, never cached; playlists `private, no-store`;
+  only https under `ttvnw.net`/`jtvnw.net` is fetched (bad `u` → 400, foreign host →
+  that playlist 502). `/ui/tw/{login}` reads the poller row (no game column).
+- Twitch follows invisible to the poller unless subscriptions.handle non-empty.
+- API keys never logged/returned after creation; rate bucket identity sha256(key).
+- /x/feed cursor (opaque, URL-safe): `{discovered_at_micros}.{service}.{video_id}`,
+  malformed → 400.
+- Older gotchas (sidx layout, vendored rustypipe, sqlx 0.9, builder rules, flake) in
+  HISTORY.md ("Moved notes") and AGENTS.md.

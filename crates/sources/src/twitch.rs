@@ -23,6 +23,7 @@ use crate::twitch::gql::{
 };
 
 mod gql;
+pub mod vod;
 
 /// A `Source` for Twitch, talking to the public web GQL endpoint.
 pub struct TwitchSource {
@@ -72,16 +73,20 @@ impl TwitchSource {
     /// Sends one GQL request and maps transport errors onto [`SourceError`]
     /// (429 -> [`SourceError::Throttled`], failures ->
     /// [`SourceError::Other`]). GQL-level errors come back inside the body.
+    /// `query` is the GraphQL document; persisted-query requests pass `None`
+    /// there and the `extensions` object instead.
     async fn gql(
         &self,
         operation_name: &str,
         variables: serde_json::Value,
-        query: &str,
+        query: Option<&str>,
+        extensions: Option<serde_json::Value>,
     ) -> Result<GqlResponse, SourceError> {
         let body = GqlRequest {
             operation_name,
             variables,
             query,
+            extensions,
         };
         let body = serde_json::to_string(&body).expect("the gql request serializes");
         let response = match self
@@ -123,7 +128,8 @@ impl TwitchSource {
             .gql(
                 "Users",
                 serde_json::json!({ "logins": logins }),
-                USERS_QUERY,
+                Some(USERS_QUERY),
+                None,
             )
             .await?;
         Ok(parsed.data.and_then(|d| d.users).unwrap_or_default())
@@ -139,7 +145,8 @@ impl TwitchSource {
             .gql(
                 "PlaybackAccessToken",
                 serde_json::json!({ "name": login }),
-                PLAYBACK_QUERY,
+                Some(PLAYBACK_QUERY),
+                None,
             )
             .await?;
         let data = parsed
@@ -575,14 +582,14 @@ mod tests {
 
     /// A minimal local GQL stub: replies with canned responses in order and
     /// counts the requests it received.
-    struct Stub {
+    pub(super) struct Stub {
         addr: SocketAddr,
         requests: Arc<AtomicUsize>,
         canned: Arc<Mutex<VecDeque<(u16, String, String)>>>,
     }
 
     impl Stub {
-        async fn start() -> Self {
+        pub(super) async fn start() -> Self {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let requests = Arc::new(AtomicUsize::new(0));
@@ -599,11 +606,11 @@ mod tests {
             }
         }
 
-        fn push(&self, status: u16, body: &str) {
+        pub(super) fn push(&self, status: u16, body: &str) {
             self.push_ct(status, body, "application/json");
         }
 
-        fn push_ct(&self, status: u16, body: &str, content_type: &str) {
+        pub(super) fn push_ct(&self, status: u16, body: &str, content_type: &str) {
             self.canned.lock().unwrap().push_back((
                 status,
                 body.to_owned(),
@@ -611,23 +618,23 @@ mod tests {
             ));
         }
 
-        fn url(&self) -> Url {
+        pub(super) fn url(&self) -> Url {
             Url::parse(&format!("http://{}/gql", self.addr)).unwrap()
         }
 
-        fn hls_url(&self) -> Url {
+        pub(super) fn hls_url(&self) -> Url {
             Url::parse(&format!("http://{}/api/channel/hls/", self.addr)).unwrap()
         }
 
-        fn request_count(&self) -> usize {
+        pub(super) fn request_count(&self) -> usize {
             self.requests.load(Ordering::SeqCst)
         }
 
-        fn source(&self) -> TwitchSource {
+        pub(super) fn source(&self) -> TwitchSource {
             TwitchSource::new(reqwest::Client::new(), self.url())
         }
 
-        fn playback_source(&self) -> TwitchSource {
+        pub(super) fn playback_source(&self) -> TwitchSource {
             self.source().with_usher_base(self.hls_url())
         }
     }
