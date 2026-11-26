@@ -70,3 +70,6 @@ EXTERNAL calls (LibreTube → non-Piped hosts, not our routes):
 - GitHub (api.github.com, ExternalApi.kt:19-27): latest release check.
 - LibreTube Sync Server (sync.libretube.dev, api/ltsync/LibreTubeSyncServerApi.kt:32-141): 34 v1/* calls (account, playlists, subscriptions, groups, watch history, bookmarks).
 - BotGuard (dynamic URL, ExternalApi.kt:74-83): POST botguardRequest.
+
+Route matching (ours): axum 0.8 (matchit 0.8) allows a `{a}` parameter route to overlap a
+literal segment at the same level — registering both is fine, no panic.

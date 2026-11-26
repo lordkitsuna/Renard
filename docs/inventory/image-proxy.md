@@ -13,3 +13,6 @@ Private image-proxy URL helpers in crates/api route modules (bodies verified byt
 - search.rs:110 proxy_result (SearchResult, ...) -> SearchResult — unique (wraps stream_urls::proxy_content_item)
 Untouched: stream_urls/mod.rs pub proxy_streams / proxy_content_item (already shared, single home) and the dearrow.rs inline `rewrite` closure (in-handler, not a private fn).
 → proxy_images.rs gets 10 pub(crate) fns, one per distinct behaviour; name clashes resolved as proxy_streams_page / proxy_comments_page / proxy_image_str (bodies unchanged apart from the fn name and the one internal call inside proxy_comment).
+
+Gotcha: `ProxyImage`'s Display is `{base}/x/img/{path}?host={h}` — proxy assertions in tests
+must check the `src=` prefix, not the whole URL.

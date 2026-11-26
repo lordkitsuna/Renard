@@ -187,8 +187,8 @@ config/deploy, secrets, other modules' logic).
 - Docs before the final check run: `PLAN.md` (move the step from "Now" to "Done" or update
   it; 1–3 "as built" lines go to `HISTORY.md`, not PLAN), `docs/DECISIONS.md` only if the
   prompt says a decision changed,
-  `PROGRESS.md` (replace State/Next, add one Done line ≤ 200 chars; when Done has more than
-  5 lines move the oldest to `HISTORY.md`; keep PROGRESS.md under 2,500 chars).
+  `PROGRESS.md` (replace State/Next only).
+  Durable gotchas live in `docs/DECISIONS.md` and `docs/inventory/*.md`, not in `PROGRESS.md`.
 - STYLE.md final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` in chunks of
   ≤ 200 lines; report real violations as `file:line | rule | fix`, or "none".
 - Commit with the prompt's message, push, clean up the builder folders (Disk section), then report: hash + `git log -1 --format='%an <%ae>'`,

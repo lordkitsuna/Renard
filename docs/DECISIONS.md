@@ -51,6 +51,21 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
 - Player: Shaka + server-generated DASH manifest (`/x/dash/{id}.mpd`), native `<video>`
   fallback. Live items pinned first; one source-agnostic item card (video | live | vod).
 - Every JavaScript change must pass the headless browser smoke test.
+- `web::pages` is `pub(crate)`; `web::router` is `pub` (the only web entry point for
+  router-level tests).
+- maud: inside `html!`, `let` is parsed as a pattern, not a statement binding — keep
+  bindings outside the macro.
+
+## Testing
+- Network tests can flake: YouTube "not a bot" confirmation pages fail sometimes. List the
+  failing tests in the report; never touch or loosen them.
+- Browser smoke: `net_browser_ui_smoke` (server/tests/browser_smoke.rs) is NOT `#[ignore]`d —
+  it runs in the regular suite; run it without `--ignored`.
+- Web tests: unit ones `use crate::testutil::*`; router tests live in `crates/server/tests/`
+  via `server::web::router(...)`.
+
+## Repo hygiene
+- The untracked `data/` directory is live instance data — never touch or stage it.
 
 ## Roadmap decisions (11-17)
 - Phase 7 = Twitch track first, with read-only YouTube live chat built on the same chat
