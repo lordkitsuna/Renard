@@ -19,6 +19,7 @@ const NO_DB_NAMES: &[&str] = &[
     "ryd",
     "sponsorblock-relay",
     "streamsDetail",
+    "twitchVods",
     "web-ui",
     "youtube-urls",
 ];
@@ -39,6 +40,7 @@ const WITH_DB_NAMES: &[&str] = &[
     "streamsDetail",
     "subscriptions",
     "subscriptions-io",
+    "twitchVods",
     "web-ui",
     "youtube-urls",
 ];

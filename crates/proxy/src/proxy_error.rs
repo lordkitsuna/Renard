@@ -29,6 +29,10 @@ pub enum ProxyError {
     /// The request path is not of the form this route serves.
     #[error("bad path")]
     BadPath,
+    /// The upstream answered a redirect; media routes refuse redirects
+    /// instead of following them to another host.
+    #[error("redirect refused")]
+    RedirectRefused,
     /// The upstream request failed.
     #[error("upstream request failed")]
     Upstream(#[from] reqwest::Error),

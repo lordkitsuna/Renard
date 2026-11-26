@@ -21,6 +21,7 @@ use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
 use crate::response_headers::response_headers;
 use crate::twitch_media::twitch_media;
+use crate::twitch_vod_media::twitch_vod_media;
 use crate::upstream_url::upstream_url;
 use crate::video_playback_post::video_playback_post;
 
@@ -64,7 +65,13 @@ pub fn router(state: ProxyState) -> Router {
         )
         // Twitch media (segments, init maps, parts) with the upstream path
         // carried after the /twitch prefix.
-        .route("/twitch/{*rest}", get(twitch_media).options(preflight));
+        .route("/twitch/{*rest}", get(twitch_media).options(preflight))
+        // Twitch VOD media (segments, playlists) from rotating CloudFront
+        // hosts, guarded by signature, host suffix and media suffix checks.
+        .route(
+            "/twitchvod/{*rest}",
+            get(twitch_vod_media).options(preflight),
+        );
     // Catch-all: every other path goes to the image handler, which rejects
     // non-image hosts with a 400.
     router

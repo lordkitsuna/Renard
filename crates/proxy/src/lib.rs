@@ -18,6 +18,7 @@ mod query_hash;
 mod query_pairs;
 mod response_headers;
 mod twitch_media;
+mod twitch_vod_media;
 mod upstream_url;
 mod video_playback;
 mod video_playback_post;

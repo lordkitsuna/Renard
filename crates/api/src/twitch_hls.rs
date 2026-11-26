@@ -126,7 +126,7 @@ pub(crate) fn normalize_login(input: &str) -> Option<String> {
 
 /// The 200 response of a Twitch playlist: the body as an HLS playlist that
 /// must not be cached (it rotates with the access token).
-fn playlist_response(body: String) -> Response {
+pub(crate) fn playlist_response(body: String) -> Response {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, HLS_CONTENT_TYPE)
@@ -141,7 +141,7 @@ fn playlist_response(body: String) -> Response {
 /// against the Twitch suffixes before fetching anything. (It carries the
 /// public web-player token percent-encoded: an anonymous, rotating token
 /// that grants nothing, never a user credential.)
-fn variant_path(public_url: &str, login: &str, url: &str, index: usize) -> String {
+pub(crate) fn variant_path(public_url: &str, login: &str, url: &str, index: usize) -> String {
     let quality = Url::parse(url)
         .ok()
         .and_then(|url| {
@@ -192,7 +192,7 @@ fn rewrite_master(playback: &LivePlayback, public_url: &str) -> String {
 }
 
 /// The URL inside a `URI="..."` attribute of the line, if the line has one.
-fn media_uri(line: &str) -> Option<&str> {
+pub(crate) fn media_uri(line: &str) -> Option<&str> {
     let start = line.find("URI=\"")? + "URI=\"".len();
     let end = line[start..].find('"')? + start;
     Some(&line[start..end])
@@ -200,7 +200,7 @@ fn media_uri(line: &str) -> Option<&str> {
 
 /// Replaces the first occurrence of `url` in `line` with `new` (the URL
 /// came from this very attribute position in the caller).
-fn rewrite_line(line: &str, url: &str, new: &str) -> String {
+pub(crate) fn rewrite_line(line: &str, url: &str, new: &str) -> String {
     let start = line.find(url).unwrap_or(0);
     format!("{}{new}{}", &line[..start], &line[start + url.len()..])
 }

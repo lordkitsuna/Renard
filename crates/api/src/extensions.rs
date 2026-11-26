@@ -41,6 +41,11 @@ pub const SUBSCRIPTIONS_IO: &str = "subscriptions-io";
 pub const WEB_UI: &str = "web-ui";
 /// YouTube-style site URLs (`/watch`, `/shorts`, `/live`, `/embed`, `/v`,
 /// `/playlist`, `/results`, `/@handle`) that redirect to the web UI pages.
+/// `/x/streams/twitch/vod/{id}`, `/x/hls/twitch/vod/…` and
+/// `/x/channels/twitch/{login}/videos`: Twitch VOD playback and listings.
+pub const TWITCH_VODS: &str = "twitchVods";
+/// YouTube-style site URLs (`/watch`, `/shorts`, `/live`, `/embed`, `/v`,
+/// `/playlist`, `/results`, `/@handle`) that redirect to the web UI pages.
 pub const YOUTUBE_URLS: &str = "youtube-urls";
 
 /// The extension names for `has_db` and `ryd_enabled`, sorted ascending and
@@ -52,6 +57,7 @@ pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
         MUSIC_SEARCH,
         SPONSORBLOCK_RELAY,
         STREAMS_DETAIL,
+        TWITCH_VODS,
         WEB_UI,
         YOUTUBE_URLS,
     ];
@@ -118,9 +124,9 @@ mod tests {
                 "names are unique: {names:?}"
             );
             for name in &names {
-                // `streamsDetail` and `apiKeys` are camelCase by their
-                // contracts.
-                if *name == STREAMS_DETAIL || *name == API_KEYS {
+                // `streamsDetail`, `apiKeys` and `twitchVods` are camelCase
+                // by their contracts.
+                if *name == STREAMS_DETAIL || *name == API_KEYS || *name == TWITCH_VODS {
                     continue;
                 }
                 assert_kebab(name);

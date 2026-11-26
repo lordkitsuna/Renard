@@ -65,9 +65,12 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    offset cursor — the persisted tower query's cursor is integrity-challenged off-
    browser) and `vod_playback` (persisted VOD token → usher `/vod/{id}.m3u8`; expiry =
    publish + 60 days; muted segments not exposed to the public web client id).
-   Still open (vod-1b): `/x/streams/twitch/vod/{id}`, `/x/hls/twitch/vod/{id}.m3u8`,
-   `/x/channels/twitch/{login}/videos`, `twitchVods` capability, proxy allow-list
-   learned from the VOD master.)
+   Routes done (twitch-vod-1b): `/x/streams/twitch/vod/{id}`,
+   `/x/hls/twitch/vod/{id}.m3u8` + variant playlists via `/proxy/twitchvod/`
+   (qhash-signed, `*.cloudfront.net`, media-suffix allow-list, no redirects),
+   `/x/channels/twitch/{login}/videos`, `twitchVods` capability.
+   Still open (vod-2): `/ui/tw/v/{id}` Shaka VOD player page with expiresAt
+   notice, VOD list on `/ui/tw/{login}`.)
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)

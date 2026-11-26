@@ -39,6 +39,7 @@ mod subscriptions;
 mod subscriptions_io;
 mod trending;
 mod twitch_hls;
+mod twitch_vod;
 mod web_feed;
 mod web_session;
 mod x_feed;

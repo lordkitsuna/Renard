@@ -55,7 +55,25 @@ which fetches only https URLs under `ttvnw.net` or `jtvnw.net` and refuses
 anything else. Playlists are `Cache-Control: private, no-store` (the GQL
 access token is fetched per request and never cached). Offline channels answer
 503 "channel is offline", unknown logins 404, and Twitch never appears in any
-Piped-compatible response.
+Piped-compatible response. `twitchVods`
+(`GET /x/streams/twitch/vod/{id}` answers our own shape for one VOD: `title`,
+`channel`, `lengthSeconds`, `createdAt` and `expiresAt` (both Unix ms),
+`mutedSegments` (`startSeconds`/`lengthSeconds`) and `hls` — our master URL
+`/x/hls/twitch/vod/{id}.m3u8`; that master and each variant
+`/x/hls/twitch/vod/{quality}.m3u8?u=…` keep the VOD's full segment list
+(`#EXT-X-PLAYLIST-TYPE:VOD` and `#EXT-X-ENDLIST` survive verbatim, unlike live
+playlists) and rewrite every media URL to `/proxy/twitchvod/{path}?host=…`,
+which accepts only a `qhash`-verifiable https URL on a `*.cloudfront.net` host
+with a `.ts/.m3u8/.aac/.mp4/.m4s` path suffix, never follows a redirect, and
+answers 400 for anything unsigned, tampered or off that allowlist;
+`GET /x/channels/twitch/{login}/videos?cursor=` pages the channel's VODs
+(`items`: `id`, `title`, `createdAt`, `lengthSeconds`, `viewCount`,
+`thumbnail`, `game`; plus `nextCursor`). `expiresAt` assumes Twitch keeps
+broadcasts 60 days: it is `createdAt` (publish time) + 60 days, so a VOD past
+`expiresAt` is usually already deleted and any of these routes answers 404 for
+it. Both playlist levels are `private, no-store`; unknown or deleted VODs 404
+and upstream throttling is the same retryable 503 as for live; advertised
+without a database),
 `subscriptions` (`/x/subscriptions`, `POST /x/import/twitch`,
 `DELETE /x/subscriptions/{service}/{id}` — Twitch follows are served here and
 in `/ui/subscriptions` only, never in the Piped JSON), `subscriptions-io`
