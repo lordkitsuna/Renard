@@ -12,7 +12,9 @@ use axum::routing::{get, post};
 use extractor::Extractor;
 use maud::{Markup, html};
 
-use api::{ApiState, WebSession, WebSessionRejection, sanitize_next, security_headers};
+use api::{
+    ApiState, SourceError, WebSession, WebSessionRejection, sanitize_next, security_headers,
+};
 
 use crate::layout::{SessionView, layout};
 
@@ -95,6 +97,7 @@ where
         .route("/ui/static/ui.js", get(crate::assets::static_ui))
         .route("/ui/static/twitch.js", get(crate::assets::static_twitch))
         .route("/ui/tw/{login}", get(twitch_page))
+        .route("/ui/tw/v/{id}", get(twitch_vod_page))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())
         .with_state(state)
@@ -103,11 +106,14 @@ where
 /// `GET /ui/tw/{login}`: the minimal Twitch watch page. Logins that cannot
 /// be routed (not `[A-Za-z0-9_]{1,30}`) get a not-found page; logins the
 /// live-status table does not know get a short "not live" page. Only the
-/// login is echoed back, escaped by the markup builder.
+/// login is echoed back, escaped by the markup builder. Below the player
+/// or the notice both variants show the channel's past broadcasts; a list
+/// that cannot be loaded leaves the page without the section.
 async fn twitch_page<E>(
     state: State<ApiState<E>>,
     session: Result<WebSession, WebSessionRejection>,
     Path(login): Path<String>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
 ) -> Response
 where
     E: Extractor + Send + Sync + 'static,
@@ -117,12 +123,113 @@ where
     }
     let signed_in = session.as_ref().ok();
     let live = live_twitch_channel(&state, signed_in, &login).await;
+    let vods = past_broadcasts(&state, &login, query.get("cursor").map(String::as_str)).await;
     let view = signed_in.map(SessionView::from_session);
     let page = match live {
-        Some(live) => crate::twitch::render(&live, view.as_ref()),
-        None => crate::twitch::render_offline_page(&login, view.as_ref()),
+        Some(live) => crate::twitch::render(&live, vods.as_ref(), view.as_ref()),
+        None => crate::twitch::render_offline_page(&login, vods.as_ref(), view.as_ref()),
     };
     html_page(StatusCode::OK, page)
+}
+
+/// `GET /ui/tw/v/{id}`: the Twitch VOD page. The metadata comes from the
+/// same VOD playback call as `/x/streams/twitch/vod/{id}`; the page itself
+/// links only to our own endpoints, and the player island loads the
+/// rewritten master playlist. Unknown or deleted VODs get a friendly 404
+/// page, and a throttling upstream a friendly retry page.
+async fn twitch_vod_page<E>(
+    state: State<ApiState<E>>,
+    session: Result<WebSession, WebSessionRejection>,
+    Path(id): Path<String>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let view = session.as_ref().ok().map(SessionView::from_session);
+    if !is_twitch_vod_id(&id) {
+        return html_page(
+            StatusCode::NOT_FOUND,
+            crate::twitch::render_vod_not_found(view.as_ref()),
+        );
+    }
+    let page = match state.twitch.vod_playback(&id).await {
+        Ok(playback) => {
+            let vod = crate::twitch::TwitchVodView {
+                id: id.clone(),
+                title: playback
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| "Twitch video".to_string()),
+                channel_login: playback.channel_login.clone(),
+                created_ms: playback.created_at_ms,
+                expires_ms: playback.expires_at_ms,
+                length_seconds: playback.length_seconds,
+                muted: !playback.muted_segments.is_empty(),
+            };
+            (
+                StatusCode::OK,
+                crate::twitch::render_vod(&vod, view.as_ref()),
+            )
+        }
+        Err(SourceError::NotFound) => (
+            StatusCode::NOT_FOUND,
+            crate::twitch::render_vod_not_found(view.as_ref()),
+        ),
+        // Throttling and every other upstream failure read the same to
+        // the visitor: a friendly page that asks to retry.
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            crate::twitch::render_vod_unavailable(view.as_ref()),
+        ),
+    };
+    html_page(page.0, page.1)
+}
+
+/// A Twitch VOD id: a non-empty run of at most 20 digits (the grammar the
+/// `/x` routes accept).
+fn is_twitch_vod_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 20 && id.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// One page of the channel's past broadcasts for the page footer. Any
+/// upstream failure (or a malformed cursor) leaves the page without the
+/// section; the thumbnails are routed through the image proxy.
+async fn past_broadcasts<E>(
+    state: &ApiState<E>,
+    login: &str,
+    cursor: Option<&str>,
+) -> Option<crate::twitch::TwitchVodsView>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let page = state.twitch.list_vods(login, cursor).await.ok()?;
+    let rows = page
+        .items
+        .iter()
+        .map(|item| crate::twitch::TwitchVodRow {
+            id: item.id.clone(),
+            title: item
+                .title
+                .clone()
+                .unwrap_or_else(|| "Untitled broadcast".to_string()),
+            created_ms: item.created_at_ms,
+            length_seconds: item.length_seconds,
+            views: item.view_count,
+            thumbnail: item.thumbnail.clone().map(|thumbnail| {
+                let expanded = thumbnail.replace("{w}x{h}", "480x270");
+                api::proxy_images::proxy_image(
+                    Some(expanded),
+                    &state.public_url_proxy_base,
+                    state.hash_secret.as_deref(),
+                )
+                .unwrap_or_else(|| thumbnail.clone())
+            }),
+        })
+        .collect();
+    Some(crate::twitch::TwitchVodsView {
+        rows,
+        next_cursor: page.next_cursor,
+    })
 }
 
 /// The login grammar Twitch itself documents: 1-30 letters, numbers and

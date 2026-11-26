@@ -72,7 +72,16 @@ answers 400 for anything unsigned, tampered or off that allowlist;
 broadcasts 60 days: it is `createdAt` (publish time) + 60 days, so a VOD past
 `expiresAt` is usually already deleted and any of these routes answers 404 for
 it. Both playlist levels are `private, no-store`; unknown or deleted VODs 404
-and upstream throttling is the same retryable 503 as for live; advertised
+and upstream throttling is the same retryable 503 as for live. The web pages
+ride on these routes: `GET /ui/tw/v/{id}` is the VOD page (title, channel
+link to `/ui/tw/{login}`, broadcast date, length, the "expected to be
+available until" notice from `expiresAt`, a muted-audio notice when the API
+reports `mutedSegments`, and the Shaka island in the shared `#player-slot`;
+unknown/deleted ids and non-digit ids get a friendly 404 page, throttling a
+friendly 503 retry page), and `/ui/tw/{login}` lists "Past broadcasts" below
+the player or the offline notice — one `/x/channels/twitch/{login}/videos`
+page, each row linking to `/ui/tw/v/{id}`, the next page a plain `?cursor=`
+link, thumbnails expanded and routed through the image proxy. Advertised
 without a database),
 `subscriptions` (`/x/subscriptions`, `POST /x/import/twitch`,
 `DELETE /x/subscriptions/{service}/{id}` — Twitch follows are served here and

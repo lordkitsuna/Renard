@@ -1,43 +1,40 @@
-# rustpiped — progress
+# PROGRESS
 
 ## Goal
-Self-hosted single binary for easy viewing of YouTube and Twitch and tracking of new
-releases and live streams; server-rendered web UI + Piped-compatible API (LibreTube).
-Decisions: docs/DECISIONS.md. Roadmap: PLAN.md.
+Self-hosted media server (Piped-compatible API + web UI) for YouTube and Twitch. nginx + PostgreSQL.
 
 ## State
-twitch-vod-1b complete (11-26): VOD routes exist — `/x/streams/twitch/vod/{id}` (JSON:
-title/channel/lengthSeconds/createdAt/expiresAt/mutedSegments/hls), `/x/hls/twitch/vod/
-{id}.m3u8` + variant playlists rewritten to `/proxy/twitchvod/` (qhash-signed,
-`*.cloudfront.net` only, media-suffix allow-list, redirects refused), `/x/channels/
-twitch/{login}/videos?cursor=`, `twitchVods` capability. No web page yet. Live Twitch
-playback, phases 1–7b, x-hls, api-keys, browser smoke all green (see HISTORY.md).
+Main on `main`. twitch-vod-2 done: `/ui/tw/v/{id}` (title, creator, date, length, views, expiry, proxied
+thumb, Shaka player: quality selector from manifest tracks, ±5s keys, resume position); Past broadcasts on
+`/ui/tw/{login}` with `?cursor=`, graceful on list failure; friendly 404/503 pages; VOD data stays out of
+Piped routes. twitch.js island: `data-twitch-login` / `data-twitch-vod`. `api::proxy_images` now pub for web.
 
-## Done
-- twitch-vod-1b: vod routes + twitchvod proxy + `twitchVods` + tests (see HISTORY.md)
-- twitch-vod-1a: gql extensions + VOD token/list queries; vod.rs list_vods + vod_playback
-- smoke-fix: 5 known_broken smoke checks fixed
-- twitch-live-playback: `playback`, `/x/streams/twitch/{login}`, `/x/hls/twitch/*`,
-  `/proxy/twitch/*`, `/ui/tw/{login}` page (see HISTORY.md)
-- (older Done items archived in HISTORY.md)
+## Plan
+See PLAN.md.
+
+## Done (recent)
+- twitch-vod-2: VOD page + Past broadcasts (this commit)
+- twitch-vod-1a/1b: `/x/streams/twitch/vod/{id}`, `/x/twitch/{login}/videos`
+- twitch-live-6: live pages + player; twitch-live-4: chat relay; twitch-live-5: follow UI; twitch-cron-1: VOD scan
+Earlier: see HISTORY.md.
 
 ## Next
-- twitch-vod-2 (web page): `/ui/tw/v/{id}` Shaka VOD player (hls.js/Shaka, expiresAt
-  notice from `/x/streams/twitch/vod/{id}`), VOD list on `/ui/tw/{login}` from
-  `/x/channels/twitch/{login}/videos`. JS changes ⇒ `node --check` + browser smoke.
-- cleanup part 3 still open (subscriptions.rs ~508).
+1. **Twitch chat on the VOD/live pages** (chat box attach to `twitch.js` island — chat is live-only,
+   page already has `data-twitch-login`; relay exists from twitch-live-4).
+2. Cleanup part 3; test audit (test names vs actual checks; per AGENTS the suite is growing).
 
-## Notes / gotchas
-- Twitch VODs: offset cursor `o<n>`, scan cap 100; usher master params
-  sig/token/allow_source/allow_audio_only/p; muted_segments always empty for the web
-  client id. expiresAt = createdAt + 60 days (documented assumption).
-- VOD proxy security: qhash signs host+path+pairs; only https `*.cloudfront.net`
-  subdomains, suffixes .ts/.m3u8/.aac/.mp4/.m4s; redirects never followed
-  (ProxyError::RedirectRefused, 400). `twitchVods` is camelCase-pinned in
-  extensions tests (like apiKeys/streamsDetail).
-- Twitch live: token per request, never cached; playlists `private, no-store`; only
-  https `ttvnw.net`/`jtvnw.net`. Throttled upstream = retryable 503 (ApiError::throttled).
-- Older gotchas (api-keys handling, sidx layout, vendored rustypipe, sqlx 0.9, builder
-  rules, flake) in HISTORY.md ("Moved notes") and AGENTS.md.
-- net_sabr_canary (extractor) currently fails: YouTube "Sign in to confirm you're not a
-  bot" for one canary video; reran identically.
+## Gotchas / rules
+- Builders: `builder1` fmt+build+clippy (`target/`), `builder2` regular tests (`target/b2`), `builder3` db
+  (`target/b3`), `builder4` network (`target/b4`); own folder each.
+- `git pull`/`push` over `https://github.com/lordkitsuna/rustpiped.git` (origin remote won't resolve).
+- Builder reports truncated: only a per-binary `test result:` line counts.
+- Tests: regular `cargo test -q --workspace --target-dir <dir> -j 8`; db adds `-- --ignored --skip known_broken --skip net_`;
+  network adds `-- --ignored net_ --skip known_broken`.
+- Network flakes: YouTube "not a bot" confirmations fail sometimes — list, don't touch.
+- Browser smoke: `net_browser_ui_smoke` in server/tests/browser_smoke.rs is NOT `#[ignore]`d: run it
+  without `--ignored` (it also runs in the regular suite).
+- Web tests: unit ones `use crate::testutil::*`; router tests in `crates/server/tests/` via `server::web::router(...)`.
+- `web::pages` pub(crate); `web::router` pub.
+- Never touch untracked `data/`; scratch only `.agent-tmp/`; no secrets; never psql.
+- maud `let` is a pattern; axum 0.8 route overlap `{a}` + literal is fine (matchit 0.8);
+  `ProxyImage` Display = `{base}/x/img/{path}?host={h}` — proxy assertions must check the `src=` prefix.

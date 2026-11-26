@@ -28,7 +28,7 @@ mod playlist_prefs;
 mod playlist_rss;
 mod playlists;
 mod playlists_public;
-mod proxy_images;
+pub mod proxy_images;
 mod search;
 mod sponsors;
 mod stream_urls;

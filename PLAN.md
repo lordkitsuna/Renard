@@ -69,8 +69,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    `/x/hls/twitch/vod/{id}.m3u8` + variant playlists via `/proxy/twitchvod/`
    (qhash-signed, `*.cloudfront.net`, media-suffix allow-list, no redirects),
    `/x/channels/twitch/{login}/videos`, `twitchVods` capability.
-   Still open (vod-2): `/ui/tw/v/{id}` Shaka VOD player page with expiresAt
-   notice, VOD list on `/ui/tw/{login}`.)
+   Web pages done (twitch-vod-2): `/ui/tw/v/{id}` VOD page (metadata +
+   "expected to be available until" + muted note + Shaka VOD island with
+   resume under `rp:pos:tw:<id>` and k/space/arrow keys), "Past broadcasts"
+   with a plain `?cursor=` link under `/ui/tw/{login}`. Next: chat.)
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)

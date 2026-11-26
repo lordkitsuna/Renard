@@ -1,18 +1,34 @@
-//! The minimal Twitch watch page (`/ui/tw/{login}`).
+//! The Twitch watch pages (`/ui/tw/{login}` and `/ui/tw/v/{id}`).
 //!
-//! The page renders only what the database already knows about the channel
+//! The live page renders what the database already knows about the channel
 //! (the poller's live row): LIVE badge, title, viewers, game, start time,
-//! and a player slot carrying the login. It fetches nothing itself: the
-//! player script (`/ui/static/twitch.js`) calls `/x/streams/twitch/{login}`
-//! and starts Shaka with the proxied master playlist. A channel the poller
-//! has never seen as live gets a short "not live" page instead of a player,
-//! and an unusable login renders a plain not-found page.
+//! and a player slot carrying the login. It fetches no stream data itself:
+//! the player script (`/ui/static/twitch.js`) calls
+//! `/x/streams/twitch/{login}` and starts Shaka with the proxied master
+//! playlist. A channel the poller has never seen as live gets a short "not
+//! live" page instead of a player, and an unusable login renders a plain
+//! not-found page. Below the player or the offline notice both variants of
+//! the page list the channel's past broadcasts (from the VOD source), each
+//! linking to the VOD page.
+//!
+//! The VOD page (`/ui/tw/v/{id}`) shows the VOD's metadata (title, channel,
+//! broadcast date, length, the retention notice, the muted-audio notice)
+//! and a player slot carrying the VOD id; the same island plays the
+//! rewritten VOD master. Unknown or deleted VODs get a friendly not-found
+//! page, and a throttling upstream gets a retry page.
 
 use maud::{Markup, html};
+use time::OffsetDateTime;
+use time::format_description::FormatItem;
+use time::macros::format_description;
 
 use crate::SessionView;
-use crate::format::format_count;
+use crate::format::{format_count, format_duration};
 use crate::layout::layout;
+use crate::urlenc::url_encode;
+
+/// The calendar-date text the pages show ("2026-11-14").
+const DATE_FORMAT: &[FormatItem<'_>] = format_description!("[year]-[month]-[day]");
 
 /// One row of the poller's live table, already joined with the channel
 /// name. The web layer takes its own copy so it does not depend on the
@@ -26,13 +42,117 @@ pub struct TwitchLiveView {
     pub started_ms: i64,
 }
 
+/// One VOD of the "Past broadcasts" list.
+#[derive(Clone, Debug)]
+pub struct TwitchVodRow {
+    pub id: String,
+    pub title: String,
+    pub created_ms: Option<i64>,
+    pub length_seconds: Option<i64>,
+    pub views: Option<i64>,
+    /// The thumbnail, already routed through the image proxy.
+    pub thumbnail: Option<String>,
+}
+
+/// One page of the "Past broadcasts" list.
+#[derive(Clone, Debug)]
+pub struct TwitchVodsView {
+    pub rows: Vec<TwitchVodRow>,
+    pub next_cursor: Option<String>,
+}
+
+/// The watch page of one VOD, as the VOD source described it.
+#[derive(Clone, Debug)]
+pub struct TwitchVodView {
+    pub id: String,
+    pub title: String,
+    pub channel_login: String,
+    pub created_ms: i64,
+    pub expires_ms: i64,
+    pub length_seconds: Option<i64>,
+    /// Whether Twitch reports muted segments (copyrighted audio).
+    pub muted: bool,
+}
+
 /// The versioned URL of the player island. `ui.js` loads it into the slot
 /// on `htmx:afterSettle`; the island then mounts itself.
 fn player_src() -> String {
     format!("/ui/static/twitch.js?v={}", crate::assets::twitch_hash())
 }
 
-fn render_body(live: &TwitchLiveView) -> Markup {
+/// The calendar date of a millisecond timestamp, or nothing when the
+/// timestamp is outside the range the formatter can print.
+fn date_text(ms: i64) -> Option<String> {
+    let moment =
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms).saturating_mul(1_000_000)).ok()?;
+    moment.format(DATE_FORMAT).ok()
+}
+
+/// The length text of a duration in seconds ("1:23:45"), if known.
+fn length_text(seconds: Option<i64>) -> Option<String> {
+    let seconds = seconds.and_then(|seconds| u64::try_from(seconds).ok())?;
+    Some(format_duration(seconds))
+}
+
+/// The "Past broadcasts" section under the player or the offline notice.
+/// Nothing at all is rendered when the list could not be loaded: the page
+/// degrades to its old self rather than showing a broken list.
+fn render_vods(login: &str, vods: &TwitchVodsView) -> Markup {
+    let items: Vec<Markup> = vods
+        .rows
+        .iter()
+        .map(|row| {
+            let url = format!("/ui/tw/v/{}", url_encode(&row.id));
+            let thumbnail: Option<Markup> = row.thumbnail.as_deref().map(|src| {
+                html! { img class="vod-thumb" src=(src) alt="" loading="lazy" width="320" height="180" ; }
+            });
+            let date: Option<Markup> = row
+                .created_ms
+                .and_then(date_text)
+                .map(|date| html! { span class="vod-date" { (date) } });
+            let length: Option<Markup> = length_text(row.length_seconds)
+                .map(|length| html! { span class="vod-length" { (length) } });
+            let views: Option<Markup> =
+                row.views.map(|views| html! { span { (format_viewers(views)) " views" } });
+            html! {
+                li class="vod-item" {
+                    @if let Some(thumbnail) = thumbnail { (thumbnail) }
+                    div class="vod-info" {
+                        a class="vod-title" href=(url) { (row.title) }
+                        p class="vod-meta" {
+                            @if let Some(date) = date { (date) " · " }
+                            @if let Some(length) = length { (length) " · " }
+                            @if let Some(views) = views { (views) }
+                        }
+                    }
+                }
+            }
+        })
+        .collect();
+    let load_more: Option<Markup> = vods.next_cursor.as_deref().map(|cursor| {
+        let url = format!("/ui/tw/{}?cursor={}", url_encode(login), url_encode(cursor));
+        html! { p class="vod-load-more" { a href=(url) { "Load more" } } }
+    });
+    html! {
+        section class="twitch-vods" {
+            h2 { "Past broadcasts" }
+            ul class="vod-list" {
+                @for item in &items { (item) }
+            }
+            @if let Some(load_more) = load_more { (load_more) }
+        }
+    }
+}
+
+/// The broadcasts section, only when there is something to show.
+fn vods_section(login: &str, vods: Option<&TwitchVodsView>) -> Markup {
+    match vods.filter(|vods| !vods.rows.is_empty()) {
+        Some(vods) => render_vods(login, vods),
+        None => html! {},
+    }
+}
+
+fn render_body(live: &TwitchLiveView, vods: Option<&TwitchVodsView>) -> Markup {
     html! {
         div class="twitch-watch" {
             header class="twitch-watch-head" {
@@ -46,20 +166,22 @@ fn render_body(live: &TwitchLiveView) -> Markup {
             }
             div id="player-slot" class="player-slot"
                 data-player-src=(player_src()) data-twitch-login=(live.login) {}
+            (vods_section(&live.login, vods))
         }
     }
 }
 
-fn render_offline(login: &str) -> Markup {
+fn render_offline(login: &str, vods: Option<&TwitchVodsView>) -> Markup {
     html! {
         div class="twitch-watch" {
             h1 { (login) }
             p class="twitch-watch-meta" {
                 "This channel is not live right now. "
-                a href=(format!("/ui/search?q={}", crate::urlenc::url_encode(login))) {
+                a href=(format!("/ui/search?q={}", url_encode(login))) {
                     "Search for it"
                 }
             }
+            (vods_section(login, vods))
         }
     }
 }
@@ -69,24 +191,72 @@ fn format_viewers(count: i64) -> String {
     format_count(count.unsigned_abs())
 }
 
+/// The body of a VOD page: the metadata line, the retention and muted
+/// notices, and the player slot carrying the VOD id.
+fn render_vod_body(vod: &TwitchVodView) -> Markup {
+    let channel_url = format!("/ui/tw/{}", url_encode(&vod.channel_login));
+    let created: Option<Markup> = date_text(vod.created_ms).map(|date| {
+        html! {
+            span class="vod-broadcast-date" { "broadcast on " (date) }
+        }
+    });
+    let length: Option<Markup> = length_text(vod.length_seconds)
+        .map(|length| html! { span class="vod-length" { (length) } });
+    let expires: Option<Markup> = date_text(vod.expires_ms).map(|date| {
+        html! {
+            p class="vod-expires" {
+                "This broadcast is expected to be available until " (date) "."
+            }
+        }
+    });
+    html! {
+        div class="twitch-watch twitch-vod" {
+            header class="twitch-watch-head" {
+                h1 { (vod.title) }
+                p class="twitch-watch-meta" {
+                    a class="twitch-channel-link" href=(channel_url) { (vod.channel_login) }
+                    @if let Some(created) = created { " · " (created) }
+                    @if let Some(length) = length { " · " (length) }
+                }
+            }
+            @if let Some(expires) = expires { (expires) }
+            @if vod.muted {
+                p class="vod-muted" {
+                    "Parts of this broadcast have their audio muted."
+                }
+            }
+            div id="player-slot" class="player-slot"
+                data-player-src=(player_src()) data-twitch-vod=(vod.id) {}
+        }
+    }
+}
+
 /// Render the watch page for a live channel.
-pub(crate) fn render(live: &TwitchLiveView, session: Option<&SessionView>) -> String {
+pub(crate) fn render(
+    live: &TwitchLiveView,
+    vods: Option<&TwitchVodsView>,
+    session: Option<&SessionView>,
+) -> String {
     layout(
         &format!("{} — live", live.name),
         session,
         "",
-        render_body(live),
+        render_body(live, vods),
     )
     .into_string()
 }
 
 /// Render the short page for a login the live table does not know.
-pub(crate) fn render_offline_page(login: &str, session: Option<&SessionView>) -> String {
+pub(crate) fn render_offline_page(
+    login: &str,
+    vods: Option<&TwitchVodsView>,
+    session: Option<&SessionView>,
+) -> String {
     layout(
         &format!("{login} — Twitch"),
         session,
         "",
-        render_offline(login),
+        render_offline(login, vods),
     )
     .into_string()
 }
@@ -100,6 +270,45 @@ pub(crate) fn render_not_found(session: Option<&SessionView>) -> String {
         html! {
             h1 { "Not found" }
             p { "That is not a Twitch channel login." }
+        },
+    )
+    .into_string()
+}
+
+/// Render the VOD watch page.
+pub(crate) fn render_vod(vod: &TwitchVodView, session: Option<&SessionView>) -> String {
+    layout(
+        &format!("{} — Twitch", vod.title),
+        session,
+        "",
+        render_vod_body(vod),
+    )
+    .into_string()
+}
+
+/// Render the page for a VOD that does not exist (or was deleted).
+pub(crate) fn render_vod_not_found(session: Option<&SessionView>) -> String {
+    layout(
+        "Not found",
+        session,
+        "",
+        html! {
+            h1 { "Not found" }
+            p { "That Twitch video does not exist. It may have been deleted." }
+        },
+    )
+    .into_string()
+}
+
+/// Render the retry page for a VOD request Twitch would not answer now.
+pub(crate) fn render_vod_unavailable(session: Option<&SessionView>) -> String {
+    layout(
+        "Twitch is busy",
+        session,
+        "",
+        html! {
+            h1 { "Twitch is busy right now" }
+            p { "We could not reach Twitch for this video. Please try again in a minute." }
         },
     )
     .into_string()

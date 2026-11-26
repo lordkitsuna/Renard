@@ -27,7 +27,7 @@ pub(crate) fn proxy_channel(
 
 /// Returns a copy of `image_url` rewritten to route through the proxy; a URL
 /// that `proxied_url` cannot rewrite is kept as-is.
-pub(crate) fn proxy_image(
+pub fn proxy_image(
     image_url: Option<String>,
     proxy_base: &str,
     hash_secret: Option<&str>,
