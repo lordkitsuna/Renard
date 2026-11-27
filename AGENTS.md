@@ -86,9 +86,9 @@ happened earlier at 16 GB):
   `builder1`: `cargo fmt --all --check`, `cargo build --workspace -j 8`,
               `cargo clippy --workspace --all-targets -j 8 -- -D warnings` (default `target/`)
   `builder2`: `cargo test -q --workspace --target-dir target/b2 -j 8`
-  `builder3`: `cargo test -q --workspace --target-dir target/b3 -j 8 --no-fail-fast -- --ignored --skip known_broken --skip net_`
+  `builder3`: `cargo test -q --workspace --target-dir target/b3 -j 8 --no-fail-fast -- --ignored --skip net_`
   `builder4`: network/browser tests when the step needs them:
-              `cargo test -q --workspace --target-dir target/b4 -j 8 --no-fail-fast -- --ignored net_ --skip known_broken`
+              `cargo test -q --workspace --target-dir target/b4 -j 8 --no-fail-fast -- --ignored net_`
 - Builder N always uses its own folder (`target/` for builder1, `target/bN` otherwise); never
   give two builders the same folder, and never run conflicting operations against one folder.
   Run no cargo yourself while builders run. Reruns go back to the same builder (warm folder).
@@ -148,7 +148,7 @@ With builders, run these in parallel as split above; in solo mode, in this order
 2. `cargo build --workspace` (0 warnings)
 3. `cargo clippy --workspace --all-targets -- -D warnings`
 4. `cargo test --workspace`
-5. `cargo test --workspace --no-fail-fast -- --ignored --skip known_broken --skip net_`
+5. `cargo test --workspace --no-fail-fast -- --ignored --skip net_`
    (database tests). Network tests are all named `net_*`; run them
    (`cargo test --workspace --no-fail-fast -- --ignored net_`) only when the prompt says so or
    the change touches `crates/extractor`, `crates/proxy`, `crates/relay` or `vendor/`.

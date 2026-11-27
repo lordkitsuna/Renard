@@ -184,6 +184,7 @@ async fn get_text(app: Router, path: &str, token: &str) -> (StatusCode, String) 
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn import_resolves_adds_and_reports_not_found() {
     let test_db = db::TestDb::new().await;
     // Each import is one batch, in input order: first the three logins (the
@@ -263,6 +264,7 @@ async fn import_resolves_adds_and_reports_not_found() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn import_rejects_more_than_the_limit() {
     let test_db = db::TestDb::new().await;
     let app = app_with_twitch(test_db.db(), "http://127.0.0.1:9/graphql");
@@ -281,6 +283,7 @@ async fn import_rejects_more_than_the_limit() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn import_while_twitch_throttles_returns_503_and_stores_nothing() {
     let test_db = db::TestDb::new().await;
     // Empty queue: every GQL request gets a 429.
@@ -305,6 +308,7 @@ async fn import_while_twitch_throttles_returns_503_and_stores_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn import_with_an_unreachable_twitch_returns_502_and_stores_nothing() {
     let test_db = db::TestDb::new().await;
     let app = app_with_twitch(test_db.db(), "http://127.0.0.1:9/graphql");
@@ -326,6 +330,7 @@ async fn import_with_an_unreachable_twitch_returns_502_and_stores_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn import_requires_a_session() {
     let test_db = db::TestDb::new().await;
     let app = app_with_twitch(test_db.db(), "http://127.0.0.1:9/graphql");
@@ -340,6 +345,7 @@ async fn import_requires_a_session() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn unfollow_is_idempotent_and_service_scoped() {
     let test_db = db::TestDb::new().await;
     let app = app_with_twitch(test_db.db(), "http://127.0.0.1:9/graphql");
@@ -398,6 +404,7 @@ async fn unfollow_is_idempotent_and_service_scoped() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn x_feed_channels_filter_matches_service_and_id() {
     let test_db = db::TestDb::new().await;
     let app = app_with_twitch(test_db.db(), "http://127.0.0.1:9/graphql");
@@ -463,6 +470,7 @@ async fn x_feed_channels_filter_matches_service_and_id() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn twitch_follow_is_absent_from_piped_endpoints() {
     let test_db = db::TestDb::new().await;
     let app = app_with_twitch(test_db.db(), "http://127.0.0.1:9/graphql");
@@ -527,6 +535,7 @@ async fn twitch_follow_is_absent_from_piped_endpoints() {
 }
 
 #[tokio::test]
+#[ignore = "requires test database"]
 async fn web_pages_render_with_a_twitch_follow() {
     let test_db = db::TestDb::new().await;
     let app = app_with_twitch(test_db.db(), "http://127.0.0.1:9/graphql");

@@ -5,8 +5,9 @@ doc-comment mentions of `#[ignore]` in twitch_live_tests.rs / twitch_live_loop.r
 headers are not attributes and are not counted).
 
 ## Totals and groups
-- Total ignored tests: **384**.
-- `#[ignore = "requires test database"]`: **334** (the "db suite").
+- Total ignored tests: **393** (384 at the test-audit-1 inventory + 9 `twitch_follows`
+  db-reason ignores added in test-audit-2).
+- `#[ignore = "requires test database"]`: **343** (the "db suite"; 334 at audit-1).
 - Network-reason ignores: **48**, plus 2 formerly reasonless `#[ignore]` with `net_`
   names (fixed in test-audit-1) = **50** tests selected by the `net_` filter.
 - Reason breakdown of the 48: 38 "requires network access to YouTube", 1 "live: runs
@@ -19,14 +20,14 @@ headers are not attributes and are not counted).
   exactly the 50 network tests and the db command's `--skip net_` excludes them.
 - `net_browser_ui_smoke` is deliberately NOT `#[ignore]`d: it runs in the regular
   suite (docs/DECISIONS.md).
-- There are no `known_broken` tests; `--skip known_broken` in the documented commands
-  is a harmless no-op.
+- There are no `known_broken` tests; the `--skip known_broken` the earlier documented
+  commands carried was a no-op and was dropped in test-audit-2.
 
 ## Commands per group
 - Regular suite: `cargo test -q --workspace -j 8` (includes `net_browser_ui_smoke`
   and `every_ignore_attribute_has_a_reason`).
-- db suite: `cargo test -q --workspace --target-dir target/b3 -j 8 --no-fail-fast -- --ignored --skip known_broken --skip net_`
-- Network suite: `cargo test -q --workspace --target-dir target/b4 -j 8 --no-fail-fast -- --ignored net_ --skip known_broken`
+- db suite: `cargo test -q --workspace --target-dir target/b3 -j 8 --no-fail-fast -- --ignored --skip net_`
+- Network suite: `cargo test -q --workspace --target-dir target/b4 -j 8 --no-fail-fast -- --ignored net_`
 - The db harness (`crates/db/src/testing.rs`) takes the URL from an env var else the
   gitignored `.agent-db-url` found by walking up; every test asserting DB reachability
   fails at `testing.rs:43` with `PoolTimedOut` while the DB host is down or saturated.
@@ -56,16 +57,24 @@ headers are not attributes and are not counted).
   sponsorblock_loaded` (the `/sponsors/...` fetch aborted in-browser); passed on immediate
   rerun (14 s). Classified flaky/environmental, not touched.
 - Network suite full run Nov 26: 50 passed / 0 failed (fresh, no flakes that day).
+- test-audit-2 final runs (Nov 27, after the twitch_follows ignores): db suite
+  **343 / 0 failed** (98 binaries), regular suite **941 passed / 0 failed / 393 ignored**
+  (98 binaries), network suite **50 / 0 failed** (98 binaries, no YouTube bot-check
+  failures). `net_browser_ui_smoke` passed 4 consecutive runs (once inside the regular
+  suite plus 3 dedicated runs, ~14 s each); the sponsorblock_loaded flake did not recur
+  and the check code was not changed (it already waits up to 15 s for the `/sponsors/`
+  response; see the finding below).
 - Builder-report caveat learned this audit: two builder reports disagreed with
   self-verified foreground reruns of the same commands (inflated per-binary sums);
   for this repo compute totals from the `test result:` lines and spot-check by rerunning
   the suite in the foreground.
 
 ## Findings (for test-audit-2)
-- `crates/server/tests/twitch_follows.rs` (commit 3c3aebf): 9 tests call
-  `db::TestDb::new()` but carry NO `#[ignore]`, so they run in the regular suite and
-  fail with `PoolTimedOut` whenever the test DB is unreachable. Either they need the
-  standard db-reason ignore (audit-2 decision) or a no-DB mode.
+- RESOLVED in test-audit-2: `crates/server/tests/twitch_follows.rs` (commit 3c3aebf):
+  9 tests called `db::TestDb::new()` with NO `#[ignore]`, so they ran in the regular
+  suite and failed with `PoolTimedOut` whenever the test DB was unreachable. They now
+  carry the standard `#[ignore = "requires test database"]` and run in the db suite
+  (343 there, 941 in the regular suite).
 - The test DB host was unreachable on the evening of Nov 26 (ConnectionRefused); a
   regular-suite run concurrent with the full db suite also hit `PoolTimedOut` on the
   9 twitch_follows tests — run the db suite and the regular suite sequentially.
