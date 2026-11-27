@@ -947,7 +947,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore]
+    #[ignore = "requires network access to Twitch"]
     async fn net_twitch_resolves_and_reports_live() {
         let source = TwitchSource::web();
         let channel = source

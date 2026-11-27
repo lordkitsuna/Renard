@@ -499,7 +499,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore]
+    #[ignore = "requires network access to Twitch"]
     async fn net_twitch_vod() {
         let source = TwitchSource::web();
         let page = source
