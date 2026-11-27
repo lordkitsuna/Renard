@@ -6,6 +6,7 @@ use std::time::Duration;
 use api::AccountsSettings;
 use api::ApiState;
 use api::ChannelFeedCache;
+use api::ChatHub;
 use api::InboundLimits;
 use api::preflight;
 use api::router as api_router;
@@ -52,11 +53,39 @@ where
     // The client is built here, where the allowlist is known, so the
     // redirect policy can check it.
     let client = proxy::client(&proxy_config.allowed_domains);
+    let state = build_api_state(config, extractor, relay_config, database);
+    Router::new()
+        .route("/healthcheck", get(|| async { "OK" }))
+        .merge(api_router(state.clone()))
+        .merge(web::router(state))
+        .nest(
+            "/proxy",
+            proxy::router(ProxyState {
+                client,
+                config: proxy_config,
+            }),
+        )
+        .layer(middleware::from_fn(preflight))
+}
+
+/// Builds the API state (extractor, relays, limits, Twitch source, chat
+/// hub); `app_with_database` uses it, and tests can adjust the result — e.g.
+/// [`api::ApiState::with_chat_hub`] with a fake connector — before handing it
+/// to [`api::router`].
+pub fn build_api_state<E>(
+    config: &ServerConfig,
+    extractor: E,
+    relay_config: RelayConfig,
+    database: Option<db::Db>,
+) -> ApiState<E>
+where
+    E: Extractor + Send + Sync + 'static,
+{
     let limits = InboundLimits::new(config.limits.to_limits_config());
     if limits.enabled() {
         tokio::spawn(limits_retention(limits.clone()));
     }
-    let state = ApiState {
+    ApiState {
         extractor: Arc::new(extractor),
         public_url_proxy_base: config.public_url.proxy_base(),
         public_url: config.public_url.base(),
@@ -71,24 +100,13 @@ where
         accounts: AccountsSettings::default(),
         feed_cache: ChannelFeedCache::new(),
         twitch: Arc::new(api::TwitchSource::web()),
+        chat_hub: ChatHub::new(),
     }
     .with_db(database)
     .with_accounts(AccountsSettings {
         registration_enabled: config.accounts.registration_enabled,
         session_ttl_secs: i64::from(config.accounts.session_ttl_days) * SECONDS_PER_DAY,
-    });
-    Router::new()
-        .route("/healthcheck", get(|| async { "OK" }))
-        .merge(api_router(state.clone()))
-        .merge(web::router(state))
-        .nest(
-            "/proxy",
-            proxy::router(ProxyState {
-                client,
-                config: proxy_config,
-            }),
-        )
-        .layer(middleware::from_fn(preflight))
+    })
 }
 
 /// Periodically evicts the inbound-limiter entries of clients we have not

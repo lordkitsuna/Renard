@@ -104,7 +104,9 @@ Key points the example encodes:
 - `proxy_buffering off` on the video route — playback must stream, not
   buffer; nginx caches only the image paths under `/proxy/`
   (`proxy_cache rustpiped_images`), never `videoplayback` or the
-  rewritten manifests.
+  rewritten manifests. The SSE route `/x/chat/twitch/{login}` carries
+  `X-Accel-Buffering: no` itself, so nginx passes it through unbuffered
+  without extra location blocks.
 - The forwarded headers (`X-Real-IP`, `X-Forwarded-For`,
   `X-Forwarded-Proto`, `X-Forwarded-Host`) name the real client and are
   trusted by rustpiped only from a local proxy: a Unix-socket

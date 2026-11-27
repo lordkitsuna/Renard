@@ -10,6 +10,7 @@ auth = { path = "../auth" }
 axum.workspace = true
 db = { path = "../db" }
 extractor = { path = "../extractor" }
+futures-util.workspace = true
 governor.workspace = true
 model = { path = "../model" }
 moka.workspace = true
@@ -26,6 +27,7 @@ url.workspace = true
 [dev-dependencies]
 roxmltree.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -11,6 +11,8 @@ use crate::config::ApiState;
 
 /// `/x/dash/{videoId}.mpd`: the server-generated DASH manifest.
 pub const DASH_MANIFEST: &str = "dash-manifest";
+/// `/x/chat/twitch/{login}`: Twitch chat as Server-Sent Events (web UI only).
+pub const CHAT: &str = "chat";
 /// `/x/api-keys`: per-user API keys with their own rate-limit bucket (needs a database).
 pub const API_KEYS: &str = "apiKeys";
 /// The /x/feed discovery endpoint with cursor paging.
@@ -53,6 +55,7 @@ pub const YOUTUBE_URLS: &str = "youtube-urls";
 pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
     let mut names = vec![
         DASH_MANIFEST,
+        CHAT,
         HLS,
         MUSIC_SEARCH,
         SPONSORBLOCK_RELAY,

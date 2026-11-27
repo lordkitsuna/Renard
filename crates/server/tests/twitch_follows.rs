@@ -132,6 +132,7 @@ fn app_with_twitch(db: &Db, twitch_url: &str) -> Router {
         max_dearrow_ids: relay_config.max_dearrow_ids,
         limits: api::InboundLimits::new(api::LimitsConfig::default()),
         login_limiter: Arc::new(api::LoginLimiter::default()),
+        chat_hub: api::ChatHub::new(),
         db: Some(db.clone()),
         accounts: AccountsSettings {
             registration_enabled: true,

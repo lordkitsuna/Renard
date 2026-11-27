@@ -8,6 +8,7 @@ mod api_error;
 mod api_keys;
 mod cache_control;
 mod channel;
+mod chat_hub;
 pub mod client_addr;
 mod comments;
 mod config;
@@ -42,6 +43,7 @@ mod twitch_hls;
 mod twitch_vod;
 mod web_feed;
 mod web_session;
+mod x_chat;
 mod x_feed;
 mod x_live;
 mod x_twitch;
@@ -49,6 +51,9 @@ mod x_twitch;
 pub use crate::api_error::ApiError;
 pub use crate::api_keys::{NewApiKey, new_api_key};
 pub use crate::channel::valid_channel_id;
+pub use crate::chat_hub::{
+    ChatConnect, ChatConnector, ChatError, ChatHub, ChatStream, Subscription,
+};
 pub use crate::client_addr::PeerAddr;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::feed::ChannelFeedCache;

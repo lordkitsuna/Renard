@@ -30,6 +30,7 @@ url.workspace = true
 web = { path = "../web" }
 
 [dev-dependencies]
+futures-util.workspace = true
 model = { path = "../model" }
 serde_json.workspace = true
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }

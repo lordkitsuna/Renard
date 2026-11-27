@@ -184,6 +184,7 @@ fn app_with_stub(stub: &StubTwitch) -> Router {
         max_dearrow_ids: relay_config.max_dearrow_ids,
         limits: api::InboundLimits::new(api::LimitsConfig::default()),
         login_limiter: Arc::new(api::LoginLimiter::default()),
+        chat_hub: api::ChatHub::new(),
         db: None,
         accounts: AccountsSettings {
             registration_enabled: false,
@@ -459,6 +460,7 @@ async fn net_twitch_vod_playback() {
             max_dearrow_ids: relay_config.max_dearrow_ids,
             limits: api::InboundLimits::new(api::LimitsConfig::default()),
             login_limiter: Arc::new(api::LoginLimiter::default()),
+            chat_hub: api::ChatHub::new(),
             db: None,
             accounts: AccountsSettings {
                 registration_enabled: false,

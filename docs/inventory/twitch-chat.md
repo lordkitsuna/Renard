@@ -63,7 +63,46 @@ never byte indices. PING is returned to the client layer (not as an event).
 - Connect timeout 15 s; read idle timeout 120 s (Twitch pings every
   ~30-60 s). On any failure the last event is `Disconnected { reason }`;
   the caller reconnects. `TwitchChat::close()`/drop aborts the reader.
-- Reconnect hub + SSE route come in twitch-chat-2.
+## Hub (`api::ChatHub`, crates/api/src/chat_hub.rs)
+
+- Lives in **crates/api**, not crates/relay: relay is the SponsorBlock/DeArrow/
+  RYD relay set with zero internal-crate dependencies, while the hub must call
+  `sources::connect_chat` and speak `model::chat` types, and its consumers are
+  the `/x/` routes sitting in `ApiState` — so it lives beside them
+  (`ApiState::chat_hub`, `with_chat_hub` for tests).
+- One upstream connection per channel: first `subscribe(login)` starts a task
+  (`sources::connect_chat`, or an injected `ChatConnector` trait — tests use a
+  fake, no network); later viewers share it via a `tokio::sync::broadcast`
+  (buffer **512**; a slow viewer lags and skips, never blocks others).
+- Limits are named constants (not config keys): **50** channels with a live
+  upstream (`CHAT_MAX_CHANNELS`), **200** subscribers per channel
+  (`CHAT_MAX_SUBSCRIBERS`) — over either cap the route answers 503 JSON;
+  idle grace **30 s** after the last viewer leaves before the upstream task
+  tears the channel down (a quick reload reuses it); reconnect backoff
+  **1 s doubling to 30 s**, reset after a connection that lived ≥ 30 s.
+- The hub emits its **own** `Connected` on every successful connect (so a
+  joiner's view is deterministic even though `sources` also emits one);
+  a silent upstream end becomes `Disconnected { reason: "upstream connection
+  ended" }`. A joining viewer first replays the merged latest `RoomState`
+  (flags overwrite; `Some(0)` turns a mode off) plus `Connected` while the
+  upstream is up — never message history.
+- Login validation reuses `api::twitch_hls::normalize_login`
+  (lowercase, `^[a-z0-9_]{1,25}$`).
+
+## SSE route (`GET /x/chat/twitch/{login}`, crates/api/src/x_chat.rs)
+
+- `text/event-stream`, one SSE event per `ChatEvent`: `event: chat` +
+  `data: <ChatEvent JSON, camelCase>` (externally tagged, so e.g. the
+  connected frame is `data: "connected"` and a message is
+  `data: {"message":{...}}`). `: ping` comment every 15 s; ends when the
+  client disconnects (`Subscription` drops with the stream).
+- Headers: `Cache-Control: no-store`, `X-Accel-Buffering: no` (nginx then
+  disables buffering by itself). Registered inside `router()` right after
+  `/x/live`, so it inherits the per-IP governor rate limit like the other
+  `/x/` routes. `/x/`-only: no Piped-compatible path serves it
+  (`/chat/...` stays 404).
+- Capability: extension name `chat` in the base `/config` list
+  (`crates/api/src/extensions.rs`, works without a database).
 
 ## Tests
 
@@ -75,3 +114,9 @@ never byte indices. PING is returned to the client layer (not as an event).
   asserted; messages only asserted
   if any arrive, so offline channels pass),
   `net_twitch_chat_rejects_bad_login`.
+- Hub unit tests (fake connector): crates/api/src/chat_hub.rs (fan-out order,
+  lagging viewer, grace teardown + reload reuse, backoff/reset, failed
+  connect, room-state replay, both caps, invalid logins).
+- Route tests (no network): crates/server/tests/chat_routes.rs (SSE frame +
+  camelCase JSON over the router, 400 bad login, 503 over cap, 404 on the
+  Piped paths).

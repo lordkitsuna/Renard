@@ -202,6 +202,7 @@ fn app_with_twitch(stub_gql: &str, stub_usher: &str) -> Router {
             )
             .with_usher_base(url::Url::parse(stub_usher).expect("a valid usher url")),
         ),
+        chat_hub: api::ChatHub::new(),
     };
     api::router(state)
 }
@@ -401,6 +402,7 @@ async fn twitch_stays_out_of_the_piped_endpoints() {
             reqwest::Client::new(),
             url::Url::parse("http://127.0.0.1:1/graphql").expect("a valid url"),
         )),
+        chat_hub: api::ChatHub::new(),
     };
     let app = api::router(state);
     let (status, body, _type) =

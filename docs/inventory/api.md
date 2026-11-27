@@ -28,7 +28,10 @@ Note: the old backend also serves additive endpoints not in the spec — /sugges
 (as of 5j-2): `apiKeys` (`GET|POST /x/api-keys`,
 `DELETE /x/api-keys/{id}` — per-user API keys accepted as `Authorization: Key
 <key>` on the authenticated API, each with its own inbound rate bucket, managed
-in `/ui/settings`), `dash-manifest` (`/x/dash/{videoId}`), `feed`
+in `/ui/settings`), `chat` (`GET /x/chat/twitch/{login}`: one Twitch
+channel's chat as `text/event-stream`, `event: chat` + camelCase
+`ChatEvent` JSON; Twitch-chat is `/x/`-only and never appears in
+Piped-compatible routes or JSON), `dash-manifest` (`/x/dash/{videoId}`), `feed`
 (`/x/feed` discovery-order cursor-paged feed), `hls`
 (`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range
 media playlists, plus the Twitch live pair `/x/hls/twitch/{login}.m3u8` and

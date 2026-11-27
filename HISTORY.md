@@ -916,3 +916,15 @@ smoke-fix (as built, 11-25): all 5 known_broken browser smoke checks pass and th
 
 ## twitch-chat-1 (11-27)
 - twitch-chat-1 (as built, 11-27): anonymous Twitch chat reader, source layer only (no routes/UI/migration). `crates/model/src/chat.rs`: `ChatEvent` (Message/Notice/ClearChat/ClearMsg/RoomState/Connected/Disconnected, externally-tagged camelCase) + `ChatMessage`/`ChatBadge`/`ChatEmote`/`ChatNotice(+Kind)`/`ChatClearance`/`ChatRoomState`; emote ranges are code-point indices. `crates/sources/src/twitch/chat.rs`: `parse_irc_line` (PRIVMSG incl. ACTION \x01, USERNOTICE, CLEARCHAT — msg-id=msg_deleted maps to ClearMsg, target = trailing param — CLEARMSG, ROOMSTATE, PING; tag escapes; never panics) + `connect_chat`/`TwitchChat` over `wss://irc-ws.chat.twitch.tv:443` (`tokio-tungstenite` 0.30, default-features off, connect+native-tls — reuses reqwest's OpenSSL, no second TLS stack; rustls variant rejected: tungstenite wires no CryptoProvider). Anon `PASS SCHMOOPIIE` + `NICK justinfan<5 digits>` (nanos, no rand dep); every line CR-LF terminated (without it Twitch buffers and never answers); frames carry multiple IRC lines (split on \n); PING→Pong (text + WS frames); login validated `^[a-z0-9_]{1,25}$` pre-network; `Connected` on the `001` welcome — Twitch is silent about JOIN for nonexistent logins, so the join ack cannot gate it; pre-welcome NOTICE = rejection → `Disconnected`; bounded mpsc(256) with backpressure, receiver drop stops the reader; connect 15 s / read-idle 120 s timeouts; caller reconnects. 10 unit tests + `crates/sources/tests/net_twitch_chat.rs` (`net_twitch_chat_join` — connect+welcome+parse, never fails on offline channels — and `net_twitch_chat_rejects_bad_login`). Docs: `docs/inventory/twitch-chat.md`.
+
+## twitch-chat-2a (11-27) — chat hub + SSE route
+As built: `api::ChatHub` (crates/api/src/chat_hub.rs) keeps one shared
+upstream per channel over `sources::connect_chat` behind an injectable
+`ChatConnector` trait; caps 50 channels / 200 viewers as constants, 30 s
+idle grace, 1→30 s reconnect backoff reset after a stable connection,
+RoomState+Connected replay for joiners. `GET /x/chat/twitch/{login}`
+(crates/api/src/x_chat.rs) streams `event: chat` + camelCase ChatEvent JSON
+with a 15 s `: ping`, `no-store` + `X-Accel-Buffering: no`, inside the
+rate-limited `/x/` layers; `chat` added to the base `/config` extensions.
+Hub lives in crates/api (needs sources+model and ApiState, unlike the
+dependency-free relay crate). Tests: 9 hub unit + 5 route (fake connector).

@@ -13,6 +13,7 @@ use tower::ServiceExt;
 
 /// The exact extension names of the no-database app (RYD on by default).
 const NO_DB_NAMES: &[&str] = &[
+    "chat",
     "dash-manifest",
     "hls",
     "music-search",
@@ -27,6 +28,7 @@ const NO_DB_NAMES: &[&str] = &[
 /// The exact extension names of the database app.
 const WITH_DB_NAMES: &[&str] = &[
     "apiKeys",
+    "chat",
     "dash-manifest",
     "feed",
     "history",

@@ -72,7 +72,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    Web pages done (twitch-vod-2): `/ui/tw/v/{id}` VOD page (metadata +
    "expected to be available until" + muted note + Shaka VOD island with
    resume under `rp:pos:tw:<id>` and k/space/arrow keys), "Past broadcasts"
-   with a plain `?cursor=` link under `/ui/tw/{login}`. Next: chat.)
+   with a plain `?cursor=` link under `/ui/tw/{login}`. Chat hub + SSE route
+   done (twitch-chat-2a): `api::ChatHub` (one shared upstream per channel,
+   caps, backoff, idle grace; fake connector in tests) +
+   `GET /x/chat/twitch/{login}` SSE + `chat` capability. Next: web chat box
+   + emote images via proxy (2b).)
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)
