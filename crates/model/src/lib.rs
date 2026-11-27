@@ -7,6 +7,7 @@
 mod serde_support;
 
 pub mod channel;
+pub mod chat;
 pub mod comments;
 pub mod music_search;
 pub mod playlist;
@@ -16,6 +17,10 @@ pub mod streams;
 pub mod video_id;
 
 pub use channel::{Channel, ChannelTab, ChannelTabPage, StreamsPage};
+pub use chat::{
+    ChatBadge, ChatClearance, ChatEmote, ChatEvent, ChatMessage, ChatNotice, ChatNoticeKind,
+    ChatRoomState,
+};
 pub use comments::{Comment, CommentsPage};
 pub use playlist::Playlist;
 pub use search::{

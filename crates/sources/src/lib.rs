@@ -17,5 +17,6 @@ mod tests;
 pub use error::SourceError;
 pub use source::Source;
 pub use twitch::TwitchSource;
+pub use twitch::chat::{TwitchChat, connect_chat, parse_irc_line};
 pub use twitch::vod::{MutedSegment, VodItem, VodListPage, VodPlayback};
 pub use youtube::YouTubeSource;

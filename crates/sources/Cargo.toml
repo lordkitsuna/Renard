@@ -8,10 +8,13 @@ license.workspace = true
 [dependencies]
 extractor = { path = "../extractor" }
 model = { path = "../model" }
+futures-util = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+tokio-tungstenite = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]

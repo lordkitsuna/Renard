@@ -1,0 +1,77 @@
+# Twitch chat (source layer)
+
+Status: twitch-chat-1 — parser + anonymous read client. No routes, no UI,
+nothing Twitch-chat related reaches the Piped-compatible API.
+
+## New dependency
+
+`tokio-tungstenite` (workspace + crates/sources only),
+`default-features = false, features = ["connect", "native-tls"]`: the chat
+endpoint is a WebSocket and nothing in the tree speaks WebSocket client.
+TLS: native-tls (openssl), exactly what reqwest's default features resolve
+to on this platform; `native-tls`, `openssl` and `tokio-native-tls` were
+already compiled in every build, so this adds **zero** new TLS crates.
+(A rustls variant was tried first and rejected: the rustls/hyper-rustls
+entries in Cargo.lock never activate for our targets, and tungstenite's
+rustls feature wires no crypto provider — the net test panicked at
+runtime demanding a provider install, which would have needed extra glue
+or a real new dependency.) Only `tungstenite` joins the tree; its other
+deps (tokio, futures-util, rand, sha1, data-encoding, httparse) were
+already present.
+
+## Model types (crates/model `model::chat`)
+
+`ChatEvent` (externally tagged, camelCase):
+- `Message`: id, tsMs, userId, login, displayName, color, badges
+  (`{name, version}`), text, emotes (`{id, start, end}` — **inclusive
+  code-point ranges into text**), replyTo, isAction.
+- `Notice`: kind (`sub|resub|subgift|raid|announcement|other`), text
+  (system message), user?
+- `ClearChat` / `ClearMsg`: `ChatClearance { login?, messageId?, durationSecs? }`
+  (`durationSecs: None` = permanent ban).
+- `RoomState`: slowSeconds?, followersOnlyMinutes?, emoteOnly?, subsOnly?
+  (only changed flags are set; 0 = off).
+- `Connected` — connected; the guest nick was welcomed (`001`). A `ROOMSTATE`
+  event follows for real channels.
+- `Disconnected { reason }` — stream ended; reconnect is the caller's job.
+
+## Parser (`sources::parse_irc_line`)
+
+Pure `fn parse_irc_line(&str) -> Option<ChatEvent>`; never panics, `None`
+for control/unparseable lines. Covers PRIVMSG (incl. `\x01` ACTION wrapper
+→ isAction, ranges shifted by one because wire emote indices count the
+leading `\x01`), USERNOTICE (msg-id → kind, system-msg → text), CLEARCHAT
+(ban/timeout; `msg-id=msg_deleted` maps to ClearMsg), CLEARMSG, ROOMSTATE.
+IRCv3 tag escapes `\s \: \\ \r \n` decoded. Emote ranges are code-point
+indices (validated against the text's char count; out-of-range dropped) —
+never byte indices. PING is returned to the client layer (not as an event).
+
+## Client (`sources::connect_chat`)
+
+- `wss://irc-ws.chat.twitch.tv:443`, anonymous: `PASS SCHMOOPIIE`,
+  `NICK justinfan<5 pseudo-random digits>` (nanos — no entropy needed),
+  `CAP REQ :twitch.tv/tags twitch.tv/commands`, `JOIN #<login>`.
+- Login validated against `^[a-z0-9_]{1,25}$` before any network use
+  (CR/LF injection impossible).
+- Answers PING (text and WebSocket ping frames) with Pong; sends nothing
+  else. Emits `Connected` on the `001` welcome line (Twitch stays silent
+  about `JOIN` for nonexistent logins, so the join ack cannot gate it); any
+  NOTICE before that welcome means the join was rejected →
+  `Disconnected { reason }` with the notice text.
+- Events via bounded mpsc (256) with **backpressure** (a stalled consumer
+  stalls reads); receiver dropped ⇒ reader stops.
+- Connect timeout 15 s; read idle timeout 120 s (Twitch pings every
+  ~30-60 s). On any failure the last event is `Disconnected { reason }`;
+  the caller reconnects. `TwitchChat::close()`/drop aborts the reader.
+- Reconnect hub + SSE route come in twitch-chat-2.
+
+## Tests
+
+- Unit: crates/sources/src/twitch/chat.rs (fixtures: full tags, ACTION +
+  emote shift, emoji/code-point ranges, escapes, missing tags, malformed).
+- net_ (ignored): crates/sources/tests/net_twitch_chat.rs —
+  `net_twitch_chat_join` (connect + Connected on the `001` welcome; Twitch
+  is silent about `JOIN` for nonexistent logins, so the join ack is not
+  asserted; messages only asserted
+  if any arrive, so offline channels pass),
+  `net_twitch_chat_rejects_bad_login`.
