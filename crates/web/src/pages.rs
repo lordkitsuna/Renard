@@ -96,6 +96,7 @@ where
         .route("/ui/static/shaka.js", get(crate::assets::static_shaka))
         .route("/ui/static/ui.js", get(crate::assets::static_ui))
         .route("/ui/static/twitch.js", get(crate::assets::static_twitch))
+        .route("/ui/static/chat.js", get(crate::assets::static_chat))
         .route("/ui/tw/{login}", get(twitch_page))
         .route("/ui/tw/v/{id}", get(twitch_vod_page))
         .layer(from_fn(security_headers))
@@ -125,9 +126,17 @@ where
     let live = live_twitch_channel(&state, signed_in, &login).await;
     let vods = past_broadcasts(&state, &login, query.get("cursor").map(String::as_str)).await;
     let view = signed_in.map(SessionView::from_session);
+    // Emote images are proxied client-side from this base; that only works
+    // while the proxy accepts unsigned URLs.
+    let emote_base = state
+        .hash_secret
+        .is_none()
+        .then(|| state.public_url_proxy_base.as_str());
     let page = match live {
-        Some(live) => crate::twitch::render(&live, vods.as_ref(), view.as_ref()),
-        None => crate::twitch::render_offline_page(&login, vods.as_ref(), view.as_ref()),
+        Some(live) => crate::twitch::render(&live, vods.as_ref(), view.as_ref(), emote_base),
+        None => {
+            crate::twitch::render_offline_page(&login, vods.as_ref(), view.as_ref(), emote_base)
+        }
     };
     html_page(StatusCode::OK, page)
 }

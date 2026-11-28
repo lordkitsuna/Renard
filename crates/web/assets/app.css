@@ -976,3 +976,140 @@ button:hover {
   color: var(--text-muted);
   font-size: 0.9rem;
 }
+
+/* Live chat panel on the Twitch channel pages (twitch-chat-2b).
+   Wide screens: beside the player. Narrow screens: below it. The list
+   has a fixed height so arriving messages never shift the layout. */
+@media (min-width: 900px) {
+  .twitch-live-row:has(.player-slot) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 24px;
+    align-items: start;
+  }
+}
+.twitch-chat {
+  margin-top: 1rem;
+  background: var(--bg-raised);
+  border: 1px solid var(--bg-hover);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+@media (min-width: 900px) {
+  .twitch-live-row .twitch-chat {
+    margin-top: 0;
+    position: sticky;
+    top: 12px;
+  }
+}
+.chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--bg-hover);
+}
+.chat-title {
+  font-size: 0.95rem;
+  margin: 0;
+  margin-inline-end: auto;
+}
+.chat-room-tags {
+  display: inline-flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+.chat-room-tag {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  border: 1px solid var(--bg-hover);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+}
+.chat-status {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.chat-toggle {
+  font-size: 0.75rem;
+  background: none;
+  color: var(--accent);
+  border: none;
+  cursor: pointer;
+  padding: 0.1rem 0.3rem;
+}
+.chat-body {
+  position: relative;
+}
+.chat-list {
+  height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+}
+@media (min-width: 900px) {
+  .twitch-live-row .chat-list {
+    height: min(72vh, 720px);
+    min-height: 320px;
+  }
+}
+.chat-msg {
+  overflow-wrap: anywhere;
+  padding: 0.1rem 0;
+}
+.chat-msg.chat-removed {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.chat-name {
+  font-weight: 600;
+}
+.chat-text.chat-action-text {
+  font-style: italic;
+}
+.chat-reply {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  border-left: 2px solid var(--bg-hover);
+  padding-left: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.chat-emote {
+  height: 1.3em;
+  width: auto;
+  vertical-align: -0.3em;
+}
+.chat-notice {
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  border-left: 3px solid var(--accent);
+  border-radius: 3px;
+  padding: 0.2rem 0.5rem;
+  margin: 0.15rem 0;
+  overflow-wrap: anywhere;
+}
+.chat-notice-raid,
+.chat-notice-subgift {
+  border-left-color: var(--live);
+}
+.chat-new {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  background: var(--accent);
+  color: var(--accent-text);
+  border: none;
+  border-radius: 999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.twitch-chat[data-chat-hidden="1"] .chat-body {
+  display: none;
+}

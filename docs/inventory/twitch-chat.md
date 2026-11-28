@@ -1,7 +1,8 @@
-# Twitch chat (source layer)
+# Twitch chat (source layer + UI panel)
 
-Status: twitch-chat-1 — parser + anonymous read client. No routes, no UI,
-nothing Twitch-chat related reaches the Piped-compatible API.
+Status: twitch-chat-2b — parser + anonymous read client + hub + SSE route +
+read-only live chat panel on `/ui/tw/{login}`. No sending yet. Nothing
+Twitch-chat related reaches the Piped-compatible API.
 
 ## New dependency
 
@@ -103,6 +104,52 @@ never byte indices. PING is returned to the client layer (not as an event).
   (`/chat/...` stays 404).
 - Capability: extension name `chat` in the base `/config` list
   (`crates/api/src/extensions.rs`, works without a database).
+
+## UI panel (`crates/web/assets/chat.js` + `chat_section` in twitch.rs)
+
+- The section renders on the live page **and** the offline page (chat works
+  without streams); the VOD page has none. Markup carries
+  `data-chat-url="/x/chat/twitch/{login}"`, a header (Chat + status span +
+  Hide/Show) and an empty `[data-chat-list]`. Beside the player on wide
+  screens, below on narrow (`.twitch-live-row` grid at ≥ 900px).
+- `chat.js` is a separate asset (`/ui/static/chat.js`, same hash/cache
+  pattern) loaded by a `<script>` tag **inside the section**; a global
+  `window.rpChatLoaded` guard makes re-evaluation a no-op, and
+  document-level `htmx:beforeSwap` (boosted) unmounts / `afterSettle`
+  remounts, so exactly one EventSource lives per twitch page.
+- Hide-state persists in `localStorage` key `rp:chatHidden` inside
+  try/catch (private mode must not throw).
+- **Security**: every message/server string lands via `textContent` or
+  `setAttribute` only — never `innerHTML`. Display-name color is accepted
+  only as `#rrggbb` (dark ones brightened for contrast); anything else
+  falls back to the theme color. Emote ids go into the proxy URL only when
+  they match `[A-Za-z0-9_-]+`.
+- Emotes: ranges are **inclusive code-point indices** → the text is split
+  with `Array.from`, so astral code points (emoji) count once. The `<img>`
+  src is `proxyBase + /emoticons/v2/{id}/default/dark/1.0?host=static-cdn.jtvnw.net`
+  (`jtvnw.net` is already in the proxy allow-list). `proxyBase` comes from
+  `data-chat-proxy-base`, which the page emits **only when no `hash_secret`
+  is configured** — signed URLs cannot be built client-side, so with
+  signing on, emotes render as their text.
+- Event handling (camelCase externally-tagged JSON): Connected → status
+  "connected"; Disconnected → "disconnected"; EventSource error →
+  "reconnecting…" (EventSource reconnects itself). RoomState tags
+  (slow/followers/emote-only/subs) show in the header. `/me` messages
+  (isAction) render in the user's color with the `.chat-action` class.
+  Notices render as `.chat-notice-{kind}` lines. ClearMsg removes by id;
+  ClearChat with `login` marks that user's messages `.chat-removed`
+  (moderation action, not deletion), without `login` appends
+  "Chat was cleared".
+- List capped at **200** nodes (oldest pruned). Auto-scroll follows the
+  bottom; once scrolled up, new messages raise a "N new messages" button
+  instead. Each message node carries `data-msg-id`, `data-user` (lowercase
+  login) and `data-badges` (JSON of the badge list — input for the badge
+  step).
+- Tests: `twitch_tests.rs` (live + offline pages carry the panel with
+  `data-chat-url`, VOD page does not, proxy base present only unsigned)
+  and the browser smoke check `twitch_chat` in
+  `tests/browser/ui_smoke.cjs` (canned SSE via page.route: literal XSS
+  text, emote after emoji, notice, clearmsg, clearchat, 200-node cap).
 
 ## Tests
 

@@ -22,6 +22,9 @@ pub const PLAYER: &str = include_str!("../assets/player.js");
 /// `/ui/static/twitch.js`.
 pub const TWITCH: &str = include_str!("../assets/twitch.js");
 
+/// The read-only Twitch live-chat island, served at `/ui/static/chat.js`.
+pub const CHAT: &str = include_str!("../assets/chat.js");
+
 /// The SponsorBlock + chapters island, served at `/ui/static/player-sb.js`.
 pub const PLAYER_SB: &str = include_str!("../assets/player-sb.js");
 
@@ -100,6 +103,13 @@ pub fn ui_hash() -> &'static str {
 pub fn twitch_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| first16(TWITCH))
+}
+
+/// The chat island version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`CHAT`].
+pub fn chat_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(CHAT))
 }
 
 /// The first 16 hex characters of the sha256 of `content`, computed with
@@ -284,6 +294,26 @@ pub async fn static_twitch(query: Query<HashMap<String, String>>) -> Response {
             (header::CACHE_CONTROL, cache),
         ],
         TWITCH,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/chat.js`: the read-only Twitch live-chat island;
+/// `Cache-Control` is immutable only when the `?v=` parameter matches
+/// [`chat_hash`].
+pub async fn static_chat(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == chat_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        CHAT,
     )
         .into_response()
 }

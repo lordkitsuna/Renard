@@ -80,6 +80,46 @@ fn player_src() -> String {
     format!("/ui/static/twitch.js?v={}", crate::assets::twitch_hash())
 }
 
+/// The versioned URL of the live-chat island. Unlike the player it is a
+/// plain `<script>` inside the chat section, so it also runs on the
+/// offline page (where chat is still live) and on every boosted swap;
+/// the script guards itself against being evaluated twice.
+fn chat_src() -> String {
+    format!("/ui/static/chat.js?v={}", crate::assets::chat_hash())
+}
+
+/// The read-only chat panel of a channel page. `emote_base` is the image
+/// proxy base, present only when URLs need no signature; without it the
+/// chat island renders emotes as their text. The panel is identical for
+/// live and offline pages: a channel's chat exists even when the stream
+/// does not.
+fn chat_section(login: &str, emote_base: Option<&str>) -> Markup {
+    let chat_url = format!("/x/chat/twitch/{}", url_encode(login));
+    let inner = html! {
+        header class="chat-head" {
+            h2 class="chat-title" { "Chat" }
+            span class="chat-room-tags" data-chat-tags {}
+            span class="chat-status" data-chat-status { "connecting\u{2026}" }
+            button class="chat-toggle" type="button" data-chat-toggle { "Hide" }
+        }
+        div class="chat-body" {
+            div class="chat-list" data-chat-list role="log" aria-live="polite" {}
+            button class="chat-new" type="button" data-chat-new {}
+        }
+        script src=(chat_src()) {}
+    };
+    // The island hides the button on mount; without JS it stays empty.
+    match emote_base {
+        Some(base) => html! {
+            section class="twitch-chat" data-chat-url=(chat_url)
+                data-chat-proxy-base=(base) { (inner) }
+        },
+        None => html! {
+            section class="twitch-chat" data-chat-url=(chat_url) { (inner) }
+        },
+    }
+}
+
 /// The calendar date of a millisecond timestamp, or nothing when the
 /// timestamp is outside the range the formatter can print.
 fn date_text(ms: i64) -> Option<String> {
@@ -152,7 +192,11 @@ fn vods_section(login: &str, vods: Option<&TwitchVodsView>) -> Markup {
     }
 }
 
-fn render_body(live: &TwitchLiveView, vods: Option<&TwitchVodsView>) -> Markup {
+fn render_body(
+    live: &TwitchLiveView,
+    vods: Option<&TwitchVodsView>,
+    emote_base: Option<&str>,
+) -> Markup {
     html! {
         div class="twitch-watch" {
             header class="twitch-watch-head" {
@@ -164,14 +208,17 @@ fn render_body(live: &TwitchLiveView, vods: Option<&TwitchVodsView>) -> Markup {
                     span class="live-since" data-start-ms=(live.started_ms) {}
                 }
             }
-            div id="player-slot" class="player-slot"
-                data-player-src=(player_src()) data-twitch-login=(live.login) {}
+            div class="twitch-live-row" {
+                div id="player-slot" class="player-slot"
+                    data-player-src=(player_src()) data-twitch-login=(live.login) {}
+                (chat_section(&live.login, emote_base))
+            }
             (vods_section(&live.login, vods))
         }
     }
 }
 
-fn render_offline(login: &str, vods: Option<&TwitchVodsView>) -> Markup {
+fn render_offline(login: &str, vods: Option<&TwitchVodsView>, emote_base: Option<&str>) -> Markup {
     html! {
         div class="twitch-watch" {
             h1 { (login) }
@@ -180,6 +227,9 @@ fn render_offline(login: &str, vods: Option<&TwitchVodsView>) -> Markup {
                 a href=(format!("/ui/search?q={}", url_encode(login))) {
                     "Search for it"
                 }
+            }
+            div class="twitch-live-row" {
+                (chat_section(login, emote_base))
             }
             (vods_section(login, vods))
         }
@@ -231,32 +281,37 @@ fn render_vod_body(vod: &TwitchVodView) -> Markup {
     }
 }
 
-/// Render the watch page for a live channel.
+/// Render the watch page for a live channel. `emote_base` is the image
+/// proxy base for chat emotes, `None` when proxied URLs need a signature
+/// the browser cannot produce.
 pub(crate) fn render(
     live: &TwitchLiveView,
     vods: Option<&TwitchVodsView>,
     session: Option<&SessionView>,
+    emote_base: Option<&str>,
 ) -> String {
     layout(
         &format!("{} — live", live.name),
         session,
         "",
-        render_body(live, vods),
+        render_body(live, vods, emote_base),
     )
     .into_string()
 }
 
-/// Render the short page for a login the live table does not know.
+/// Render the short page for a login the live table does not know. The
+/// chat panel is on it too: chat is live even when the stream is not.
 pub(crate) fn render_offline_page(
     login: &str,
     vods: Option<&TwitchVodsView>,
     session: Option<&SessionView>,
+    emote_base: Option<&str>,
 ) -> String {
     layout(
         &format!("{login} — Twitch"),
         session,
         "",
-        render_offline(login, vods),
+        render_offline(login, vods, emote_base),
     )
     .into_string()
 }

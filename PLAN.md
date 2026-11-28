@@ -75,8 +75,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    with a plain `?cursor=` link under `/ui/tw/{login}`. Chat hub + SSE route
    done (twitch-chat-2a): `api::ChatHub` (one shared upstream per channel,
    caps, backoff, idle grace; fake connector in tests) +
-   `GET /x/chat/twitch/{login}` SSE + `chat` capability. Next: web chat box
-   + emote images via proxy (2b).)
+   `GET /x/chat/twitch/{login}` SSE + `chat` capability. Read-only chat panel
+   done (twitch-chat-2b): `chat_section` on the live + offline twitch pages +
+   `chat.js` island (EventSource, textContent-only rendering, code-point
+   emotes via proxy, 200-node cap). Next: badges + BTTV/FFZ/7TV (3), VOD chat
+   replay, sending via device-code login.)
 4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)

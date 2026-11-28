@@ -1,19 +1,18 @@
 # PROGRESS
 
 ## State
-Main on `main`, up to date through twitch-chat-2a: the anonymous Twitch chat
-reader (sources layer, twitch-chat-1) now has a fan-out hub `api::ChatHub`
-(one shared upstream per channel, caps 50 channels / 200 viewers, 30 s idle
-grace, 1→30 s backoff; injectable `ChatConnector` so tests need no network)
-and the SSE route `GET /x/chat/twitch/{login}` (`event: chat` + camelCase
-`ChatEvent` JSON, `chat` capability in `/config`; `/x/`-only). No web UI yet.
-Final validation Nov 27: db 343/343, network 52/52, regular suite 964 passed /
-0 failed / 395 ignored (100 binaries). Docs: `docs/inventory/twitch-chat.md`.
+The Twitch live-chat panel (twitch-chat-2b) is in: read-only chat on
+`/ui/tw/{login}` (live and offline pages) fed by the existing
+`GET /x/chat/twitch/{login}` SSE route, rendered by `crates/web/assets/chat.js`
+(textContent-only, 200-node cap, emotes through the image proxy when the
+instance is unsigned). Sending, badges and third-party emotes are not
+implemented; Twitch never appears in the Piped-compatible API.
 
 ## Next
-1. **twitch-chat-2b**: a chat box on the `twitch.js` live island
-   (pages carry `data-twitch-login`) consuming `/x/chat/twitch/{login}` via
-   EventSource, with emote images through the image proxy. Later follow-ups:
-   badges, BTTV/FFZ/7TV overlays, VOD chat replay, device-code authenticated
-   sending.
-2. Cleanup part 3: the `subscriptions.rs` split.
+twitch-chat-3: render the badge list already carried in each message node's
+`data-badges` (Twitch badge CDN through the image proxy), and BTTV/FFZ/7TV
+emote overlay. After that: VOD chat replay, then sending via device-code
+login, then cleanup part 3. Facts for the badge step: message nodes carry
+`data-badges` (JSON `[{name,version}]`, set by chat.js); `docs/inventory/
+twitch-chat.md` has the panel's behaviour and security rules; the proxy
+allow-list lives in `crates/proxy/src/proxy_config.rs`.

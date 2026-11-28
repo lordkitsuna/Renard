@@ -716,6 +716,191 @@ async function main() {
     }
   }
 
+  /* ---- k. twitch_chat ------------------------------------------------------ */
+  /* The live-chat panel, fed by a canned SSE stream (page.route): the
+     server itself is never asked for chat. The page is the offline page
+     (the smoke server has no database), which must carry the chat too. */
+  errors.length = 0;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const CHAT_LOGIN = "rp_smoke_chan";
+  const chatEvent = (json) => "event: chat\ndata: " + json + "\n\n";
+  const filler = (n) =>
+    JSON.stringify({
+      message: {
+        id: "f" + n,
+        tsMs: 1,
+        userId: "fu",
+        login: "filler",
+        displayName: "Filler",
+        color: null,
+        badges: [],
+        text: "filler message " + n,
+        emotes: [],
+        replyTo: null,
+        isAction: false,
+      },
+    });
+  const msg = (o) =>
+    JSON.stringify({
+      message: Object.assign(
+        {
+          id: "x",
+          tsMs: 1,
+          userId: "u",
+          login: "alice",
+          displayName: "Alice",
+          color: "#ff0000",
+          badges: [],
+          text: "hello",
+          emotes: [],
+          replyTo: null,
+          isAction: false,
+        },
+        o
+      )
+    });
+  let sse = "retry: 3600000\n\n";
+  sse += chatEvent('"connected"');
+  sse += chatEvent(
+    JSON.stringify({ roomState: { slowSeconds: 30, followersOnlyMinutes: null, emoteOnly: null, subsOnly: null } })
+  );
+  for (let n = 0; n < 205; n += 1) {
+    sse += chatEvent(filler(n));
+  }
+  sse += chatEvent(msg({ id: "m1", text: "hello world" }));
+  sse += chatEvent(
+    msg({ id: "m2", text: "<img src=x onerror=alert(1)>" })
+  );
+  sse += chatEvent(
+    msg({
+      id: "m3",
+      text: "hi \u{1F600} Kappa",
+      emotes: [{ id: "25", start: 5, end: 9 }],
+    })
+  );
+  sse += chatEvent(
+    JSON.stringify({
+      notice: { kind: "sub", text: "Alice subscribed", user: "alice" },
+    })
+  );
+  sse += chatEvent(
+    msg({ id: "m5", login: "bob", displayName: "Bob", color: "#00008b", text: "waves", isAction: true })
+  );
+  sse += chatEvent(msg({ id: "m6", login: "carol", displayName: "Carol", text: "delete me" }));
+  sse += chatEvent(
+    JSON.stringify({ clearMsg: { login: null, messageId: "m6", durationSecs: null } })
+  );
+  sse += chatEvent(
+    JSON.stringify({ clearChat: { login: "bob", messageId: null, durationSecs: 600 } })
+  );
+  await page.route("**/x/chat/twitch/" + CHAT_LOGIN, (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+      body: sse,
+    })
+  );
+  await page.route("**/emoticons/v2/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "base64"
+      ),
+    })
+  );
+  await page.goto(args.base + "/ui/tw/" + CHAT_LOGIN, {
+    waitUntil: "domcontentloaded",
+    timeout: 60000,
+  });
+  const settled = await poll(
+    page,
+    () => {
+      const list = document.querySelector("[data-chat-list]");
+      if (!list) {
+        return null;
+      }
+      if (!(list.childElementCount >= 195 && list.childElementCount <= 200)) {
+        return null;
+      }
+      if (list.querySelector('[data-msg-id="m6"]') !== null) {
+        return null;
+      }
+      const removed = list.querySelector('[data-msg-id="m5"]');
+      return removed && removed.classList.contains("chat-removed") ? true : null;
+    },
+    30000
+  );
+  const chatState = settled
+    ? await page
+        .evaluate(() => {
+          const list = document.querySelector("[data-chat-list]");
+          const status = document.querySelector("[data-chat-status]");
+          const tags = Array.from(
+            document.querySelectorAll("[data-chat-tags] .chat-room-tag")
+          )
+            .map((t) => t.textContent)
+            .join(",");
+          const m1 = list.querySelector('[data-msg-id="m1"]');
+          const m2 = list.querySelector('[data-msg-id="m2"]');
+          const m3 = list.querySelector('[data-msg-id="m3"]');
+          const m5 = list.querySelector('[data-msg-id="m5"]');
+          const emote = m3 ? m3.querySelector("img.chat-emote") : null;
+          const notice = list.querySelector(".chat-notice-sub");
+          const name = m1 ? m1.querySelector(".chat-name") : null;
+          return {
+            nodes: list.childElementCount,
+            status: status ? status.textContent : "",
+            tags: tags,
+            m1: m1 !== null,
+            m1Badges: m1 ? m1.hasAttribute("data-badges") : false,
+            m1Color: name ? name.style.color : "",
+            m2Literal:
+              m2 !== null &&
+              m2.textContent.indexOf("<img src=x") !== -1 &&
+              m2.querySelector("img") === null,
+            emoteSrc: emote ? emote.getAttribute("src") : "",
+            emoteAlt: emote ? emote.alt : "",
+            emoteEmojiBefore:
+              emote &&
+              emote.previousSibling &&
+              emote.previousSibling.textContent.indexOf("\u{1F600}") !== -1,
+            noticeText: notice ? notice.textContent : "",
+            action: m5 !== null && m5.classList.contains("chat-action"),
+            m6Gone: list.querySelector('[data-msg-id="m6"]') === null,
+            injected: list.querySelectorAll('img[src="x"]').length,
+          };
+        })
+        .catch(() => null)
+    : null;
+  const chatOk =
+    chatState !== null &&
+    chatState.nodes >= 195 &&
+    chatState.nodes <= 200 &&
+    ["connected", "reconnecting\u2026"].indexOf(chatState.status) !== -1 &&
+    chatState.tags.indexOf("slow 30s") !== -1 &&
+    chatState.m1 === true &&
+    chatState.m1Badges === true &&
+    chatState.m1Color === "rgb(255, 0, 0)" &&
+    chatState.m2Literal === true &&
+    chatState.emoteSrc.indexOf("/proxy/emoticons/v2/25/default/dark/1.0?host=static-cdn.jtvnw.net") !== -1 &&
+    chatState.emoteAlt === "Kappa" &&
+    chatState.emoteEmojiBefore === true &&
+    chatState.noticeText === "Alice subscribed" &&
+    chatState.action === true &&
+    chatState.m6Gone === true &&
+    chatState.injected === 0;
+  const chatPageErrors = errors.filter((e) => e.indexOf("pageerror:") === 0);
+  record(
+    "twitch_chat",
+    chatOk && chatPageErrors.length === 0,
+    "state=" + JSON.stringify(chatState).slice(0, 400) + "; " + errSummary(),
+    true
+  );
+  await page.unroute("**/x/chat/twitch/" + CHAT_LOGIN);
+  await page.unroute("**/emoticons/v2/**");
+
   await browser.close();
   const failed = results.filter((r) => r.required && !r.ok);
   if (failed.length > 0) {

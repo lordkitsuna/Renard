@@ -928,3 +928,11 @@ with a 15 s `: ping`, `no-store` + `X-Accel-Buffering: no`, inside the
 rate-limited `/x/` layers; `chat` added to the base `/config` extensions.
 Hub lives in crates/api (needs sources+model and ApiState, unlike the
 dependency-free relay crate). Tests: 9 hub unit + 5 route (fake connector).
+
+## twitch-chat-2b — live chat panel on /ui/tw/{login} (read-only)
+Chat section (maud `chat_section`) beside/below the player and on the offline
+page; new asset `chat.js` mounts one EventSource per twitch page (htmx
+boosted-swap aware), renders camelCase ChatEvent JSON with textContent only,
+code-point emote slicing through the image proxy (proxy base only when
+unsigned), caps at 200 nodes, and persists Hide in localStorage. 4 new Rust
+page tests + a `twitch_chat` browser-smoke check fed by canned SSE.

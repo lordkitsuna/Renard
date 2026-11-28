@@ -51,7 +51,7 @@ fn vods_page() -> TwitchVodsView {
 
 #[test]
 fn watch_page_shows_the_live_channel() {
-    let page = render(&live(), None, None);
+    let page = render(&live(), None, None, None);
     assert!(page.contains(r#"class="badge badge-live""#), "{page}");
     assert!(page.contains(">LIVE<"), "{page}");
     assert!(page.contains("On Air"), "{page}");
@@ -65,7 +65,7 @@ fn watch_page_shows_the_live_channel() {
 
 #[test]
 fn watch_page_marks_the_slot_for_the_player_island() {
-    let page = render(&live(), None, None);
+    let page = render(&live(), None, None, None);
     assert!(
         page.contains(r#"id="player-slot""#),
         "ui.js only loads the island into #player-slot: {page}"
@@ -82,7 +82,7 @@ fn watch_page_marks_the_slot_for_the_player_island() {
 
 #[test]
 fn offline_page_says_so_and_carries_no_player() {
-    let page = render_offline_page("someone", None, None);
+    let page = render_offline_page("someone", None, None, None);
     assert!(page.contains("someone"), "{page}");
     assert!(page.contains("not live"), "{page}");
     assert!(
@@ -94,7 +94,7 @@ fn offline_page_says_so_and_carries_no_player() {
 
 #[test]
 fn offline_page_escapes_the_login() {
-    let page = render_offline_page("a\"><script>x</script>", None, None);
+    let page = render_offline_page("a\"><script>x</script>", None, None, None);
     assert!(
         !page.contains(r#"<script>x</script>"#),
         "the login is never raw HTML: {page}"
@@ -110,7 +110,7 @@ fn unrouteable_login_gets_a_not_found_page() {
 
 #[test]
 fn live_page_lists_past_broadcasts_below_the_player() {
-    let page = render(&live(), Some(&vods_page()), None);
+    let page = render(&live(), Some(&vods_page()), None, None);
     assert!(page.contains("Past broadcasts"), "{page}");
     assert!(
         page.contains(r#"href="/ui/tw/v/100""#) && page.contains("Stream 100"),
@@ -144,6 +144,7 @@ fn offline_page_lists_past_broadcasts_too() {
             next_cursor: None,
         }),
         None,
+        None,
     );
     assert!(page.contains("Past broadcasts"), "{page}");
     assert!(
@@ -162,7 +163,7 @@ fn offline_page_lists_past_broadcasts_too() {
 
 #[test]
 fn a_list_that_failed_to_load_leaves_the_page_without_the_section() {
-    let page = render_offline_page("someone", None, None);
+    let page = render_offline_page("someone", None, None, None);
     assert!(!page.contains("Past broadcasts"), "{page}");
 }
 
@@ -231,4 +232,69 @@ fn vod_page_escapes_the_metadata() {
     let page = render_vod(&view, None);
     assert!(!page.contains(r#"<script>x</script>"#), "{page}");
     assert!(!page.contains(r#"<script>y</script>"#), "{page}");
+}
+
+#[test]
+fn live_page_carries_the_chat_panel() {
+    let page = render(&live(), None, None, Some("http://p/proxy"));
+    assert!(
+        page.contains(r#"class="twitch-chat""#),
+        "the live page gets the chat section: {page}"
+    );
+    assert!(
+        page.contains(r#"data-chat-url="/x/chat/twitch/onair""#),
+        "the panel names its chat stream: {page}"
+    );
+    assert!(
+        page.contains(r#"data-chat-proxy-base="http://p/proxy""#),
+        "the panel carries the unsigned proxy base for emotes: {page}"
+    );
+    assert!(page.contains("data-chat-list"), "the message list: {page}");
+    assert!(
+        page.contains("data-chat-new"),
+        "the new-messages button: {page}"
+    );
+    assert!(
+        page.contains(r#"src="/ui/static/chat.js?v="#),
+        "the chat island script is loaded by the section: {page}"
+    );
+    assert!(
+        page.contains(">Chat<"),
+        "the panel header says Chat: {page}"
+    );
+}
+
+#[test]
+fn chat_panel_omits_the_proxy_base_when_signed() {
+    let page = render(&live(), None, None, None);
+    assert!(
+        !page.contains("data-chat-proxy-base"),
+        "with a signing secret set the browser gets no proxy base: {page}"
+    );
+    assert!(
+        page.contains(r#"data-chat-url="/x/chat/twitch/onair""#),
+        "the chat itself still works: {page}"
+    );
+}
+
+#[test]
+fn offline_page_carries_the_chat_panel_too() {
+    let page = render_offline_page("someone", None, None, Some("http://p/proxy"));
+    assert!(
+        page.contains(r#"data-chat-url="/x/chat/twitch/someone""#),
+        "chat is live even when the stream is not: {page}"
+    );
+    assert!(
+        !page.contains("player-slot"),
+        "the chat adds no player: {page}"
+    );
+}
+
+#[test]
+fn vod_page_has_no_chat_panel() {
+    let page = render_vod(&vod(false), None);
+    assert!(
+        !page.contains("twitch-chat") && !page.contains("data-chat-url"),
+        "replay comes later; the VOD page has no live chat: {page}"
+    );
 }
