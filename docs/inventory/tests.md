@@ -103,3 +103,29 @@ headers are not attributes and are not counted).
   (36 binaries), network suite **55 / 0** (1 failure on first pass,
   `net_twitch_vod_playback` — the documented environmental upstream failure,
   passed on immediate rerun).
+
+## twitch-vod-chat (Nov 28)
+
+- New file `crates/server/tests/chat_vod_routes.rs`: VOD chat replay route
+  — camelCase shape with `offsetSeconds`, offset/cursor anchor resolution,
+  400s (bad id, out-of-range offset, bad cursor, both params), 404/502
+  upstream mapping, cache hit without refetch (fake `VodChatSource`),
+  404 on the Piped paths.
+- New ignored net test `net_twitch_vod_chat_pages` (sources): page 1 of a
+  reference archived VOD, ascending offsets, cursor continuation; tolerant
+  of the VOD being gone. Ignored count 398 → **399**.
+- In-file units: sources/src/twitch/vod_chat.rs (GQL fixture parsing,
+  cursor math incl. empty-page jump, offset clamp, bad ids, stub round
+  trip); web twitch_tests.rs VOD replay panel attrs (+ no assets url
+  without a login; live page has no replay attrs — the old
+  "vod page has no chat panel" test was replaced, it asserted the
+  pre-replay shape).
+- `tests/browser/ui_smoke.cjs` new check `twitch_vod_chat`: canned VOD
+  page + replay JSON (page.route), scripted `<video>` clock; asserts
+  buffered in-order playback, page-overlap dedupe, big seek-back clears +
+  refetches. Not `#[ignore]`d (runs inside `net_browser_ui_smoke`).
+- Final run (Nov 28): regular suite 103 binaries, 1000 passed / 0 failed /
+  399 ignored; db suite 343 passed / 0 failed (399 − 56 ignored net);
+  net suite 56 run, all pass — the Twitch net tests flake under parallel
+  load (`Other("service error")` = public-client throttle), each passed
+  its single solo rerun.

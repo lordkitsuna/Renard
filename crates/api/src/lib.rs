@@ -35,6 +35,7 @@ mod search;
 mod sponsors;
 mod stream_urls;
 mod streams;
+mod vod_chat;
 // The routes using this module land in 4d-3b.
 pub mod sub_formats;
 mod subscriptions;
@@ -73,6 +74,7 @@ pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
 };
 pub use crate::subscriptions_io::export_parts;
+pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSource};
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{
     WebSession, WebSessionRejection, cookie_token, parse_form, request_origin_ok, sanitize_next,
@@ -87,6 +89,7 @@ pub use sources::Source;
 pub use sources::SourceError;
 pub use sources::TwitchSource;
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
+pub use sources::{VodChatComment, VodChatPage};
 
 mod web_history;
 mod web_playlist_prefs;

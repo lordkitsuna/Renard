@@ -943,3 +943,10 @@ page tests + a `twitch_chat` browser-smoke check fed by canned SSE.
   emotes (exact tokens outside native ranges, zero-width overlays). No no-auth
   public Twitch badge endpoint exists (verified live), so badges ship empty
   with the full rendering path plumbed.
+- twitch-vod-chat (Nov 28): VOD chat replay on `/ui/tw/v/{id}`. No-auth GQL
+  persisted query `VideoCommentsByOffsetOrCursor` in sources (Twitch's own
+  cursors 403 non-browser clients → our `o<seconds>` cursor; pages overlap,
+  clients dedupe), new `/x/chat/twitch/vod/{id}` route with a 90 s page cache
+  and a `VodChatSource` seam, and a chat.js replay mode synced to the
+  `<video>` clock (pending buffer, seek-clear on big jumps, dedupe). Route +
+  unit + net_ + browser tests; browser check `twitch_vod_chat`.

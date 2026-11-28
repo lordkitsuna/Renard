@@ -65,6 +65,7 @@ use crate::subscriptions_io::{export_subscriptions, import_subscriptions};
 use crate::trending::trending;
 use crate::twitch_hls::{twitch_master, twitch_variant};
 use crate::twitch_vod::{twitch_vod_info, twitch_vod_list, twitch_vod_master, twitch_vod_variant};
+use crate::vod_chat::twitch_vod_chat;
 use crate::web_session::ui_router;
 use crate::x_chat::twitch_chat_assets;
 use crate::x_chat::twitch_chat_sse;
@@ -106,6 +107,10 @@ pub struct ApiState<E> {
     pub chat_hub: ChatHub,
     /// The per-channel cache of chat assets (badges + third-party emotes).
     pub chat_assets: ChatAssetsCache,
+    /// The VOD chat source seam (`/x/chat/twitch/vod/{id}`).
+    pub vod_chat: Arc<dyn crate::vod_chat::VodChatSource>,
+    /// The page cache behind the VOD chat replay route.
+    pub vod_chat_cache: crate::vod_chat::VodChatCache,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -127,6 +132,8 @@ impl<E> Clone for ApiState<E> {
             twitch: Arc::clone(&self.twitch),
             chat_hub: self.chat_hub.clone(),
             chat_assets: self.chat_assets.clone(),
+            vod_chat: Arc::clone(&self.vod_chat),
+            vod_chat_cache: self.vod_chat_cache.clone(),
         }
     }
 }
@@ -170,6 +177,14 @@ impl<E> ApiState<E> {
     #[must_use]
     pub fn with_chat_hub(mut self, chat_hub: ChatHub) -> Self {
         self.chat_hub = chat_hub;
+        self
+    }
+
+    /// Replaces the VOD chat source (tests inject a fake, like the chat
+    /// hub's connector).
+    #[must_use]
+    pub fn with_vod_chat(mut self, vod_chat: Arc<dyn crate::vod_chat::VodChatSource>) -> Self {
+        self.vod_chat = vod_chat;
         self
     }
 
@@ -450,6 +465,7 @@ where
         .route("/x/live", get(x_live))
         .route("/x/chat/twitch/{login}", get(twitch_chat_sse))
         .route("/x/chat/twitch/{login}/assets", get(twitch_chat_assets))
+        .route("/x/chat/twitch/vod/{id}", get(twitch_vod_chat))
         .route("/x/subscriptions", get(x_subscriptions))
         .route("/x/import/twitch", post(x_import_twitch))
         .route(

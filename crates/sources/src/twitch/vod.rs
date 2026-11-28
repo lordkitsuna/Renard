@@ -278,7 +278,7 @@ fn vod_item(node: &GqlVideo) -> VodItem {
 
 /// Parses our opaque offset cursor (`"o<digits>"`); `None` means the first
 /// page, so only a malformed cursor yields `None` from the checked form.
-fn parse_cursor(cursor: Option<&str>) -> Option<i64> {
+pub(crate) fn parse_cursor(cursor: Option<&str>) -> Option<i64> {
     match cursor {
         None => Some(0),
         Some(rest) => rest
@@ -288,7 +288,7 @@ fn parse_cursor(cursor: Option<&str>) -> Option<i64> {
 }
 
 /// Builds the opaque cursor for the page starting at `offset`.
-fn format_cursor(offset: i64) -> String {
+pub(crate) fn format_cursor(offset: i64) -> String {
     format!("o{offset}")
 }
 

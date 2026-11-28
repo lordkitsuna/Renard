@@ -26,6 +26,7 @@ pub mod assets;
 pub mod chat;
 mod gql;
 pub mod vod;
+pub mod vod_chat;
 
 /// A `Source` for Twitch, talking to the public web GQL endpoint.
 pub struct TwitchSource {

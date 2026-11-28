@@ -108,7 +108,8 @@ never byte indices. PING is returned to the client layer (not as an event).
 ## UI panel (`crates/web/assets/chat.js` + `chat_section` in twitch.rs)
 
 - The section renders on the live page **and** the offline page (chat works
-  without streams); the VOD page has none. Markup carries
+  without streams); the VOD page has the replay variant instead (see
+  VOD chat replay below). Markup carries
   `data-chat-url="/x/chat/twitch/{login}"`, a header (Chat + status span +
   Hide/Show) and an empty `[data-chat-list]`. Beside the player on wide
   screens, below on narrow (`.twitch-live-row` grid at ≥ 900px).
@@ -211,3 +212,55 @@ never byte indices. PING is returned to the client layer (not as an event).
 - Proxy allow-list (proxy/src/proxy_config.rs): added cdn.betterttv.net,
   cdn.frankerfacez.com, cdn.7tv.app (static-cdn.jtvnw.net was already
   covered by jtvnw.net).
+
+## VOD chat replay — twitch-vod-chat
+
+- Source (sources/src/twitch/vod_chat.rs): `TwitchSource::vod_chat(vod_id,
+  offset)` + `vod_chat_cursor(vod_id, cursor)` call the GQL **persisted
+  query** `VideoCommentsByOffsetOrCursor` (hash
+  `b70a3591ff…adf6a`, variables `{videoID, contentOffsetSeconds, limit}`)
+  — the only no-auth VOD-chat path that works: plain `video.comments`
+  fields and `chatLogsFrom` are rejected by the endpoint (verified live
+  2026-11-28). Twitch's own edge cursors answer `IntegrityCheckFailed`
+  from non-browser clients, so **our cursor is `o<seconds>`** (same shape
+  as vod.rs). The upstream anchors a ~60-comment window *near* the offset
+  and ignores `limit`: pages can start **before** the requested offset and
+  overlap neighbours — clients must de-duplicate. `nextCursor`: null iff
+  `!hasNextPage`; else `o<max(maxOffset+1, anchor+1)>`; empty page +
+  hasNextPage → `o<anchor+600>` (EMPTY_PAGE_JUMP_SECONDS).
+- Route `GET /x/chat/twitch/vod/{id}` (api/src/vod_chat.rs): `?offset=<s>`
+  (default 0) or `?cursor=<opaque>`, never both (400). Non-digit id → 400;
+  offset > 48 h → 400. Answers `{"messages": [{offsetSeconds, camelCase
+  ChatMessage…}], "nextCursor": …|null}` `no-store`; `tsMs` is always 0
+  (replay places by offset, not wall clock). Errors: GQL NotFound → 404
+  "vod not found", other upstream → 502. Page cache: key
+  `(vod_id, anchor/60)`, TTL **90 s**, max **200** entries, oldest-evicted
+  (bucket hits are usable because of the client-side dedupe).
+- Response-shape gotcha (verified live 2026-11-28): an emote fragment may
+  have **no `token`** — then the fragment's own `text` is the token, and
+  the renderable emote id is `emoteID` (`emote.id` is a compound
+  `"34;0;8"` position tag). `GqlVideoCommentEmote` parses both shapes.
+- Route seam: `api::VodChatSource` trait (`vod_chat(vod_id, offset) ->
+  VodChatFetch`); production `TwitchVodChat(Arc<TwitchSource>)` (TwitchSource
+  is deliberately not Clone). `ApiState.vod_chat` + `ApiState.vod_chat_cache`.
+- Client (chat.js replay mode): mounts on
+  `.twitch-chat[data-chat-replay-url]` (live path unchanged); the `<video>`
+  appears in `#player-slot` only after twitch.js runs, so it is polled
+  (200 ms). Clock: a 250 ms tick reads `currentTime` — messages with
+  `offsetSeconds <= now` render, later ones sit in a pending buffer that
+  flushes as the clock advances; ids `offset|login|text` in a Set dedupe
+  overlapping pages. Next fetch anchor = server `nextCursor`; chaining
+  stays ≤ 600 s ahead of the player and pauses with the video. Seeked:
+  back ≥ 10 s behind the last **shown** message clears the list and
+  restarts there; ahead of the loaded window re-anchors without clearing;
+  small seeks are no-ops. Reuses renderMessage/assets/hide-toggle; unmount
+  stops timers and listeners.
+- Tests: in-file units in sources (fixture parsing, cursor math, clamp,
+  bad ids, stub round-trip); crates/server/tests/chat_vod_routes.rs
+  (shape, offset/cursor anchors, 400s, 404/502 mapping, cache hit without
+  refetch, Piped paths 404); web units in twitch_tests.rs (VOD page replay
+  attrs, no assets url without login, live page has no replay attrs);
+  `net_twitch_vod_chat_pages` (reference VOD 2943128086, tolerant of
+  deletion); browser check `twitch_vod_chat` (canned page + JSON, scripted
+  video clock: buffer ordering, page-overlap dedupe, big seek-back clears
+  and refetches).

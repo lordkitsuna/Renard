@@ -32,7 +32,10 @@ in `/ui/settings`), `chat` (`GET /x/chat/twitch/{login}`: one Twitch
 channel's chat as `text/event-stream`, `event: chat` + camelCase
 `ChatEvent` JSON; `GET /x/chat/twitch/{login}/assets`: camelCase
 `{badges, emotes}` of badge/third-party-emote images, URLs already proxied
-server-side, `no-store`; Twitch-chat is `/x/`-only and never appears in
+server-side, `no-store`; `GET /x/chat/twitch/vod/{id}?offset=<s>` or
+`?cursor=<opaque>`: one page of VOD chat replay, `{"messages":
+[{offsetSeconds, camelCase ChatMessage fields}], "nextCursor"}`, `no-store`;
+Twitch-chat is `/x/`-only and never appears in
 Piped-compatible routes or JSON), `dash-manifest` (`/x/dash/{videoId}`), `feed`
 (`/x/feed` discovery-order cursor-paged feed), `hls`
 (`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range

@@ -992,6 +992,231 @@ async function main() {
   await page.unroute("**/rp_smoke_assets/**");
   await page.unroute("**/emoticons/v2/**");
 
+  /* ---- l. twitch_vod_chat -------------------------------------------------- */
+  /* The VOD chat replay panel. The page HTML and the replay JSON are
+     canned (page.route); only chat.js comes from the real server, and the
+     <video> clock is scripted, so the whole sync is deterministic. */
+  errors.length = 0;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const VOD_CHAT_ID = "2943128086";
+  const replayMessage = (offset, login, text) => ({
+    offsetSeconds: offset,
+    id: "r" + offset,
+    tsMs: 0,
+    userId: "u",
+    login: login,
+    displayName: login,
+    color: null,
+    badges: [],
+    text: text,
+    emotes: [],
+    replyTo: null,
+    isAction: false,
+  });
+  const replayPageFor = (anchor) => {
+    /* Anchored like the upstream: a window around the anchor; o100
+       repeats offset 40 to prove the client de-duplicates pages. */
+    if (anchor === 0) {
+      return {
+        messages: [
+          replayMessage(0, "alice", "first"),
+          replayMessage(5, "bob", "hello"),
+          replayMessage(40, "carol", "mid"),
+          replayMessage(90, "dave", "later"),
+        ],
+        nextCursor: "o100",
+      };
+    }
+    if (anchor === 100) {
+      return {
+        messages: [
+          replayMessage(40, "carol", "mid"),
+          replayMessage(100, "erin", "hundred"),
+          replayMessage(150, "frank", "one-fifty"),
+          replayMessage(200, "gina", "two-hundred"),
+        ],
+        nextCursor: "o250",
+      };
+    }
+    if (anchor === 250) {
+      return {
+        messages: [
+          replayMessage(250, "hank", "two-fifty"),
+          replayMessage(300, "ivy", "three-hundred"),
+        ],
+        nextCursor: null,
+      };
+    }
+    if (anchor === 50) {
+      return {
+        messages: [
+          replayMessage(40, "carol", "mid"),
+          replayMessage(90, "dave", "later"),
+          replayMessage(100, "erin", "hundred"),
+        ],
+        nextCursor: "o120",
+      };
+    }
+    return {
+      messages: [replayMessage(120, "jane", "one-twenty"), replayMessage(150, "frank", "one-fifty")],
+      nextCursor: null,
+    };
+  };
+  await page.route("**/ui/tw/v/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body:
+        '<!doctype html><html><head><meta charset="utf-8"><title>vod replay</title></head><body>' +
+        '<div class="twitch-live-row"><div class="twitch-player-col">' +
+        '<div id="player-slot" data-twitch-vod="' + VOD_CHAT_ID + '"><video controls></video></div>' +
+        '</div><section class="twitch-chat twitch-chat-replay" data-chat-replay-url="/x/chat/twitch/vod/' + VOD_CHAT_ID + '" ' +
+        'data-chat-assets-url="/x/chat/twitch/rp_smoke_chan/assets">' +
+        '<header class="chat-head"><h2 class="chat-title">Chat replay</h2>' +
+        '<span class="chat-status" data-chat-status>loading\u2026</span>' +
+        '<button class="chat-toggle" type="button" data-chat-toggle>Hide</button></header>' +
+        '<div class="chat-body"><div class="chat-list" data-chat-list role="log" aria-live="polite"></div>' +
+        '<button class="chat-new" type="button" data-chat-new></button></div></section></div>' +
+        '<script src="/ui/static/chat.js?v=smoke"></script></body></html>',
+    })
+  );
+  await page.route("**/x/chat/twitch/vod/**", (route) => {
+    const url = new URL(route.request().url());
+    const cursor = url.searchParams.get("cursor");
+    const anchor = cursor
+      ? Number(cursor.replace(/^o/, ""))
+      : Number(url.searchParams.get("offset") || "0");
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(replayPageFor(anchor)),
+    });
+  });
+  await page.route("**/x/chat/twitch/rp_smoke_chan/assets", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ badges: {}, emotes: {} }),
+    })
+  );
+  await page.goto(args.base + "/ui/tw/v/" + VOD_CHAT_ID, {
+    waitUntil: "domcontentloaded",
+    timeout: 60000,
+  });
+  /* Script the video clock: chat.js polls #player-slot for the element
+     and reads currentTime/paused/seeking from it. */
+  await page.evaluate(() => {
+    const video = document.querySelector("#player-slot video");
+    window.__t = 0;
+    window.__p = false;
+    window.__want = { ids: "r0", status: "end of chat" };
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      get: () => window.__t,
+    });
+    Object.defineProperty(video, "paused", {
+      configurable: true,
+      get: () => window.__p === true,
+    });
+    Object.defineProperty(video, "seeking", { configurable: true, get: () => false });
+  });
+  const replayIds = () =>
+    Array.from(document.querySelectorAll("[data-chat-list] > *"))
+      .map((n) => n.getAttribute("data-msg-id"))
+      .join(",");
+  const awaitList = (expected, statusText) => {
+    const ids = Array.isArray(expected) ? expected.join(",") : expected;
+    const status = statusText || null;
+    const run = () =>
+      poll(
+        page,
+        () => {
+          const want = window.__want;
+          const list = document.querySelector("[data-chat-list]");
+          const statusEl = document.querySelector("[data-chat-status]");
+          if (!list || !statusEl) {
+            return null;
+          }
+          if (
+            Array.from(list.children)
+              .map((n) => n.getAttribute("data-msg-id"))
+              .join(",") !== want.ids
+          ) {
+            return null;
+          }
+          if (want.status && statusEl.textContent !== want.status) {
+            return null;
+          }
+          return true;
+        },
+        30000,
+        250
+      );
+    return page
+      .evaluate((want) => {
+        window.__want = want;
+        return true;
+      }, { ids, status })
+      .then(run);
+  };
+  /* t=0: every page is fetched (one ahead of the clock), but only the
+     offset-0 message may show; the rest waits in the buffer. */
+  const phase1 = await awaitList("r0", "end of chat");
+  /* Forward to 200: the buffer flushes in order; offset 40 arrives a
+     second time inside page o100 and must appear only once. */
+  await page.evaluate(() => {
+    window.__t = 200;
+    document.querySelector("#player-slot video").dispatchEvent(new Event("seeked"));
+  });
+  const phase2 = await awaitList("r0,r5,r40,r90,r100,r150,r200", "end of chat");
+  /* Back to 50 (a big jump): the list clears and re-fetches from there;
+     only offset 40 is at or below the clock. */
+  await page.evaluate(() => {
+    window.__t = 50;
+    document.querySelector("#player-slot video").dispatchEvent(new Event("seeked"));
+  });
+  const phase3 = await awaitList("r40", null);
+  /* Playing on to 160 flushes and chains the remaining pages. */
+  await page.evaluate(() => {
+    window.__t = 160;
+  });
+  const phase4 = await awaitList("r40,r90,r100,r120,r150", "end of chat");
+  const vodDiag = await page
+    .evaluate(() => {
+      const list = document.querySelector("[data-chat-list]");
+      const statusEl = document.querySelector("[data-chat-status]");
+      return {
+        title: document.title,
+        sections: document.querySelectorAll(".twitch-chat").length,
+        replayAttrs: document.querySelectorAll("[data-chat-replay-url]").length,
+        list: list ? list.childElementCount : -1,
+        ids: list
+          ? Array.from(list.children)
+              .map((n) => n.getAttribute("data-msg-id"))
+              .join(",")
+          : "",
+        status: statusEl ? statusEl.textContent : "",
+        t: window.__t,
+      };
+    })
+    .catch((err) => ({ evalError: String(err) }));
+  const vodChatOk = phase1 === true && phase2 === true && phase3 === true && phase4 === true;
+  const vodChatPageErrors = errors.filter((e) => e.indexOf("pageerror:") === 0);
+  record(
+    "twitch_vod_chat",
+    vodChatOk && vodChatPageErrors.length === 0,
+    "phases=[" +
+      [phase1 === true, phase2 === true, phase3 === true, phase4 === true].join(",") +
+      "]; diag=" +
+      JSON.stringify(vodDiag).slice(0, 300) +
+      "; " +
+      errSummary(),
+    true
+  );
+  await page.unroute("**/ui/tw/v/**");
+  await page.unroute("**/x/chat/twitch/vod/**");
+  await page.unroute("**/x/chat/twitch/rp_smoke_chan/assets");
+
   await browser.close();
   const failed = results.filter((r) => r.required && !r.ok);
   if (failed.length > 0) {

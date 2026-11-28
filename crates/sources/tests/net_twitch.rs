@@ -73,3 +73,57 @@ async fn net_twitch_live_playback() {
         "variant URLs are absolute https"
     );
 }
+
+/// Chat replay of a VOD: one page from a known archived VOD, ascending
+/// offsets, and a follow-up page through the returned cursor. Skips
+/// cleanly when the reference VOD has been deleted or Twitch errors.
+#[tokio::test]
+#[ignore = "net_twitch_vod_chat_pages: hits the public Twitch GraphQL endpoint"]
+async fn net_twitch_vod_chat_pages() {
+    let source = TwitchSource::web();
+    let page = match source.vod_chat("2943128086", 0).await {
+        Ok(page) => page,
+        Err(SourceError::NotFound) => {
+            eprintln!("the reference VOD is gone, skipping");
+            return;
+        }
+        Err(SourceError::Unavailable { reason }) => {
+            eprintln!("the reference VOD is unavailable ({reason}), skipping");
+            return;
+        }
+        Err(other) => panic!("unexpected error: {other:?}"),
+    };
+    let mut last = -1;
+    let mut with_text = 0;
+    for comment in &page.comments {
+        assert!(
+            comment.offset_seconds >= last,
+            "offsets ascend: {} after {last}",
+            comment.offset_seconds
+        );
+        last = comment.offset_seconds;
+        if !comment.message.text.is_empty() {
+            with_text += 1;
+        }
+    }
+    assert!(
+        page.comments.is_empty() || with_text > 0,
+        "a non-empty page carries at least one message with text"
+    );
+    let Some(cursor) = page.next_cursor.clone() else {
+        assert!(
+            page.comments.is_empty(),
+            "only an empty page may lack a cursor"
+        );
+        eprintln!("the reference VOD has no chat, skipping the second page");
+        return;
+    };
+    let next = source
+        .vod_chat_cursor("2943128086", Some(&cursor))
+        .await
+        .expect("the cursor continues the replay");
+    assert!(
+        !next.comments.is_empty(),
+        "a page fetched by cursor has comments"
+    );
+}

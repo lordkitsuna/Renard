@@ -1,18 +1,17 @@
 # PROGRESS
 
 ## State
-The Twitch live-chat panel is complete read-only (twitch-chat-2b + 3): chat
-on `/ui/tw/{login}` via `GET /x/chat/twitch/{login}` SSE, plus badges and
-BTTV/FFZ/7TV emotes via `GET /x/chat/twitch/{login}/assets` (server-side
-proxied URLs, cached 10 min channel / 1 h global). No public no-auth Twitch
-badge endpoint exists, so `badges` is always `{}` (rendering path plumbed).
-Sending is not implemented; Twitch never appears in the Piped-compatible API.
+VOD chat replay is done (twitch-vod-chat): `/ui/tw/v/{id}` carries a replay
+chat panel fed by `GET /x/chat/twitch/vod/{id}` (no-auth GQL persisted query
+`VideoCommentsByOffsetOrCursor`, our `o<seconds>` cursor, 90 s page cache),
+with chat.js syncing messages to the `<video>` clock. Live chat (twitch-chat
+2b/3) is complete read-only, badges always `{}` (no public no-auth badge
+endpoint). Sending is not implemented; Twitch never appears in the
+Piped-compatible API.
 
 ## Next
-twitch-chat-4: VOD chat replay (Twitch VOD chat GQL `/gql/v2`
-`playerChat`/`chatLogsFrom`-style cursors → replay events fed to the same
-chat.js renderer on `/ui/twitchvod/...`). Facts: chat.js already renders any
-`ChatEvent` JSON and mounts on `data-chat-url`; assets are keyed by channel
-login and already cached in `crates/api/src/chat_assets.rs`; GQL access goes
-through `crates/sources/src/twitch/` with the shared client. After that:
-sending via device-code login, then cleanup part 3.
+Sending chat via device-code login (owner must register a Twitch app first),
+then cleanup part 3 (subscriptions.rs split). Facts for sending: the chat
+client lives in `crates/sources/src/twitch/chat.rs` (read-only IRC today);
+credentials would be per-user OAuth like the Twitch follows import;
+`docs/inventory/twitch-chat.md` has the hub/panel/SSE inventory.

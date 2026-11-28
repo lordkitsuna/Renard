@@ -642,6 +642,231 @@
     }
   }
 
+  /* ---------------- VOD chat replay ----------------
+     A VOD page carries `.twitch-chat[data-chat-replay-url]` instead of
+     `data-chat-url`. Messages are paged by video seconds; the player is
+     the `<video>` twitch.js inserts into `#player-slot` later, so it is
+     polled for. Pages overlap at their edges, so every message is keyed
+     by offset+author+text and only ever appended once. */
+  const REPLAY_POLL_MS = 200;
+  const REPLAY_POLL_LIMIT = 150;
+  const REPLAY_TICK_MS = 250;
+  const REPLAY_LOOKAHEAD = 600;
+  const REPLAY_JUMP_SECONDS = 10;
+  let replay = null;
+
+  function stopReplay() {
+    if (!replay) {
+      return;
+    }
+    if (replay.timer) {
+      window.clearInterval(replay.timer);
+    }
+    if (replay.poll) {
+      window.clearInterval(replay.poll);
+    }
+    if (replay.video && replay.onSeek) {
+      replay.video.removeEventListener("seeked", replay.onSeek);
+    }
+    replay = null;
+  }
+
+  function attachReplayVideo(video) {
+    replay.video = video;
+    window.clearInterval(replay.poll);
+    replay.poll = 0;
+    replay.onSeek = () => {
+      if (!replay || !replay.video) {
+        return;
+      }
+      const now = replay.video.currentTime;
+      replay.now = now;
+      if (replay.shown - now >= REPLAY_JUMP_SECONDS) {
+        /* Back past what is on screen: start the list over. */
+        replayReset(now);
+      } else if (replay.floor >= 0 && now > replay.floor + REPLAY_JUMP_SECONDS) {
+        /* Ahead of everything loaded: skip the gap and re-anchor. */
+        replay.pending = [];
+        replay.cursor = null;
+        replay.anchor = Math.floor(now);
+        replay.done = false;
+        setStatus("loading\u2026");
+      }
+      replayFlush(now);
+    };
+    video.addEventListener("seeked", replay.onSeek);
+    replay.anchor = Math.max(0, Math.floor(video.currentTime));
+    replay.now = video.currentTime;
+  }
+
+  function replayReset(seconds) {
+    if (list) {
+      while (list.firstChild) {
+        list.removeChild(list.firstChild);
+      }
+    }
+    rendered.clear();
+    replay.seen.clear();
+    replay.pending = [];
+    replay.floor = -1;
+    replay.shown = -1;
+    replay.cursor = null;
+    replay.anchor = Math.max(0, Math.floor(seconds));
+    replay.done = false;
+    setStatus("loading\u2026");
+  }
+
+  function replayFlush(now) {
+    while (replay.pending.length && replay.pending[0].offsetSeconds <= now) {
+      const message = replay.pending.shift();
+      replay.shown = Math.max(replay.shown, message.offsetSeconds);
+      renderMessage(message);
+    }
+  }
+
+  function replayFetch() {
+    if (!replay || replay.busy || replay.done || !section) {
+      return;
+    }
+    const base = section.getAttribute("data-chat-replay-url");
+    const query = replay.cursor
+      ? "?cursor=" + encodeURIComponent(replay.cursor)
+      : "?offset=" + replay.anchor;
+    const url = chatUrl(String(base || "") + query);
+    if (!url || typeof window.fetch !== "function") {
+      replay.done = true;
+      setStatus("unavailable");
+      return;
+    }
+    replay.busy = true;
+    window
+      .fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        replay.busy = false;
+        if (!replay) {
+          return;
+        }
+        if (!data || !Array.isArray(data.messages)) {
+          replay.done = true;
+          setStatus("unavailable");
+          return;
+        }
+        let pageMax = -1;
+        for (const message of data.messages) {
+          const offset = Number.isInteger(message.offsetSeconds) ? message.offsetSeconds : -1;
+          if (offset < 0) {
+            continue;
+          }
+          const key =
+            offset + "|" + (message.login || "") + "|" + (typeof message.text === "string" ? message.text : "");
+          if (replay.seen.has(key)) {
+            continue;
+          }
+          replay.seen.add(key);
+          if (offset > pageMax) {
+            pageMax = offset;
+          }
+          if (offset <= replay.now) {
+            replay.shown = Math.max(replay.shown, offset);
+            renderMessage(message);
+          } else {
+            replay.pending.push(message);
+          }
+        }
+        if (pageMax > replay.floor) {
+          replay.floor = pageMax;
+        }
+        if (typeof data.nextCursor === "string" && data.nextCursor) {
+          replay.cursor = data.nextCursor;
+          const parsed = /^o?(\d+)$/.exec(data.nextCursor);
+          replay.anchor = Math.max(pageMax + 1, parsed ? Number(parsed[1]) : 0);
+        } else {
+          replay.cursor = null;
+          replay.done = true;
+          setStatus("end of chat");
+        }
+        replayFlush(replay.now);
+      })
+      .catch(() => {
+        if (replay) {
+          replay.busy = false;
+          replay.done = true;
+        }
+        setStatus("unavailable");
+      });
+  }
+
+  function replayTick() {
+    if (!replay) {
+      return;
+    }
+    const video = replay.video;
+    if (!video || video.seeking) {
+      return;
+    }
+    const now = video.currentTime;
+    replay.now = now;
+    replayFlush(now);
+    if (replay.done || replay.busy) {
+      return;
+    }
+    if (replay.floor >= 0 && now > replay.floor + REPLAY_JUMP_SECONDS) {
+      /* The player ran past the loaded window (a seek while paused):
+         re-anchor the chain on it. */
+      replay.cursor = null;
+      replay.anchor = Math.floor(now);
+      replay.done = false;
+    }
+    if (video.paused && replay.floor >= 0 && replay.anchor > Math.floor(now)) {
+      /* Paused: let one page in for a fresh anchor, then rest. */
+      return;
+    }
+    if (replay.floor >= 0 && replay.anchor > now + REPLAY_LOOKAHEAD) {
+      /* Prefetch stays one page ahead of the player, not ahead of the
+         whole VOD. */
+      return;
+    }
+    replayFetch();
+  }
+
+  function startReplay() {
+    replay = {
+      video: null,
+      timer: 0,
+      poll: 0,
+      probes: 0,
+      seen: new Set(),
+      pending: [],
+      anchor: 0,
+      floor: -1,
+      shown: -1,
+      cursor: null,
+      done: false,
+      busy: false,
+      now: 0,
+      onSeek: null
+    };
+    setStatus("loading\u2026");
+    fetchAssets();
+    replay.poll = window.setInterval(() => {
+      if (!replay || replay.video) {
+        return;
+      }
+      if (++replay.probes > REPLAY_POLL_LIMIT) {
+        window.clearInterval(replay.poll);
+        replay.poll = 0;
+        setStatus("unavailable");
+        return;
+      }
+      const video = document.querySelector("#player-slot video");
+      if (video) {
+        attachReplayVideo(video);
+      }
+    }, REPLAY_POLL_MS);
+    replay.timer = window.setInterval(replayTick, REPLAY_TICK_MS);
+  }
+
   function mount() {
     if (section) {
       return;
@@ -649,6 +874,12 @@
     let target = null;
     for (const candidate of document.querySelectorAll(".twitch-chat[data-chat-url]")) {
       target = candidate;
+    }
+    const replayMode = !target;
+    if (replayMode) {
+      for (const candidate of document.querySelectorAll(".twitch-chat[data-chat-replay-url]")) {
+        target = candidate;
+      }
     }
     if (!target) {
       return;
@@ -685,7 +916,11 @@
       });
     }
     applyHidden(readHidden());
-    openStream();
+    if (replayMode) {
+      startReplay();
+    } else {
+      openStream();
+    }
   }
 
   function unmount() {
@@ -693,6 +928,7 @@
       return;
     }
     closeStream();
+    stopReplay();
     /* Every listener lives on a node inside the section being thrown
        away by the swap; closing the stream is all unmount has to do. */
     section = null;

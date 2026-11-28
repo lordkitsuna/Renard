@@ -49,6 +49,16 @@ pub const VOD_LIST_QUERY: &str = "query VodTower($login: String!, $first: Int!) 
      publishedAt lengthSeconds viewCount previewThumbnailURL game { displayName } \
      owner { login } } } } } }";
 
+/// Persisted-query hash of the web player's `VideoCommentsByOffsetOrCursor`
+/// operation. Variables `{"videoID": <id>, "contentOffsetSeconds": <secs>,
+/// "limit": <n>}` (or `"cursor"` instead of the offset, which the endpoint
+/// rejects with `IntegrityCheckFailed` from non-browser clients — probed
+/// 2026-11-28, see `vod_chat`), answered as `data.video.comments`. The
+/// offset variant works unauthenticated; `limit` is advisory (the endpoint
+/// answers with a window of up to ~60 comments anchored near the offset).
+pub const VOD_COMMENTS_PERSISTED_HASH: &str =
+    "b70a3591ff0f4e0313d126c6a1502d79a1c02baebb288227c582044aa76adf6a";
+
 /// Builds the `extensions` object of a persisted-query request.
 #[must_use]
 pub fn persisted_extensions(sha256_hash: &str) -> serde_json::Value {
@@ -191,6 +201,11 @@ pub struct GqlVideo {
     pub game: Option<GqlGame>,
     #[serde(default)]
     pub owner: Option<GqlVideoOwner>,
+    /// VOD chat comments, requested by the `VideoCommentsByOffsetOrCursor`
+    /// persisted query only (`None` everywhere else, and also for a VOD
+    /// whose chat the endpoint refuses to page further).
+    #[serde(default)]
+    pub comments: Option<GqlCommentConnection>,
 }
 
 /// The channel that owns a VOD.
@@ -198,6 +213,93 @@ pub struct GqlVideo {
 pub struct GqlVideoOwner {
     #[serde(default)]
     pub login: Option<String>,
+}
+
+/// Relay connection of VOD chat comments (`video.comments`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlCommentConnection {
+    #[serde(default)]
+    pub edges: Vec<GqlCommentEdge>,
+    #[serde(default)]
+    pub page_info: Option<GqlPageInfo>,
+}
+
+/// One entry of a comment connection. Twitch's own edge cursors are only
+/// usable by the web client (see [`VOD_COMMENTS_PERSISTED_HASH`]), so they
+/// are not even parsed.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlCommentEdge {
+    #[serde(default)]
+    pub node: Option<GqlVideoComment>,
+}
+
+/// Pagination flags of a comment connection.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlPageInfo {
+    #[serde(default)]
+    pub has_next_page: bool,
+}
+
+/// One VOD chat comment as the web GQL reports it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlVideoComment {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub commenter: Option<GqlUser>,
+    #[serde(default)]
+    pub content_offset_seconds: Option<i64>,
+    #[serde(default)]
+    pub message: Option<GqlVideoCommentMessage>,
+}
+
+/// The body of a VOD chat comment.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlVideoCommentMessage {
+    #[serde(default)]
+    pub fragments: Vec<GqlVideoCommentFragment>,
+    #[serde(default)]
+    pub user_badges: Vec<GqlCommentBadge>,
+    #[serde(default)]
+    pub user_color: Option<String>,
+}
+
+/// One fragment of a comment: plain `text`, or an `emote` fragment (whose
+/// token is either in `emote.token` or, on newer shapes, in `text`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlVideoCommentFragment {
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub emote: Option<GqlVideoCommentEmote>,
+}
+
+/// An emote inside a comment fragment. `token` is only present on some
+/// response shapes; when absent, the fragment's own `text` is the token.
+/// `emote_id` (`emoteID`) is the plain numeric id to render; `id` is a
+/// compound `"34;0;8"` position tag.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlVideoCommentEmote {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default, rename = "emoteID")]
+    pub emote_id: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+/// A badge on a VOD chat comment (`setID` is the badge set name).
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlCommentBadge {
+    #[serde(default, rename = "setID")]
+    pub set_id: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 #[cfg(test)]

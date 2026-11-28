@@ -255,6 +255,10 @@ fn live_page_carries_the_chat_panel() {
     );
     assert!(page.contains("data-chat-list"), "the message list: {page}");
     assert!(
+        !page.contains("data-chat-replay-url"),
+        "the live page has no replay panel: {page}"
+    );
+    assert!(
         page.contains("data-chat-new"),
         "the new-messages button: {page}"
     );
@@ -299,10 +303,41 @@ fn offline_page_carries_the_chat_panel_too() {
 }
 
 #[test]
-fn vod_page_has_no_chat_panel() {
+fn vod_page_has_chat_replay_panel() {
     let page = render_vod(&vod(false), None);
     assert!(
-        !page.contains("twitch-chat") && !page.contains("data-chat-url"),
-        "replay comes later; the VOD page has no live chat: {page}"
+        page.contains(r#"data-chat-replay-url="/x/chat/twitch/vod/123456""#),
+        "the replay panel names its page endpoint: {page}"
+    );
+    assert!(
+        page.contains(r#"data-chat-assets-url="/x/chat/twitch/caedrel/assets""#),
+        "the panel can load the channel's badges and emotes: {page}"
+    );
+    assert!(
+        page.contains("twitch-chat twitch-chat-replay"),
+        "the panel is a replay chat panel: {page}"
+    );
+    assert!(
+        page.contains("Chat replay") && page.contains("data-chat-list"),
+        "the panel carries the replay header and the message list: {page}"
+    );
+    assert!(
+        !page.contains("data-chat-url="),
+        "the VOD page never opens a live chat stream: {page}"
+    );
+}
+
+#[test]
+fn vod_page_without_a_channel_login_has_no_assets_source() {
+    let mut vod = vod(false);
+    vod.channel_login = String::new();
+    let page = render_vod(&vod, None);
+    assert!(
+        page.contains(r#"data-chat-replay-url="/x/chat/twitch/vod/123456""#),
+        "replay works without knowing the channel: {page}"
+    );
+    assert!(
+        !page.contains("data-chat-assets-url"),
+        "no assets fetch can point at an empty login: {page}"
     );
 }

@@ -123,6 +123,42 @@ fn chat_section(login: &str, emote_base: Option<&str>) -> Markup {
     }
 }
 
+/// The read-only chat replay panel of a VOD page. The VOD page knows the
+/// broadcaster login, so third-party emotes are available through the
+/// channel's assets route; when the login is unknown (GQL gave none) the
+/// assets attribute is omitted and the panel skips third-party emotes.
+/// The message look and the Hide toggle match the live panel; `chat.js`
+/// switches to replay mode on the `data-chat-replay-url` attribute.
+fn chat_replay_section(vod: &TwitchVodView) -> Markup {
+    let replay_url = format!("/x/chat/twitch/vod/{}", url_encode(&vod.id));
+    let inner = html! {
+        header class="chat-head" {
+            h2 class="chat-title" { "Chat replay" }
+            span class="chat-room-tags" data-chat-tags {}
+            span class="chat-status" data-chat-status { "loading\u{2026}" }
+            button class="chat-toggle" type="button" data-chat-toggle { "Hide" }
+        }
+        div class="chat-body" {
+            div class="chat-list" data-chat-list role="log" aria-live="polite" {}
+            button class="chat-new" type="button" data-chat-new {}
+        }
+        script src=(chat_src()) {}
+    };
+    if vod.channel_login.is_empty() {
+        html! {
+            section class="twitch-chat twitch-chat-replay"
+                data-chat-replay-url=(replay_url) { (inner) }
+        }
+    } else {
+        let assets_url = format!("/x/chat/twitch/{}/assets", url_encode(&vod.channel_login));
+        html! {
+            section class="twitch-chat twitch-chat-replay"
+                data-chat-replay-url=(replay_url)
+                data-chat-assets-url=(assets_url) { (inner) }
+        }
+    }
+}
+
 /// The calendar date of a millisecond timestamp, or nothing when the
 /// timestamp is outside the range the formatter can print.
 fn date_text(ms: i64) -> Option<String> {
@@ -278,8 +314,11 @@ fn render_vod_body(vod: &TwitchVodView) -> Markup {
                     "Parts of this broadcast have their audio muted."
                 }
             }
-            div id="player-slot" class="player-slot"
-                data-player-src=(player_src()) data-twitch-vod=(vod.id) {}
+            div class="twitch-live-row" {
+                div id="player-slot" class="player-slot"
+                    data-player-src=(player_src()) data-twitch-vod=(vod.id) {}
+                (chat_replay_section(vod))
+            }
         }
     }
 }

@@ -134,6 +134,8 @@ fn app_with_twitch(db: &Db, twitch_url: &str) -> Router {
         login_limiter: Arc::new(api::LoginLimiter::default()),
         chat_hub: api::ChatHub::new(),
         chat_assets: api::ChatAssetsCache::empty(),
+        vod_chat: Arc::new(api::TwitchVodChat::new(Arc::new(api::TwitchSource::web()))),
+        vod_chat_cache: api::VodChatCache::new(),
         db: Some(db.clone()),
         accounts: AccountsSettings {
             registration_enabled: true,
