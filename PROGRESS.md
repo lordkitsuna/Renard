@@ -1,18 +1,18 @@
 # PROGRESS
 
 ## State
-The Twitch live-chat panel (twitch-chat-2b) is in: read-only chat on
-`/ui/tw/{login}` (live and offline pages) fed by the existing
-`GET /x/chat/twitch/{login}` SSE route, rendered by `crates/web/assets/chat.js`
-(textContent-only, 200-node cap, emotes through the image proxy when the
-instance is unsigned). Sending, badges and third-party emotes are not
-implemented; Twitch never appears in the Piped-compatible API.
+The Twitch live-chat panel is complete read-only (twitch-chat-2b + 3): chat
+on `/ui/tw/{login}` via `GET /x/chat/twitch/{login}` SSE, plus badges and
+BTTV/FFZ/7TV emotes via `GET /x/chat/twitch/{login}/assets` (server-side
+proxied URLs, cached 10 min channel / 1 h global). No public no-auth Twitch
+badge endpoint exists, so `badges` is always `{}` (rendering path plumbed).
+Sending is not implemented; Twitch never appears in the Piped-compatible API.
 
 ## Next
-twitch-chat-3: render the badge list already carried in each message node's
-`data-badges` (Twitch badge CDN through the image proxy), and BTTV/FFZ/7TV
-emote overlay. After that: VOD chat replay, then sending via device-code
-login, then cleanup part 3. Facts for the badge step: message nodes carry
-`data-badges` (JSON `[{name,version}]`, set by chat.js); `docs/inventory/
-twitch-chat.md` has the panel's behaviour and security rules; the proxy
-allow-list lives in `crates/proxy/src/proxy_config.rs`.
+twitch-chat-4: VOD chat replay (Twitch VOD chat GQL `/gql/v2`
+`playerChat`/`chatLogsFrom`-style cursors → replay events fed to the same
+chat.js renderer on `/ui/twitchvod/...`). Facts: chat.js already renders any
+`ChatEvent` JSON and mounts on `data-chat-url`; assets are keyed by channel
+login and already cached in `crates/api/src/chat_assets.rs`; GQL access goes
+through `crates/sources/src/twitch/` with the shared client. After that:
+sending via device-code login, then cleanup part 3.

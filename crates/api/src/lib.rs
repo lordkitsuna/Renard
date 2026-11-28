@@ -8,6 +8,7 @@ mod api_error;
 mod api_keys;
 mod cache_control;
 mod channel;
+mod chat_assets;
 mod chat_hub;
 pub mod client_addr;
 mod comments;
@@ -51,6 +52,11 @@ mod x_twitch;
 pub use crate::api_error::ApiError;
 pub use crate::api_keys::{NewApiKey, new_api_key};
 pub use crate::channel::valid_channel_id;
+pub use crate::chat_assets::{
+    AssetBundle, AssetsFetch, ChatAssetsCache, ChatAssetsProvider, TwitchChatAssets,
+};
+// The asset types cross the crate boundary in `AssetBundle` and the
+// provider trait, so they are part of the api surface.
 pub use crate::chat_hub::{
     ChatConnect, ChatConnector, ChatError, ChatHub, ChatStream, Subscription,
 };
@@ -80,6 +86,7 @@ pub use model::streams::StreamItem;
 pub use sources::Source;
 pub use sources::SourceError;
 pub use sources::TwitchSource;
+pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
 
 mod web_history;
 mod web_playlist_prefs;

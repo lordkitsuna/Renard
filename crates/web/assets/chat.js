@@ -48,6 +48,15 @@
   let newBtn = null;
   let source = null;
   let proxyBase = null;
+  /* Chat assets (twitch-chat-3): badge and third-party emote maps, fetched
+     once per mounted panel after the stream opened; null until they arrive
+     (and forever after a failed fetch: silently no badges/emotes). */
+  let assetsUrl = null;
+  let assets = null;
+  let assetsLoading = false;
+  /* Rendered message rows with their payloads, so the late-arriving assets
+     can rebuild them; entries for detached nodes are dropped lazily. */
+  const rendered = new Map();
   /* displayName cache so a reply line can name the user it answers. */
   let names = new Map();
   /* Active room tags: key -> label text. */
@@ -124,11 +133,16 @@
 
   /* Append the message text as text nodes plus <img> nodes, splitting on
      code points (emote ranges are code point indices, end inclusive).
-     Overlapping or out-of-range emotes are skipped and stay text. */
-  function appendText(parent, text, emotes) {
+     Overlapping or out-of-range emotes are skipped and stay text.
+     Third-party emotes (twitch-chat-3): inside each run that no native
+     emote range covers, whitespace-delimited tokens that exactly (and
+     case-sensitively) match an asset code become <img>; a zero-width
+     asset overlays the emote image before it. */
+  function appendText(parent, text, emotes, thirdParty) {
     const chars = Array.from(String(text || ""));
+    const state = { lastEmote: null };
     if (!Array.isArray(emotes) || emotes.length === 0) {
-      parent.appendChild(document.createTextNode(chars.join("")));
+      appendRun(parent, chars, thirdParty, state);
       return;
     }
     const sorted = emotes
@@ -148,10 +162,9 @@
       if (emote.start < pos) {
         continue;
       }
-      const literal = chars.slice(pos, emote.start).join("");
+      appendRun(parent, chars.slice(pos, emote.start), thirdParty, state);
       const emoteText = chars.slice(emote.start, emote.end + 1).join("");
       const src = emoteSrc(emote.id);
-      parent.appendChild(document.createTextNode(literal));
       if (src) {
         const img = document.createElement("img");
         img.className = "chat-emote";
@@ -159,13 +172,166 @@
         img.loading = "lazy";
         img.src = src;
         parent.appendChild(img);
+        state.lastEmote = img;
       } else {
         parent.appendChild(document.createTextNode(emoteText));
       }
       pos = emote.end + 1;
     }
-    parent.appendChild(document.createTextNode(chars.slice(pos).join("")));
+    appendRun(parent, chars.slice(pos), thirdParty, state);
   }
+
+  /* One text run between native emotes: plain tokens accumulate into a
+     single text node, tokens matching an asset code become images. */
+  function appendRun(parent, chars, thirdParty, state) {
+    if (chars.length === 0) {
+      return;
+    }
+    if (!thirdParty) {
+      parent.appendChild(document.createTextNode(chars.join("")));
+      return;
+    }
+    let plain = "";
+    const flush = () => {
+      if (plain !== "") {
+        parent.appendChild(document.createTextNode(plain));
+        plain = "";
+      }
+    };
+    for (const token of chars.join("").split(/(\s+)/)) {
+      if (token === "") {
+        continue;
+      }
+      const asset =
+        Object.prototype.hasOwnProperty.call(thirdParty, token) &&
+        thirdParty[token] &&
+        typeof thirdParty[token].url === "string" &&
+        usableProxyUrl(thirdParty[token].url)
+          ? thirdParty[token]
+          : null;
+      if (!asset) {
+        plain += token;
+        continue;
+      }
+      flush();
+      const img = document.createElement("img");
+      img.className = asset.zeroWidth
+        ? "chat-emote chat-emote-zw"
+        : "chat-emote chat-emote-3p";
+      img.alt = token;
+      img.loading = "lazy";
+      img.src = asset.url;
+      if (asset.zeroWidth && state.lastEmote && state.lastEmote.parentNode === parent) {
+        const wrapper = document.createElement("span");
+        wrapper.className = "chat-emote-overlay";
+        parent.replaceChild(wrapper, state.lastEmote);
+        wrapper.appendChild(state.lastEmote);
+        wrapper.appendChild(img);
+      } else {
+        parent.appendChild(img);
+      }
+      state.lastEmote = img;
+    }
+    flush();
+  }
+
+  /* Asset URLs come from our own route already proxied; anything not
+     same-origin is never loaded. */
+  function usableProxyUrl(url) {
+    if (url.charAt(0) === "/") {
+      return true;
+    }
+    try {
+      return new URL(url, window.location.origin).origin === window.location.origin;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* The node's `data-badges` (JSON `[{name, version}]`) drives the badge
+     images; a badge whose `<name>/<version>` key the assets do not carry
+     is skipped. */
+  function appendBadges(parent, badgesJson) {
+    if (!assets) {
+      return;
+    }
+    let badges = null;
+    try {
+      badges = JSON.parse(badgesJson || "[]");
+    } catch (err) {
+      return;
+    }
+    if (!Array.isArray(badges)) {
+      return;
+    }
+    for (const badge of badges) {
+      if (!badge || typeof badge.name !== "string" || typeof badge.version !== "string") {
+        continue;
+      }
+      const key = badge.name + "/" + badge.version;
+      const url = Object.prototype.hasOwnProperty.call(assets.badges, key)
+        ? assets.badges[key]
+        : null;
+      if (typeof url !== "string" || !usableProxyUrl(url)) {
+        continue;
+      }
+      const img = document.createElement("img");
+      img.className = "chat-badge";
+      img.alt = badge.name;
+      img.loading = "lazy";
+      img.src = url;
+      parent.appendChild(img);
+    }
+  }
+
+  /* Once the assets arrive, the messages rendered without them are
+     rebuilt in place (badge spans and text runs only). */
+  function rerenderMessages() {
+    for (const [node, message] of rendered) {
+      if (!node.isConnected) {
+        rendered.delete(node);
+        continue;
+      }
+      const badges = node.querySelector(".chat-badges");
+      if (badges) {
+        badges.replaceChildren();
+        appendBadges(badges, node.getAttribute("data-badges"));
+      }
+      const body = node.querySelector(".chat-text");
+      if (body) {
+        body.replaceChildren();
+        appendText(body, message.text, message.emotes, assets ? assets.emotes : null);
+      }
+    }
+  }
+
+  /* One assets fetch per mounted panel, after the SSE stream opened; a
+     failure just means no badges and no third-party emotes. */
+  function fetchAssets() {
+    const url = assetsUrl ? chatUrl(assetsUrl) : null;
+    if (!url || assets || assetsLoading || typeof window.fetch !== "function") {
+      return;
+    }
+    assetsLoading = true;
+    window
+      .fetch(url, { credentials: "same-origin" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        assetsLoading = false;
+        if (!data || typeof data !== "object") {
+          return;
+        }
+        assets = {
+          badges: data.badges && typeof data.badges === "object" ? data.badges : {},
+          emotes: data.emotes && typeof data.emotes === "object" ? data.emotes : {}
+        };
+        rerenderMessages();
+      })
+      .catch(() => {
+        assetsLoading = false;
+      });
+  }
+
 
   /* Drop the oldest nodes so one long-lived channel cannot grow the
      list forever. */
@@ -246,7 +412,7 @@
     }
     const body = document.createElement("span");
     body.className = "chat-text";
-    appendText(body, message.text, message.emotes);
+    appendText(body, message.text, message.emotes, assets ? assets.emotes : null);
     if (message.isAction) {
       if (color) {
         name.style.color = color;
@@ -254,10 +420,22 @@
       }
       body.className = "chat-text chat-action-text";
     }
+    const badges = document.createElement("span");
+    badges.className = "chat-badges";
+    appendBadges(badges, row.getAttribute("data-badges"));
+    row.appendChild(badges);
     row.appendChild(name);
     row.appendChild(document.createTextNode(": "));
     row.appendChild(body);
     appendNode(row);
+    if (rendered.size > MAX_NODES) {
+      for (const node of rendered.keys()) {
+        if (!node.isConnected) {
+          rendered.delete(node);
+        }
+      }
+    }
+    rendered.set(row, message);
   }
 
   function renderNotice(notice) {
@@ -429,6 +607,8 @@
       /* EventSource reconnects by itself; say so. */
       setStatus("reconnecting\u2026");
     });
+    /* Assets ride in once the stream is actually open. */
+    source.addEventListener("open", fetchAssets);
   }
 
   function closeStream() {
@@ -480,6 +660,10 @@
     toggleEl = section.querySelector("[data-chat-toggle]");
     newBtn = section.querySelector("[data-chat-new]");
     proxyBase = section.getAttribute("data-chat-proxy-base");
+    assetsUrl = section.getAttribute("data-chat-assets-url");
+    assets = null;
+    assetsLoading = false;
+    rendered.clear();
     pending = 0;
     atBottom = true;
     names = new Map();
@@ -518,6 +702,10 @@
     toggleEl = null;
     newBtn = null;
     proxyBase = null;
+    assetsUrl = null;
+    assets = null;
+    assetsLoading = false;
+    rendered.clear();
   }
 
   /* htmx boosts replace the body: close the stream before the swap takes

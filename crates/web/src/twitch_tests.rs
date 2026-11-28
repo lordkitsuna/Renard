@@ -249,6 +249,10 @@ fn live_page_carries_the_chat_panel() {
         page.contains(r#"data-chat-proxy-base="http://p/proxy""#),
         "the panel carries the unsigned proxy base for emotes: {page}"
     );
+    assert!(
+        page.contains(r#"data-chat-assets-url="/x/chat/twitch/onair/assets""#),
+        "the panel names its chat-assets endpoint: {page}"
+    );
     assert!(page.contains("data-chat-list"), "the message list: {page}");
     assert!(
         page.contains("data-chat-new"),
@@ -274,6 +278,10 @@ fn chat_panel_omits_the_proxy_base_when_signed() {
     assert!(
         page.contains(r#"data-chat-url="/x/chat/twitch/onair""#),
         "the chat itself still works: {page}"
+    );
+    assert!(
+        page.contains(r#"data-chat-assets-url="/x/chat/twitch/onair/assets""#),
+        "assets come proxied from the server, so they work even signed: {page}"
     );
 }
 

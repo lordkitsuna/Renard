@@ -85,6 +85,7 @@ where
     if limits.enabled() {
         tokio::spawn(limits_retention(limits.clone()));
     }
+    let twitch_source = Arc::new(api::TwitchSource::web());
     ApiState {
         extractor: Arc::new(extractor),
         public_url_proxy_base: config.public_url.proxy_base(),
@@ -99,8 +100,11 @@ where
         db: None,
         accounts: AccountsSettings::default(),
         feed_cache: ChannelFeedCache::new(),
-        twitch: Arc::new(api::TwitchSource::web()),
+        twitch: Arc::clone(&twitch_source),
         chat_hub: ChatHub::new(),
+        chat_assets: api::ChatAssetsCache::new(Arc::new(api::TwitchChatAssets::new(Arc::clone(
+            &twitch_source,
+        )))),
     }
     .with_db(database)
     .with_accounts(AccountsSettings {

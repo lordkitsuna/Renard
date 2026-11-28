@@ -185,6 +185,7 @@ fn app_with_stub(stub: &StubTwitch) -> Router {
         limits: api::InboundLimits::new(api::LimitsConfig::default()),
         login_limiter: Arc::new(api::LoginLimiter::default()),
         chat_hub: api::ChatHub::new(),
+        chat_assets: api::ChatAssetsCache::empty(),
         db: None,
         accounts: AccountsSettings {
             registration_enabled: false,
@@ -461,6 +462,7 @@ async fn net_twitch_vod_playback() {
             limits: api::InboundLimits::new(api::LimitsConfig::default()),
             login_limiter: Arc::new(api::LoginLimiter::default()),
             chat_hub: api::ChatHub::new(),
+            chat_assets: api::ChatAssetsCache::empty(),
             db: None,
             accounts: AccountsSettings {
                 registration_enabled: false,

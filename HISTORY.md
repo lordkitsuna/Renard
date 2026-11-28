@@ -936,3 +936,10 @@ boosted-swap aware), renders camelCase ChatEvent JSON with textContent only,
 code-point emote slicing through the image proxy (proxy base only when
 unsigned), caps at 200 nodes, and persists Hide in localStorage. 4 new Rust
 page tests + a `twitch_chat` browser-smoke check fed by canned SSE.
+- twitch-chat-3 (Nov 28): chat assets for the live-chat panel — BTTV/FFZ/7TV
+  emotes fetched+parsed in sources, cached in api (10 min channel / 1 h global,
+  50-channel / 5000-emote caps), served via `GET /x/chat/twitch/{login}/assets`
+  with all URLs proxied server-side; chat.js renders badges and third-party
+  emotes (exact tokens outside native ranges, zero-width overlays). No no-auth
+  public Twitch badge endpoint exists (verified live), so badges ship empty
+  with the full rendering path plumbed.

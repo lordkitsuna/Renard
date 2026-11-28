@@ -136,6 +136,13 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   per user, with a clear warning; playback tokens cached per user. No ad filtering.
 - Clips, VODs with chat replay, low-latency toggle, theater mode. Mod actions maybe later.
 
+- Twitch chat badges (twitch-chat-3, verified live 2026-11-28): NO public no-auth badge
+  endpoint exists (badges.twitch.tv has no DNS record — retired; Helix /chat/badges is
+  401 OAuth-only; GQL broadcastBadges gives setIDs but no image URLs). `badges` in
+  `/x/chat/twitch/{login}/assets` is always `{}`; the rendering path is fully plumbed
+  and lights up if a source ever appears. BTTV quirks: `/3/cached/emotes/global`
+  works but `/3/cached/global` is 404; the user endpoint 404s for some real logins
+  (pajlada) — treat NotFound as "channel has none", not an error.
 ## LibreTube fork (separate project, after the rewrite)
 - Revert e7812c76b and abd907390, resolve the three conflicts, Piped vs NewPipe as a
   setting, keep the `/proxy` path prefix, remove the Trending tab, later use the extended API.

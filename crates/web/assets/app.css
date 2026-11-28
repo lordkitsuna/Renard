@@ -1084,6 +1084,29 @@ button:hover {
   width: auto;
   vertical-align: -0.3em;
 }
+/* Badges and third-party emotes (twitch-chat-3). */
+.chat-badges:empty {
+  display: none;
+}
+.chat-badges {
+  margin-right: 0.2rem;
+}
+.chat-badge {
+  height: 1em;
+  width: auto;
+  vertical-align: -0.1em;
+  margin-right: 0.15rem;
+}
+.chat-emote-overlay {
+  display: inline-block;
+  position: relative;
+}
+.chat-emote-zw {
+  left: 0;
+  position: absolute;
+  top: 0;
+  vertical-align: baseline;
+}
 .chat-notice {
   color: var(--text-muted);
   background: var(--bg-hover);

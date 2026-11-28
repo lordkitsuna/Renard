@@ -22,6 +22,7 @@ use crate::twitch::gql::{
     WEB_CLIENT_ID,
 };
 
+pub mod assets;
 pub mod chat;
 mod gql;
 pub mod vod;

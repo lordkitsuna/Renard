@@ -95,6 +95,7 @@ fn chat_src() -> String {
 /// does not.
 fn chat_section(login: &str, emote_base: Option<&str>) -> Markup {
     let chat_url = format!("/x/chat/twitch/{}", url_encode(login));
+    let assets_url = format!("{chat_url}/assets");
     let inner = html! {
         header class="chat-head" {
             h2 class="chat-title" { "Chat" }
@@ -112,10 +113,12 @@ fn chat_section(login: &str, emote_base: Option<&str>) -> Markup {
     match emote_base {
         Some(base) => html! {
             section class="twitch-chat" data-chat-url=(chat_url)
+                data-chat-assets-url=(assets_url)
                 data-chat-proxy-base=(base) { (inner) }
         },
         None => html! {
-            section class="twitch-chat" data-chat-url=(chat_url) { (inner) }
+            section class="twitch-chat" data-chat-url=(chat_url)
+                data-chat-assets-url=(assets_url) { (inner) }
         },
     }
 }

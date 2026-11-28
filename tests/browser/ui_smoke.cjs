@@ -793,6 +793,23 @@ async function main() {
   sse += chatEvent(
     JSON.stringify({ clearChat: { login: "bob", messageId: null, durationSecs: 600 } })
   );
+  /* tch-chat-3: badges + third-party emotes. m7 carries a badge and two
+     asset codes (one zero-width, overlaying the emote before it); m8 has
+     an asset code covered by a native emote range (must stay native). */
+  sse += chatEvent(
+    msg({
+      id: "m7",
+      text: "hi PepeHero zzzOv",
+      badges: [{ name: "subscriber", version: "1" }],
+    })
+  );
+  sse += chatEvent(
+    msg({
+      id: "m8",
+      text: "hi PepeHero there",
+      emotes: [{ id: "25", start: 3, end: 10 }],
+    })
+  );
   await page.route("**/x/chat/twitch/" + CHAT_LOGIN, (route) =>
     route.fulfill({
       status: 200,
@@ -800,15 +817,38 @@ async function main() {
       body: sse,
     })
   );
+  const ONE_PX_PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64"
+  );
   await page.route("**/emoticons/v2/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: ONE_PX_PNG })
+  );
+  /* Canned chat assets (badges + third-party emotes), already-proxied
+     style paths so they are served through the asset-image route below. */
+  await page.route("**/x/chat/twitch/" + CHAT_LOGIN + "/assets", (route) =>
     route.fulfill({
       status: 200,
-      contentType: "image/png",
-      body: Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-        "base64"
-      ),
+      contentType: "application/json",
+      body: JSON.stringify({
+        badges: { "subscriber/1": "/rp_smoke_assets/badge.png" },
+        emotes: {
+          PepeHero: {
+            url: "/rp_smoke_assets/emote-pepe.png",
+            provider: "7tv",
+            zeroWidth: false,
+          },
+          zzzOv: {
+            url: "/rp_smoke_assets/emote-zw.png",
+            provider: "ffz",
+            zeroWidth: true,
+          },
+        },
+      }),
     })
+  );
+  await page.route("**/rp_smoke_assets/**", (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: ONE_PX_PNG })
   );
   await page.goto(args.base + "/ui/tw/" + CHAT_LOGIN, {
     waitUntil: "domcontentloaded",
@@ -828,7 +868,26 @@ async function main() {
         return null;
       }
       const removed = list.querySelector('[data-msg-id="m5"]');
-      return removed && removed.classList.contains("chat-removed") ? true : null;
+      if (!removed || !removed.classList.contains("chat-removed")) {
+        return null;
+      }
+      /* Chat assets must have arrived and been applied: m7's badge and
+         third-party emotes, and m8's native range must beat the asset. */
+      const m7 = list.querySelector('[data-msg-id="m7"]');
+      const m8 = list.querySelector('[data-msg-id="m8"]');
+      if (!m7 || !m8) {
+        return null;
+      }
+      if (m7.querySelector(".chat-badges img.chat-badge") === null) {
+        return null;
+      }
+      if (m7.querySelector(".chat-emote-overlay img.chat-emote-zw") === null) {
+        return null;
+      }
+      if (m7.querySelector("img.chat-emote-3p") === null) {
+        return null;
+      }
+      return m8.querySelector("img.chat-emote") !== null ? true : null;
     },
     30000
   );
@@ -846,7 +905,12 @@ async function main() {
           const m2 = list.querySelector('[data-msg-id="m2"]');
           const m3 = list.querySelector('[data-msg-id="m3"]');
           const m5 = list.querySelector('[data-msg-id="m5"]');
+          const m7 = list.querySelector('[data-msg-id="m7"]');
+          const m8 = list.querySelector('[data-msg-id="m8"]');
           const emote = m3 ? m3.querySelector("img.chat-emote") : null;
+          const badge = m7 ? m7.querySelector(".chat-badges img.chat-badge") : null;
+          const overlay = m7 ? m7.querySelector(".chat-emote-overlay") : null;
+          const m8Emote = m8 ? m8.querySelector("img.chat-emote") : null;
           const notice = list.querySelector(".chat-notice-sub");
           const name = m1 ? m1.querySelector(".chat-name") : null;
           return {
@@ -868,6 +932,21 @@ async function main() {
               emote.previousSibling.textContent.indexOf("\u{1F600}") !== -1,
             noticeText: notice ? notice.textContent : "",
             action: m5 !== null && m5.classList.contains("chat-action"),
+            badgeSrc: badge ? badge.getAttribute("src") : "",
+            badgeAlt: badge ? badge.alt : "",
+            m7ThreeP: m7
+              ? Array.from(m7.querySelectorAll("img.chat-emote-3p"))
+                  .map((i) => i.alt)
+                  .join(",")
+              : "",
+            m7OverlayBase:
+              overlay && overlay.firstElementChild ? overlay.firstElementChild.alt : "",
+            m7OverlayZw:
+              overlay && overlay.lastElementChild ? overlay.lastElementChild.alt : "",
+            m7Text: m7 ? m7.textContent : "",
+            m8EmoteAlt: m8Emote ? m8Emote.alt : "",
+            m8EmoteSrc: m8Emote ? m8Emote.getAttribute("src") : "",
+            m8ThreeP: m8 ? m8.querySelectorAll("img.chat-emote-3p").length : -1,
             m6Gone: list.querySelector('[data-msg-id="m6"]') === null,
             injected: list.querySelectorAll('img[src="x"]').length,
           };
@@ -890,7 +969,17 @@ async function main() {
     chatState.noticeText === "Alice subscribed" &&
     chatState.action === true &&
     chatState.m6Gone === true &&
-    chatState.injected === 0;
+    chatState.injected === 0 &&
+    chatState.badgeSrc === "/rp_smoke_assets/badge.png" &&
+    chatState.badgeAlt === "subscriber" &&
+    chatState.m7ThreeP === "PepeHero" &&
+    chatState.m7OverlayBase === "PepeHero" &&
+    chatState.m7OverlayZw === "zzzOv" &&
+    chatState.m7Text.indexOf("PepeHero") === -1 &&
+    chatState.m7Text.indexOf("zzzOv") === -1 &&
+    chatState.m8EmoteAlt === "PepeHero" &&
+    chatState.m8EmoteSrc.indexOf("/proxy/emoticons/v2/25/default/dark/1.0") !== -1 &&
+    chatState.m8ThreeP === 0;
   const chatPageErrors = errors.filter((e) => e.indexOf("pageerror:") === 0);
   record(
     "twitch_chat",
@@ -899,6 +988,8 @@ async function main() {
     true
   );
   await page.unroute("**/x/chat/twitch/" + CHAT_LOGIN);
+  await page.unroute("**/x/chat/twitch/" + CHAT_LOGIN + "/assets");
+  await page.unroute("**/rp_smoke_assets/**");
   await page.unroute("**/emoticons/v2/**");
 
   await browser.close();

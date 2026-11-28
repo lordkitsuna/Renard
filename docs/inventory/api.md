@@ -30,7 +30,9 @@ Note: the old backend also serves additive endpoints not in the spec — /sugges
 <key>` on the authenticated API, each with its own inbound rate bucket, managed
 in `/ui/settings`), `chat` (`GET /x/chat/twitch/{login}`: one Twitch
 channel's chat as `text/event-stream`, `event: chat` + camelCase
-`ChatEvent` JSON; Twitch-chat is `/x/`-only and never appears in
+`ChatEvent` JSON; `GET /x/chat/twitch/{login}/assets`: camelCase
+`{badges, emotes}` of badge/third-party-emote images, URLs already proxied
+server-side, `no-store`; Twitch-chat is `/x/`-only and never appears in
 Piped-compatible routes or JSON), `dash-manifest` (`/x/dash/{videoId}`), `feed`
 (`/x/feed` discovery-order cursor-paged feed), `hls`
 (`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range

@@ -79,3 +79,27 @@ headers are not attributes and are not counted).
   regular-suite run concurrent with the full db suite also hit `PoolTimedOut` on the
   9 twitch_follows tests — run the db suite and the regular suite sequentially.
 - Prompt-era estimate "~45 network" undercounts: actual is 50 selected / 48 reasons.
+
+## twitch-chat-3 (Nov 28) — chat assets
+- New file `crates/sources/tests/net_chat_assets.rs`: `net_bttv_chat_assets`,
+  `net_ffz_chat_assets`, `net_7tv_chat_assets` (forsen; each tolerant of a
+  provider outage, asserts parse shape when the provider answers).
+- New file `crates/server/tests/chat_assets_routes.rs`: assets route —
+  proxied camelCase shape, 400 bad login, partial provider failure still
+  200, cache hit without refetch (fake provider), 404 on the Piped paths.
+- In-file units: sources/src/twitch/assets.rs (BTTV global+user, FFZ sets,
+  7TV cosmetics fixtures incl. zero-width + host rejection), api/src/chat_assets.rs
+  (merge order channel-wins, TTL caches, channel-cap eviction).
+- `tests/browser/ui_smoke.cjs` `twitch_chat` extended: canned assets route
+  (badge + 3p emote + zero-width overlay), native range beats the asset.
+- Proxy: `proxy_config.rs` unit `chat_asset_hosts_are_allowed` (cdn.betterttv.net,
+  cdn.frankerfacez.com, cdn.7tv.app).
+- Re-measure Nov 28 (the audit totals above predate the twitch-chat steps):
+  399 `#[ignore]` attributes (396 before this step), 56 `fn net_` of which 55
+  ignored (`net_browser_ui_smoke` still not ignored); `--ignored net_` selects
+  the 55. db-reason ignores unchanged at 343.
+- twitch-chat-3 final runs (Nov 28): regular suite **984 passed / 0 failed / 398
+  ignored** (102 binaries, includes net_browser_ui_smoke), db suite **368 / 0**
+  (36 binaries), network suite **55 / 0** (1 failure on first pass,
+  `net_twitch_vod_playback` — the documented environmental upstream failure,
+  passed on immediate rerun).

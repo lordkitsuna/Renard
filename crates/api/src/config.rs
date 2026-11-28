@@ -21,6 +21,7 @@ use crate::accounts::{delete_user, login, logout, register};
 use crate::api_keys::{x_create_api_key, x_list_api_keys, x_revoke_api_key};
 use crate::cache_control::cache_control;
 use crate::channel::{channel, channel_next, channel_tab, user, user_handle};
+use crate::chat_assets::ChatAssetsCache;
 use crate::chat_hub::ChatHub;
 use crate::comments::{comments, comments_next};
 use crate::dash_manifest::dash_manifest;
@@ -65,6 +66,7 @@ use crate::trending::trending;
 use crate::twitch_hls::{twitch_master, twitch_variant};
 use crate::twitch_vod::{twitch_vod_info, twitch_vod_list, twitch_vod_master, twitch_vod_variant};
 use crate::web_session::ui_router;
+use crate::x_chat::twitch_chat_assets;
 use crate::x_chat::twitch_chat_sse;
 use crate::x_feed::{x_feed, x_streams, x_subscriptions};
 use crate::x_live::x_live;
@@ -102,6 +104,8 @@ pub struct ApiState<E> {
     pub twitch: Arc<sources::TwitchSource>,
     /// The chat relay hub: one shared upstream chat connection per channel.
     pub chat_hub: ChatHub,
+    /// The per-channel cache of chat assets (badges + third-party emotes).
+    pub chat_assets: ChatAssetsCache,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -122,6 +126,7 @@ impl<E> Clone for ApiState<E> {
             feed_cache: self.feed_cache.clone(),
             twitch: Arc::clone(&self.twitch),
             chat_hub: self.chat_hub.clone(),
+            chat_assets: self.chat_assets.clone(),
         }
     }
 }
@@ -165,6 +170,14 @@ impl<E> ApiState<E> {
     #[must_use]
     pub fn with_chat_hub(mut self, chat_hub: ChatHub) -> Self {
         self.chat_hub = chat_hub;
+        self
+    }
+
+    /// Replaces the chat assets cache (tests inject a cache over a fake
+    /// provider).
+    #[must_use]
+    pub fn with_chat_assets(mut self, chat_assets: ChatAssetsCache) -> Self {
+        self.chat_assets = chat_assets;
         self
     }
 }
@@ -436,6 +449,7 @@ where
         .route("/x/streams/{service}/{video_id}", get(x_streams))
         .route("/x/live", get(x_live))
         .route("/x/chat/twitch/{login}", get(twitch_chat_sse))
+        .route("/x/chat/twitch/{login}/assets", get(twitch_chat_assets))
         .route("/x/subscriptions", get(x_subscriptions))
         .route("/x/import/twitch", post(x_import_twitch))
         .route(

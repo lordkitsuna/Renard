@@ -167,3 +167,47 @@ never byte indices. PING is returned to the client layer (not as an event).
 - Route tests (no network): crates/server/tests/chat_routes.rs (SSE frame +
   camelCase JSON over the router, 400 bad login, 503 over cap, 404 on the
   Piped paths).
+
+## Chat assets (badges + third-party emotes) — twitch-chat-3
+
+- Route `GET /x/chat/twitch/{login}/assets` (api/src/x_chat.rs) answers
+  `{"badges": {"<name>/<version>": proxiedUrl}, "emotes": {"<code>":
+  {"url": proxiedUrl, "provider": "bttv|ffz|7tv", "zeroWidth": bool}}}` —
+  camelCase, `/x/`-only, never in Piped JSON. All image URLs are proxied
+  **server-side** with `proxy::proxied_url` (works even with `hash_secret`
+  signing, unlike the client-built emote URLs above). `Cache-Control: no-store`;
+  caching lives server-side. Bad login → 400.
+- Providers (sources/src/twitch/assets.rs): BTTV
+  `api.betterttv.net/3/cached/emotes/global` + `/3/cached/users/twitch/{id}`;
+  FFZ `api.frankerfacez.com/v1/set/global` + `/v1/room/{login}`; 7TV
+  `7tv.app/api/v3/cosmetics/global` + `/v3/cosmetics/users/{id}`. Channel
+  user-ids come from `resolve_logins` (GQL). FFZ `modifier: true` →
+  zeroWidth (`sets.<id>.emoticons[]` with `urls`, as of the 2026 API shape;
+  legacy `images`/protocol-relative URLs still parse); BTTV/7TV never zero-width. Image picks: BTTV "2x", FFZ 2>1>4,
+  7TV largest PNG then WEBP. Every image URL passes `checked_asset_url`
+  (https + exact host allow-list `ASSET_HOSTS`); anything else is dropped.
+  A provider failing (or 404 channel, e.g. BTTV for some real logins) only
+  omits that provider — the route never fails on it.
+- **Badges are always `{}`**: no no-auth public Twitch badge endpoint exists
+  (badges.twitch.tv has no DNS record — retired; Helix /chat/badges is 401
+  OAuth-only; GQL broadcastBadges carries setIDs but no image URLs; verified
+  live 2026-11-28). The whole rendering path (key `<name>/<version>`,
+  route shape, chat.js) is implemented and tested with canned data, so
+  badges light up the day a source exists.
+- Caching (api/src/chat_assets.rs): per-channel assets TTL **600 s**, global
+  assets TTL **3600 s**, at most **50** channel entries, at most **5000**
+  emote entries per bundle (channel merged first so channel wins; the cap
+  trims globals). Fetch is behind a provider trait so route tests inject a
+  fake. Cache stores raw URLs; the route proxies per response.
+- chat.js rendering: badges from the row's `data-badges` JSON render as
+  `img.chat-badge` (alt = badge name) inside `.chat-badges` before the
+  name, only when the assets carry that key. Third-party emotes match
+  **exact, case-sensitive whitespace tokens** outside native emote ranges;
+  a zero-width asset overlays the previous emote via a
+  `span.chat-emote-overlay` wrapper. Assets fetch once per panel after the
+  stream opens; messages rendered before the assets arrive are rebuilt in
+  place. Asset URLs are only loaded when same-origin (they come from our
+  own already-proxied route).
+- Proxy allow-list (proxy/src/proxy_config.rs): added cdn.betterttv.net,
+  cdn.frankerfacez.com, cdn.7tv.app (static-cdn.jtvnw.net was already
+  covered by jtvnw.net).

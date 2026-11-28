@@ -10,11 +10,14 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::header;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use extractor::Extractor;
+use proxy::proxied_url;
+use serde_json::{Value, json};
 
 use crate::api_error::ApiError;
 use crate::chat_hub::ChatError;
@@ -76,6 +79,53 @@ where
     headers.insert(
         axum::http::HeaderName::from_static("x-accel-buffering"),
         axum::http::HeaderValue::from_static("no"),
+    );
+    Ok(response)
+}
+
+/// `GET /x/chat/twitch/{login}/assets`: the channel's chat assets as
+/// `{"badges": {"<set>/<version>": url}, "emotes": {"<code>": {"url": ...,
+/// "provider": "bttv|ffz|7tv", "zeroWidth": bool}}}` (camelCase).
+///
+/// Every image URL is already a proxy URL (built with the state's proxy
+/// base and `qhash`, like every other proxied URL this server hands out),
+/// so the browser never links to a provider CDN. Providers that failed
+/// simply contribute nothing; the response is still 200. Same router
+/// layers (per-IP rate limit) and login validation as the SSE route.
+pub(crate) async fn twitch_chat_assets<E>(
+    State(state): State<ApiState<E>>,
+    Path(login): Path<String>,
+) -> Result<Response, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let login = crate::twitch_hls::normalize_login(&login)
+        .ok_or_else(|| ApiError::invalid_request("invalid channel login"))?;
+    let bundle = state.chat_assets.twitch_assets(&login).await;
+    let secret = state.hash_secret.as_deref();
+    let mut badges = serde_json::Map::new();
+    for (key, url) in &bundle.badges {
+        if let Some(proxied) = proxied_url(&state.public_url_proxy_base, url, secret) {
+            badges.insert(key.clone(), Value::String(proxied));
+        }
+    }
+    let mut emotes = serde_json::Map::new();
+    for (code, asset) in &bundle.emotes {
+        if let Some(proxied) = proxied_url(&state.public_url_proxy_base, &asset.url, secret) {
+            emotes.insert(
+                code.clone(),
+                json!({
+                    "url": proxied,
+                    "provider": asset.provider,
+                    "zeroWidth": asset.zero_width,
+                }),
+            );
+        }
+    }
+    let mut response = Json(json!({ "badges": badges, "emotes": emotes })).into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
     );
     Ok(response)
 }
