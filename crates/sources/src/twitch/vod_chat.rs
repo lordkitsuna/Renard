@@ -243,7 +243,12 @@ fn comment_text(fragments: &[GqlVideoCommentFragment]) -> (String, Vec<model::ch
                 .saturating_add(piece.chars().count() as u32)
                 .saturating_sub(1);
             if !piece.is_empty() {
-                emotes.push(model::chat::ChatEmote { id, start, end });
+                emotes.push(model::chat::ChatEmote {
+                    id,
+                    start,
+                    end,
+                    url: None,
+                });
             }
         }
         text.push_str(&piece);

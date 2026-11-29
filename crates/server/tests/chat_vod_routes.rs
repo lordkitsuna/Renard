@@ -90,6 +90,7 @@ impl VodChatSource for FakeSource {
                             id: "66914".to_string(),
                             start: 0,
                             end: 3,
+                            url: None,
                         }],
                         reply_to: None,
                         is_action: false,

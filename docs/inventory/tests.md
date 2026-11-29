@@ -8,6 +8,10 @@ headers are not attributes and are not counted).
 - Total ignored tests: **393** (384 at the test-audit-1 inventory + 9 `twitch_follows`
   db-reason ignores added in test-audit-2).
 - `#[ignore = "requires test database"]`: **343** (the "db suite"; 334 at audit-1).
+- `#[ignore = "requires network access to YouTube"]`: **+2** in youtube-chat-1
+  (`net_youtube_chat_live_join`, `net_youtube_chat_replay`, both
+  `crates/sources/src/youtube_chat/client.rs`); both skip themselves with a
+  printed message when no live video / chat replay is available at run time.
 - Network-reason ignores: **48**, plus 2 formerly reasonless `#[ignore]` with `net_`
   names (fixed in test-audit-1) = **50** tests selected by the `net_` filter.
 - Reason breakdown of the 48: 38 "requires network access to YouTube", 1 "live: runs

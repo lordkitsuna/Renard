@@ -429,6 +429,7 @@ fn parse_emotes(spec: &str, is_action: bool, text: &str) -> Vec<ChatEmote> {
                 id: id.to_owned(),
                 start: start as u32,
                 end: end as u32,
+                url: None,
             });
         }
     }

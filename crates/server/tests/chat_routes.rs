@@ -132,6 +132,7 @@ fn message(text: &str) -> ChatEvent {
             id: "66925".to_owned(),
             start: 0,
             end: 4,
+            url: None,
         }],
         reply_to: None,
         is_action: false,

@@ -952,3 +952,14 @@ page tests + a `twitch_chat` browser-smoke check fed by canned SSE.
   and a `VodChatSource` seam, and a chat.js replay mode synced to the
   `<video>` clock (pending buffer, seek-clear on big jumps, dedupe). Route +
   unit + net_ + browser tests; browser check `twitch_vod_chat`.
+
+## youtube-chat-1 — anonymous YouTube live chat reader (source layer)
+
+Read-only YouTube live chat and chat replay in `crates/sources/src/youtube_chat/`
+(innertube continuation polling behind an injectable transport, pure
+`parse_actions`, clamped poll loop with id dedupe), emitting the existing
+`model::chat` events; one optional model field (`ChatEmote.url`) carries the
+allowlisted direct emoji image URLs the Twitch reader never has. Parser,
+transport-extraction, fake-transport loop and video-id/classifier tests, plus
+`net_youtube_chat_live_join` / `net_youtube_chat_replay` (both self-skipping).
+No routes, no hub changes, no UI: that is youtube-chat-2.

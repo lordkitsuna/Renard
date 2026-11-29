@@ -79,6 +79,11 @@ pub struct ChatEmote {
     pub start: u32,
     /// Last code point of the emote in the message text (inclusive).
     pub end: u32,
+    /// Direct image URL when the source carries one (YouTube custom and
+    /// standard emoji). `None` for sources whose emote images are resolved
+    /// by the viewer through an asset provider (Twitch third-party emotes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// A system notice in the room.

@@ -10,6 +10,7 @@ mod error;
 mod source;
 mod twitch;
 mod youtube;
+mod youtube_chat;
 
 #[cfg(test)]
 mod tests;
@@ -22,3 +23,7 @@ pub use twitch::chat::{TwitchChat, connect_chat, parse_irc_line};
 pub use twitch::vod::{MutedSegment, VodItem, VodListPage, VodPlayback};
 pub use twitch::vod_chat::{VodChatComment, VodChatPage};
 pub use youtube::YouTubeSource;
+pub use youtube_chat::{
+    Continuation, ContinuationKind, MAX_ACTIONS_PER_POLL, MAX_POLL_MS, MIN_POLL_MS, YoutubeChat,
+    YoutubeChatClient, YoutubeChatError, parse_actions,
+};
