@@ -15,7 +15,7 @@ headers are not attributes and are not counted).
   3 relay lookups (1 each SponsorBlock / DeArrow / Return YouTube Dislike,
   relay/tests/live_relay.rs), 2 "requires network access to the relay servers"
   (server/tests/live_relay.rs), 6 Twitch (2 sources/tests/net_twitch.rs,
-  2 with per-test GQL reasons, 2 unit tests in sources/src/twitch.rs + twitch/vod.rs).
+  2 with per-test GQL reasons, 2 unit tests in sources/src/twitch/tests.rs + twitch/vod.rs).
 - Every network test function name starts with `net_`, so `--ignored net_` selects
   exactly the 50 network tests and the db command's `--skip net_` excludes them.
 - `net_browser_ui_smoke` is deliberately NOT `#[ignore]`d: it runs in the regular

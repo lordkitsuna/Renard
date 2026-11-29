@@ -80,7 +80,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    `chat.js` island (EventSource, textContent-only rendering, code-point
    emotes via proxy, 200-node cap). Next: badges + BTTV/FFZ/7TV (3), VOD chat
    replay, sending via device-code login.)
-4. **cleanup (part 3)** — subscriptions.rs split and any other files far over 300 lines.
+4. **cleanup (part 3)** — done (cleanup-3): `subscriptions.rs` → `subscriptions/{types,resolve,handlers,html}.rs`,
+   `sources/src/twitch.rs` → parent + `twitch/{usher,status}.rs` + `twitch/tests.rs` (inline tests moved out);
+   `player.js` mini split already shipped in 5f-1 (`player-mini.js`), `player.js`/`chat.js` are single stateful
+   IIFEs — not splittable as pure moves.
    (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
    session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)
 
