@@ -12,6 +12,12 @@ use serde::Serialize;
 /// streamlink), it is public and not a secret.
 pub const WEB_CLIENT_ID: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
 
+/// The Client-ID of our own registered Twitch application, used for the
+/// OAuth device flow and Helix user calls (see [`crate::twitch::oauth`]).
+/// A public identifier, not a secret: the app is a public client (device
+/// code grant) and has no client secret. The config file may override it.
+pub const TWITCH_APP_CLIENT_ID: &str = "7ofip5pmry5lmnxd89p4rppbmx3zp4";
+
 /// The GQL query used to look up users by login. Unknown logins come back as
 /// `null` entries in `users`, so one request answers a whole batch.
 pub const USERS_QUERY: &str = "query Users($logins: [String!]) { users(logins: $logins) { id \

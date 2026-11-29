@@ -27,6 +27,7 @@ use crate::twitch::usher::{USHER_USER_AGENT, parse_master};
 pub mod assets;
 pub mod chat;
 mod gql;
+pub mod oauth;
 mod status;
 mod usher;
 pub mod vod;

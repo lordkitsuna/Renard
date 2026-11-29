@@ -13,6 +13,9 @@ use crate::config::ApiState;
 pub const DASH_MANIFEST: &str = "dash-manifest";
 /// `/x/chat/twitch/{login}`: Twitch chat as Server-Sent Events (web UI only).
 pub const CHAT: &str = "chat";
+/// `/x/chat/twitch/{login}/send` plus the `/x/twitch` link routes: sending
+/// Twitch chat as the signed-in viewer (only with a configured token key).
+pub const CHAT_SEND: &str = "chatSend";
 /// `/x/api-keys`: per-user API keys with their own rate-limit bucket (needs a database).
 pub const API_KEYS: &str = "apiKeys";
 /// The /x/feed discovery endpoint with cursor paging.
@@ -50,9 +53,13 @@ pub const TWITCH_VODS: &str = "twitchVods";
 /// `/playlist`, `/results`, `/@handle`) that redirect to the web UI pages.
 pub const YOUTUBE_URLS: &str = "youtube-urls";
 
-/// The extension names for `has_db` and `ryd_enabled`, sorted ascending and
-/// without duplicates.
-pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
+/// The extension names for `has_db`, `ryd_enabled` and `twitch_send_enabled`,
+/// sorted ascending and without duplicates.
+pub fn extension_names(
+    has_db: bool,
+    ryd_enabled: bool,
+    twitch_send_enabled: bool,
+) -> Vec<&'static str> {
     let mut names = vec![
         DASH_MANIFEST,
         CHAT,
@@ -66,6 +73,9 @@ pub fn extension_names(has_db: bool, ryd_enabled: bool) -> Vec<&'static str> {
     ];
     if ryd_enabled {
         names.push(RYD);
+    }
+    if twitch_send_enabled {
+        names.push(CHAT_SEND);
     }
     if has_db {
         names.extend([
@@ -89,7 +99,11 @@ pub fn extensions<E>(state: &ApiState<E>) -> Vec<&'static str>
 where
     E: Extractor + Send + Sync + 'static,
 {
-    extension_names(state.db.is_some(), state.ryd.enabled())
+    extension_names(
+        state.db.is_some(),
+        state.ryd.enabled(),
+        state.twitch_send.is_some(),
+    )
 }
 
 #[cfg(test)]
@@ -112,8 +126,14 @@ mod tests {
 
     #[test]
     fn extensions_are_sorted_unique_kebab() {
-        for (has_db, ryd_enabled) in [(true, true), (true, false), (false, true), (false, false)] {
-            let names = extension_names(has_db, ryd_enabled);
+        for (has_db, ryd_enabled, twitch_send) in [
+            (true, true, true),
+            (true, true, false),
+            (true, false, false),
+            (false, true, true),
+            (false, false, false),
+        ] {
+            let names = extension_names(has_db, ryd_enabled, twitch_send);
             assert!(
                 names.windows(2).all(|pair| pair[0] < pair[1]),
                 "names are sorted ascending: {names:?}"
@@ -129,7 +149,11 @@ mod tests {
             for name in &names {
                 // `streamsDetail`, `apiKeys` and `twitchVods` are camelCase
                 // by their contracts.
-                if *name == STREAMS_DETAIL || *name == API_KEYS || *name == TWITCH_VODS {
+                if *name == STREAMS_DETAIL
+                    || *name == API_KEYS
+                    || *name == TWITCH_VODS
+                    || *name == CHAT_SEND
+                {
                     continue;
                 }
                 assert_kebab(name);
@@ -139,7 +163,7 @@ mod tests {
 
     #[test]
     fn extensions_without_database_omit_account_groups() {
-        let names = extension_names(false, true);
+        let names = extension_names(false, true, false);
         for missing in [HISTORY, LTSYNC_V1, PLAYLIST_PREFS, SUBSCRIPTIONS_IO] {
             assert!(
                 !names.contains(&missing),
@@ -160,12 +184,29 @@ mod tests {
                 "{present} is advertised without a database"
             );
         }
-        let with_db = extension_names(true, true);
+        let with_db = extension_names(true, true, false);
         for name in [HISTORY, LTSYNC_V1, PLAYLIST_PREFS, SUBSCRIPTIONS_IO] {
             assert!(
                 with_db.contains(&name),
                 "{name} is advertised with a database"
             );
         }
+    }
+
+    #[test]
+    fn chat_send_is_advertised_only_with_a_sender() {
+        assert!(
+            !extension_names(true, false, false).contains(&CHAT_SEND),
+            "chatSend is not advertised without a configured sender"
+        );
+        let names = extension_names(true, false, true);
+        assert!(
+            names.contains(&CHAT_SEND),
+            "chatSend is advertised with a sender, database or not"
+        );
+        assert!(
+            extension_names(false, false, true).contains(&CHAT_SEND),
+            "chatSend does not need a database flag"
+        );
     }
 }

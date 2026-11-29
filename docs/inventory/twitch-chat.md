@@ -264,3 +264,40 @@ never byte indices. PING is returned to the client layer (not as an event).
   deletion); browser check `twitch_vod_chat` (canned page + JSON, scripted
   video clock: buffer ordering, page-overlap dedupe, big seek-back clears
   and refetches).
+
+## Chat sending (twitch-send-1, Nov 2026)
+- Backend only (no UI yet): a viewer links their own Twitch account with the
+  OAuth **device-code flow** and sends channel chat as themselves via Helix
+  `POST /helix/chat/messages`. Scope requested: `user:write:chat` only.
+- OAuth/Helix client: `crates/sources/src/twitch/oauth.rs`
+  (`TwitchOAuthClient::{start_device, poll_device, refresh, validate, revoke,
+  send}`; errors as `TwitchOAuthError`). The application client id is the
+  constant `TWITCH_APP_CLIENT_ID` in `crates/sources/src/twitch/gql.rs`
+  (public clients are not secret; the app has no client secret).
+- Routes (api, `crates/api/src/x_chat_twitch.rs`, all session-only — API keys
+  get 401): `POST /x/twitch/link/start`, `GET /x/twitch/link/{linkId}` (the
+  poll notices the authorisation and stores the tokens), `GET
+  /x/twitch/account`, `DELETE /x/twitch/account`, `POST
+  /x/chat/twitch/{login}/send` (body `{"text": "..."}` → 204). Extension name
+  `chatSend`, advertised only when a sender is configured.
+- Pending links live in memory only (`TwitchLinkStore`, per-user 1, total
+  512, TTL min(Twitch, 900 s)); the **device code is server-side only** — the
+  page sees just `linkId`. Pacing is enforced by the store (early polls get
+  429 + `Retry-After`, `slow_down` widens the interval).
+- Send limits: text 1..=500 chars trimmed, control chars rejected except
+  newline/tab; per user 20 sends / 30 s (`crates/api/src/send_limit.rs`, 429
+  + `Retry-After`). Outcomes map 204 / 409 relink / 403 refused / 429 / 422
+  AutoMod-held ("unprocessable", the body carries `dropReason`: Twitch's
+  categories) / 404 unknown channel / 502 upstream.
+- Tokens at rest: AES-256-GCM envelope `[0x01|nonce|ct|tag]` in
+  `twitch_accounts` (`crates/db/src/token_crypto.rs`); key = SHA-256 of
+  `"rustpiped:twitch-tokens:v1\n" || token_key`, else the same over
+  `hash_secret` with the fallback label, else linking/sending is disabled
+  (routes answer 503). See docs/DECISIONS.md.
+- Twitch API-shape gotchas (from the stub tests, matching the public docs):
+  the token endpoint may send `scope` as a space-separated string **or** an
+  array, and `/oauth2/validate` returns `scopes` as an array — the client
+  accepts both. Helix send-success is **201 or 202** (202 when AutoMod holds
+  the message; `is_sent: false` + `drop_reason.categories` in that case),
+  and the message id field is `message_id`, not `id`.
+

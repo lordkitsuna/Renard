@@ -73,3 +73,7 @@ EXTERNAL calls (LibreTube → non-Piped hosts, not our routes):
 
 Route matching (ours): axum 0.8 (matchit 0.8) allows a `{a}` parameter route to overlap a
 literal segment at the same level — registering both is fine, no panic.
+
+twitch-send-1 added (session-only, `chatSend` extension when configured):
+`POST /x/twitch/link/start`, `GET /x/twitch/link/{linkId}`,
+`GET|DELETE /x/twitch/account`, `POST /x/chat/twitch/{login}/send`.

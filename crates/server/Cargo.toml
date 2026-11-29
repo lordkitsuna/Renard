@@ -35,6 +35,7 @@ model = { path = "../model" }
 serde_json.workspace = true
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { workspace = true, features = ["util"] }
+uuid.workspace = true
 
 [lints]
 workspace = true

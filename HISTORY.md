@@ -963,3 +963,8 @@ allowlisted direct emoji image URLs the Twitch reader never has. Parser,
 transport-extraction, fake-transport loop and video-id/classifier tests, plus
 `net_youtube_chat_live_join` / `net_youtube_chat_replay` (both self-skipping).
 No routes, no hub changes, no UI: that is youtube-chat-2.
+- twitch-send-1 (Nov 2026): backend Twitch device-code linking + Helix chat
+  sending: sources `twitch/oauth.rs`, `db` `token_crypto` (AES-256-GCM
+  envelopes) + `twitch_accounts` table, api `/x/twitch/*` + `/x/chat/twitch/
+  {login}/send` behind the `TwitchChatSend` seam, per-user send limiter,
+  `chatSend` extension, `[twitch] token_key` config (503 when unset).

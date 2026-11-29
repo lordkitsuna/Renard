@@ -40,3 +40,19 @@
 | UnauthenticatedSubscription | unauthenticated_subscriptions | subscribed_at | long | not null, index |
 
 Schema creation: `hibernate.hbm2ddl.auto=validate` (`reference/Piped-Backend/src/main/resources/hibernate.cfg.xml:7`) — schema comes from Liquibase: `changelog/db.changelog-master.xml` → `version/0-init.xml` (per-dialect SQL incl. `0-1-init-pg.sql`), `1-fix-subs.xml`, `2-fix-playlist-reordering-in-postgresql.xml`.
+
+## twitch_accounts (twitch-send-1, migration 20261129000001)
+| Column | Type | Notes |
+| --- | --- | --- |
+| user_id | uuid PK | REFERENCES users(id) ON DELETE CASCADE |
+| twitch_user_id / login / display_name | text | from OAuth validate |
+| scopes | text | space-joined, default '' |
+| access_token_blob | bytea | AES-256-GCM envelope (token_crypto) |
+| refresh_token_blob | bytea NULL | AES-256-GCM envelope |
+| expires_at / updated_at | timestamptz | access-token expiry; row touch time |
+
+One linked Twitch account per rustpiped user. The blobs are never plaintext;
+reading them needs the instance token key (`token_key` or the `hash_secret`
+fallback). db API: `upsert_twitch_account`, `twitch_account`,
+`twitch_credential`, `update_twitch_tokens`, `delete_twitch_account`
+(`crates/db/src/twitch_accounts.rs`).

@@ -32,6 +32,7 @@ mod playlists;
 mod playlists_public;
 pub mod proxy_images;
 mod search;
+mod send_limit;
 mod sponsors;
 mod stream_urls;
 mod streams;
@@ -41,11 +42,13 @@ pub mod sub_formats;
 mod subscriptions;
 mod subscriptions_io;
 mod trending;
+mod twitch_chat_send;
 mod twitch_hls;
 mod twitch_vod;
 mod web_feed;
 mod web_session;
 mod x_chat;
+mod x_chat_twitch;
 mod x_feed;
 mod x_live;
 mod x_twitch;
@@ -70,15 +73,21 @@ pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
 pub use crate::login_limit::LoginLimiter;
 pub use crate::piped_compat::preflight;
+pub use crate::send_limit::{SEND_LIMIT, SendLimiter};
 pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
 };
 pub use crate::subscriptions_io::export_parts;
+pub use crate::twitch_chat_send::TwitchChatSender;
 pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSource};
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{
     WebSession, WebSessionRejection, cookie_token, parse_form, request_origin_ok, sanitize_next,
     security_headers, verify_csrf,
+};
+pub use crate::x_chat_twitch::{
+    ChatSendFuture, DeviceStart, LinkStartError, LinkStatus, SendOutcome, TwitchAccountView,
+    TwitchChatSend, TwitchLinkStore,
 };
 pub use crate::x_twitch::{TwitchImportResponse, import_twitch_follows};
 pub use db::twitch_live_for_user;
@@ -87,6 +96,7 @@ pub use model::source::{ChannelRef, LiveStatus, Service};
 pub use model::streams::StreamItem;
 pub use sources::Source;
 pub use sources::SourceError;
+pub use sources::TwitchOAuthClient;
 pub use sources::TwitchSource;
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use sources::{VodChatComment, VodChatPage};

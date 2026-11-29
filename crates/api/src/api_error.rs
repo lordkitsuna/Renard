@@ -40,6 +40,17 @@ impl ApiError {
         Self::new(StatusCode::UNAUTHORIZED, "unauthorized", message)
     }
 
+    /// A request the server understood but the current account state (or
+    /// the upstream moderation layer) refuses (409/422).
+    pub fn conflict(status: StatusCode, message: impl Into<String>) -> Self {
+        let kind = if status == StatusCode::UNPROCESSABLE_ENTITY {
+            "unprocessable"
+        } else {
+            "conflict"
+        };
+        Self::new(status, kind, message)
+    }
+
     /// A request for a video that does not exist.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", message)

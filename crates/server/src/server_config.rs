@@ -47,6 +47,20 @@ pub struct ServerConfig {
     /// The optional account database.
     #[serde(default)]
     pub db: DbConfig,
+    /// Twitch chat sending (token encryption key); off unless configured.
+    #[serde(default)]
+    pub twitch: TwitchSection,
+}
+
+/// Twitch chat-send settings. Sending stays disabled while neither
+/// `token_key` nor `[proxy] hash_secret` is set.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TwitchSection {
+    /// The secret the keys that encrypt Twitch tokens at rest are derived
+    /// from. At least 32 characters. Falls back to `[proxy] hash_secret`
+    /// when unset; with neither, linking and sending are disabled.
+    pub token_key: Option<String>,
 }
 
 /// Proxy settings.
@@ -71,6 +85,7 @@ impl Default for ServerConfig {
             limits: LimitsSection::default(),
             accounts: AccountsConfig::default(),
             db: DbConfig::default(),
+            twitch: TwitchSection::default(),
         }
     }
 }
@@ -155,6 +170,16 @@ impl ServerConfig {
                 ),
             });
         }
+        if self
+            .twitch
+            .token_key
+            .as_deref()
+            .is_some_and(|key| key.chars().count() < 32)
+        {
+            return Err(ConfigError::Validation {
+                message: "[twitch] token_key must be at least 32 characters".to_string(),
+            });
+        }
         Ok(())
     }
 
@@ -237,6 +262,33 @@ hash_secret = "secret"
         let result: Result<ServerConfig, _> =
             toml::from_str("listen = \"127.0.0.1:8080\"\nunknown = 1\n");
         assert!(result.is_err(), "deny_unknown_fields rejects unknown keys");
+    }
+
+    #[test]
+    fn twitch_section_is_optional_and_checked() {
+        let default = ServerConfig::default();
+        assert_eq!(
+            default.twitch.token_key, None,
+            "no token key by default: sending is off"
+        );
+        assert!(default.validate().is_ok(), "the default validates");
+        let short = toml::from_str::<ServerConfig>("[twitch]\ntoken_key = \"too-short\"\n")
+            .expect("parses");
+        assert!(
+            short.validate().is_err(),
+            "a token key under 32 characters is rejected"
+        );
+        let long = toml::from_str::<ServerConfig>(&format!(
+            "[twitch]\ntoken_key = \"{}\"\n",
+            "k".repeat(48)
+        ))
+        .expect("parses");
+        assert!(
+            long.twitch.token_key.is_some() && long.validate().is_ok(),
+            "a long token key parses and validates"
+        );
+        let unknown = toml::from_str::<ServerConfig>("[twitch]\nclient_id = \"x\"\n");
+        assert!(unknown.is_err(), "unknown [twitch] keys are rejected");
     }
 
     #[test]

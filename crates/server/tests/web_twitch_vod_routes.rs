@@ -189,6 +189,9 @@ fn twitch_state(
         chat_assets: api::ChatAssetsCache::empty(),
         vod_chat: Arc::new(api::TwitchVodChat::new(Arc::new(api::TwitchSource::web()))),
         vod_chat_cache: api::VodChatCache::new(),
+        twitch_send: None,
+        twitch_links: api::TwitchLinkStore::new(),
+        send_limiter: Arc::new(api::SendLimiter::new()),
         db: None,
         accounts: AccountsSettings {
             registration_enabled: false,
@@ -426,6 +429,9 @@ async fn net_twitch_vod_page() {
         chat_assets: api::ChatAssetsCache::empty(),
         vod_chat: Arc::new(api::TwitchVodChat::new(Arc::new(api::TwitchSource::web()))),
         vod_chat_cache: api::VodChatCache::new(),
+        twitch_send: None,
+        twitch_links: api::TwitchLinkStore::new(),
+        send_limiter: Arc::new(api::SendLimiter::new()),
         db: None,
         accounts: AccountsSettings {
             registration_enabled: false,

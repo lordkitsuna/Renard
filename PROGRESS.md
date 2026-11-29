@@ -1,21 +1,18 @@
 # PROGRESS
 
 ## State
-youtube-chat-1 is done: an anonymous, read-only YouTube live chat and chat
-replay reader in `crates/sources/src/youtube_chat/` (client + pure
-`parse_actions` + clamped poll loop) producing the same `model::chat`
-events as the Twitch reader; `ChatEmote` gained an optional direct image
-`url`. Nothing is wired to routes/hub/UI yet. Live Twitch chat is complete
-read-only (with BTTV/FFZ/7TV assets); Twitch sending is still unimplemented
-and needs a registered Twitch app.
+twitch-send-1 is done: Twitch chat sending backend — device-code account
+linking (`/x/twitch/link/*`), encrypted per-user tokens in the new
+`twitch_accounts` table, `POST /x/chat/twitch/{login}/send` via Helix behind
+the `TwitchChatSend` seam, per-user send limiter, `chatSend` extension, and
+the optional `[twitch] token_key` config (linking is 503-disabled without a
+key). No UI yet.
 
 ## Next
-youtube-chat-2: generalise the chat hub and add the SSE route
-`/x/chat/youtube/{videoId}` plus the chat panel on the watch page of live
-streams (chat.js). Facts: the source API is
-`YoutubeChatClient::{open, open_replay}` in
-`crates/sources/src/youtube_chat/` (same event/handle shape as
-`connect_chat`); the hub is `crates/api/src/chat_hub.rs` and the Twitch SSE
-route pattern is `7ecb3dc twitch-chat-2a`; inventory in
-`docs/inventory/youtube-chat.md`. After that: Twitch sending via device-code
-login once the owner has registered a Twitch app.
+twitch-send-2: the web UI for it — a "link Twitch" flow on the account page
+(user code + countdown, polling `/x/twitch/link/{linkId}` until `linked`)
+and a send box under the Twitch chat panel. Facts: routes and JSON shapes in
+`crates/api/src/x_chat_twitch.rs` (camelCase; poll statuses pending/slow_down/
+expired/failed/linked; 429+Retry-After pacing); extension `chatSend` in
+`/config` tells the UI whether the feature exists; inventory in
+`docs/inventory/twitch-chat.md`.

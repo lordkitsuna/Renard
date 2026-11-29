@@ -47,6 +47,9 @@ sha2 = "0.10"
 uuid = "1.29"
 hex = "0.4"
 maud = "0.27"
+# Already in the tree via native-tls; a direct dependency for db's token
+# envelopes (the version resolves to the one Cargo.lock already pins).
+openssl = "0.10"
 
 # Lint rules from STYLE.md (each maps to a rule there); every member crate opts in with
 # `[lints] workspace = true`.

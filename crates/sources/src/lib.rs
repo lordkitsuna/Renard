@@ -20,6 +20,10 @@ pub use source::Source;
 pub use twitch::TwitchSource;
 pub use twitch::assets::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use twitch::chat::{TwitchChat, connect_chat, parse_irc_line};
+pub use twitch::oauth::{
+    CHAT_SEND_SCOPE, DeviceFlow, DevicePoll, SendReceipt, SendTarget, TokenSet, TokenValidation,
+    TwitchOAuthClient, TwitchOAuthError,
+};
 pub use twitch::vod::{MutedSegment, VodItem, VodListPage, VodPlayback};
 pub use twitch::vod_chat::{VodChatComment, VodChatPage};
 pub use youtube::YouTubeSource;

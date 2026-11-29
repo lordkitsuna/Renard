@@ -133,3 +133,17 @@ headers are not attributes and are not counted).
   net suite 56 run, all pass — the Twitch net tests flake under parallel
   load (`Other("service error")` = public-client throttle), each passed
   its single solo rerun.
+
+## twitch-send-1 (Nov 2026) — new ignored tests
+- `crates/server/tests/twitch_send_routes.rs`: 17 db tests
+  (`#[ignore = "requires test database"]`) + 1 non-ignored (no-database 404).
+- `crates/sources/tests/net_twitch_oauth.rs`: 1 network test
+  (`net_twitch_device_flow_start`, reason names the endpoint; starts a real
+  device flow, never polls, prints no code or token).
+- Unit tests added (not ignored): api `x_chat_twitch_tests.rs` (~14),
+  `twitch_chat_send_tests.rs` (5), `send_limit_tests.rs` (4),
+  `extensions.rs` (1), db `token_crypto_tests.rs` (7) +
+  `twitch_accounts_tests.rs` (8, `#[ignore = "requires test database"]`),
+  sources `twitch/oauth_tests.rs` (~15, local wiremock-style stub server).
+- Counts above are per-file; the global totals at the top of this file
+  predate twitch-send-1 and were not recomputed.

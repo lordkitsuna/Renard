@@ -8,6 +8,8 @@ use api::ApiState;
 use api::ChannelFeedCache;
 use api::ChatHub;
 use api::InboundLimits;
+use api::TwitchChatSender;
+use api::TwitchOAuthClient;
 use api::preflight;
 use api::router as api_router;
 use axum::Router;
@@ -86,6 +88,7 @@ where
         tokio::spawn(limits_retention(limits.clone()));
     }
     let twitch_source = Arc::new(api::TwitchSource::web());
+    let twitch_send = twitch_chat_sender(config, database.as_ref(), &twitch_source);
     ApiState {
         extractor: Arc::new(extractor),
         public_url_proxy_base: config.public_url.proxy_base(),
@@ -107,12 +110,53 @@ where
         chat_assets: api::ChatAssetsCache::new(Arc::new(api::TwitchChatAssets::new(Arc::clone(
             &twitch_source,
         )))),
+        twitch_send: None,
+        twitch_links: api::TwitchLinkStore::new(),
+        send_limiter: Arc::new(api::SendLimiter::new()),
     }
     .with_db(database)
+    .with_twitch_send(twitch_send)
     .with_accounts(AccountsSettings {
         registration_enabled: config.accounts.registration_enabled,
         session_ttl_secs: i64::from(config.accounts.session_ttl_days) * SECONDS_PER_DAY,
     })
+}
+
+/// The production Twitch chat sender: only with a database and a derived
+/// token key; `None` disables linking and sending (the routes answer 503).
+/// Nothing here ever logs the key or any token.
+fn twitch_chat_sender(
+    config: &ServerConfig,
+    database: Option<&db::Db>,
+    twitch: &Arc<api::TwitchSource>,
+) -> Option<Arc<dyn api::TwitchChatSend>> {
+    let key = twitch_token_key(config)?;
+    let database = database?;
+    Some(Arc::new(TwitchChatSender::new(
+        Arc::new(TwitchOAuthClient::web()),
+        Arc::clone(twitch),
+        Arc::new(database.clone()),
+        Arc::new(key),
+    )))
+}
+
+/// The token-encryption key: `[twitch] token_key` when set, else the legacy
+/// `[proxy] hash_secret` under a different derivation domain, else `None`.
+fn twitch_token_key(config: &ServerConfig) -> Option<db::TokenKey> {
+    if let Some(secret) = config
+        .twitch
+        .token_key
+        .as_deref()
+        .filter(|secret| !secret.is_empty())
+    {
+        return Some(db::TokenKey::derive(secret, db::TOKEN_KEY_DOMAIN));
+    }
+    config
+        .proxy
+        .hash_secret
+        .as_deref()
+        .filter(|secret| !secret.is_empty())
+        .map(|secret| db::TokenKey::derive(secret, db::HASH_SECRET_DOMAIN))
 }
 
 /// Periodically evicts the inbound-limiter entries of clients we have not

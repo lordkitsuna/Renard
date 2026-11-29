@@ -111,6 +111,13 @@ pub struct ApiState<E> {
     pub vod_chat: Arc<dyn crate::vod_chat::VodChatSource>,
     /// The page cache behind the VOD chat replay route.
     pub vod_chat_cache: crate::vod_chat::VodChatCache,
+    /// The Twitch chat-send seam; `None` when no token key is configured,
+    /// which disables account linking and sending.
+    pub twitch_send: Option<Arc<dyn crate::x_chat_twitch::TwitchChatSend>>,
+    /// The pending device-code links, in memory and short-lived.
+    pub twitch_links: crate::x_chat_twitch::TwitchLinkStore,
+    /// The per-user chat-send rate limiter.
+    pub send_limiter: Arc<crate::send_limit::SendLimiter>,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -134,6 +141,9 @@ impl<E> Clone for ApiState<E> {
             chat_assets: self.chat_assets.clone(),
             vod_chat: Arc::clone(&self.vod_chat),
             vod_chat_cache: self.vod_chat_cache.clone(),
+            twitch_send: self.twitch_send.clone(),
+            twitch_links: self.twitch_links.clone(),
+            send_limiter: Arc::clone(&self.send_limiter),
         }
     }
 }
@@ -193,6 +203,17 @@ impl<E> ApiState<E> {
     #[must_use]
     pub fn with_chat_assets(mut self, chat_assets: ChatAssetsCache) -> Self {
         self.chat_assets = chat_assets;
+        self
+    }
+
+    /// Attaches the Twitch chat sender; its absence disables linking and
+    /// sending (`None` from the server when no token key is configured).
+    #[must_use]
+    pub fn with_twitch_send(
+        mut self,
+        twitch_send: Option<Arc<dyn crate::x_chat_twitch::TwitchChatSend>>,
+    ) -> Self {
+        self.twitch_send = twitch_send;
         self
     }
 }
@@ -466,6 +487,7 @@ where
         .route("/x/chat/twitch/{login}", get(twitch_chat_sse))
         .route("/x/chat/twitch/{login}/assets", get(twitch_chat_assets))
         .route("/x/chat/twitch/vod/{id}", get(twitch_vod_chat))
+        .merge(crate::x_chat_twitch::twitch_chat_send_routes::<E>())
         .route("/x/subscriptions", get(x_subscriptions))
         .route("/x/import/twitch", post(x_import_twitch))
         .route(

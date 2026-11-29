@@ -146,3 +146,23 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
 ## LibreTube fork (separate project, after the rewrite)
 - Revert e7812c76b and abd907390, resolve the three conflicts, Piped vs NewPipe as a
   setting, keep the `/proxy` path prefix, remove the Trending tab, later use the extended API.
+
+## Twitch chat sending (twitch-send-1, Nov 2026)
+- Device-code flow, public client, no client secret (a native-app style
+  client): the client id is a constant in the binary (`TWITCH_APP_CLIENT_ID`
+  in sources `twitch/gql.rs`); it is not a secret and must never be treated
+  as one, but do not echo it in logs or docs. Only `user:write:chat` is
+  requested. Helix `POST /chat/channels` sends; the device code stays
+  server-side (the page polls our own link id instead).
+- Token encryption key (owner decision for this step): new optional config
+  `[twitch] token_key` (≥ 32 chars). Sub-key = SHA-256("rustpiped:twitch-
+  tokens:v1\n" || token_key); with no token_key but a `[proxy] hash_secret`,
+  the fallback uses the label "rustpiped:twitch-tokens-from-hash-secret:v1"
+  (weaker: the same secret as the proxy hashes); with neither, linking and
+  sending are disabled (routes 503, `chatSend` not advertised). Rotating the
+  key invalidates all links (users re-link; rows fail decryption and are
+  reported as relink).
+- Pending device links are in-memory only (max 1/user, 512 total, 900 s
+  cap): a restart simply costs the in-flight sign-ins; no table was worth it.
+- All chat-send routes are session-only: an API key is 401 (chat posting
+  must follow a logged-in viewer), no database is 404 NOT_ENABLED.

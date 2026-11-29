@@ -78,8 +78,12 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    `GET /x/chat/twitch/{login}` SSE + `chat` capability. Read-only chat panel
    done (twitch-chat-2b): `chat_section` on the live + offline twitch pages +
    `chat.js` island (EventSource, textContent-only rendering, code-point
-   emotes via proxy, 200-node cap). Next: badges + BTTV/FFZ/7TV (3), VOD chat
-   replay, sending via device-code login.)
+   emotes via proxy, 200-node cap). Badges + BTTV/FFZ/7TV done (3). Chat
+   sending backend done (twitch-send-1): device-code linking + Helix send
+   behind the `TwitchChatSend` seam, encrypted `twitch_accounts` rows,
+   `/x/twitch/*` + `/x/chat/twitch/{login}/send`, `chatSend` extension,
+   `[twitch] token_key`.) Next: the web UI (link flow + send box,
+   twitch-send-2), VOD chat replay panel.
 4. **cleanup (part 3)** — done (cleanup-3): `subscriptions.rs` → `subscriptions/{types,resolve,handlers,html}.rs`,
    `sources/src/twitch.rs` → parent + `twitch/{usher,status}.rs` + `twitch/tests.rs` (inline tests moved out);
    `player.js` mini split already shipped in 5f-1 (`player-mini.js`), `player.js`/`chat.js` are single stateful

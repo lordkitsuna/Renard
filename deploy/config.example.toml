@@ -124,3 +124,12 @@ session_ttl_days = 90
 database_url = "postgres://rustpiped:change-me@example.com:5432/rustpiped"
 # Pool size (1..=100).
 max_connections = 10
+
+[twitch]
+# Secret used to encrypt linked Twitch account tokens at rest. Generate a
+# long random string (at least 32 characters) and keep it as private as the
+# database URL above; changing it invalidates existing links, and users
+# must sign in again. When unset, the [proxy] hash_secret is used as a
+# fallback; with neither, Twitch account linking and chat sending stay
+# disabled.
+# token_key = "replace-with-a-long-random-secret"
