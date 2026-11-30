@@ -161,3 +161,12 @@ headers are not attributes and are not counted).
   (server/tests/twitch_vod_routes.rs), both `the vod list works:
   Other("service error")` — the documented Twitch flake above; the first
   full readiness-2 run of the same code was 55/55 with 0 failures.
+
+## Counts (yt-sabr-1, Nov 30 2026)
+- New crate `sabr`: 33 unit tests (`ump_tests.rs` 11, `proto_tests.rs` 9,
+  `messages_tests.rs` 13), **no ignores, no network** — selection counts
+  unchanged (427 ignored / 59 net / 368 db).
+- Regular suite, yt-sabr-1 run: **1119 passed / 0 failed / 427 ignored**
+  (108 binaries: +1 sabr lib test binary, +1 empty sabr doc-test binary).
+- db suite unchanged **368 / 0 failed** (108 binaries); network suite
+  unchanged **59 selected**.

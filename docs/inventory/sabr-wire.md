@@ -1,0 +1,114 @@
+# SABR wire codec inventory (yt-sabr-1)
+
+The `sabr` crate (`crates/sabr`) is the pure wire layer for YouTube SABR:
+UMP framing, a minimal protobuf codec and the message layouts. Facts, one
+per line. No network code lives here (the session driver is yt-sabr-2).
+
+## Sources of truth for the tables below
+- **googlevideo@5.0.1** (npm, YouTube's own generated protobuf JS +
+  `ump_part_id`; cached during yt-research-1 under `.agent-tmp/gv/`):
+  marks every row it confirms as **V** (verified).
+- **PipePipeExtractor** `services/youtube/sabr/SabrProto.java`
+  (GPL-3.0, read-only reference): used as a cross-check and the only
+  source for two fields (marked **U**, UNVERIFIED).
+- Layout re-derived in original Rust; nothing was copied from Java
+  (see `crates/sabr/NOTICE`).
+
+## UMP framing (`ump.rs`)
+- Stream = parts: `[type: compact-int][payload size: compact-int][payload]`.
+- Compact int (NOT protobuf varint), read rules by first byte:
+  `<128`: value; `<192`: `(b&0x3F) + 64 × 1 byte`; `<224`:
+  `(b&0x1F) + 32 × 2 LE bytes`; `<240`: `(b&0x0F) + 16 × 3 LE bytes`;
+  else `1 + 4 LE bytes` (low nibble of the first byte ignored).
+  Writer emits the smallest form. Max supported value
+  `MAX_COMPACT_INT_VALUE = 1 + u32::MAX = 4_294_967_296`.
+- Size caps: `MAX_PART_PAYLOAD_BYTES = 64 MiB` per part (reader default,
+  `with_limit()` to override); checked from the header BEFORE the payload
+  is buffered; buffer bound `limit + 10` bytes catches never-completing
+  parts (`UmpError::BufferLimitExceeded`).
+- `UmpReader`: `feed(&[u8])` (any chunking) → `next_part()` (None = need
+  more bytes) → `finish()` (typed `Truncated` on a trailing partial part).
+  Errors are terminal: discard the reader after one.
+- Proto caps (`proto.rs`): `MAX_LENGTH_DELIMITED_BYTES = 8 MiB`,
+  `MAX_NESTING_DEPTH = 8` (via `Reader::enter`), varints ≤ 10 bytes,
+  field numbers `1 ..< 1<<29`, wire types 3/4 (groups) rejected.
+
+## Part types (V — googlevideo `ump_part_id`)
+| name | number | handled by `classify` as |
+|---|---|---|
+| MEDIA_HEADER | 20 | `SabrMediaHeader` |
+| MEDIA | 21 | `Media { header_id, bytes }` (1-byte id prefix) |
+| MEDIA_END | 22 | `MediaEnd` |
+| LIVE_METADATA | 31 | raw pass-through |
+| NEXT_REQUEST_POLICY | 35 | `NextRequestPolicy` |
+| FORMAT_INITIALIZATION_METADATA | 42 | `FormatInitializationMetadata` |
+| SABR_REDIRECT | 43 | `SabrRedirect` |
+| SABR_ERROR | 44 | `SabrError` |
+| RELOAD_PLAYER_RESPONSE | 46 | `ReloadPlayerResponse` (marker) |
+| SABR_CONTEXT_UPDATE | 57 | raw pass-through (not parsed yet) |
+| STREAM_PROTECTION_STATUS | 58 | `StreamProtectionStatus` |
+Unknown numbers pass through as `DecodedPart::Unknown` — never an error.
+
+## Request: `VideoPlaybackAbrRequest` (V; PipePipe agrees on every row)
+| field | number | type |
+|---|---|---|
+| clientAbrState | 1 | msg |
+| initializationFormatIds | 2 | repeated FormatId |
+| bufferedRanges | 3 | repeated BufferedRange |
+| mediaStartTimeMs | 4 | int64 |
+| videoPlaybackUstreamerConfig | 5 | bytes (echoed base64url-decoded blob) |
+| selectedAudioFormatIds | 16 | repeated FormatId |
+| selectedVideoFormatIds | 17 | repeated FormatId |
+| selectedCaptionFormatIds | 18 | repeated FormatId |
+| streamerContext | 19 | msg |
+| lastVideoItag | 22 | int32 |
+| lastAudioItag | 23 | int32 |
+(The research doc's "clientAbrState f?" is f1; "preferred audio/video
+format ids" are the repeated selected*FormatIds 16/17; buffered ranges are
+request-level f3, NOT inside clientAbrState.)
+
+## `FormatId` (V + PipePipe): itag f1 int32, lastModified f2 uint64, xtags f3 string.
+
+## `StreamerContext` (V + PipePipe)
+clientInfo f1 msg · poToken f2 bytes · playbackCookie f3 bytes ·
+sabrContexts f5 repeated msg{type f1 int32, value f2 bytes} ·
+unsentSabrContextTypes f6 repeated int32.
+`ClientInfo` (V): hl f1 · deviceMake f12 · deviceModel f13 · clientName
+f16 int32 · clientVersion f17 · osName f18 · osVersion f19.
+
+## `ClientAbrState` (V unless marked; f74/75 = U, PipePipe only)
+viewportWidth f18 i32 · viewportHeight f19 i32 · bandwidthEstimate f23 i64 ·
+playerTimeMs f28 i64 · visibility f34 i32 (1=visible) · playbackRate f35
+float (wire 5) · enabledTrackTypesBitfield f40 i32 · drcEnabled f46 bool ·
+audioTrackId f69 string · **UNVERIFIED** byteBudgetAudio f74 i64 ·
+**UNVERIFIED** byteBudgetVideo f75 i64 (both PipePipe-only; harmless to
+omit — fields we never set are never sent).
+
+## `BufferedRange` (V + PipePipe)
+formatId f1 msg · startTimeMs f2 i64 · durationMs f3 i64 ·
+startSegmentIndex f4 i32 · endSegmentIndex f5 i32.
+
+## Response payloads (all V)
+- `SabrMediaHeader`: headerId f1 u32 · videoId f2 str · itag f3 i32 ·
+  lmt f4 u64 · xtags f5 str · segmentByteRangeStart f6 i64 ·
+  compressionType f7 i32 · isInitializationSegment f8 bool ·
+  segmentNum f9 i32 · bitrateBps f10 i64 · startMs f11 i64 ·
+  durationMs f12 i64. (Extra googlevideo fields f14–f18 not modelled.)
+- `NextRequestPolicy`: backoffTimeMs f4 i32 · playbackCookie f7 bytes
+  (readahead hints f1/f2/f5/f6 and videoId f8 ignored).
+- `StreamProtectionStatus`: status f1 i32 (1 ok, 2 attestation pending,
+  3 protected) · maxRetries f2 i32.
+- `SabrRedirect`: url f1 string.
+- `SabrError`: type f1 string · code f2 i32.
+- `FormatInitializationMetadata`: videoId f1 str · formatId f2 msg ·
+  endTimeMs f3 i64 (present only when the server states an end) ·
+  endSegmentNum f4 i64 (same) · mimeType f5 str (initSegmentRange f6 /
+  indexRange f7 sub-messages not modelled).
+
+## NOT implemented yet (deliberately, yt-sabr-1 scope)
+- Session state machine, long-polling, redirect/backoff policy: yt-sabr-2.
+- `SABR_CONTEXT_UPDATE` and `LIVE_METADATA` payload parsing (raw pass-through).
+- sidx/segment-index parsers (`SabrMp4SegmentIndexParser` equivalents) —
+  needed for seeks from init-range data, yt-sabr-2/3.
+- Onesie/encrypted media parts, crypto params.
+- DASH/proxy serving: yt-sabr-3.

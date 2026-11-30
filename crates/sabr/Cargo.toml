@@ -1,0 +1,11 @@
+[package]
+name = "sabr"
+description = "Pure wire codec for YouTube SABR (UMP framing + protobuf messages); no I/O"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

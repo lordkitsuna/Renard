@@ -1,0 +1,13 @@
+sabr — YouTube SABR wire codec
+
+This crate contains no code copied from PipePipe or PipePipeExtractor
+(https://github.com/InfinityLoop1308/PipePipeExtractor, (C) the PipePipe
+contributors, GPL-3.0). All Rust here is original.
+
+PipePipe / PipePipeExtractor was used as a protocol reference only: the UMP
+message framing, the protobuf message layouts and several field numbers in
+messages.rs were cross-checked against its GPL-3.0 sources
+(services/youtube/sabr: UmpReader.java, SabrProto.java). Field numbers were
+additionally verified against YouTube's own generated protobuf classes in
+the `googlevideo` npm package v5.0.1. See docs/inventory/sabr-wire.md for
+the full verified/unverified tables.
