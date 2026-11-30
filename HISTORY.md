@@ -968,3 +968,7 @@ No routes, no hub changes, no UI: that is youtube-chat-2.
   envelopes) + `twitch_accounts` table, api `/x/twitch/*` + `/x/chat/twitch/
   {login}/send` behind the `TwitchChatSend` seam, per-user send limiter,
   `chatSend` extension, `[twitch] token_key` config (503 when unset).
+- readiness-1 (Nov 2026): report-only first-deploy audit → `docs/READINESS.md`
+  (live smoke vs YouTube + Playwright, 54-row Piped route table: 45 compatible /
+  2 divergent / 6 not-built-by-decision / 1 missing `/clips`; UI vs Piped
+  frontend; ops facts). No product code changed.

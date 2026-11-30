@@ -1,0 +1,146 @@
+# Readiness audit — first deploy (readiness-1)
+
+Audited at commit `2b6c69f` (main, 2026-11-30). Method: release build, live smoke
+server on 127.0.0.1 against a throwaway database schema with live YouTube, curl
+flows for every API surface, a headless-Chromium UI probe, static reading of
+`deploy/`, `docs/`, and a route-by-route comparison against `docs/inventory/api-routes.md`
+(54 route rows) and the Piped Svelte frontend (`reference/Piped`). No product
+code was changed by this audit.
+
+## Blockers
+
+1. **`docs/INSTALL.md` "First user" creates a non-admin.** The documented command
+   `./rustpiped create-user <name>` omits `--admin`, so the household's first
+   account has no admin rights; `crates/server/src/cli.rs` only grants admin via
+   `create-user <NAME> --admin`. Repro: follow INSTALL.md §First user, then check
+   the `users` row — `is_admin` false. Fix: add `--admin` to the example. (Docs-only
+   fix; the CLI itself is correct.)
+
+## Should fix soon
+
+1. **`GET /clips/{clipId}` not implemented** (the only Piped route not built).
+   Upstream resolves a Shorts clip link to its video; clients get 404 on
+   `youtube.com/shorts/<id>/...` clip URLs pasted into clients. Listed as a known
+   gap in `PLAN.md`; upstream `StreamHandlers.java:314`.
+2. **`/search` filter subset returns 400.** `crates/model/src/search.rs` accepts
+   only `all|videos|channels|playlists|music_*`; Piped also accepts `streams`,
+   `shorts`, `films`, `shows`, `podcasts` (observed live: `?filter=shorts` →
+   400 `unknown search filter`). A client using those filters hard-fails instead
+   of degrading. Verified 2026-11-30.
+3. **`/channels/tabs` request format differs from upstream.** We decode `data`
+   as plain JSON `{"channelId":…,"tab":"shorts|livestreams|playlists"}`
+   (`crates/extractor/src/channel_convert.rs:135`); upstream Piped clients send
+   base64-encoded `[["live","UC…"]]` pairs. A Piped-frontend or LibreTube client
+   that calls this endpoint will 400. Needs a decision: accept both formats or
+   document the divergence.
+4. **Error-body shape differs from Piped.** We return
+   `{"error":<kind>,"message":<text>}`; Piped returns `{"error":<text>}`. Clients
+   that render `error` as a string will print `null`/`[object]`. Also, per
+   DECISIONS.md an unavailable video returns **500** with kind `unavailable`
+   where Piped returns 404 (observed on live streams: 500
+   `{"error":"unavailable","message":"This live stream recording is not available."}`).
+5. **No logging beyond startup/shutdown.** The server prints only a few lines
+   (`rustpiped database ready`, `rustpiped listening on …`, `rustpiped shutting
+   down (SIGTERM)`) and installs no `tracing` subscriber: no request log, no
+   error/warning output, no log level. After a bad extraction or proxy failure
+   the journal is silent. Biggest operational gap for a self-hosted first deploy.
+6. **No `--version` and no config-check.** `crates/server/src/cli.rs` has no
+   `.version()`, so `rustpiped --version` fails; there is no
+   `rustpiped check-config` — a bad config only surfaces as a startup panic in
+   the journal. Version reporting also means `/version` (below) stays unanswerable.
+7. **`/ui/watch` autoplay path shows a transient `AbortError`** in the console
+   ("The play() request was interrupted by a call to pause()", `player.js`
+   autoplay-retry logic around the `video.play()` calls at lines 261/823).
+   Playback itself works: with autoplay allowed the video reached
+   currentTime 39 s in 40 s; with the browser's default block policy the
+   muted-retry kicks in. Reproduce: open `/ui/watch?v=dQw4w9WgXcQ` in headless
+   Chromium without `--autoplay-policy=no-user-gesture-required`. Low visible
+   impact but worth verifying on real phones/desktops before rollout.
+
+## Nice to have
+
+1. **nginx caches all of `/proxy/` for 1 h** (`deploy/nginx.example.conf`
+   `location /proxy/`, `proxy_cache_valid 200 1h`, `proxy_cache_use_stale error
+   timeout`). Currently safe: Twitch live playlists are sent `private, no-store`
+   (`crates/api/src/twitch_hls.rs:29`) which nginx honours, no proxy response
+   sets cookies, and `/proxy/videoplayback` has its own cache-less location. But
+   the rule is a shared 1 h cache for everything else under `/proxy/`; consider
+   scoping it to images/thumbnails explicitly.
+2. **`/trending` always returns `[]`** (YouTube discontinued the trending feed;
+   verified live). Matches Piped's own deprecation, but a home page built on it
+   looks empty — our `/ui/` home already prefers the feed.
+3. **`/rss/playlists/{id}` covers public YouTube playlists only** — a user's own
+   (UUID) playlist 404s by design; no UI links to it, but the split is easy to
+   trip over; worth one sentence in the API docs.
+4. **`/sponsors/{id}` needs `category=["sponsor"]`** (JSON-array parameter, the
+   LibreTube form) — a bare `category=sponsor` is rejected. Fine for LibreTube,
+   surprising for hand-written calls; document it.
+5. **Backup/upgrade docs are thin**: `docs/INSTALL.md` §Backups says what to back
+   up (database + config; `data_dir` recreatable) but gives no `pg_dump` command,
+   no restore procedure, and no binary-upgrade/rollback section (migrations are
+   applied automatically at startup and are forward-only).
+6. **UI gaps vs the Piped frontend** (several already deferred by decision — see
+   table B): no user-playlist management UI, no history view UI, no import UI
+   (API only: `POST /x/import/subscriptions`, `/ui/subscriptions/import`), no
+   trending page, subscription groups have API + DB support but no dedicated UI.
+7. **`docs/INSTALL.md` vs `deploy/config.example.toml` disagree on listen mode**
+   ("TCP default, recommended" vs "unix socket recommended"). Pick one voice.
+
+## Table A — Piped API route compatibility (54 route rows in docs/inventory/api-routes.md)
+
+Verified live 2026-11-30 against the smoke server unless marked *static*.
+
+| Status | Count | Routes |
+|---|---|---|
+| Implemented, compatible | 45 | `/register` `/login` `/logout` `/user/delete` `/user/playlists` `/user/playlists/{create,add,remove,rename,delete,description}` `/subscribe` `/unsubscribe` `/subscribed` `/subscriptions` `/subscriptions/unauthenticated` (GET+POST) `/feed` `/feed/rss` `/feed/unauthenticated` (GET+POST) `/feed/unauthenticated/rss` `/import` `/import/playlist` `/playlists/{id}` `/nextpage/playlists/{id}` `/streams/{id}` `/channel/{id}` `/c/{name}` `/user/{name}` `/@/{handle}` `/nextpage/channel/{id}` `/suggestions` `/opensearch/suggestions` `/nextpage/search` `/comments/{id}` `/nextpage/comments/{id}` `/registered/badge` (302) `/dearrow` `/healthcheck` `/config` `OPTIONS /*` `/` (redirect) `/trending` (`[]`, see Nice-to-have 2) `/search` (base filters) `/sponsors/{id}` (see Nice-to-have 4) |
+| Implemented, with differences | 2 | `/channels/tabs` (JSON `data`, not base64 — Should-fix 3) `/rss/playlists/{id}` (public YT playlists only — Nice-to-have 3). Plus global: error-body shape & 500-vs-404 (Should-fix 4) |
+| Not built by decision (docs/DECISIONS.md "API: Not built") | 6 | `/version`, `/webhooks/pubsub` (GET+POST), `/storage/{stat,put,get}` |
+| Missing (not decided away) | 1 | `/clips/{id}` — Should-fix 1 |
+
+(45 + 2 + 6 + 1 = 54 inventory rows; the two GET+POST pairs and the two
+webhook rows each count as two.)
+
+Non-Piped surface also verified live: `/x/*` (history, export/import incl.
+Takeout, feed, streams, live, subscriptions, api-keys, twitch), `/x/hls/*`,
+`/x/dash/{id}` (requires `.mpd` suffix), ltsync `/v1/*` + `/meta` (login,
+subscriptions, watch_history, playlists, playlist_bookmarks), `/x/history/settings`.
+DASH segment fetch through `/proxy/videoplayback` with `Range: 0-1023` →
+206, 1024 B, `video/mp4`.
+
+## Table B — Web UI vs Piped frontend
+
+Our pages (all returned HTTP 200, zero console errors in the probe, logged in):
+`/ui/` home, `/ui/search` (filter bar, load-more), `/ui/watch` (player with
+chapters, comments + replies pages, related), `/ui/channel/{id}`, `/ui/feed`
+(newest-first + group-by-channel view), `/ui/subscriptions` (+ `/export`
+download page), `/ui/playlist/{id}`, `/ui/settings`, `/ui/login`,
+`/ui/tw/{login}`, `/ui/tw/v/{id}` (Twitch live/VOD).
+
+| Piped frontend feature | rustpiped status |
+|---|---|
+| Home/Trending grid | Feed-based home; no trending page (upstream feed dead) |
+| Search + filters + suggestions + history | Search + filters + load-more ✓; no search history |
+| Channel page (tabs, playlists, subscribe) | ✓ (subscribe via account; no channel groups/RSS button) |
+| Watch: PiP, audio-only, sleep timer, storyboard scrub, clips, subtitle translation | Not built — deferred by DECISIONS.md (storyboards, loudness, auto-translated subs, audio-only, PiP, sleep timer) |
+| Watch: chapters, segments, resume, related | Chapters + related + resume ✓ (segments markers: verify on device) |
+| Feed tabs (all/videos/streams/shorts), hide-watched, paging | Single feed + group-by-channel; no tabs/filters — feed paging deferred by decision |
+| Playlist play UI | View + play ✓; **no create/rename/delete/add-from-UI CRUD page** (API exists) |
+| History page | **No UI** (API `/x/history` exists) |
+| Subscriptions: groups, import/export, add channel | Export page ✓; add-channel via search ✓; import is API-only; groups have no UI |
+| Preferences (~42 options) | `/ui/settings` covers the account/session basics only |
+| Import page (Piped/OPML/YouTube Takeout) | **No UI**; all three formats work via POST API (verified live) |
+| Login/Register | ✓ (register via settings/CLI; Piped-style register page not replicated) |
+
+## Verified operational facts
+
+| Fact | Result |
+|---|---|
+| Release build | 0 warnings; `target/release/rustpiped` 39.7 MB |
+| Idle memory | ~13 MB RSS; ~32 MB after search/watch/proxy traffic + restart cycle |
+| DB growth | smoke schema (1 user, 1 sub, 30 feed items, sessions, history): 848 kB |
+| Restart | SIGTERM → clean "shutting down"; token + feed survive restart (sessions in DB); refresher resumes |
+| Migrations | 4 migrations auto-applied on startup; forward-only |
+| Health | `/healthcheck` → `OK`; startup log lines as quoted above |
+| Register→subscribe→feed | New user, subscribe, 30-item feed in <10 s; RSS + Atom both 200 |
+| Logout | Token revoked immediately (401 after) |
+| Concurrency/limits | Login rate limiter + inbound limit middleware present (static) |
