@@ -20,17 +20,29 @@ async fn search_requires_query_and_filter() {
 }
 
 #[tokio::test]
-async fn search_rejects_an_unknown_filter() {
+async fn search_degrades_an_unknown_filter_to_all() {
     let (status, value) = get_json("/search?q=a&filter=nope").await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "an unknown filter is rejected with 400"
+        StatusCode::OK,
+        "an unknown filter no longer fails: it behaves like `all`"
     );
     assert_eq!(
-        value["message"], "invalid filter",
-        "the message matches Piped"
+        value["items"][0]["name"], "a stub search page",
+        "the ordinary search runs, so the filter fell back to `all`"
     );
+}
+
+#[tokio::test]
+async fn search_accepts_the_extra_piped_filter_names() {
+    for filter in ["streams", "shorts", "films", "shows", "podcasts"] {
+        let (status, value) = get_json(&format!("/search?q=x&filter={filter}")).await;
+        assert_eq!(status, StatusCode::OK, "{filter} is accepted with 200");
+        assert_eq!(
+            value["items"][0]["name"], "a stub search page",
+            "{filter} uses the ordinary search, not the music one"
+        );
+    }
 }
 
 #[tokio::test]

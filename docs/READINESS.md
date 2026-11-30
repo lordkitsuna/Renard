@@ -9,7 +9,7 @@ code was changed by this audit.
 
 ## Blockers
 
-1. **`docs/INSTALL.md` "First user" creates a non-admin.** The documented command
+1. **`docs/INSTALL.md` "First user" creates a non-admin.** *(fixed in readiness-2)* The documented command
    `./rustpiped create-user <name>` omits `--admin`, so the household's first
    account has no admin rights; `crates/server/src/cli.rs` only grants admin via
    `create-user <NAME> --admin`. Repro: follow INSTALL.md §First user, then check
@@ -22,12 +22,12 @@ code was changed by this audit.
    Upstream resolves a Shorts clip link to its video; clients get 404 on
    `youtube.com/shorts/<id>/...` clip URLs pasted into clients. Listed as a known
    gap in `PLAN.md`; upstream `StreamHandlers.java:314`.
-2. **`/search` filter subset returns 400.** `crates/model/src/search.rs` accepts
+2. **`/search` filter subset returns 400.** *(fixed in readiness-2: all Piped filter names accepted, unknown degrades to `all`)* `crates/model/src/search.rs` accepts
    only `all|videos|channels|playlists|music_*`; Piped also accepts `streams`,
    `shorts`, `films`, `shows`, `podcasts` (observed live: `?filter=shorts` →
    400 `unknown search filter`). A client using those filters hard-fails instead
    of degrading. Verified 2026-11-30.
-3. **`/channels/tabs` request format differs from upstream.** We decode `data`
+3. **`/channels/tabs` request format differs from upstream.** *(fixed in readiness-2: both formats accepted)* We decode `data`
    as plain JSON `{"channelId":…,"tab":"shorts|livestreams|playlists"}`
    (`crates/extractor/src/channel_convert.rs:135`); upstream Piped clients send
    base64-encoded `[["live","UC…"]]` pairs. A Piped-frontend or LibreTube client
@@ -39,12 +39,12 @@ code was changed by this audit.
    DECISIONS.md an unavailable video returns **500** with kind `unavailable`
    where Piped returns 404 (observed on live streams: 500
    `{"error":"unavailable","message":"This live stream recording is not available."}`).
-5. **No logging beyond startup/shutdown.** The server prints only a few lines
+5. **No logging beyond startup/shutdown.** *(fixed in readiness-2: access log + warnings, `log_level`/`RUST_LOG`)* The server prints only a few lines
    (`rustpiped database ready`, `rustpiped listening on …`, `rustpiped shutting
    down (SIGTERM)`) and installs no `tracing` subscriber: no request log, no
    error/warning output, no log level. After a bad extraction or proxy failure
    the journal is silent. Biggest operational gap for a self-hosted first deploy.
-6. **No `--version` and no config-check.** `crates/server/src/cli.rs` has no
+6. **No `--version` and no config-check.** *(fixed in readiness-2: `--version` and `check-config`)* `crates/server/src/cli.rs` has no
    `.version()`, so `rustpiped --version` fails; there is no
    `rustpiped check-config` — a bad config only surfaces as a startup panic in
    the journal. Version reporting also means `/version` (below) stays unanswerable.
@@ -75,7 +75,7 @@ code was changed by this audit.
 4. **`/sponsors/{id}` needs `category=["sponsor"]`** (JSON-array parameter, the
    LibreTube form) — a bare `category=sponsor` is rejected. Fine for LibreTube,
    surprising for hand-written calls; document it.
-5. **Backup/upgrade docs are thin**: `docs/INSTALL.md` §Backups says what to back
+5. **Backup/upgrade docs are thin**: *(fixed in readiness-2: pg_dump/pg_restore + upgrade/rollback sections)* `docs/INSTALL.md` §Backups says what to back
    up (database + config; `data_dir` recreatable) but gives no `pg_dump` command,
    no restore procedure, and no binary-upgrade/rollback section (migrations are
    applied automatically at startup and are forward-only).
@@ -85,6 +85,7 @@ code was changed by this audit.
    trending page, subscription groups have API + DB support but no dedicated UI.
 7. **`docs/INSTALL.md` vs `deploy/config.example.toml` disagree on listen mode**
    ("TCP default, recommended" vs "unix socket recommended"). Pick one voice.
+   *(fixed in readiness-2: unix socket behind nginx is the recommended voice in both)*
 
 ## Table A — Piped API route compatibility (54 route rows in docs/inventory/api-routes.md)
 
@@ -93,7 +94,7 @@ Verified live 2026-11-30 against the smoke server unless marked *static*.
 | Status | Count | Routes |
 |---|---|---|
 | Implemented, compatible | 45 | `/register` `/login` `/logout` `/user/delete` `/user/playlists` `/user/playlists/{create,add,remove,rename,delete,description}` `/subscribe` `/unsubscribe` `/subscribed` `/subscriptions` `/subscriptions/unauthenticated` (GET+POST) `/feed` `/feed/rss` `/feed/unauthenticated` (GET+POST) `/feed/unauthenticated/rss` `/import` `/import/playlist` `/playlists/{id}` `/nextpage/playlists/{id}` `/streams/{id}` `/channel/{id}` `/c/{name}` `/user/{name}` `/@/{handle}` `/nextpage/channel/{id}` `/suggestions` `/opensearch/suggestions` `/nextpage/search` `/comments/{id}` `/nextpage/comments/{id}` `/registered/badge` (302) `/dearrow` `/healthcheck` `/config` `OPTIONS /*` `/` (redirect) `/trending` (`[]`, see Nice-to-have 2) `/search` (base filters) `/sponsors/{id}` (see Nice-to-have 4) |
-| Implemented, with differences | 2 | `/channels/tabs` (JSON `data`, not base64 — Should-fix 3) `/rss/playlists/{id}` (public YT playlists only — Nice-to-have 3). Plus global: error-body shape & 500-vs-404 (Should-fix 4) |
+| Implemented, with differences | 2 | `/channels/tabs` (both JSON `data` and upstream base64 accepted since readiness-2) `/rss/playlists/{id}` (public YT playlists only — Nice-to-have 3). Plus global: error-body shape & 500-vs-404 (Should-fix 4) |
 | Not built by decision (docs/DECISIONS.md "API: Not built") | 6 | `/version`, `/webhooks/pubsub` (GET+POST), `/storage/{stat,put,get}` |
 | Missing (not decided away) | 1 | `/clips/{id}` — Should-fix 1 |
 

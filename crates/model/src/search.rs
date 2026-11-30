@@ -116,6 +116,16 @@ pub enum SearchFilter {
     MusicPlaylists,
     /// Music artists.
     MusicArtists,
+    /// Live streams (`streams`): videos restricted to live content.
+    Streams,
+    /// Shorts (`shorts`): closest supported behaviour is videos.
+    Shorts,
+    /// Films (`films`): closest supported behaviour is videos.
+    Films,
+    /// Shows (`shows`): closest supported behaviour is videos.
+    Shows,
+    /// Podcasts (`podcasts`): closest supported behaviour is videos.
+    Podcasts,
 }
 
 impl SearchFilter {
@@ -131,6 +141,11 @@ impl SearchFilter {
             SearchFilter::MusicAlbums => "music_albums",
             SearchFilter::MusicPlaylists => "music_playlists",
             SearchFilter::MusicArtists => "music_artists",
+            SearchFilter::Streams => "streams",
+            SearchFilter::Shorts => "shorts",
+            SearchFilter::Films => "films",
+            SearchFilter::Shows => "shows",
+            SearchFilter::Podcasts => "podcasts",
         }
     }
 
@@ -166,6 +181,11 @@ impl FromStr for SearchFilter {
             "music_albums" => SearchFilter::MusicAlbums,
             "music_playlists" => SearchFilter::MusicPlaylists,
             "music_artists" => SearchFilter::MusicArtists,
+            "streams" => SearchFilter::Streams,
+            "shorts" => SearchFilter::Shorts,
+            "films" => SearchFilter::Films,
+            "shows" => SearchFilter::Shows,
+            "podcasts" => SearchFilter::Podcasts,
             _ => return Err(InvalidSearchFilter(value.to_owned())),
         };
         Ok(filter)

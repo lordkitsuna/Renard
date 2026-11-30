@@ -13,6 +13,8 @@ use api::ChannelRef;
 use api::Service;
 use db::Db;
 
+use crate::logging;
+
 /// The period between two poll rounds.
 pub const TWITCH_LIVE_TICK_SECS: u64 = 120;
 
@@ -24,7 +26,7 @@ pub async fn poll_once<S: api::Source + Sync>(db: &Db, twitch: &S) {
         Ok(follows) if !follows.is_empty() => follows,
         Ok(_) => return,
         Err(error) => {
-            eprintln!("twitch live poll: follow lookup failed: {error}");
+            logging::warn(&format!("twitch live poll: follow lookup failed: {error}"));
             return;
         }
     };
@@ -44,7 +46,7 @@ pub async fn poll_once<S: api::Source + Sync>(db: &Db, twitch: &S) {
     let statuses = match twitch.live_status(&refs).await {
         Ok(statuses) => statuses,
         Err(error) => {
-            eprintln!("twitch live poll: status lookup failed: {error}");
+            logging::warn(&format!("twitch live poll: status lookup failed: {error}"));
             return;
         }
     };
@@ -57,7 +59,7 @@ pub async fn poll_once<S: api::Source + Sync>(db: &Db, twitch: &S) {
     let mut tx = match db.pool().begin().await {
         Ok(tx) => tx,
         Err(error) => {
-            eprintln!("twitch live poll: transaction failed: {error}");
+            logging::warn(&format!("twitch live poll: transaction failed: {error}"));
             return;
         }
     };
@@ -74,10 +76,12 @@ pub async fn poll_once<S: api::Source + Sync>(db: &Db, twitch: &S) {
     match db::twitch_apply_round(&mut tx, &statuses, &fallback_logins, now_ms).await {
         Ok(_) => {
             if let Err(error) = tx.commit().await {
-                eprintln!("twitch live poll: commit failed: {error}");
+                logging::warn(&format!("twitch live poll: commit failed: {error}"));
             }
         }
-        Err(error) => eprintln!("twitch live poll: applying statuses failed: {error}"),
+        Err(error) => logging::warn(&format!(
+            "twitch live poll: applying statuses failed: {error}"
+        )),
     }
 }
 

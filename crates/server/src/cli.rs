@@ -7,9 +7,12 @@
 
 use std::io::BufRead;
 use std::io::IsTerminal;
+use std::path::Path;
 use std::path::PathBuf;
 
 use clap::ArgAction;
+
+use crate::server_config::ServerConfig;
 
 /// The command to run.
 #[derive(Debug)]
@@ -26,20 +29,45 @@ pub enum Command {
         username: String,
         admin: bool,
     },
+    /// Print the version and exit.
+    Version,
+    /// Load and validate the config, print the result and exit. Never opens
+    /// a database connection and never binds a port.
+    CheckConfig {
+        /// The `--config` path, if given.
+        config: Option<PathBuf>,
+    },
 }
 
 impl Command {
     /// The `--config` path, whichever command was given.
     pub fn config_path(&self) -> Option<&PathBuf> {
         match self {
-            Command::Serve { config } | Command::CreateUser { config, .. } => config.as_ref(),
+            Command::Serve { config }
+            | Command::CreateUser { config, .. }
+            | Command::CheckConfig { config } => config.as_ref(),
+            Command::Version => None,
         }
     }
 }
 
+/// The `--version` output: the name and the crate version. The git commit is
+/// not included: reading it in would need a build script or a new crate.
+pub fn version_line() -> &'static str {
+    concat!("rustpiped ", env!("CARGO_PKG_VERSION"))
+}
+
+/// Loads and validates the config file, the same code path startup uses,
+/// without connecting to the database or binding a port. The error is the
+/// message to print; it never contains the database URL.
+pub fn check_config(path: Option<&Path>) -> Result<(), crate::server_config::ConfigError> {
+    ServerConfig::load(path).map(|_| ())
+}
+
 /// The usage string shown for a command line that does not parse.
 fn usage() -> &'static str {
-    "usage: rustpiped [--config <PATH>] | \
+    "usage: rustpiped [--config <PATH>] | rustpiped --version | \
+     rustpiped [--config <PATH>] check-config | \
      rustpiped [--config <PATH>] create-user <USERNAME> [--admin]"
 }
 
@@ -59,6 +87,15 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
                 .global(true)
                 .num_args(1),
         )
+        .arg(
+            clap::Arg::new("version")
+                .long("version")
+                .action(ArgAction::SetTrue),
+        )
+        .subcommand(clap::Command::new("check-config").about(
+            "Load and validate the config file; prints OK or the error and \
+             exits 0 or 1 without touching the database or any port",
+        ))
         .subcommand(
             clap::Command::new("create-user")
                 .about("Create an account; the password is read from stdin")
@@ -77,8 +114,15 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
         .try_get_matches_from(args)
         .map_err(|_| usage().to_string())?;
     let config = matches.get_one::<PathBuf>("config").cloned();
+    if matches.get_flag("version") {
+        return Ok(Command::Version);
+    }
     match matches.subcommand() {
         None => Ok(Command::Serve { config }),
+        Some(("check-config", sub)) => {
+            let config = sub.get_one::<PathBuf>("config").cloned().or(config);
+            Ok(Command::CheckConfig { config })
+        }
         Some(("create-user", sub)) => {
             // A global flag may land in either the top-level or the
             // subcommand matches depending on its position.

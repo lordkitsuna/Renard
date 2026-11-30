@@ -68,6 +68,26 @@ where
             }),
         )
         .layer(middleware::from_fn(preflight))
+        .layer(middleware::from_fn(access_log))
+}
+
+/// One access line per request: method, path (never the query string),
+/// status and latency in milliseconds. A 5xx response is logged as a
+/// warning, so extractor and proxy failures stand out in the journal.
+/// Headers, cookies, tokens and bodies are never passed to the logger.
+async fn access_log(
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let method = request.method().as_str().to_owned();
+    let uri = request.uri().to_string();
+    let started = std::time::Instant::now();
+    let response = next.run(request).await;
+    let status = response.status().as_u16();
+    let latency_ms = started.elapsed().as_millis();
+    let line = crate::logging::request_line(&method, &uri, status, latency_ms);
+    crate::logging::access(&line, status);
+    response
 }
 
 /// Builds the API state (extractor, relays, limits, Twitch source, chat

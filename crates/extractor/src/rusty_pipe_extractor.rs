@@ -14,7 +14,7 @@ use rustypipe::client::RustyPipe;
 use rustypipe::error::{Error, ExtractionError};
 use rustypipe::model::{PlaylistItem, UrlTarget, VideoItem, YouTubeItem};
 use rustypipe::param::ChannelVideoTab;
-use rustypipe::param::search_filter::{ItemType, SearchFilter as RustySearchFilter};
+use rustypipe::param::search_filter::{Feature, ItemType, SearchFilter as RustySearchFilter};
 use tokio::try_join;
 
 use crate::channel_convert;
@@ -101,7 +101,15 @@ impl Extractor for RustyPipeExtractor {
             return Ok(SearchResult::default());
         }
         let item_type = match filter {
-            SearchFilter::Videos => Some(ItemType::Video),
+            // Shorts, films, shows and podcasts have no YouTube search
+            // filter of their own: the closest supported behaviour is the
+            // plain video filter (docs/inventory/api-routes.md).
+            SearchFilter::Videos
+            | SearchFilter::Shorts
+            | SearchFilter::Films
+            | SearchFilter::Shows
+            | SearchFilter::Podcasts => Some(ItemType::Video),
+            SearchFilter::Streams => Some(ItemType::Video),
             SearchFilter::Channels => Some(ItemType::Channel),
             SearchFilter::Playlists => Some(ItemType::Playlist),
             _ => None,
@@ -109,6 +117,9 @@ impl Extractor for RustyPipeExtractor {
         let mut rusty_filter = RustySearchFilter::new();
         if let Some(item_type) = item_type {
             rusty_filter = rusty_filter.item_type(item_type);
+        }
+        if matches!(filter, SearchFilter::Streams) {
+            rusty_filter = rusty_filter.feature(Feature::IsLive);
         }
         let client_query = self.client.query();
         let search = Box::pin(client_query.search_filter::<YouTubeItem, _>(query, &rusty_filter))

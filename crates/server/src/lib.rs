@@ -19,6 +19,7 @@ pub mod feed_rss;
 mod feed_rss_tests;
 pub mod limits_section;
 pub mod listen_addr;
+pub mod logging;
 pub mod persistent_cache;
 pub mod public_url;
 pub mod rate_limit_section;

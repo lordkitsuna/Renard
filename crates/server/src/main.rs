@@ -17,6 +17,7 @@ use server::app::app_with_database;
 use server::cli;
 use server::db_config::DbConfig;
 use server::listen_addr::ListenAddr;
+use server::logging;
 use server::persistent_cache::PersistentCache;
 use server::server_config::ServerConfig;
 
@@ -74,15 +75,6 @@ enum ServerError {
 const WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 fn main() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_stack_size(WORKER_STACK_SIZE)
-        .build()
-        .expect("tokio runtime build failed");
-    runtime.block_on(main_inner());
-}
-
-async fn main_inner() {
     let args: Vec<String> = std::env::args().collect();
     let command = match cli::parse_args(&args) {
         Ok(command) => command,
@@ -91,6 +83,40 @@ async fn main_inner() {
             std::process::exit(2);
         }
     };
+    // `--version` and `check-config` answer from the command line alone: no
+    // runtime, no database connection, no bound port, and no logging setup.
+    match &command {
+        cli::Command::Version => {
+            println!("{}", cli::version_line());
+            return;
+        }
+        cli::Command::CheckConfig { config } => {
+            match cli::check_config(config.as_deref()) {
+                Ok(()) => println!("rustpiped: config OK"),
+                Err(err) => {
+                    eprintln!("rustpiped: {err}");
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+        cli::Command::Serve { .. } | cli::Command::CreateUser { .. } => {}
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(WORKER_STACK_SIZE)
+        .build()
+        .expect("tokio runtime build failed");
+    runtime.block_on(main_inner(command));
+}
+
+async fn main_inner(command: cli::Command) {
+    match command {
+        cli::Command::Version | cli::Command::CheckConfig { .. } => {
+            unreachable!("main() answers --version and check-config before the runtime starts")
+        }
+        _ => {}
+    }
     let config = match ServerConfig::load(command.config_path().map(|p| p.as_path())) {
         Ok(config) => config,
         Err(err) => {
@@ -98,6 +124,10 @@ async fn main_inner() {
             std::process::exit(2);
         }
     };
+    server::logging::init(server::logging::resolve_level(
+        &config.log_level,
+        std::env::var("RUST_LOG").ok().as_deref(),
+    ));
     match command {
         cli::Command::Serve { .. } => {
             if let Err(err) = run(config).await {
@@ -112,6 +142,9 @@ async fn main_inner() {
                 eprintln!("rustpiped: {err}");
                 std::process::exit(1);
             }
+        }
+        cli::Command::Version | cli::Command::CheckConfig { .. } => {
+            unreachable!("main() answers --version and check-config before the runtime starts")
         }
     }
 }
@@ -143,9 +176,9 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         .await
         .map_err(|message| ServerError::Database { message })?;
     if database.is_some() {
-        eprintln!("rustpiped database ready");
+        logging::info("rustpiped database ready");
     } else {
-        eprintln!("rustpiped accounts disabled (no database configured)");
+        logging::info("rustpiped accounts disabled (no database configured)");
     }
     if let Some(db) = database.as_ref() {
         server::cache_sweep::spawn_cache_sweep(db.clone());
@@ -192,7 +225,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                     listen: ListenAddr::Tcp(addr),
                     source,
                 })?;
-            eprintln!("rustpiped listening on {addr}");
+            logging::info(&format!("rustpiped listening on {addr}"));
             axum::serve(
                 listener,
                 router.into_make_service_with_connect_info::<SocketAddr>(),
@@ -210,7 +243,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                 })?;
             fs::set_permissions(&path, fs::Permissions::from_mode(config.socket_mode))
                 .map_err(|source| ServerError::SetPermissions { source })?;
-            eprintln!("rustpiped listening on {}", path.display());
+            logging::info(&format!("rustpiped listening on {}", path.display()));
             // A unix-socket connection has no connect info of its own; the
             // marker tells the api's client-address rule
             // (`api::client_addr`) that a local proxy is in front, so its
@@ -280,11 +313,11 @@ async fn shutdown_signal() {
             if let Err(err) = ctrl_c {
                 eprintln!("rustpiped: failed to wait for Ctrl-C: {err}");
             } else {
-                eprintln!("rustpiped shutting down (SIGINT)");
+                logging::info("rustpiped shutting down (SIGINT)");
             }
         }
         Some(()) = terminate.recv() => {
-            eprintln!("rustpiped shutting down (SIGTERM)");
+            logging::info("rustpiped shutting down (SIGTERM)");
         }
     }
 }

@@ -131,9 +131,137 @@ pub fn encode_tab_data(channel_id: &str, tab: &str) -> String {
     serde_json::to_string(&data).expect("TabData serializes to JSON")
 }
 
-/// Decodes a channel tab data field produced by [`encode_tab_data`].
+/// Decodes a channel tab data field produced by [`encode_tab_data`], and also
+/// the two forms upstream clients send: the NewPipe/Piped tab-handler JSON
+/// (`{"originalUrl":…,"url":…,"id":"UC…","contentFilters":["livestreams"],…}`)
+/// and that same JSON base64-encoded, optionally as the upstream pair array
+/// `[["live","UC…"]]`. The tab name is mapped to ours (`live`/`streams` →
+/// `livestreams`); a tab we do not serve (`videos`, `channels`, music tabs)
+/// and an id that is not a YouTube channel id are rejected.
 pub fn decode_tab_data(data: &str) -> Result<TabData, ExtractError> {
-    serde_json::from_str(data).map_err(|_| ExtractError::BadTabData)
+    if let Ok(ours) = serde_json::from_str::<TabData>(data) {
+        return Ok(ours);
+    }
+    let text = match decode_base64(data) {
+        Some(decoded) => decoded,
+        None => data.to_owned(),
+    };
+    if let Ok(pairs) = serde_json::from_str::<Vec<Vec<String>>>(&text)
+        && let Some(data) = pair_tab_data(&pairs)
+    {
+        return Ok(data);
+    }
+    let handler: UpstreamTabHandler =
+        serde_json::from_str(&text).map_err(|_| ExtractError::BadTabData)?;
+    let tab = upstream_tab_name(handler.content_filters.first().map(String::as_str))?;
+    let channel_id = handler
+        .id
+        .as_deref()
+        .filter(|id| is_channel_id(id))
+        .or_else(|| {
+            handler
+                .url
+                .as_deref()
+                .and_then(channel_id_from_url)
+                .filter(|id| is_channel_id(id))
+        })
+        .ok_or(ExtractError::BadTabData)?;
+    Ok(TabData {
+        channel_id: channel_id.to_owned(),
+        tab: tab.to_owned(),
+    })
+}
+
+/// The tab names upstream uses for the tabs we serve, mapped to ours. `None`
+/// for the tabs we do not serve (`videos` is the channel page itself).
+fn upstream_tab_name(name: Option<&str>) -> Result<&'static str, ExtractError> {
+    let tab = match name.unwrap_or_default() {
+        "shorts" => "shorts",
+        "livestreams" | "live" | "streams" => "livestreams",
+        "playlists" => "playlists",
+        _ => return Err(ExtractError::BadTabData),
+    };
+    Ok(tab)
+}
+
+/// Reads the channel id and tab out of the upstream pair array form, where
+/// each pair holds the tab name and the channel id in either order.
+fn pair_tab_data(pairs: &[Vec<String>]) -> Option<TabData> {
+    let pair = pairs.first()?;
+    if pair.len() != 2 {
+        return None;
+    }
+    let (channel_id, name) = match (pair[0].as_str(), pair[1].as_str()) {
+        (first, second) if is_channel_id(first) => (first, second),
+        (first, second) if is_channel_id(second) => (second, first),
+        _ => return None,
+    };
+    let tab = upstream_tab_name(Some(name)).ok()?;
+    Some(TabData {
+        channel_id: channel_id.to_owned(),
+        tab: tab.to_owned(),
+    })
+}
+
+/// A YouTube channel id: 24 characters starting with `UC`. Other handle forms
+/// (`/c/name`, `/@handle`) cannot be resolved by the tab endpoints.
+fn is_channel_id(value: &str) -> bool {
+    value.len() == 24 && value.starts_with("UC")
+}
+
+/// The channel id in a YouTube channel URL, or `None`.
+fn channel_id_from_url(url: &str) -> Option<&str> {
+    for marker in ["/channel/", "/user/", "/c/", "/@"] {
+        if let Some(rest) = url.split(marker).nth(1) {
+            let segment = rest.split(['?', '/', '#']).next().unwrap_or_default();
+            if !segment.is_empty() {
+                return Some(segment);
+            }
+        }
+    }
+    None
+}
+
+/// The fields of the upstream (NewPipe `ListLinkHandler`) tab handler we need.
+#[derive(Debug, Deserialize)]
+struct UpstreamTabHandler {
+    #[serde(default, rename = "id")]
+    id: Option<String>,
+    #[serde(default, rename = "url")]
+    url: Option<String>,
+    #[serde(default, rename = "contentFilters", alias = "content_filters")]
+    content_filters: Vec<String>,
+}
+
+/// Decodes standard or URL-safe base64, with or without padding, into UTF-8
+/// text. `None` when `value` is not base64 text at all (which is how the
+/// plain JSON forms are told apart).
+fn decode_base64(value: &str) -> Option<String> {
+    const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let value = value.trim();
+    if value.len() < 4 || value.len() % 4 == 1 {
+        return None;
+    }
+    let mut bits: u32 = 0;
+    let mut filled = 0_u32;
+    let mut bytes = Vec::with_capacity(value.len() / 4 * 3);
+    for ch in value.chars() {
+        if ch == '=' {
+            break;
+        }
+        let index = match ch {
+            '-' => CHARS.find('+'),
+            '_' => CHARS.find('/'),
+            other => CHARS.find(other),
+        }?;
+        bits = (bits << 6) | index as u32;
+        filled += 6;
+        if filled >= 8 {
+            filled -= 8;
+            bytes.push(((bits >> filled) & 0xFF) as u8);
+        }
+    }
+    std::str::from_utf8(&bytes).map(str::to_owned).ok()
 }
 
 /// A channel tab data field.

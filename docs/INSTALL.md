@@ -41,10 +41,14 @@ Edit `/etc/rustpiped/config.toml`:
 - `public_url`: the origin users' browsers will use, e.g.
   `https://rustpiped.example.com`. The API embeds `<public_url>/proxy`
   into media URLs, so this must be reachable by your users.
-- `listen`: `127.0.0.1:8080` behind a same-host reverse proxy (default,
-  recommended) or `unix:/run/rustpiped/rustpiped.sock` for a Unix
-  socket (then uncomment the `RuntimeDirectory=` lines in the unit and
-  see the unix-socket note in `deploy/nginx.example.conf`).
+- `listen`: `unix:/run/rustpiped/rustpiped.sock` — a Unix socket behind
+  nginx on the same host, the recommended variant and the one
+  `deploy/nginx.example.conf` is written for (then uncomment the
+  `RuntimeDirectory=` lines in the unit, which create `/run/rustpiped`).
+  `127.0.0.1:8080` is the alternative for a same-host TCP upstream: set it
+  here and switch to the commented `server 127.0.0.1:8080` line in the
+  nginx example. A loopback peer is trusted like the socket, so neither
+  variant needs `trust_forwarded_for`.
 - `[db] database_url`: your PostgreSQL connection string. Create the
   database and user first, e.g.:
 
@@ -68,16 +72,25 @@ systemctl enable --now rustpiped
 
 Check: `journalctl -u rustpiped` should show `rustpiped database ready`
 (if `[db]` is set) and then the listen line. `curl
-http://127.0.0.1:8080/healthcheck` returns `200 OK` when healthy.
+http://127.0.0.1:8080/healthcheck` returns `200 OK` when healthy. Before
+starting the service you can validate the file without touching the
+database or a port: `rustpiped --config /etc/rustpiped/config.toml
+check-config` prints `config OK` or the exact error. `rustpiped
+--version` prints the version the binary was built with. Logging is at
+info level by default (`log_level` in the config, or `RUST_LOG` for a
+one-off override); access lines, warnings for upstream failures and the
+startup lines go to stderr, which the journal captures.
 
 ## First user
 
-Accounts need the database. Create an admin:
+Accounts need the database. Registration is disabled by default, so the
+very first account must be created with the CLI — use `--admin` so it
+can create or remove other users:
 
 ```sh
 sudo -u rustpiped /usr/local/bin/rustpiped \
   --config /etc/rustpiped/config.toml \
-  create-user admin
+  create-user admin --admin
 ```
 
 The password is read from stdin (one line); pipe it in, e.g.
@@ -119,6 +132,29 @@ Key points the example encodes:
 Back up the database (accounts, persistent extractor cache, feeds) and
 the config file. `data_dir` holds only the rustypipe storage cache and
 can be recreated.
+
+```sh
+# Back up (run as a role that can read the rustpiped database):
+sudo -u postgres pg_dump rustpiped | gzip > /backup/rustpiped-$(date +%F).sql.gz
+
+# Restore into an empty database (drop and re-create it first):
+gunzip -c /backup/rustpiped-2026-11-30.sql.gz | \
+  sudo -u postgres psql -d rustpiped
+```
+
+The database URL the app uses is in `[db] database_url` in the config;
+the dump only needs read access, the restore needs a role that can
+create tables. Keep one dump plus the config file and you can rebuild a
+host from the binary alone.
+
+## Upgrade / rollback
+
+Migrations apply automatically at startup, in order. Upgrading is
+replacing the binary and restarting: `systemctl restart rustpiped`.
+Migrations are forward-only, so a rollback means taking the two steps
+back together: stop the service, restore the dump taken before the
+upgrade, and start the previous binary. Take the dump before every
+upgrade.
 
 ## Graceful stop / restart
 

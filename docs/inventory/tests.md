@@ -147,3 +147,17 @@ headers are not attributes and are not counted).
   sources `twitch/oauth_tests.rs` (~15, local wiremock-style stub server).
 - Counts above are per-file; the global totals at the top of this file
   predate twitch-send-1 and were not recomputed.
+
+## Counts and runs (readiness-2, Nov 30 2026)
+- Current selection counts: **427** ignored tests total, of which **59** are
+  `net_` network tests and **368** are db-reason tests (db = 427 − 59; the
+  db command's `--skip net_` selects exactly those 368).
+- Regular suite, readiness-2 run: **1086 passed / 0 failed / 427 ignored**
+  (106 binaries), including the guard test and `net_browser_ui_smoke`.
+- db suite, readiness-2 run: **368 passed / 0 failed** (106 binaries).
+- Network suite, readiness-2 run: **57 passed / 2 failed / 0 ignored**
+  (59 selected, 106 binaries). The two failures were `net_twitch_vod`
+  (sources/src/twitch/vod.rs) and `net_twitch_vod_playback`
+  (server/tests/twitch_vod_routes.rs), both `the vod list works:
+  Other("service error")` — the documented Twitch flake above; the first
+  full readiness-2 run of the same code was 55/55 with 0 failures.

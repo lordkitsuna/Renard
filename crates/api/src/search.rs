@@ -56,8 +56,9 @@ where
     let result = match MusicSearchKind::from_filter(&filter) {
         Some(kind) => state.extractor.music_search(&query, kind).await?,
         None => {
-            let filter = SearchFilter::from_str(&filter)
-                .map_err(|_| ApiError::invalid_request("invalid filter"))?;
+            // An unknown filter degrades to `all` instead of failing: Piped
+            // clients offer filter values we do not model.
+            let filter = SearchFilter::from_str(&filter).unwrap_or(SearchFilter::All);
             state.extractor.search(&query, filter).await?
         }
     };

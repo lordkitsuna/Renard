@@ -50,6 +50,10 @@ pub struct ServerConfig {
     /// Twitch chat sending (token encryption key); off unless configured.
     #[serde(default)]
     pub twitch: TwitchSection,
+    /// The log level: `error`, `warn` or `info` (the default). The
+    /// `RUST_LOG` environment variable overrides it when it names a level.
+    #[serde(default = "default_log_level")]
+    pub log_level: String,
 }
 
 /// Twitch chat-send settings. Sending stays disabled while neither
@@ -86,12 +90,17 @@ impl Default for ServerConfig {
             accounts: AccountsConfig::default(),
             db: DbConfig::default(),
             twitch: TwitchSection::default(),
+            log_level: default_log_level(),
         }
     }
 }
 
 fn default_socket_mode() -> u32 {
     0o660
+}
+
+fn default_log_level() -> String {
+    crate::logging::DEFAULT_LEVEL.to_string()
 }
 
 fn default_data_dir() -> String {
@@ -180,6 +189,8 @@ impl ServerConfig {
                 message: "[twitch] token_key must be at least 32 characters".to_string(),
             });
         }
+        crate::logging::Level::parse(&self.log_level)
+            .map_err(|message| ConfigError::Validation { message })?;
         Ok(())
     }
 
@@ -318,10 +329,14 @@ hash_secret = "secret"
     fn deploy_example_config_parses() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/config.example.toml");
         let config = ServerConfig::load(Some(&path)).expect("deploy/config.example.toml loads");
-        let loopback: ServerConfig = toml::from_str("listen = \"127.0.0.1:8080\"").expect("parses");
+        let socket: ServerConfig = toml::from_str("listen = \"unix:/run/x.sock\"").expect("parses");
+        assert!(
+            matches!(config.listen, crate::listen_addr::ListenAddr::Unix(_)),
+            "the example listens on a Unix socket, the recommended mode behind nginx"
+        );
         assert_eq!(
-            config.listen, loopback.listen,
-            "example config listens on the loopback default"
+            config.socket_mode, socket.socket_mode,
+            "the example keeps the default socket permissions"
         );
         assert_eq!(
             config.public_url.proxy_base(),
@@ -392,5 +407,35 @@ hash_secret = "secret"
             "registration flag parses"
         );
         assert_eq!(config.accounts.session_ttl_days, 120, "session TTL parses");
+    }
+
+    #[test]
+    fn log_level_defaults_to_info_and_accepts_the_three_names() {
+        let config: ServerConfig = toml::from_str("").expect("empty file parses");
+        assert_eq!(config.log_level, "info", "the default level is info");
+        assert!(config.validate().is_ok(), "the default level validates");
+        for level in ["error", "warn", "info"] {
+            let text = format!("log_level = \"{level}\"\n");
+            let config: ServerConfig = toml::from_str(&text).expect("level parses");
+            assert_eq!(config.log_level, level, "{level} parses");
+            assert!(config.validate().is_ok(), "{level} validates");
+        }
+    }
+
+    #[test]
+    fn an_unknown_log_level_fails_validation() {
+        let config: ServerConfig = toml::from_str("log_level = \"chatty\"\n").expect("parses");
+        let error = match config.validate() {
+            Err(crate::server_config::ConfigError::Validation { message }) => message,
+            other => panic!("expected a validation error, got {other:?}"),
+        };
+        assert!(
+            error.contains("log_level"),
+            "the error names the key: {error}"
+        );
+        assert!(
+            error.contains("error, warn or info"),
+            "the error lists the valid names: {error}"
+        );
     }
 }

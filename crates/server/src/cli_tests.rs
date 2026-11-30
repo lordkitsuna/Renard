@@ -188,3 +188,117 @@ async fn create_user_rejects_short_password() {
     assert_eq!(err, "password must be at least 8 characters");
     test_db.drop_schema().await;
 }
+
+#[test]
+fn version_flag_is_a_command_of_its_own() {
+    let command = cli::parse_args(&argv(&["rustpiped", "--version"])).expect("--version is valid");
+    assert!(
+        matches!(command, cli::Command::Version),
+        "--version means the version command"
+    );
+    assert_eq!(
+        command.config_path(),
+        None,
+        "--version never reads a config file"
+    );
+    let version = cli::version_line();
+    assert!(
+        version.starts_with("rustpiped ") && version.len() > "rustpiped ".len(),
+        "the version line names the program and a version: {version}"
+    );
+    assert!(
+        !version.contains("http") && !version.contains('@'),
+        "the version line is not a URL: {version}"
+    );
+}
+
+#[test]
+fn check_config_command_keeps_the_config_path() {
+    let command = cli::parse_args(&argv(&["rustpiped", "check-config"])).expect("check-config");
+    match command {
+        cli::Command::CheckConfig { config } => assert_eq!(config, None, "no --config given"),
+        other => panic!("expected check-config, got {other:?}"),
+    }
+    let command = cli::parse_args(&argv(&[
+        "rustpiped",
+        "--config",
+        "/etc/rustpiped/config.toml",
+        "check-config",
+    ]))
+    .expect("--config before check-config");
+    assert_eq!(
+        command.config_path().map(|path| path.display().to_string()),
+        Some("/etc/rustpiped/config.toml".to_string()),
+        "the --config path is kept"
+    );
+    let command = cli::parse_args(&argv(&[
+        "rustpiped",
+        "check-config",
+        "--config",
+        "/tmp/c.toml",
+    ]))
+    .expect("--config after check-config");
+    assert_eq!(
+        command.config_path().map(|path| path.display().to_string()),
+        Some("/tmp/c.toml".to_string()),
+        "the --config path is kept on either side"
+    );
+}
+
+/// A config file for the checks below, removed at the end of the test.
+struct TempConfig {
+    path: std::path::PathBuf,
+}
+
+impl TempConfig {
+    fn with_text(text: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "rustpiped-check-config-{}-{}.toml",
+            std::process::id(),
+            text.len()
+        ));
+        std::fs::write(&path, text).expect("the temp config is writable");
+        Self { path }
+    }
+}
+
+impl Drop for TempConfig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[test]
+fn check_config_accepts_a_valid_file_and_reports_a_broken_one() {
+    // A fake credential: an error message that repeats it is a bug.
+    const FAKE_URL: &str = "postgres://user:fakepassword@localhost/fakedb";
+    let good = TempConfig::with_text(&format!("[db]\ndatabase_url = \"{FAKE_URL}\"\n"));
+    assert!(
+        cli::check_config(Some(&good.path)).is_ok(),
+        "a valid config passes the check"
+    );
+    let bad = TempConfig::with_text(&format!(
+        "log_level = \"chatty\"\n[db]\ndatabase_url = \"{FAKE_URL}\"\n"
+    ));
+    let error = cli::check_config(Some(&bad.path))
+        .expect_err("an invalid level fails the check")
+        .to_string();
+    assert!(
+        error.contains("log_level"),
+        "the error names the key: {error}"
+    );
+    assert!(
+        !error.contains(FAKE_URL) && !error.contains("fakepassword"),
+        "the error never repeats the database URL: {error}"
+    );
+    let missing = cli::check_config(Some(std::path::Path::new(
+        "/nonexistent/rustpiped-check-config.toml",
+    )))
+    .expect_err("a missing file fails the check")
+    .to_string();
+    assert!(missing.contains("config file"), "the error names the file");
+    assert!(
+        cli::check_config(None).is_ok(),
+        "no --config means the defaults, which are valid"
+    );
+}

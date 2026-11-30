@@ -77,3 +77,26 @@ literal segment at the same level — registering both is fine, no panic.
 twitch-send-1 added (session-only, `chatSend` extension when configured):
 `POST /x/twitch/link/start`, `GET /x/twitch/link/{linkId}`,
 `GET|DELETE /x/twitch/account`, `POST /x/chat/twitch/{login}/send`.
+
+readiness-2 search filters (`GET /search`, `GET /nextpage/search`, `filter`
+query parameter): we accept `all`, `video`, `channel`, `playlist` (Piped
+names) plus `streams`, `shorts`, `films`, `shows`, `podcasts`. Upstream
+maps these through NewPipe's CONTENT_FILTERS; our extractor (rustypipe)
+only distinguishes item types plus a live feature, so the mapping is:
+`streams` → videos restricted to live (`Feature::IsLive`), and
+`shorts|films|shows|podcasts` → plain video results (closest supported).
+A value that is not any of these names behaves like `all` (never 400).
+
+readiness-2 `/channels/tabs` `data` parameter — two wire forms are
+accepted, both decoded server-side into our tab response:
+1. our own JSON `TabData` (`{"nextpage": ...}`), as returned by earlier
+   responses from this server;
+2. upstream's form: the base64 (standard or URL-safe alphabet, padding
+   optional) of the Jackson JSON of a NewPipe `ListLinkHandler`
+   (`{"url": ".../channels/UC…", "id": "UC…", "contentFilters":
+   ["videos"], …}`), or of upstream's lighter `[["live", "UC…"], …]`
+   name/id pair array. Tab names map `live|streams|livestreams` →
+   livestreams, `shorts` → shorts, `playlists` → playlists; the channel
+   id must be a valid `UC…` id (taken from `id`, else parsed from the
+   URL). Other tabs (videos, channels, music kinds) are unsupported and
+   answer 400 like malformed data.

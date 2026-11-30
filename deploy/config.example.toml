@@ -4,15 +4,17 @@
 # user) and edit. Every section and key below is optional; omitted keys
 # keep the defaults shown here. Unknown keys are rejected.
 #
-# There is no environment-variable or command-line option support: this
-# file is the only source of configuration. The database URL is a
-# secret, so the file must not be world-readable.
+# There is no environment-variable or command-line option support other
+# than --config/--version/check-config and the RUST_LOG logging override
+# below: this file is the only source of configuration. The database URL
+# is a secret, so the file must not be world-readable.
 
-# Address to bind. "host:port" for TCP (default 127.0.0.1:8080) or
-# "unix:/path/to/socket" for a Unix domain socket (socket_mode then
-# controls the file permissions). Behind a reverse proxy on the same
-# host, the Unix socket is the recommended variant.
-listen = "127.0.0.1:8080"
+# Address to bind. "host:port" for TCP or "unix:/path/to/socket" for a
+# Unix domain socket (socket_mode then controls the file permissions).
+# Behind nginx on the same host the Unix socket is the recommended
+# variant; keep the TCP form only if the proxy runs elsewhere.
+listen = "unix:/run/rustpiped/rustpiped.sock"
+# listen = "127.0.0.1:8080"   # TCP alternative
 
 # Public origin of the site, as users' browsers will reach it.
 # http:// or https:// only; no query or fragment; a trailing slash is
@@ -28,6 +30,12 @@ socket_mode = 0o660
 # the persistent cache, feeds and accounts; this directory can be wiped
 # at any time.
 data_dir = "data"
+
+# Maximum level written to stderr: "error", "warn" or "info" (default).
+# The RUST_LOG environment variable overrides this key when set to one
+# of those names. Access lines and upstream-failure warnings are logged
+# at info and warn; request query strings and credentials never are.
+# log_level = "info"
 
 [proxy]
 # Optional secret: when set, /proxy URLs must carry a matching qhash
