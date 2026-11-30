@@ -375,6 +375,13 @@ impl MapResponse<VideoPlayer> for response::Player {
                 .ok_or(ExtractionError::InvalidData(Cow::Borrowed(
                     "no streaming data",
                 )))?;
+        let server_abr_streaming_url = streaming_data.server_abr_streaming_url.clone();
+        let video_playback_ustreamer_config = self
+            .player_config
+            .media_common_config
+            .as_ref()
+            .and_then(|c| c.media_ustreamer_request_config.as_ref())
+            .and_then(|c| c.video_playback_ustreamer_config.clone());
         let video_details =
             self.video_details
                 .ok_or(ExtractionError::InvalidData(Cow::Borrowed(
@@ -537,6 +544,8 @@ impl MapResponse<VideoPlayer> for response::Player {
                     .response_context
                     .visitor_data
                     .or_else(|| ctx.visitor_data.map(str::to_owned)),
+                server_abr_streaming_url,
+                video_playback_ustreamer_config,
             },
             warnings,
         })
@@ -767,6 +776,10 @@ impl<'a> StreamsMapper<'a> {
             mime: f.mime_type,
             drm_track_type: f.drm_track_type.map(|t| t.into()),
             drm_systems: f.drm_families.into_iter().map(|t| t.into()).collect(),
+            last_modified: f.last_modified,
+            // the format object carries `xtags` only on some clients; the URL
+            // query parameter is the fallback rustypipe already decoded
+            xtags: f.xtags.or(map_res.xtags),
         })
     }
 
@@ -805,9 +818,13 @@ impl<'a> StreamsMapper<'a> {
             loudness_db: f.loudness_db,
             track: f
                 .audio_track
-                .map(|t| self.map_audio_track(t, map_res.xtags)),
+                .map(|t| self.map_audio_track(t, map_res.xtags.clone())),
             drm_track_type: f.drm_track_type.map(|t| t.into()),
             drm_systems: f.drm_families.into_iter().map(|t| t.into()).collect(),
+            last_modified: f.last_modified,
+            // the format object carries `xtags` only on some clients; the URL
+            // query parameter is the fallback rustypipe already decoded
+            xtags: f.xtags.or(map_res.xtags),
         })
     }
 
@@ -945,6 +962,178 @@ impl MapResponse<DrmLicense> for response::DrmLicense {
             c: license,
             warnings: Vec::new(),
         })
+    }
+}
+
+#[cfg(test)]
+mod sabr_tests {
+    use super::*;
+    use crate::param::Language;
+    use time::UtcOffset;
+
+    /// A trimmed, redacted anonymous `IOS` player response for
+    /// `dQw4w9WgXcQ` captured on 2026-11-30. Signed stream URLs, the SABR
+    /// endpoint signature, the `videoPlaybackUstreamerConfig` blob and the
+    /// visitor data are replaced by fixed placeholders, so the fixture
+    /// carries no usable credential; `audioTrack` and `xtags` are added
+    /// because the captured video is single-audio.
+    const SABR_FIXTURE: &str =
+        include_str!("../../testfiles/player/sabr_fields_redacted.json");
+
+    /// The video format (itag 401) and the audio format (itag 140) of
+    /// [`SABR_FIXTURE`], in that order.
+    const VIDEO_ITAG: u32 = 401;
+    const AUDIO_ITAG: u32 = 140;
+
+    /// Maps [`SABR_FIXTURE`] with the JSON value at `remove_path` (dotted)
+    /// taken out, so the absent case can be checked too.
+    fn map_sabr_fixture(remove_path: Option<&str>) -> VideoPlayer {
+        let mut value: serde_json::Value =
+            serde_json::from_str(SABR_FIXTURE).expect("fixture is valid JSON");
+        if let Some(path) = remove_path {
+            let (parent_path, key) = match path.rsplit_once('.') {
+                Some((parent, key)) => (parent, key),
+                None => ("", path),
+            };
+            let mut node = &mut value;
+            for part in parent_path.split('.') {
+                if part.is_empty() {
+                    continue;
+                }
+                node = match part.parse::<usize>() {
+                    Ok(index) => &mut node[index],
+                    Err(_) => &mut node[part],
+                };
+            }
+            let removed = node
+                .as_object_mut()
+                .expect("path points at an object")
+                .remove(key);
+            assert!(removed.is_some(), "{path} missing from the fixture");
+        }
+
+        let player: response::Player =
+            serde_json::from_value(value).expect("fixture deserializes as a player response");
+        let mut map_res = player
+            .map_response(&MapRespCtx {
+                id: "dQw4w9WgXcQ",
+                lang: Language::En,
+                utc_offset: UtcOffset::UTC,
+                deobf: None,
+                visitor_data: None,
+                client_type: ClientType::Ios,
+                artist: None,
+                authenticated: false,
+                session_po_token: None,
+            })
+            .expect("fixture maps");
+        assert!(
+            map_res.warnings.is_empty(),
+            "deserialization/mapping warnings: {:?}",
+            map_res.warnings
+        );
+        map_res.c
+    }
+
+    #[test]
+    fn sabr_inputs_are_mapped() {
+        let player = map_sabr_fixture(None);
+
+        assert_eq!(
+            player.server_abr_streaming_url.as_deref(),
+            Some("https://sabr.example.invalid/videoplayback?sabr=REDACTED-signed-url")
+        );
+        assert_eq!(
+            player.video_playback_ustreamer_config.as_deref(),
+            Some("REDACTED-videoPlaybackUstreamerConfig")
+        );
+
+        let video = player
+            .video_only_streams
+            .iter()
+            .find(|s| s.itag == VIDEO_ITAG)
+            .expect("fixture has the itag 401 video stream");
+        assert_eq!(video.last_modified.as_deref(), Some("1766961226342025"));
+        assert_eq!(video.xtags, None, "the video format carries no xtags");
+        assert_eq!(video.init_range, Some(0..700));
+        assert_eq!(video.index_range, Some(701..1188));
+        assert_eq!(video.bitrate, 17_400_774);
+        assert_eq!(video.duration_ms, Some(213_040));
+
+        let audio = player
+            .audio_streams
+            .iter()
+            .find(|s| s.itag == AUDIO_ITAG)
+            .expect("fixture has the itag 140 audio stream");
+        assert_eq!(audio.last_modified.as_deref(), Some("1766955925572207"));
+        assert_eq!(audio.xtags.as_deref(), Some("lang:en-0"));
+        assert_eq!(audio.init_range, Some(0..722));
+        assert_eq!(audio.index_range, Some(723..1018));
+        assert_eq!(
+            audio.track.as_ref().map(|t| t.id.as_str()),
+            Some("en-0"),
+            "the audio track id comes from audioTrack.id"
+        );
+        assert_eq!(
+            audio.track.as_ref().map(|t| t.is_default),
+            Some(true),
+            "the default flag comes from audioTrack.audioIsDefault"
+        );
+    }
+
+    #[test]
+    fn sabr_inputs_absent_still_parse() {
+        for path in [
+            "streamingData.serverAbrStreamingUrl",
+            "playerConfig.mediaCommonConfig.mediaUstreamerRequestConfig.videoPlaybackUstreamerConfig",
+            "playerConfig.mediaCommonConfig",
+            "playerConfig",
+            "streamingData.adaptiveFormats.0.lastModified",
+            "streamingData.adaptiveFormats.1.xtags",
+        ] {
+            let player = map_sabr_fixture(Some(path));
+
+            // Plain playback keeps working without the SABR inputs.
+            assert_eq!(player.client_type, ClientType::Ios);
+            assert!(player.details.duration > 0, "duration is mapped");
+            assert!(!player.video_only_streams.is_empty());
+            assert!(!player.audio_streams.is_empty());
+
+            match path {
+                "streamingData.serverAbrStreamingUrl" => {
+                    assert_eq!(player.server_abr_streaming_url, None);
+                    assert!(
+                        player.video_playback_ustreamer_config.is_some(),
+                        "dropping the SABR URL must not drop the ustreamer config"
+                    );
+                }
+                "playerConfig.mediaCommonConfig.mediaUstreamerRequestConfig.videoPlaybackUstreamerConfig"
+                | "playerConfig.mediaCommonConfig"
+                | "playerConfig" => {
+                    assert_eq!(
+                        player.video_playback_ustreamer_config, None,
+                        "no ustreamer config at {path}"
+                    );
+                }
+                "streamingData.adaptiveFormats.0.lastModified" => {
+                    assert_eq!(player.video_only_streams[0].last_modified, None);
+                }
+                _ => {
+                    let audio = &player.audio_streams[0];
+                    assert_eq!(audio.xtags, None);
+                    assert_eq!(
+                        audio.track.as_ref().and_then(|t| t.lang.as_deref()),
+                        None,
+                        "without xtags there is no language to read"
+                    );
+                    assert_eq!(
+                        audio.track.as_ref().map(|t| t.id.as_str()),
+                        Some("en-0"),
+                        "the track id is read from audioTrack, not from xtags"
+                    );
+                }
+            }
+        }
     }
 }
 

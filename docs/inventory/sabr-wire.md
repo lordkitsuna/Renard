@@ -112,3 +112,18 @@ startSegmentIndex f4 i32 · endSegmentIndex f5 i32.
   needed for seeks from init-range data, yt-sabr-2/3.
 - Onesie/encrypted media parts, crypto params.
 - DASH/proxy serving: yt-sabr-3.
+
+## Where the session inputs come from (yt-patch-2)
+- `serverAbrStreamingUrl` and `videoPlaybackUstreamerConfig` arrive on the
+  innertube player response and are exposed by the vendored rustypipe
+  (patch 8) as `VideoPlayer.server_abr_streaming_url` /
+  `.video_playback_ustreamer_config`; the extractor copies them onto
+  `model::streams::Streams` (same names).
+- Both are signed, session-bound secrets: `serde(skip)` keeps them out of
+  the Piped JSON; never log them, never put them in error messages.
+- Per-format `itag`, `lastModified`, `xtags`, `initRange`/`indexRange` and
+  `mimeType` reach `PipedStream` (`last_modified`/`xtags` added by
+  yt-patch-2, also `serde(skip)`); ranges/mime/itag/bitrate already existed.
+- Verified 2026-11-30: anonymous `Ios` client returns both inputs for
+  regular videos (`net_sabr_inputs_exposed_by_extractor` prints the
+  producing client).

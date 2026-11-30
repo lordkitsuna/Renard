@@ -69,10 +69,10 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
         proxy_url: None,
         chapters: Vec::new(),
         preview_frames,
-        // rustypipe 0.11.4 does not expose SABR streaming; fill these when it
-        // does (phase 5).
-        server_abr_streaming_url: None,
-        video_playback_ustreamer_config: None,
+        // SABR inputs from the player response. Secret and session-bound:
+        // serde(skip) keeps them out of the Piped JSON (see model::streams).
+        server_abr_streaming_url: player.server_abr_streaming_url.clone(),
+        video_playback_ustreamer_config: player.video_playback_ustreamer_config.clone(),
     }
 }
 

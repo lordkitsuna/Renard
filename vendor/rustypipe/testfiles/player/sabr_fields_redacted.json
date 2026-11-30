@@ -1,0 +1,102 @@
+{
+  "playabilityStatus": {
+    "status": "OK"
+  },
+  "responseContext": {
+    "visitorData": "REDACTED-visitor-data"
+  },
+  "videoDetails": {
+    "videoId": "dQw4w9WgXcQ",
+    "title": "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+    "lengthSeconds": "213",
+    "keywords": [
+      "rick astley",
+      "Never Gonna Give You Up"
+    ],
+    "channelId": "UCuAXFkgsw1L7xaCfnd5JJOw",
+    "shortDescription": null,
+    "viewCount": "1842492354",
+    "author": "Rick Astley",
+    "isLiveContent": false
+  },
+  "streamingData": {
+    "expiresInSeconds": "21540",
+    "serverAbrStreamingUrl": "https://sabr.example.invalid/videoplayback?sabr=REDACTED-signed-url",
+    "hlsManifestUrl": "https://manifest.example.invalid/master.m3u8",
+    "formats": [],
+    "adaptiveFormats": [
+      {
+        "itag": 401,
+        "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"",
+        "bitrate": 17400774,
+        "width": 3840,
+        "height": 2160,
+        "initRange": {
+          "start": "0",
+          "end": "700"
+        },
+        "indexRange": {
+          "start": "701",
+          "end": "1188"
+        },
+        "lastModified": "1766961226342025",
+        "contentLength": "240334643",
+        "quality": "hd2160",
+        "fps": 25,
+        "qualityLabel": "2160p",
+        "projectionType": "RECTANGULAR",
+        "averageBitrate": 9024958,
+        "colorInfo": {
+          "primaries": "COLOR_PRIMARIES_BT709",
+          "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+          "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+        },
+        "approxDurationMs": "213040",
+        "qualityOrdinal": "QUALITY_ORDINAL_2160P",
+        "url": "https://video.example.invalid/videoplayback?itag=401&source=youtube&redacted=1"
+      },
+      {
+        "itag": 140,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+        "bitrate": 130677,
+        "initRange": {
+          "start": "0",
+          "end": "722"
+        },
+        "indexRange": {
+          "start": "723",
+          "end": "1018"
+        },
+        "lastModified": "1766955925572207",
+        "contentLength": "3449447",
+        "quality": "tiny",
+        "projectionType": "RECTANGULAR",
+        "averageBitrate": 129502,
+        "highReplication": true,
+        "audioQuality": "AUDIO_QUALITY_MEDIUM",
+        "approxDurationMs": "213089",
+        "audioSampleRate": "44100",
+        "audioChannels": 2,
+        "loudnessDb": 0.9899998,
+        "trackAbsoluteLoudnessLkfs": -13.01,
+        "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN",
+        "url": "https://audio.example.invalid/videoplayback?itag=140&source=youtube&redacted=1",
+        "audioTrack": {
+          "id": "en-0",
+          "audioIsDefault": true,
+          "displayName": "English",
+          "defaultAudioTrackId": "en-0"
+        },
+        "xtags": "lang:en-0"
+      }
+    ]
+  },
+  "playerConfig": {
+    "mediaCommonConfig": {
+      "mediaUstreamerRequestConfig": {
+        "videoPlaybackUseUmp": true,
+        "videoPlaybackUstreamerConfig": "REDACTED-videoPlaybackUstreamerConfig"
+      }
+    }
+  }
+}

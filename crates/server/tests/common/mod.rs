@@ -350,6 +350,22 @@ impl Extractor for StreamsStubExtractor {
         Ok(Streams {
             likes: self.likes,
             dislikes: self.dislikes,
+            // SABR inputs are always present so the streams-route tests fail
+            // if the Piped JSON ever leaks them (see
+            // `streams_response_never_leaks_sabr_inputs`).
+            server_abr_streaming_url: Some(
+                "https://sabr.example.invalid/videoplayback?sabr=SECRET".to_owned(),
+            ),
+            video_playback_ustreamer_config: Some(
+                "REDACTED-videoPlaybackUstreamerConfig".to_owned(),
+            ),
+            audio_streams: vec![model::streams::PipedStream {
+                url: Some("https://example.invalid/a.m4a".to_owned()),
+                itag: 140,
+                last_modified: Some("1766955925572207".to_owned()),
+                xtags: Some("lang:en-0".to_owned()),
+                ..Default::default()
+            }],
             ..Default::default()
         })
     }

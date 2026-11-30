@@ -240,7 +240,7 @@ fn search_serialization_unchanged() {
 /// pre-6.4 output (captured before the `deserialize_with` attributes).
 #[test]
 fn streams_serialization_unchanged() {
-    let expected_streams = r#"{"title":null,"description":null,"uploadDate":null,"uploader":null,"uploaderUrl":null,"uploaderAvatar":null,"thumbnailUrl":null,"hls":null,"dash":null,"lbryId":null,"category":null,"license":null,"visibility":null,"tags":[],"metaInfo":[],"uploaderVerified":false,"duration":0,"views":0,"likes":0,"dislikes":0,"uploaderSubscriberCount":0,"uploaded":0,"audioStreams":[],"videoStreams":[],"relatedStreams":[],"subtitles":[],"livestream":false,"proxyUrl":null,"chapters":[],"previewFrames":[],"serverAbrStreamingUrl":null,"videoPlaybackUstreamerConfig":null}"#;
+    let expected_streams = r#"{"title":null,"description":null,"uploadDate":null,"uploader":null,"uploaderUrl":null,"uploaderAvatar":null,"thumbnailUrl":null,"hls":null,"dash":null,"lbryId":null,"category":null,"license":null,"visibility":null,"tags":[],"metaInfo":[],"uploaderVerified":false,"duration":0,"views":0,"likes":0,"dislikes":0,"uploaderSubscriberCount":0,"uploaded":0,"audioStreams":[],"videoStreams":[],"relatedStreams":[],"subtitles":[],"livestream":false,"proxyUrl":null,"chapters":[],"previewFrames":[]}"#;
     let expected_meta_info = r#"{"title":null,"description":null,"urls":[],"urlTexts":[]}"#;
     let expected_preview_frames = r#"{"urls":[],"frameWidth":0,"frameHeight":0,"totalCount":0,"durationPerFrame":0,"framesPerPageX":0,"framesPerPageY":0}"#;
     assert_eq!(

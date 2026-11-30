@@ -89,12 +89,17 @@ fn assert_plain_adaptive_streams(video: &str, streams: &Streams) {
         adaptive.len(),
         streams.audio_streams.len()
     );
-    // Informational: our vendored rustypipe exposes no SABR fields yet. If
-    // this ever flips, rustypipe changed and the 5d-3 plan needs a revisit.
-    assert!(
-        streams.server_abr_streaming_url.is_none(),
-        "SABR CANARY: extractor now exposes SABR fields; revisit PLAN 5d-3"
-    );
+    // Informational: the vendored rustypipe now exposes the SABR inputs
+    // (patch 8). YouTube decides per response whether to send them, so this
+    // only prints what the player returned.
+    match &streams.server_abr_streaming_url {
+        Some(url) => println!(
+            "SABR INFO {video}: serverAbrStreamingUrl present ({} bytes), ustreamer config: {}",
+            url.len(),
+            streams.video_playback_ustreamer_config.is_some()
+        ),
+        None => println!("SABR INFO {video}: no SABR inputs in this player response"),
+    }
 }
 
 #[tokio::test]

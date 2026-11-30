@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use common::{
     StreamsStubExtractor, get, get_json_with_relay_and_extractor, ryd_config, ryd_server, serve,
 };
+use relay::RelayConfig;
 
 #[tokio::test]
 async fn streams_rejects_an_invalid_video_id() {
@@ -129,5 +130,43 @@ async fn streams_ryd_disabled_does_not_make_a_request() {
         hits.load(Ordering::SeqCst),
         0,
         "no RYD request when disabled"
+    );
+}
+
+#[tokio::test]
+async fn streams_response_never_leaks_sabr_inputs() {
+    // The stub extractor always fills the SABR inputs (and per-format
+    // metadata) into the returned `Streams`; none of it may reach clients.
+    let extractor = StreamsStubExtractor {
+        likes: 1,
+        dislikes: -1,
+    };
+
+    let (status, value) = get_json_with_relay_and_extractor(
+        "/streams/dQw4w9WgXcQ",
+        RelayConfig::default(),
+        extractor,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    let body = value.to_string();
+    for secret in [
+        "serverAbrStreamingUrl",
+        "videoPlaybackUstreamerConfig",
+        "sabr.example.invalid",
+        "REDACTED-videoPlaybackUstreamerConfig",
+        "1766955925572207",
+        "lang:en-0",
+    ] {
+        assert!(!body.contains(secret), "the /streams body leaks {secret}");
+    }
+    assert_eq!(
+        value
+            .get("audioStreams")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len),
+        Some(1),
+        "the stub audio stream is still served"
     );
 }

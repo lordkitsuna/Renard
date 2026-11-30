@@ -170,3 +170,24 @@ headers are not attributes and are not counted).
   (108 binaries: +1 sabr lib test binary, +1 empty sabr doc-test binary).
 - db suite unchanged **368 / 0 failed** (108 binaries); network suite
   unchanged **59 selected**.
+
+## Counts (yt-patch-2, Nov 30 2026)
+- New tests: model `sabr_inputs_never_serialize` (streams_json), extractor
+  `maps_sabr_fields` + `sabr_fields_do_not_change_piped_json` (convert
+  tests), server `streams_response_never_leaks_sabr_inputs` (routes_streams),
+  extractor net `net_sabr_inputs_exposed_by_extractor` (live_sabr_fields.rs).
+  Vendored rustypipe gained `sabr_tests` (2 lib tests) — not counted here:
+  `vendor/` is outside the workspace; run with
+  `cargo test --manifest-path vendor/rustypipe/Cargo.toml --lib` (its own
+  Cargo.lock pins an openssl-sys too old for this box; bump
+  openssl/openssl-sys in that lock locally, do not commit).
+- Ignored total: **428** (+1 net). Network selection `--ignored net_`: **60**;
+  db = 428 − 60 = **368** (unchanged).
+- Regular suite, yt-patch-2 run: **1123 passed / 0 failed / 428 ignored**
+  (109 binaries: +1 live_sabr_fields integration binary).
+- db suite, yt-patch-2 run: **368 passed / 0 failed** (109 binaries).
+- Network suite, yt-patch-2 run: **60 selected — 59 passed / 1 failed**
+  first pass (`net_twitch_vod_page`, server/tests/web_twitch_vod_routes.rs —
+  the documented Twitch `service error` flake; passed on immediate rerun and
+  on a targeted third run). `net_sabr_inputs_exposed_by_extractor` passed:
+  the anonymous **Ios** client supplies both SABR inputs for dQw4w9WgXcQ.

@@ -62,6 +62,25 @@ upstream bugs block the Piped API and no release fixes them yet:
    `LIVE`/`UPCOMING`). `VideoItem.duration = None` stays `None` for live and
    upcoming items (callers map it to the Piped `-1` convention).
 
+8. `SABR inputs`: the player response now exposes everything a SABR client
+   needs. `StreamingData` gained `server_abr_streaming_url` (the signed
+   `serverAbrStreamingUrl` googlevideo endpoint) and `PlayerConfig` gained
+   `media_common_config.media_ustreamer_request_config.
+   videoPlaybackUstreamerConfig` (a base64url blob); both are copied onto
+   `VideoPlayer` as `Option<String>`. Per format, `Format` gained
+   `last_modified` (string, microseconds since epoch) and `xtags`, copied
+   onto `VideoStream`/`AudioStream` as `last_modified` / `xtags` (falling
+   back to the URL `xtags` query parameter rustypipe already decodes). All
+   new response and model fields are `#[serde(default)]` so storage cached
+   by an older rustypipe still deserializes. Both `VideoPlayer` fields are
+   signed, session-bound secrets: never log them, and rustpiped strips them
+   from its public Piped JSON. Parsing is tested against
+   `testfiles/player/sabr_fields_redacted.json` (redacted capture, 2026-11-30;
+   `audioTrack`/`xtags` added by hand because the captured video is
+   single-audio). Side fix: `src/client/response/video_item.rs`'s test module
+   now imports the `pub(crate)` badge/view-model types explicitly — without
+   it the vendored crate's own `cargo test --lib` did not compile.
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -83,7 +102,8 @@ Changed files (vs. registry 0.11.4):
   variant and mapper arms setting the continuation token in the same way as
   `ContinuationItemRenderer`; `map_lockup` duration/live/upcoming from badge
   overlays via `overlay_badges`/`lockup_overlay_info` (lockup item durations,
-  see patch 7).
+  see patch 7); test module imports the `pub(crate)` badge types so the
+  vendored lib tests compile (see patch 8).
 - `src/model/frameset.rs` — lint fix only (no behaviour change): explicit
   `FramesetUrls<'_>` return lifetime so the new rustc
   `mismatched_lifetime_syntaxes` warning does not fail `clippy -D warnings`.
@@ -101,6 +121,19 @@ Changed files (vs. registry 0.11.4):
   `MusicPlayButtonRenderer`/`PlayNavigationEndpoint` struct chain
   (reusing existing `WatchPlaylistEndpoint`); the search album branch fills
   `AlbumItem.playlist_id`, the two album-page sites set `None` (see patch 6).
+- `src/client/response/player.rs` — `StreamingData.server_abr_streaming_url`,
+  `Format.last_modified`/`Format.xtags`, `PlayerConfig.media_common_config`
+  plus the `MediaCommonConfig`/`MediaUstreamerRequestConfig` structs
+  (SABR inputs, see patch 8).
+- `src/client/player.rs` — `map_response` fills `VideoPlayer.server_abr_streaming_url`
+  and `video_playback_ustreamer_config`; `map_video_stream`/`map_audio_stream`
+  fill `last_modified`/`xtags`; new `sabr_tests` module with the redacted
+  fixture test (present and absent cases, see patch 8).
+- `src/model/mod.rs` — `VideoPlayer.server_abr_streaming_url`/
+  `video_playback_ustreamer_config` and `VideoStream`/`AudioStream`
+  `last_modified`/`xtags` fields (SABR inputs, see patch 8).
+- `testfiles/player/sabr_fields_redacted.json` — redacted anonymous `IOS`
+  player response used by the patch 8 tests (not in registry 0.11.4).
 
 Both patches should go upstream to rustypipe later; delete this vendored copy
 once a release contains them.

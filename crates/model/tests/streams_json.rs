@@ -59,8 +59,6 @@ fn streams_keys() {
             "proxyUrl",
             "chapters",
             "previewFrames",
-            "serverAbrStreamingUrl",
-            "videoPlaybackUstreamerConfig",
         ])
     );
 }
@@ -231,13 +229,48 @@ fn streams_round_trip() {
         "livestream": false,
         "proxyUrl": "/proxy",
         "chapters": [],
-        "previewFrames": [],
-        "serverAbrStreamingUrl": null,
-        "videoPlaybackUstreamerConfig": null
+        "previewFrames": []
     }"#;
     let json: serde_json::Value = serde_json::from_str(text).expect("valid JSON");
 
     let streams: Streams = serde_json::from_value(json.clone()).expect("deserializes");
     let reserialized = serde_json::to_value(streams).expect("serializes");
     assert_eq!(reserialized, json);
+}
+
+/// The SABR inputs are internal: they never appear in the Piped JSON, and
+/// setting them cannot change the serialized output.
+#[test]
+fn sabr_inputs_never_serialize() {
+    let mut base = Streams::default();
+    base.audio_streams.push(PipedStream {
+        url: Some("https://example.invalid/a.m4a".to_owned()),
+        itag: 140,
+        ..PipedStream::default()
+    });
+    let without = serde_json::to_string(&base).expect("serializes");
+
+    let mut streams = base;
+    streams.server_abr_streaming_url =
+        Some("https://sabr.example.invalid/videoplayback?sabr=SECRET".to_owned());
+    streams.video_playback_ustreamer_config =
+        Some("REDACTED-videoPlaybackUstreamerConfig".to_owned());
+    streams.audio_streams[0].last_modified = Some("1766955925572207".to_owned());
+    streams.audio_streams[0].xtags = Some("lang:en-0".to_owned());
+    let with = serde_json::to_string(&streams).expect("serializes");
+
+    assert_eq!(without, with, "SABR fields must not change the Piped JSON");
+    for secret in [
+        "serverAbrStreamingUrl",
+        "videoPlaybackUstreamerConfig",
+        "sabr.example.invalid",
+        "REDACTED-videoPlaybackUstreamerConfig",
+        "lastModified",
+        "xtags",
+    ] {
+        assert!(
+            !with.contains(secret),
+            "leaked {secret} into the Piped JSON"
+        );
+    }
 }

@@ -386,3 +386,148 @@ fn maps_chapter() {
     assert_eq!(chapter.image.as_deref(), Some("https://example.com/ch.jpg"));
     assert_eq!(chapter.start, 10);
 }
+
+fn video_player(with_sabr: bool) -> VideoPlayer {
+    let mut player = serde_json::json!({
+        "details": {
+            "id": "dQw4w9WgXcQ",
+            "name": "A Title",
+            "description": "A description",
+            "duration": 121,
+            "thumbnail": [
+                { "url": "https://example.com/t.jpg", "width": 120, "height": 90 }
+            ],
+            "channel_id": "UCx",
+            "channel_name": "An Uploader",
+            "view_count": 1_500_000_000,
+            "keywords": [],
+            "is_live": false,
+            "is_live_content": false
+        },
+        "video_streams": [{
+            "url": "https://example.com/video.mp4",
+            "itag": 137,
+            "bitrate": 4_000_000,
+            "average_bitrate": 3_900_000,
+            "size": 50_000_000,
+            "index_range": { "start": 524, "end": 12_000 },
+            "init_range": { "start": 0, "end": 523 },
+            "duration_ms": 121_052,
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "quality": "1080p",
+            "hdr": false,
+            "mime": "video/mp4; codecs=\"avc1.640028\"",
+            "format": "mp4",
+            "codec": "avc1",
+            "drm_track_type": null,
+            "drm_systems": [],
+            "last_modified": "1766961226342025",
+            "xtags": null
+        }],
+        "video_only_streams": [],
+        "audio_streams": [{
+            "url": "https://example.com/audio.m4a",
+            "itag": 140,
+            "bitrate": 130_000,
+            "average_bitrate": 128_000,
+            "size": 1_600_000,
+            "index_range": null,
+            "init_range": { "start": 0, "end": 704 },
+            "duration_ms": 121_052,
+            "mime": "audio/mp4; codecs=\"mp4a.40.2\"",
+            "format": "m4a",
+            "codec": "mp4a",
+            "channels": 2,
+            "loudness_db": null,
+            "track": {
+                "id": "en.0",
+                "lang": "en-US",
+                "lang_name": "English",
+                "is_default": true,
+                "track_type": "original"
+            },
+            "drm_track_type": null,
+            "drm_systems": [],
+            "last_modified": "1766955925572207",
+            "xtags": "lang:en-0"
+        }],
+        "subtitles": [],
+        "expires_in_seconds": 6_048_000,
+        "valid_until": "2026-11-03T00:00:00Z",
+        "hls_manifest_url": null,
+        "dash_manifest_url": null,
+        "preview_frames": [frameset()],
+        "drm": null,
+        "client_type": "ios",
+        "visitor_data": null
+    });
+    if with_sabr {
+        let sabr = serde_json::json!({
+            "server_abr_streaming_url":
+                "https://sabr.example.invalid/videoplayback?sabr=SECRET",
+            "video_playback_ustreamer_config": "REDACTED-videoPlaybackUstreamerConfig",
+        });
+        player
+            .as_object_mut()
+            .expect("player is an object")
+            .extend(sabr.as_object().expect("sabr is an object").clone());
+    }
+    serde_json::from_value(player).expect("valid player JSON")
+}
+
+/// The SABR inputs and per-format metadata are copied onto [`Streams`] and
+/// [`PipedStream`].
+#[test]
+fn maps_sabr_fields() {
+    let streams = streams_from_player(&video_player(true));
+
+    assert_eq!(
+        streams.server_abr_streaming_url.as_deref(),
+        Some("https://sabr.example.invalid/videoplayback?sabr=SECRET")
+    );
+    assert_eq!(
+        streams.video_playback_ustreamer_config.as_deref(),
+        Some("REDACTED-videoPlaybackUstreamerConfig")
+    );
+    assert_eq!(
+        streams.video_streams[0].last_modified.as_deref(),
+        Some("1766961226342025")
+    );
+    assert_eq!(streams.video_streams[0].xtags, None);
+    assert_eq!(
+        streams.audio_streams[0].last_modified.as_deref(),
+        Some("1766955925572207")
+    );
+    assert_eq!(
+        streams.audio_streams[0].xtags.as_deref(),
+        Some("lang:en-0"),
+        "xtags reach the model even though Piped only sees audioTrack*"
+    );
+}
+
+/// Setting the SABR inputs must not change the serialized Piped JSON: the
+/// fields are internal (serde(skip)) and must never leak to clients.
+#[test]
+fn sabr_fields_do_not_change_piped_json() {
+    let without =
+        serde_json::to_string(&streams_from_player(&video_player(false))).expect("serializes");
+    let with =
+        serde_json::to_string(&streams_from_player(&video_player(true))).expect("serializes");
+
+    assert_eq!(without, with, "SABR fields leaked into the Piped JSON");
+    for secret in [
+        "serverAbrStreamingUrl",
+        "videoPlaybackUstreamerConfig",
+        "sabr.example.invalid",
+        "REDACTED-videoPlaybackUstreamerConfig",
+        "lastModified",
+        "xtags",
+    ] {
+        assert!(
+            !with.contains(secret),
+            "leaked {secret} into the Piped JSON"
+        );
+    }
+}

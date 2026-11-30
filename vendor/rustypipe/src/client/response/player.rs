@@ -96,6 +96,10 @@ pub(crate) struct StreamingData {
     #[serde(default)]
     #[serde_as(deserialize_as = "VecSkipError<_>")]
     pub initial_authorized_drm_track_types: Vec<DrmTrackType>,
+    /// Signed SABR (server-abr) playback endpoint, sent alongside the plain
+    /// URLs on recent clients. Treat like a signed URL: do not log.
+    #[serde(default)]
+    pub server_abr_streaming_url: Option<String>,
 }
 
 #[serde_as]
@@ -149,6 +153,15 @@ pub(crate) struct Format {
     #[serde_as(deserialize_as = "VecSkipError<_>")]
     pub drm_families: Vec<DrmFamily>,
     pub drm_track_type: Option<DrmTrackType>,
+
+    /// Format last-modified timestamp (decimal string, microsecond scale).
+    /// Part of the SABR format identity.
+    #[serde(default)]
+    pub last_modified: Option<String>,
+    /// Format tags (`lang:..,acont:..`), present on multi-audio formats.
+    /// Part of the SABR format identity.
+    #[serde(default)]
+    pub xtags: Option<String>,
 }
 
 impl Format {
@@ -298,6 +311,24 @@ pub(crate) struct StoryboardRenderer {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PlayerConfig {
     pub web_drm_config: Option<WebDrmConfig>,
+    #[serde(default)]
+    pub media_common_config: Option<MediaCommonConfig>,
+}
+
+#[derive(Default, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MediaCommonConfig {
+    #[serde(default)]
+    pub media_ustreamer_request_config: Option<MediaUstreamerRequestConfig>,
+}
+
+#[derive(Default, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MediaUstreamerRequestConfig {
+    /// Base64url player configuration echoed back by the SABR server.
+    /// Treat like a token: do not log.
+    #[serde(default)]
+    pub video_playback_ustreamer_config: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

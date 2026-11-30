@@ -1038,6 +1038,11 @@ impl YouTubeListMapper<PlaylistItem> {
 mod tests {
     use super::*;
 
+    use crate::client::response::{
+        ImageViewOl, ThumbnailBadgeViewModel, ThumbnailBottomOverlayViewModel,
+        ThumbnailOverlayBadgeViewModel,
+    };
+
     fn badge(text: &str, badge_style: Option<&str>) -> ThumbnailBadges {
         ThumbnailBadges {
             thumbnail_badge_view_model: ThumbnailBadgeViewModel {

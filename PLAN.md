@@ -49,6 +49,15 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   levels and `/proxy/twitch/*` streams the media (https, `ttvnw.net`/`jtvnw.net` only);
   `/ui/tw/{login}` is a Shaka page with LIVE badge, title, viewers and a quality selector
   (audio-only included). Twitch stays out of every Piped response.
+- yt-patch-2 — SABR inputs exposed: vendored rustypipe patch 8 parses
+  `serverAbrStreamingUrl`, `playerConfig.mediaCommonConfig.
+  mediaUstreamerRequestConfig.videoPlaybackUstreamerConfig` and per-format
+  `lastModified`/`xtags` onto `VideoPlayer`/`VideoStream`/`AudioStream`
+  (redacted-fixture tests); `model::streams::Streams`/`PipedStream` carry
+  them with `serde(skip)` so the Piped JSON is byte-identical and never
+  leaks the signed values (model + convert + `/streams` route non-leak
+  tests); `net_sabr_inputs_exposed_by_extractor` proves the anonymous Ios
+  client supplies them. No SABR protocol code, no routes, no UI.
 
 ## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
 1. **sources-2b** — `/x/feed` (discovery-time order, opaque cursor),

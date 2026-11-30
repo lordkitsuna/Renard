@@ -79,10 +79,15 @@ pub struct Streams {
     /// Preview frames for the player scrubber.
     #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub preview_frames: Vec<PreviewFrames>,
-    /// URL of the SABR streaming endpoint; null until rustypipe exposes it.
+    /// URL of the SABR streaming endpoint (from the player response).
+    /// Signed and session-bound: never serialized into Piped JSON, never
+    /// logged. Consumed internally by the SABR client.
+    #[serde(skip)]
     pub server_abr_streaming_url: Option<String>,
-    /// Base64url-encoded SABR player configuration; null until rustypipe
-    /// exposes it.
+    /// Base64url-encoded SABR player configuration (from the player
+    /// response). Session-bound: never serialized into Piped JSON, never
+    /// logged. Consumed internally by the SABR client.
+    #[serde(skip)]
     pub video_playback_ustreamer_config: Option<String>,
 }
 
@@ -130,6 +135,14 @@ pub struct PipedStream {
     pub fps: i32,
     /// Content length in bytes; -1 when unknown.
     pub content_length: i64,
+    /// YouTube `lastModified` of the format (microseconds since epoch as a
+    /// string). Not part of the Piped JSON; used for SABR/segment cache keys.
+    #[serde(skip)]
+    pub last_modified: Option<String>,
+    /// YouTube `xtags` of the format (e.g. audio language annotations).
+    /// Not part of the Piped JSON.
+    #[serde(skip)]
+    pub xtags: Option<String>,
 }
 
 /// One subtitle track of a video.

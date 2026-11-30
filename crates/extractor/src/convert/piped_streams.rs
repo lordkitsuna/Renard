@@ -28,6 +28,8 @@ pub fn piped_stream_from_video(stream: &VideoStream, video_only: bool) -> PipedS
         height: stream.height as i32,
         fps: stream.fps as i32,
         content_length: stream.size.map_or(-1, |size| size as i64),
+        last_modified: stream.last_modified.clone(),
+        xtags: stream.xtags.clone(),
     }
 }
 
@@ -59,6 +61,8 @@ pub fn piped_stream_from_audio(stream: &AudioStream) -> PipedStream {
         height: 0,
         fps: 0,
         content_length: stream.size as i64,
+        last_modified: stream.last_modified.clone(),
+        xtags: stream.xtags.clone(),
     }
 }
 

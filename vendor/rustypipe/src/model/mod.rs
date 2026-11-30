@@ -157,6 +157,19 @@ pub struct VideoPlayer {
     pub client_type: ClientType,
     /// YouTube visitor data ID
     pub visitor_data: Option<String>,
+    /// Signed SABR (server-abr) playback endpoint, when the client received
+    /// one (see `docs` in the rustypiped repo).
+    ///
+    /// **Secret:** contains signed URL parameters. Never log it or embed it
+    /// in an error message.
+    #[serde(default)]
+    pub server_abr_streaming_url: Option<String>,
+    /// Base64url `videoPlaybackUstreamerConfig` blob, when the client
+    /// received one. Echoed back by the SABR server.
+    ///
+    /// **Secret:** never log it or embed it in an error message.
+    #[serde(default)]
+    pub video_playback_ustreamer_config: Option<String>,
 }
 
 /// Video metadata from the player
@@ -231,6 +244,15 @@ pub struct VideoStream {
     pub drm_track_type: Option<DrmTrackType>,
     /// List of DRM systems that can decrypt this track
     pub drm_systems: Vec<DrmSystem>,
+    /// Format last-modified timestamp (decimal string, microsecond scale).
+    /// Part of the SABR format identity.
+    #[serde(default)]
+    pub last_modified: Option<String>,
+    /// Format tags (`lang:..,acont:..`), also extracted from the stream URL
+    /// query when the format object does not carry an `xtags` field.
+    /// Part of the SABR format identity.
+    #[serde(default)]
+    pub xtags: Option<String>,
 }
 
 /// Audio stream
@@ -289,6 +311,15 @@ pub struct AudioStream {
     pub drm_track_type: Option<DrmTrackType>,
     /// List of DRM systems that can decrypt this track
     pub drm_systems: Vec<DrmSystem>,
+    /// Format last-modified timestamp (decimal string, microsecond scale).
+    /// Part of the SABR format identity.
+    #[serde(default)]
+    pub last_modified: Option<String>,
+    /// Format tags (`lang:..,acont:..`), also extracted from the stream URL
+    /// query when the format object does not carry an `xtags` field.
+    /// Part of the SABR format identity.
+    #[serde(default)]
+    pub xtags: Option<String>,
 }
 
 /// Video player DRM parameters
