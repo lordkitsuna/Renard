@@ -209,6 +209,7 @@ fn app_with_twitch(stub_gql: &str, stub_usher: &str) -> Router {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        sabr: Arc::new(api::SabrServe::default()),
     };
     api::router(state)
 }
@@ -415,6 +416,7 @@ async fn twitch_stays_out_of_the_piped_endpoints() {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        sabr: Arc::new(api::SabrServe::default()),
     };
     let app = api::router(state);
     let (status, body, _type) =

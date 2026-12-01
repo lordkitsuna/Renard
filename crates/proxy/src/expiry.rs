@@ -4,7 +4,7 @@
 ///
 /// A missing value never expires; an unparseable value is treated as expired,
 /// matching the parse failure in piped-proxy (main.rs:384-396).
-pub(crate) fn is_expired(expire: Option<&str>, now_secs: u64) -> bool {
+pub fn is_expired(expire: Option<&str>, now_secs: u64) -> bool {
     let Some(expire) = expire else {
         return false;
     };

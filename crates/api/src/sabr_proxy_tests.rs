@@ -1,0 +1,207 @@
+//! Unit tests for the SABR segment URL signing and verification, the
+//! owner address bucketing and the path/format parsing helpers.
+
+use std::net::IpAddr;
+
+use super::*;
+
+const SID: &str = "0123456789abcdef0123456789abcdef";
+const SECRET: &str = "unit-test-secret";
+const NOW: u64 = 1_700_000_000;
+
+/// Splits a generated URL back into the path and decoded query pairs the
+/// handler would see.
+fn split(url: &str) -> (String, Vec<(String, String)>) {
+    let (href, query) = url.split_once('?').expect("a signed URL has a query");
+    // The handler verifies against the request path, not the absolute URL.
+    let path = &href[href.find("/proxy").expect("the URL is under /proxy")..];
+    let pairs = url::form_urlencoded::parse(query.as_bytes())
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    (path.to_string(), pairs)
+}
+
+#[test]
+fn signed_url_carries_expiry_and_hash_and_verifies() {
+    let url = signed_sabr_url(
+        "https://example.com/proxy",
+        SID,
+        137,
+        1_700,
+        "3",
+        Some(SECRET),
+        NOW,
+    );
+    assert!(
+        url.starts_with(&format!("https://example.com/proxy/sabr/{SID}/137_1700/3?")),
+        "the URL is the proxy path with a query: {url}"
+    );
+    let (path, pairs) = split(&url);
+    assert_eq!(path, sabr_public_path(SID, 137, 1_700, "3"));
+    assert!(
+        pairs.iter().any(|(key, value)| {
+            key == "expire" && value.parse::<u64>().ok() == Some(NOW + SABR_URL_TTL_SECS)
+        }),
+        "the URL carries its expiry"
+    );
+    assert!(
+        pairs.iter().any(|(key, _)| key == "qhash"),
+        "a configured secret adds the hash"
+    );
+    assert!(
+        verify_signed(&path, &pairs, Some(SECRET), NOW).is_ok(),
+        "the handler accepts its own URL"
+    );
+    assert!(
+        !url.contains(SECRET),
+        "the secret itself is never part of the URL"
+    );
+}
+
+#[test]
+fn url_without_secret_verifies_without_secret() {
+    let url = signed_sabr_url(
+        "https://example.com/proxy",
+        SID,
+        137,
+        1_700,
+        "init",
+        None,
+        NOW,
+    );
+    let (path, pairs) = split(&url);
+    assert!(
+        !pairs.iter().any(|(key, _)| key == "qhash"),
+        "no secret means no hash"
+    );
+    assert!(verify_signed(&path, &pairs, None, NOW).is_ok());
+    assert!(
+        verify_signed(&path, &pairs, Some(SECRET), NOW).is_err(),
+        "a server with a secret refuses the unsigned URL"
+    );
+}
+
+#[test]
+fn tampered_or_expired_urls_are_refused() {
+    let url = signed_sabr_url(
+        "https://example.com/proxy",
+        SID,
+        137,
+        1_700,
+        "3",
+        Some(SECRET),
+        NOW,
+    );
+    let (path, pairs) = split(&url);
+    let tampered: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(key, value)| {
+            if key == "qhash" {
+                (key.clone(), "deadbeef".to_string())
+            } else {
+                (key.clone(), value.clone())
+            }
+        })
+        .collect();
+    assert!(
+        verify_signed(&path, &tampered, Some(SECRET), NOW).is_err(),
+        "a wrong hash is refused"
+    );
+    let other_segment: Vec<(String, String)> = pairs
+        .iter()
+        .map(|(key, value)| {
+            if key == "expire" {
+                (key.clone(), (NOW + SABR_URL_TTL_SECS + 1).to_string())
+            } else {
+                (key.clone(), value.clone())
+            }
+        })
+        .collect();
+    assert!(
+        verify_signed(&path, &other_segment, Some(SECRET), NOW).is_err(),
+        "extending the expiry breaks the hash"
+    );
+    assert!(
+        verify_signed(
+            &format!("/proxy/sabr/{SID}/137_1700/4"),
+            &pairs,
+            Some(SECRET),
+            NOW,
+        )
+        .is_err(),
+        "the hash covers the path: one segment cannot address another"
+    );
+    let past = format!("expire={}", NOW - 1);
+    let expired_pairs: Vec<(String, String)> = url::form_urlencoded::parse(past.as_bytes())
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    assert!(
+        verify_signed(&path, &expired_pairs, None, NOW).is_err(),
+        "a past expiry is refused"
+    );
+    assert!(
+        verify_signed(&path, &[], None, NOW).is_err(),
+        "a URL without any expiry is refused"
+    );
+    assert!(
+        verify_signed(
+            &path,
+            &[("expire".to_string(), "nope".to_string())],
+            None,
+            NOW
+        )
+        .is_err(),
+        "an unparseable expiry is refused"
+    );
+}
+
+#[test]
+fn formats_parse_and_reject() {
+    assert_eq!(parse_format("137_1700"), Some((137, 1_700)));
+    assert_eq!(parse_format("init"), None, "init is not a format");
+    assert_eq!(parse_format("0_1700"), None, "itag 0 never exists");
+    assert_eq!(parse_format("x_1700"), None);
+    assert_eq!(parse_format("137"), None);
+    assert_eq!(parse_format("-1_1700"), None);
+}
+
+#[test]
+fn address_buckets_group_by_network() {
+    let v4: IpAddr = "203.0.113.7".parse().expect("an address");
+    let same: IpAddr = "203.0.113.99".parse().expect("an address");
+    let other: IpAddr = "203.0.114.7".parse().expect("an address");
+    assert_eq!(
+        address_bucket(Some(v4)),
+        address_bucket(Some(same)),
+        "one /24 shares one bucket"
+    );
+    assert_ne!(
+        address_bucket(Some(v4)),
+        address_bucket(Some(other)),
+        "another /24 is another bucket"
+    );
+    let v6: IpAddr = "2001:db8:1234:5678::1".parse().expect("an address");
+    let v6_same: IpAddr = "2001:db8:1234:5678:dead:beef::2"
+        .parse()
+        .expect("an address");
+    let v6_other: IpAddr = "2001:db8:1234:5679::1".parse().expect("an address");
+    assert_eq!(address_bucket(Some(v6)), address_bucket(Some(v6_same)));
+    assert_ne!(address_bucket(Some(v6)), address_bucket(Some(v6_other)));
+    assert_eq!(address_bucket(None), "unknown");
+    assert!(
+        !address_bucket(Some(v4)).contains("203.0.113.7"),
+        "the full address never appears in the bucket"
+    );
+}
+
+#[test]
+fn media_path_shape() {
+    assert_eq!(
+        sabr_media_path(SID, 137, 1_700, "init"),
+        format!("/sabr/{SID}/137_1700/init")
+    );
+    assert_eq!(
+        sabr_public_path(SID, 137, 1_700, "42"),
+        format!("/proxy/sabr/{SID}/137_1700/42")
+    );
+}

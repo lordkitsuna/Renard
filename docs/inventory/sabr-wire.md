@@ -220,9 +220,99 @@ cache; callers fetch by `(format, sequence)` with `get_init` /
   session itself (URL/config live only in the driver); `Debug` of
   `SabrStream`/`SabrStreamTable` prints counters only, and no error or
   log line carries URLs, tokens or segment bytes.
-- **What yt-sabr-3b must do**: build the DASH manifest from
-  `FormatDescription` (timeline → SegmentTemplate/SegmentURL), serve
-  segment fetches through `get_segment`/`get_init`, and fall back to a
-  range GET on the format init URL when `get_init` says
-  `InitUnavailable`; keep one table per server and call `sweep` from a
-  job loop.
+
+## HTTP serving layer (yt-sabr-3b, as built)
+
+`crates/api/src/sabr_serve.rs` (state), `sabr_proxy.rs` (segment routes),
+`sabr_manifest.rs` (MPD) plus the SABR branch of `dash_manifest.rs` and
+the `dash` field of `streams.rs`.
+
+- **State** (`SabrServe`, one per server, in `ApiState.sabr`): the
+  `SabrStreamTable<SabrKey>` from 3a plus a sid registry. Owner key:
+  `"u{user uuid}"` when a session cookie authenticates, else
+  `"anon-{bucket}"` — the requester's IPv4 /24 or IPv6 /64 network, or
+  `anon-unknown` when the address is unknown (nginx must set
+  `X-Forwarded-For` for bucketing to mean anything). A `spawn_sweep()`
+  job calls `sweep()` every `SABR_SWEEP_PERIOD` (60 s); it drops idle
+  table streams, their sids and their init-fallback entries.
+- **sid**: 64 hex chars from `auth::new_token()`; one sid per (owner,
+  video) is reused across manifests. Unknown, expired or
+  wrong-owner sids answer an identical 404 — no enumeration signal.
+  The access log masks the whole `/proxy/sabr/` prefix.
+- **Signed URLs** (`sabr_proxy::signed_sabr_url`):
+  `{public_url}/proxy/sabr/{sid}/{itag}-{lastModified}/init|{seq}?expire=&qhash=`,
+  signed like every other proxy URL (`proxy::query_hash` over the full
+  public path + sorted decoded query pairs + secret). TTL
+  `SABR_URL_TTL_SECS` (12 h, must cover a whole film since a manifest
+  signs all its URLs at once). `verify_signed` additionally *requires*
+  `expire` on SABR URLs (plain videoplayback URLs may omit it).
+- **Routes**: GET+HEAD `/proxy/sabr/{sid}/{format}/init` and
+  `…/{segment}`. Range is answered from the in-memory segment (206/416);
+  `Cache-Control: no-store`. Errors: `NotFound`→404, `Timeout`→504,
+  `SessionFailed`/`Protected`/`InitUnavailable`→502, table/user full→503
+  (+`Retry-After: 5` on the manifest path), handler timeout
+  `SABR_HANDLER_TIMEOUT` (20 s)→504. Bodies and logs stay secret-free.
+- **Format selection** (`sabr_input_from_streams`): adaptive itags only
+  (`itag > SABR_MIN_ADAPTIVE_ITAG = 18`; progressive formats stall a
+  SABR session — measured live), video-only first, then highest bitrate,
+  capped at `SABR_MAX_REQUESTED_VIDEO_FORMATS = 3` /
+  `SABR_MAX_REQUESTED_AUDIO_FORMATS = 2`. Requesting the player
+  response's whole ~27-format list made YouTube deliver nothing live.
+- **Manifest** (`build_sabr_mpd`, static-on-demand MPD, `type="static"`):
+  one video + one audio `AdaptationSet`, one `Representation` per
+  described format that has an init and ≥1 measured segment;
+  `SegmentList` with one explicit signed `<SegmentURL>` per segment
+  (`$Number$` templates are impossible: substituting the number breaks
+  the per-URL signature). Segment durations use ONE rule:
+  `duration_ms` from the media header when > 0, else the start-time
+  delta to the next segment; unmeasured tail extrapolated at the last
+  measured duration up to `Streams.duration`; `SegmentList@duration`
+  only when all emitted durations are uniform; per-representation cap
+  `SABR_MAX_MANIFEST_SEGMENTS = 1500` (a past-end request 404s, which
+  players take as end-of-stream). The manifest handler waits up to
+  `SABR_MANIFEST_WAIT` (8 s, polling every `SABR_MANIFEST_POLL` 250 ms)
+  while *driving* the session: a fresh SABR session is passive, so it
+  fetches init / segment 0 per format (each once, never past the budget)
+  exactly like a player's first requests. `/streams` `dash` field points
+  at `/x/dash/{id}.mpd` whenever SABR backs the video (`prefer_sabr`
+  config, or a SABR-only video).
+- **Init fallback** (`InitFallbacks`, in `sabr_serve.rs`): live YouTube
+  streams media for the selected formats but never pushes their init
+  segments (`StreamError::InitUnavailable` — measured live, 5/5 formats).
+  The adapter therefore keeps the plain upstream URL +
+  `init_start-init_end` range of every requested format (from the same
+  fresh player response) and range-GETs the init on `InitUnavailable`
+  (once per format, cached; `SABR_INIT_FETCH_TIMEOUT` 10 s). A
+  `SabrSegmentSource` `formats()` snapshot reports such a format as
+  `has_init` — from the HTTP layer's view the init *is* reachable; the
+  URLs themselves are never logged and never leave the server.
+- **Config** (`[proxy.sabr]`, all optional; `config.example.toml`):
+  `prefer` (bool), `max_streams_total`, `max_streams_per_user`,
+  `idle_timeout_secs` — defaults are the `sabr` crate's
+  `DEFAULT_SABR_TABLE_LIMITS`.
+
+### Live observations (2026-12-01, anonymous mweb session, dQw4w9WgXcQ)
+
+What the HTTP layer saw against real YouTube (non-secret facts only):
+
+- The player response listed 27 adaptive formats; asking the session for
+  all of them delivered nothing (no init, almost no media). Capping to
+  the top 3 video + 2 audio (bitrate order, no progressive) changed
+  nothing decisive.
+- No format ever received its init segment via the session (every
+  explicit `get_init`: `Timeout` or `InitUnavailable`); the HTTP init
+  fallback (`InitFallbacks`) therefore reports those formats reachable,
+  but the manifest never got to use it.
+- The session pushed exactly one media part each for itag 401 and 140:
+  `sequence 1`, `start_ms 0`, `duration_ms 0` — no segment 0, no timing
+  metadata, nothing further for 30 s. `get_segment(0)` timed out
+  (request_wait 15 s).
+- Consequence: no format ever satisfies "init reachable + ≥1 measured
+  duration", so the manifest handler has nothing to build and
+  `net_sabr_http_end_to_end` fails as "known failing until yt-sabr-3b2
+  (live SABR timeline/init)". The next step must fix session-side media
+  delivery/seeking (why only a timing-less part of segment 1 is pushed
+  for a VOD, and how the reference clients get the full segment flow +
+  init through `ustreamerConfig`-driven requests). The routes, signing,
+  table, fallback and MPD builder are unit/fixture-tested and stay.
+

@@ -978,3 +978,19 @@ No routes, no hub changes, no UI: that is youtube-chat-2.
 - yt-patch-2: SABR inputs surfaced (vendor patch 8 + model plumbing). rustypipe parses serverAbrStreamingUrl, videoPlaybackUstreamerConfig and per-format lastModified/xtags; Streams/PipedStream carry them as serde(skip) fields (Piped JSON byte-identical, non-leak tests at model, convert and /streams route levels); net test confirms the anonymous Ios client supplies both. live_sabr_canary's "rustypipe exposes no SABR fields" assert replaced by an informational println (obsolete by design, its comment said to revisit).
 - yt-sabr-2: SABR session driver in the `sabr` crate (library only, no routes/UI). transport.rs: SabrTransport trait (mockable), HttpSabrTransport (reqwest stream), SabrQuery alr/cpn/rn, hand-written IdleTimeoutStream (30 s per-chunk). session.rs: SabrStartInput (must come from a FRESH uncached player response — serde(skip)), spawned driver task -> bounded mpsc(64) of SabrItem (Segment/FormatInitialization/EndOfStream), watch-based seek (interrupts a live body; always restarts + re-inits), ServerPolicy backoff honoured (cap 30 s), RotateLinkPart URL rotation (max 3 media-less), ProtectionPart ends the session, media_id pairing with header fallback. SabrSessionError at crate root. 23 offline tests (fake transport, virtual time) + net_sabr_session_anonymous, which found and fixed a real bug (live responses use Content-Type application/vnd.yt-ump, not the upstream ustreamer spelling; both now accepted) and answered the step's question: anonymous SABR WORKS without a PO token (docs §6).
 - yt-sabr-3a: random-access stream layer on the SABR driver (library only, `crates/sabr/src/stream.rs`). SabrStream wraps one SabrSession: per-format init cache, segment timeline built from media headers as they arrive (no sidx parse — mediaStartTimeMs + per-segment durationMs give ms offsets; segment_index() falls back to fixed duration when no header), LRU byte cap (default 128 MiB) with fetch-then-evict refill (refetch = the session's own seek path, rate-limited by min_seek_distance, interruptible via a seek-epoch guard), per-request timeouts, one segment request per key, dead-stream replacement; SabrStreamTable keyed by video + player params + format id with single-flight open and idle sweep. init_lookup precedence fixed so a terminal session error outranks init bookkeeping. 24 offline tests + net_sabr_stream_random_access (dQw4w9WgXcQ: init, first segments, a 2:30 seek served via a re-estimated seek request, table reuse; SKIPs when SABR inputs are absent). Policy + limits in docs/inventory/sabr-wire.md.
+
+## yt-sabr-3b — SABR HTTP layer (Dec 1 2026)
+As built: `SabrServe` (stream table + sid registry + init fallbacks +
+60 s sweep) in `ApiState.sabr`; signed segment routes
+`GET|HEAD /proxy/sabr/{sid}/{itag}-{lastModified}/init|{seq}` (Range-aware,
+404/502/503/504 mapping, access-log masking); static-on-demand MPD
+builder (`build_sabr_mpd`, per-segment signed `<SegmentURL>`, durations
+from media headers or start-time deltas, tail extrapolation, 1500-segment
+cap) behind the SABR branch of `/x/dash/{id}.mpd` and the `/streams`
+`dash` field (`[proxy.sabr] prefer`, default off); adaptive-only capped
+format selection (3 video + 2 audio); init fallback range-GETs the plain
+upstream URL on `InitUnavailable`. Live YouTube delivers no timed,
+init-reachable format (see sabr-wire.md "Live observations"):
+`net_sabr_http_end_to_end` stays ignored as "known failing until
+yt-sabr-3b2"; manifest/routes/table/fallback are unit + fixture + route
+tested. Regular 1199/0, db 368/0.

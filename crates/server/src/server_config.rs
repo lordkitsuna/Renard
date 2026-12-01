@@ -73,6 +73,48 @@ pub struct TwitchSection {
 pub struct ProxySection {
     /// When set, proxy requests must carry a matching `qhash`.
     pub hash_secret: Option<String>,
+    /// SABR stream serving (yt-sabr-3b): the SABR-backed DASH manifest
+    /// and the `/proxy/sabr/...` segment routes.
+    pub sabr: SabrSection,
+}
+
+/// The `[proxy.sabr]` section: the live SABR stream-table limits and
+/// whether SABR is preferred for every video. Every field is optional.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SabrSection {
+    /// Prefer SABR-backed DASH for every video, not only SABR-only ones.
+    pub prefer: bool,
+    /// Maximum number of live SABR streams the server keeps at once.
+    pub max_streams_total: usize,
+    /// Maximum number of live SABR streams per owner (a user, or an
+    /// anonymous address bucket: the IPv4 /24 or IPv6 /64 network).
+    pub max_streams_per_user: usize,
+    /// Seconds without a segment request after which a stream is closed.
+    pub idle_timeout_secs: u64,
+}
+
+impl Default for SabrSection {
+    fn default() -> Self {
+        Self {
+            prefer: false,
+            max_streams_total: sabr::DEFAULT_MAX_STREAMS_TOTAL,
+            max_streams_per_user: sabr::DEFAULT_MAX_STREAMS_PER_USER,
+            idle_timeout_secs: sabr::DEFAULT_IDLE_TIMEOUT.as_secs(),
+        }
+    }
+}
+
+impl SabrSection {
+    /// The stream-table limits this section describes.
+    #[must_use]
+    pub fn table_limits(&self) -> sabr::TableLimits {
+        sabr::TableLimits {
+            max_streams_total: self.max_streams_total,
+            max_streams_per_user: self.max_streams_per_user,
+            idle_timeout: std::time::Duration::from_secs(self.idle_timeout_secs),
+        }
+    }
 }
 
 impl Default for ServerConfig {

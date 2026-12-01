@@ -56,6 +56,9 @@ where
     // redirect policy can check it.
     let client = proxy::client(&proxy_config.allowed_domains);
     let state = build_api_state(config, extractor, relay_config, database);
+    // The SABR stream table's idle sweep (yt-sabr-3b): like the cache
+    // sweep, the task lives as long as the server process.
+    state.sabr.spawn_sweep();
     Router::new()
         .route("/healthcheck", get(|| async { "OK" }))
         .merge(api_router(state.clone()))
@@ -133,6 +136,10 @@ where
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        sabr: Arc::new(api::SabrServe::new(
+            config.proxy.sabr.table_limits(),
+            config.proxy.sabr.prefer,
+        )),
     }
     .with_db(database)
     .with_twitch_send(twitch_send)

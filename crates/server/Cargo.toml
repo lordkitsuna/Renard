@@ -18,6 +18,7 @@ db = { path = "../db" }
 extractor = { path = "../extractor" }
 proxy = { path = "../proxy" }
 relay = { path = "../relay" }
+sabr = { path = "../sabr" }
 reqwest.workspace = true
 roxmltree = { workspace = true }
 serde.workspace = true
@@ -30,6 +31,7 @@ url.workspace = true
 web = { path = "../web" }
 
 [dev-dependencies]
+bytes.workspace = true
 futures-util.workspace = true
 model = { path = "../model" }
 serde_json.workspace = true

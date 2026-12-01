@@ -53,5 +53,28 @@ where
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
     );
+    let streams = with_sabr_dash(streams, &state, &video_id);
     Ok(Json(streams))
+}
+
+/// For a video whose only adaptive formats are SABR ones (no plain
+/// streams to hand out) — or for every video when `prefer_sabr` is set —
+/// point the Piped `dash` field at our own manifest route, which serves
+/// the SABR-backed MPD. Nothing SABR-specific ever enters the JSON: no
+/// session data, no segment URLs, just the manifest path. Plain streams,
+/// when they exist, stay exactly as the extractor produced them.
+fn with_sabr_dash<E>(mut streams: Streams, state: &ApiState<E>, video_id: &VideoId) -> Streams {
+    if streams.livestream {
+        return streams;
+    }
+    let plain_empty = streams.video_streams.is_empty() && streams.audio_streams.is_empty();
+    let sabr_possible = streams.server_abr_streaming_url.is_some();
+    if (plain_empty && sabr_possible) || state.sabr.prefer_sabr() {
+        streams.dash = Some(format!(
+            "{}/x/dash/{}.mpd",
+            state.public_url,
+            video_id.as_str()
+        ));
+    }
+    streams
 }

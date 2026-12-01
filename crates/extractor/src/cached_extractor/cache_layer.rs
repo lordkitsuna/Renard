@@ -50,6 +50,17 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         }
     }
 
+    /// Never cached: the SABR inputs are `serde(skip)` fields, so a cached
+    /// payload could not carry them; every call re-reads through the inner
+    /// extractor.
+    fn streams_fresh(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        let inner = &self.inner;
+        async move { inner.streams_fresh(video_id).await }
+    }
+
     /// Fetches the first comments page, cached per video id.
     fn comments(
         &self,

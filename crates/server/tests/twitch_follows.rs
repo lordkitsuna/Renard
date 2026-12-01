@@ -139,6 +139,7 @@ fn app_with_twitch(db: &Db, twitch_url: &str) -> Router {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        sabr: Arc::new(api::SabrServe::default()),
         db: Some(db.clone()),
         accounts: AccountsSettings {
             registration_enabled: true,

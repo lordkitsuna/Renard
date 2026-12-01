@@ -118,6 +118,9 @@ pub struct ApiState<E> {
     pub twitch_links: crate::x_chat_twitch::TwitchLinkStore,
     /// The per-user chat-send rate limiter.
     pub send_limiter: Arc<crate::send_limit::SendLimiter>,
+    /// The SABR stream table and sid registry behind the SABR-backed
+    /// DASH manifest and the `/proxy/sabr/...` routes.
+    pub sabr: Arc<crate::sabr_serve::SabrServe>,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -144,6 +147,7 @@ impl<E> Clone for ApiState<E> {
             twitch_send: self.twitch_send.clone(),
             twitch_links: self.twitch_links.clone(),
             send_limiter: Arc::clone(&self.send_limiter),
+            sabr: Arc::clone(&self.sabr),
         }
     }
 }
@@ -471,6 +475,17 @@ where
             put(set_playlist_pref).delete(delete_playlist_pref),
         )
         .route("/x/dash/{video_id}", get(dash_manifest))
+        // SABR segment serving (yt-sabr-3b): signed, sid-bound init and
+        // media segments. The static `init` arm is matched by the segment
+        // handler too (same path shape), which forwards it.
+        .route(
+            "/proxy/sabr/{sid}/{format}/init",
+            get(crate::sabr_proxy::sabr_init).head(crate::sabr_proxy::sabr_init),
+        )
+        .route(
+            "/proxy/sabr/{sid}/{format}/{segment}",
+            get(crate::sabr_proxy::sabr_segment).head(crate::sabr_proxy::sabr_segment),
+        )
         .route("/x/hls/{video_id}", get(hls_master))
         .route("/x/hls/{video_id}/{itag}", get(hls_media))
         .route("/x/hls/twitch/{login}", get(twitch_master))

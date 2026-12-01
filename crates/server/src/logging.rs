@@ -78,7 +78,13 @@ pub fn enabled(level: Level) -> bool {
 /// The path part of a request target: everything before `?` or `#`, so a
 /// query string (which carries tokens and API keys) can never reach a log.
 pub fn request_path(uri: &str) -> &str {
-    uri.split(['?', '#']).next().unwrap_or_default()
+    let path = uri.split(['?', '#']).next().unwrap_or_default();
+    // The SABR segment path carries a bearer sid (yt-sabr-3b): never
+    // write it (or anything after the prefix) to the access log.
+    if path.starts_with("/proxy/sabr/") {
+        return "/proxy/sabr/*";
+    }
+    path
 }
 
 /// One access line: method, redacted path, status, latency in milliseconds.

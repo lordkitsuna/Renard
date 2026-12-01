@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 auth = { path = "../auth" }
 axum.workspace = true
+bytes.workspace = true
+reqwest.workspace = true
 db = { path = "../db" }
 extractor = { path = "../extractor" }
 futures-util.workspace = true
@@ -16,6 +18,7 @@ model = { path = "../model" }
 moka.workspace = true
 proxy = { path = "../proxy" }
 relay = { path = "../relay" }
+sabr = { path = "../sabr" }
 sources = { path = "../sources" }
 serde.workspace = true
 serde_json.workspace = true

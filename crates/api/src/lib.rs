@@ -31,6 +31,9 @@ mod playlist_rss;
 mod playlists;
 mod playlists_public;
 pub mod proxy_images;
+mod sabr_manifest;
+mod sabr_proxy;
+mod sabr_serve;
 mod search;
 mod send_limit;
 mod sponsors;
@@ -73,6 +76,11 @@ pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
 pub use crate::login_limit::LoginLimiter;
 pub use crate::piped_compat::preflight;
+pub use crate::sabr_manifest::build_sabr_mpd;
+pub use crate::sabr_proxy::SABR_URL_TTL_SECS;
+pub use crate::sabr_proxy::signed_sabr_url;
+pub use crate::sabr_proxy::verify_signed;
+pub use crate::sabr_serve::{SabrOpen, SabrSegmentSource, SabrServe, SabrServeError};
 pub use crate::send_limit::{SEND_LIMIT, SendLimiter};
 pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,

@@ -23,9 +23,11 @@ mod upstream_url;
 mod video_playback;
 mod video_playback_post;
 
+pub use crate::expiry::is_expired;
 pub use crate::host_match::is_host_under;
 pub use crate::http_client::{client, redirect_allowed};
 pub use crate::proxied_url::{proxied_url, proxied_url_with_prefix};
 pub use crate::proxy_config::ProxyConfig;
 pub use crate::proxy_error::ProxyError;
+pub use crate::query_hash::query_hash;
 pub use crate::video_playback::{ProxyState, router};

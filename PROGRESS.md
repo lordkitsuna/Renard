@@ -1,21 +1,20 @@
 # PROGRESS
 
 ## State
-yt-sabr-3a is done: the `sabr` crate gained a random-access stream layer
-(`stream.rs`) on top of the session driver — per-format init cache, segment
-timeline derived from media headers (no sidx parse), LRU byte cache with
-seek-based refill, per-request timeouts, and a keyed `SabrStreamTable` with
-single-flight open and idle sweep (policy + limits in
-docs/inventory/sabr-wire.md). Nothing outside `crates/sabr` changed: no
-routes, manifest or UI use it yet. The net test proves real random access
-on dQw4w9WgXcQ (init + first segments + a seek to 2:30 served by a
-re-estimated seek request).
+yt-sabr-3b is done: the SABR HTTP layer over the 3a stream table — signed
+per-segment proxy routes `/proxy/sabr/{sid}/{format}/init|{seq}`, the
+static `SegmentList` MPD at `/x/dash/{id}.mpd` (SABR branch behind
+`[proxy.sabr] prefer` / SABR-only videos), sid + session table with sweep,
+owner bucketing, init fallback via plain-URL range GETs, plus `/streams`
+`dash` wiring. All of it is unit/fixture/route-tested. The open gap: a
+live YouTube session delivers no timed, init-reachable format (no init,
+one timing-less segment part per format), so real playback is not proven —
+`net_sabr_http_end_to_end` reproduces it and is marked known failing.
 
 ## Next
-yt-sabr-3b — playback wiring on `SabrStreamTable`: manifest generation and
-the `/x/dash` + proxy routes that serve init/segment bytes from the table,
-plus the LibreTube `/streams` wiring behind the `player.sabr_enabled` flag
-(default off; plain URLs remain the fallback). yt-sabr-3c then adds the
-end-to-end playback tests + browser playback check. The yt-auth-1..4 cookie
-track and Twitch chat send UI (twitch-send-2) + readiness-3 web UI gaps
-remain queued.
+yt-sabr-3b2: live SABR timeline/init so /x/dash plays — make the session
+side get init segments and a timed media flow from real YouTube (see
+docs/inventory/sabr-wire.md "Live observations" + the 3a net test that
+once did get init+segments). yt-sabr-3c then adds the browser playback
+check. The yt-auth-1..4 cookie track and Twitch chat send UI
+(twitch-send-2) + readiness-3 web UI gaps remain queued.

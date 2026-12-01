@@ -1,0 +1,400 @@
+//! Unit tests for the SABR MPD builder: the golden document shape,
+//! signed per-segment URLs, duration handling, format classification
+//! and the manifest size cap.
+
+use bytes::Bytes;
+
+use model::streams::{PipedStream, Streams};
+use sabr::{FormatDescription, FormatKey, TimelineEntry};
+
+use super::*;
+use crate::sabr_proxy::verify_signed;
+
+const SID: &str = "testsidtestsid";
+const SECRET: &str = "manifest-unit-secret";
+const PROXY_BASE: &str = "https://example.com/proxy";
+const NOW: u64 = 1_700_000_000;
+
+/// A ten-second VOD with one video-only, one audio-only and one muxed
+/// stream (the muxed one carries a SABR URL too, and must never appear).
+fn streams() -> Streams {
+    Streams {
+        title: Some("SABR Test".to_string()),
+        duration: 10,
+        video_streams: vec![
+            PipedStream {
+                mime_type: Some("video/mp4".into()),
+                codec: Some("av01.0.08M.08".into()),
+                video_only: true,
+                itag: 137,
+                bitrate: 4_000_000,
+                width: 1_280,
+                height: 720,
+                fps: 30,
+                ..Default::default()
+            },
+            PipedStream {
+                mime_type: Some("video/mp4".into()),
+                codec: Some("avc1.4d401e".into()),
+                video_only: false,
+                itag: 18,
+                bitrate: 500_000,
+                width: 640,
+                height: 360,
+                fps: 30,
+                ..Default::default()
+            },
+        ],
+        audio_streams: vec![PipedStream {
+            mime_type: Some("audio/mp4".into()),
+            codec: Some("mp4a.40.2".into()),
+            video_only: false,
+            itag: 140,
+            bitrate: 128_000,
+            ..Default::default()
+        }],
+        ..Streams::default()
+    }
+}
+
+/// One stream-side format with a measured timeline.
+fn format(
+    itag: i32,
+    last_modified: u64,
+    mime: &str,
+    bitrate: i64,
+    durations: &[i64],
+) -> FormatDescription {
+    FormatDescription {
+        key: FormatKey {
+            itag,
+            last_modified,
+        },
+        xtags: String::new(),
+        mime_type: Some(mime.to_string()),
+        bitrate_bps: Some(bitrate),
+        has_init: true,
+        init_segment: Some(Bytes::from_static(b"INIT")),
+        timeline: durations
+            .iter()
+            .enumerate()
+            .scan(0i64, |start_ms, (index, duration)| {
+                let entry = TimelineEntry {
+                    sequence: index as i64,
+                    start_ms: *start_ms,
+                    duration_ms: *duration,
+                    byte_len: None,
+                };
+                *start_ms += duration;
+                Some(entry)
+            })
+            .collect(),
+    }
+}
+
+fn formats() -> Vec<FormatDescription> {
+    vec![
+        format(137, 1_700, "video/mp4", 4_000_000, &[5_000, 5_000]),
+        format(18, 1_800, "video/mp4", 500_000, &[5_000, 5_000]),
+        format(140, 1_600, "audio/mp4", 128_000, &[6_000, 4_000]),
+    ]
+}
+
+#[test]
+fn golden_manifest_shape() {
+    let xml = build_sabr_mpd(&formats(), &streams(), SID, PROXY_BASE, Some(SECRET), NOW)
+        .expect("the streams carry a video and an audio representation");
+    let init_video = signed_sabr_url(
+        PROXY_BASE,
+        SID,
+        137,
+        1_700,
+        INIT_SEGMENT_URL,
+        Some(SECRET),
+        NOW,
+    );
+    let init_audio = signed_sabr_url(
+        PROXY_BASE,
+        SID,
+        140,
+        1_600,
+        INIT_SEGMENT_URL,
+        Some(SECRET),
+        NOW,
+    );
+    let seg = |itag: i32, lm: u64, n: i64| {
+        signed_sabr_url(PROXY_BASE, SID, itag, lm, &n.to_string(), Some(SECRET), NOW)
+    };
+    let expected = [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+        "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" \
+         profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\" \
+         type=\"static\" minBufferTime=\"PT1.5S\" mediaPresentationDuration=\"PT10S\">",
+        "<Period>",
+        "<AdaptationSet contentType=\"video\" mimeType=\"video/mp4\">",
+        "<Representation id=\"137\" codecs=\"av01.0.08M.08\" bandwidth=\"4000000\" \
+         width=\"1280\" height=\"720\" frameRate=\"30\">",
+        &format!(
+            "  <SegmentList timescale=\"1000\" duration=\"5000\" initialization=\"{}\">",
+            xml_escape(&init_video)
+        ),
+        &format!(
+            "    <SegmentURL media=\"{}\"/>",
+            xml_escape(&seg(137, 1_700, 0))
+        ),
+        &format!(
+            "    <SegmentURL media=\"{}\"/>",
+            xml_escape(&seg(137, 1_700, 1))
+        ),
+        "  </SegmentList>",
+        "</Representation>",
+        "</AdaptationSet>",
+        "<AdaptationSet contentType=\"audio\" mimeType=\"audio/mp4\">",
+        "<Representation id=\"140\" codecs=\"mp4a.40.2\" bandwidth=\"128000\">",
+        "  <AudioChannelConfiguration \
+         schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\" \
+         value=\"2\"/>",
+        &format!(
+            "  <SegmentList timescale=\"1000\" initialization=\"{}\">",
+            xml_escape(&init_audio)
+        ),
+        &format!(
+            "    <SegmentURL media=\"{}\"/>",
+            xml_escape(&seg(140, 1_600, 0))
+        ),
+        &format!(
+            "    <SegmentURL media=\"{}\"/>",
+            xml_escape(&seg(140, 1_600, 1))
+        ),
+        "  </SegmentList>",
+        "</Representation>",
+        "</AdaptationSet>",
+        "</Period>",
+        "</MPD>",
+    ]
+    .join("\n")
+        + "\n";
+    assert_eq!(xml, expected);
+    assert!(
+        !xml.contains(SECRET),
+        "the hash secret never enters the MPD"
+    );
+    assert!(
+        !xml.contains("ustreamer"),
+        "no session detail enters the MPD"
+    );
+    assert!(
+        !xml.contains("itag=18") && !xml.contains("_1800"),
+        "the muxed format is skipped while video-only formats exist"
+    );
+}
+
+#[test]
+fn every_segment_url_verifies() {
+    let xml = build_sabr_mpd(&formats(), &streams(), SID, PROXY_BASE, Some(SECRET), NOW)
+        .expect("a manifest");
+    let mut urls = 0;
+    for line in xml.lines() {
+        let Some(rest) = line.trim().strip_prefix("<SegmentURL media=\"") else {
+            continue;
+        };
+        let url = rest.trim_end_matches("\"/>").replace("&amp;", "&");
+        let (href, query) = url.split_once('?').expect("a signed URL");
+        // The handler verifies against the request path, not the URL.
+        let path = &href[href.find("/proxy").expect("the URL is under /proxy")..];
+        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        assert!(
+            verify_signed(path, &pairs, Some(SECRET), NOW).is_ok(),
+            "every URL in the manifest is a valid signed link: {url}"
+        );
+        urls += 1;
+    }
+    assert_eq!(urls, 4, "the golden manifest carries four segment URLs");
+}
+
+#[test]
+fn non_uniform_durations_omit_the_duration_attribute() {
+    let xml =
+        build_sabr_mpd(&formats(), &streams(), SID, PROXY_BASE, None, NOW).expect("a manifest");
+    let audio_set = xml
+        .split("<AdaptationSet contentType=\"audio\"")
+        .nth(1)
+        .expect("the audio set");
+    assert!(
+        !audio_set.contains(" duration="),
+        "6000+4000 are not uniform, so no duration is declared"
+    );
+    let video_set = xml
+        .split("<AdaptationSet contentType=\"video\"")
+        .nth(1)
+        .expect("the video set");
+    assert!(
+        video_set.contains("<SegmentList timescale=\"1000\" duration=\"5000\""),
+        "uniform video durations are declared"
+    );
+}
+
+#[test]
+fn measured_head_is_extended_to_the_video_length() {
+    // One measured 5 s segment for a 20 s video: the manifest extends to
+    // four 5 s segments with continuing sequence numbers.
+    let formats = vec![format(137, 1_700, "video/mp4", 4_000_000, &[5_000])];
+    let long = Streams {
+        duration: 20,
+        ..streams()
+    };
+    let xml = build_sabr_mpd(&formats, &long, SID, PROXY_BASE, None, NOW).expect("a manifest");
+    assert_eq!(xml.matches("<SegmentURL").count(), 4, "20 s / 5 s");
+    assert!(
+        xml.contains(&format!("/proxy/sabr/{SID}/137_1700/3?")),
+        "the continuation keeps counting sequences"
+    );
+}
+
+#[test]
+fn manifest_is_capped() {
+    let long = Streams {
+        duration: 100_000,
+        ..streams()
+    };
+    let xml = build_sabr_mpd(&formats(), &long, SID, PROXY_BASE, None, NOW).expect("a manifest");
+    for set in xml.split("<Representation").skip(1) {
+        let urls = set.matches("<SegmentURL").count();
+        assert!(
+            urls <= SABR_MAX_MANIFEST_SEGMENTS,
+            "one representation holds {urls} URLs at most"
+        );
+    }
+    assert!(
+        xml.matches("<SegmentURL").count() > SABR_MAX_MANIFEST_SEGMENTS,
+        "the cap binds per representation, not for the whole document"
+    );
+}
+
+#[test]
+fn unusable_inputs_have_no_manifest() {
+    let live = Streams {
+        livestream: true,
+        ..streams()
+    };
+    assert!(
+        build_sabr_mpd(&formats(), &live, SID, PROXY_BASE, None, NOW).is_none(),
+        "live streams keep the native player"
+    );
+    let no_length = Streams {
+        duration: -1,
+        ..streams()
+    };
+    assert!(
+        build_sabr_mpd(&formats(), &no_length, SID, PROXY_BASE, None, NOW).is_none(),
+        "an unknown length cannot be planned"
+    );
+    let without_init = formats()
+        .into_iter()
+        .map(|mut description| {
+            description.has_init = false;
+            description
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        build_sabr_mpd(&without_init, &streams(), SID, PROXY_BASE, None, NOW).is_none(),
+        "a format without an init segment cannot start a representation"
+    );
+    let empty_timeline = formats()
+        .into_iter()
+        .map(|mut description| {
+            description.timeline.clear();
+            description
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        build_sabr_mpd(&empty_timeline, &streams(), SID, PROXY_BASE, None, NOW).is_none(),
+        "no measured segment means nothing to plan by"
+    );
+}
+
+/// One format whose media headers carry no durations (duration_ms 0):
+/// durations must be measured as the start-time delta to the next
+/// entry; an entry with neither (the unbounded last one) is not usable.
+fn unmeasured_format(
+    itag: i32,
+    last_modified: u64,
+    mime: &str,
+    bitrate: i64,
+    starts: &[i64],
+    durations: &[i64],
+) -> FormatDescription {
+    FormatDescription {
+        key: FormatKey {
+            itag,
+            last_modified,
+        },
+        xtags: String::new(),
+        mime_type: Some(mime.to_string()),
+        bitrate_bps: Some(bitrate),
+        has_init: true,
+        init_segment: Some(Bytes::from_static(b"INIT")),
+        timeline: starts
+            .iter()
+            .zip(durations)
+            .enumerate()
+            .map(|(index, (start_ms, duration_ms))| TimelineEntry {
+                sequence: index as i64,
+                start_ms: *start_ms,
+                duration_ms: *duration_ms,
+                byte_len: None,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn durations_come_from_start_deltas_when_headers_omit_them() {
+    let video = unmeasured_format(
+        137,
+        1_700,
+        "video/mp4",
+        4_000_000,
+        &[0, 5_000, 10_000],
+        &[0, 0, 0],
+    );
+    let audio = unmeasured_format(140, 1_600, "audio/mp4", 128_000, &[0, 3_000], &[0, 4_000]);
+    let xml = build_sabr_mpd(
+        &[video, audio],
+        &streams(),
+        SID,
+        PROXY_BASE,
+        Some(SECRET),
+        NOW,
+    )
+    .expect("a manifest");
+    let has = |itag: i32, last_modified: u64, sequence: i64| {
+        let url = signed_sabr_url(
+            PROXY_BASE,
+            SID,
+            itag,
+            last_modified,
+            &sequence.to_string(),
+            Some(SECRET),
+            NOW,
+        );
+        // The MPD carries the URL XML-escaped (`&` becomes `&amp;`).
+        xml.contains(&url.replace('&', "&amp;"))
+    };
+    // Video: 0 and 5000 measured by delta (total 10 s, no tail), the
+    // unbounded third entry is not advertised.
+    assert!(
+        has(137, 1_700, 0) && has(137, 1_700, 1),
+        "delta-measured video segments"
+    );
+    assert!(!has(137, 1_700, 2), "the unmeasured tail is not advertised");
+    // Audio: 3000 by delta + 4000 given, then one extrapolated segment
+    // to cover the 10 s total.
+    assert!(
+        has(140, 1_600, 0) && has(140, 1_600, 1),
+        "audio head segments"
+    );
+    assert!(has(140, 1_600, 2), "the extrapolated tail segment");
+}

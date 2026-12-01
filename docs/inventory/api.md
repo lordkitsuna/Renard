@@ -36,7 +36,11 @@ server-side, `no-store`; `GET /x/chat/twitch/vod/{id}?offset=<s>` or
 `?cursor=<opaque>`: one page of VOD chat replay, `{"messages":
 [{offsetSeconds, camelCase ChatMessage fields}], "nextCursor"}`, `no-store`;
 Twitch-chat is `/x/`-only and never appears in
-Piped-compatible routes or JSON), `dash-manifest` (`/x/dash/{videoId}`), `feed`
+Piped-compatible routes or JSON), `dash-manifest` (`/x/dash/{videoId}` —
+plain byte-range MPD, or the SABR session manifest for SABR-backed videos:
+static `SegmentList` with per-segment signed proxy URLs), `sabr-segments`
+(`GET|HEAD /proxy/sabr/{sid}/{itag}-{lastModified}/init|{sequence}` —
+signed, sid-bound SABR init/media segments, Range-aware, `no-store`), `feed`
 (`/x/feed` discovery-order cursor-paged feed), `hls`
 (`/x/hls/{videoId}` master playlist, `/x/hls/{videoId}/{itag}` byte-range
 media playlists, plus the Twitch live pair `/x/hls/twitch/{login}.m3u8` and

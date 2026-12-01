@@ -1,0 +1,652 @@
+//! The SABR serving state (yt-sabr-3b): the live [`sabr::SabrStream`]s
+//! behind the DASH manifest and the `/proxy/sabr/...` segment routes.
+//!
+//! One [`SabrServe`] lives in [`crate::ApiState`]. It owns the keyed
+//! stream table (3a's [`SabrStreamTable`], so its total/per-user limits
+//! apply), the unguessable session ids (`sid`) embedded in every signed
+//! segment URL, and the idle sweep the server runs periodically. Clients
+//! only ever see the `/proxy/sabr/{sid}/...` URLs; the SABR session URL,
+//! its config and the signed query never leave this process.
+//!
+//! Owner keys: an authenticated caller is keyed by its user id; an
+//! anonymous caller by a bucket of its client address — the IPv4 /24 or
+//! IPv6 /64 network, never the full address — so one household shares a
+//! quota and one noisy client cannot open the whole table.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bytes::Bytes;
+use tokio::time::Instant;
+
+use extractor::Extractor;
+use model::streams::PipedStream;
+use model::streams::Streams;
+use model::video_id::VideoId;
+use sabr::FormatDescription;
+use sabr::FormatId;
+use sabr::HttpSabrTransport;
+use sabr::SabrClientIdentity;
+use sabr::SabrFormat;
+use sabr::SabrStartInput;
+use sabr::SabrStream;
+use sabr::SabrStreamKey;
+use sabr::SabrStreamTable;
+use sabr::SabrTableError;
+use sabr::StreamError;
+use sabr::StreamLimits;
+use sabr::TableLimits;
+
+use crate::api_error::ApiError;
+
+/// How often the server task calls [`SabrServe::sweep`].
+pub const SABR_SWEEP_PERIOD: Duration = Duration::from_secs(30);
+
+/// The table limits in force when the config names none.
+pub const DEFAULT_SABR_TABLE_LIMITS: TableLimits = TableLimits {
+    max_streams_total: sabr::DEFAULT_MAX_STREAMS_TOTAL,
+    max_streams_per_user: sabr::DEFAULT_MAX_STREAMS_PER_USER,
+    idle_timeout: sabr::DEFAULT_IDLE_TIMEOUT,
+};
+
+/// A fake stream source injected by tests: registered under a fresh sid
+/// exactly like a real stream, but answering from memory (no SABR
+/// session). Production code never calls it.
+///
+/// The methods box their futures on purpose: the trait is used as
+/// `Arc<dyn SabrSegmentSource>`, so it must stay dyn-compatible.
+pub trait SabrSegmentSource: Send + Sync + 'static {
+    /// The format's init segment bytes.
+    fn get_init(
+        &self,
+        format: &FormatId,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>>;
+    /// Segment `sequence` of `format`.
+    fn get_segment(
+        &self,
+        format: &FormatId,
+        sequence: i64,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>>;
+    /// The formats this source can serve.
+    fn formats(&self) -> Vec<FormatDescription>;
+    /// Whether no request has touched this source for `idle_timeout`.
+    fn is_idle(&self, idle_timeout: Duration, now: Instant) -> bool;
+}
+
+/// The (owner, video) key of the stream table.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SabrKey {
+    /// The owner bucket: `"u{user id}"` or `"anon-{address bucket}"`.
+    pub owner: String,
+    /// The video id.
+    pub video_id: String,
+}
+
+impl SabrStreamKey for SabrKey {
+    type Owner = String;
+
+    fn owner(&self) -> String {
+        self.owner.clone()
+    }
+}
+
+/// Why opening a stream for a caller failed, in caller-safe words.
+#[derive(Debug)]
+pub enum SabrServeError {
+    /// The table holds its configured maximum of streams.
+    TableFull,
+    /// This owner holds its configured maximum.
+    UserFull,
+    /// The stream could not be opened or the video has no SABR inputs.
+    Unavailable,
+}
+
+impl From<SabrServeError> for ApiError {
+    fn from(error: SabrServeError) -> ApiError {
+        match error {
+            SabrServeError::TableFull => {
+                ApiError::service_unavailable("too many SABR streams are open right now")
+            }
+            SabrServeError::UserFull => {
+                ApiError::service_unavailable("this client already has too many open streams")
+            }
+            SabrServeError::Unavailable => ApiError::not_found("no SABR stream for this video"),
+        }
+    }
+}
+
+/// One live sid binding: the source and the owner it belongs to.
+#[derive(Clone)]
+struct SidEntry {
+    source: Arc<dyn SabrSegmentSource>,
+    key: SabrKey,
+}
+
+/// A stream opened (or reused) for one caller.
+pub struct SabrOpen {
+    /// The sid to embed in this caller's segment URLs.
+    pub sid: String,
+    /// The source serving the bytes.
+    pub source: Arc<dyn SabrSegmentSource>,
+    /// The formats the stream selected, in stream order.
+    pub formats: Vec<FormatDescription>,
+}
+
+/// The SABR serving state shared by the API handlers.
+pub struct SabrServe {
+    table: SabrStreamTable<SabrKey>,
+    limits: TableLimits,
+    prefer_sabr: bool,
+    sids: Mutex<HashMap<String, SidEntry>>,
+    /// The one sid currently handed out per (owner, video), so repeated
+    /// manifest requests reuse one session instead of opening another.
+    key_sids: Mutex<HashMap<SabrKey, String>>,
+    /// Per-stream init fallbacks (see [`init_fallbacks`]), living and
+    /// dying with the table entry they belong to.
+    fallbacks: Mutex<HashMap<SabrKey, Arc<Mutex<InitFallbacks>>>>,
+}
+
+impl std::fmt::Debug for SabrServe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Counts only: sids are secrets, never printed.
+        f.debug_struct("SabrServe")
+            .field(
+                "sids",
+                &self.sids.lock().map(|sids| sids.len()).unwrap_or(0),
+            )
+            .field("prefer_sabr", &self.prefer_sabr)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for SabrServe {
+    fn default() -> Self {
+        Self::new(DEFAULT_SABR_TABLE_LIMITS, false)
+    }
+}
+
+impl SabrServe {
+    /// The serving state for the configured limits and preference.
+    #[must_use]
+    pub fn new(limits: TableLimits, prefer_sabr: bool) -> Self {
+        Self {
+            table: SabrStreamTable::new(limits.clone()),
+            limits,
+            prefer_sabr,
+            sids: Mutex::new(HashMap::new()),
+            key_sids: Mutex::new(HashMap::new()),
+            fallbacks: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Whether `prefer_sabr` makes the manifest routes prefer a SABR
+    /// session even when plain adaptive streams exist.
+    #[must_use]
+    pub fn prefer_sabr(&self) -> bool {
+        self.prefer_sabr
+    }
+
+    /// The live source for `sid`, but only for a caller whose owner
+    /// bucket is the one the sid was opened for. A wrong owner or an
+    /// unknown/expired sid is indistinguishable: both return `None`.
+    #[must_use]
+    pub fn stream_for(&self, sid: &str, owner: &str) -> Option<Arc<dyn SabrSegmentSource>> {
+        let sids = self.sids.lock().ok()?;
+        let entry = sids.get(sid)?;
+        (entry.key.owner == owner).then(|| Arc::clone(&entry.source))
+    }
+
+    /// The stream for (owner, video), opening one with a fresh (uncached)
+    /// player response when the table has none. Concurrent callers of one
+    /// key share the single open.
+    pub async fn open_stream<E>(
+        &self,
+        extractor: &Arc<E>,
+        video_id: &VideoId,
+        owner: String,
+    ) -> Result<SabrOpen, SabrServeError>
+    where
+        E: Extractor + Send + Sync + 'static,
+    {
+        let key = SabrKey {
+            owner,
+            video_id: video_id.as_str().to_string(),
+        };
+        if let Some(open) = self.reused(&key) {
+            return Ok(open);
+        }
+        let fallbacks = self.fallback_holder(&key);
+        let opened = self.open_table_stream(extractor, &key, &fallbacks).await?;
+        let source: Arc<dyn SabrSegmentSource> =
+            Arc::new(StreamSource::new(opened.clone(), fallbacks));
+        let sid = self.register(&key, &source);
+        Ok(SabrOpen {
+            sid,
+            source,
+            formats: opened.formats(),
+        })
+    }
+
+    /// The live stream for `key` plus its current sid, when both still
+    /// exist and belong together.
+    fn reused(&self, key: &SabrKey) -> Option<SabrOpen> {
+        let sid = self.key_sids.lock().ok()?.get(key).cloned()?;
+        let entry = self.sids.lock().ok()?.get(&sid).cloned()?;
+        (entry.key == *key).then(|| {
+            let source = entry.source;
+            let formats = source.formats();
+            SabrOpen {
+                sid,
+                source,
+                formats,
+            }
+        })
+    }
+
+    /// The shared init-fallback map for `key`, created on first use and
+    /// dropped by [`SabrServe::sweep`] once the table forgets the stream.
+    fn fallback_holder(&self, key: &SabrKey) -> Arc<Mutex<InitFallbacks>> {
+        let mut registry = match self.fallbacks.lock() {
+            Ok(registry) => registry,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(holder) = registry.get(key) {
+            return Arc::clone(holder);
+        }
+        let holder = Arc::new(Mutex::new(HashMap::new()));
+        registry.insert(key.clone(), Arc::clone(&holder));
+        holder
+    }
+
+    /// Run the table's single-flight open for `key`. A real open fills
+    /// `fallbacks` with the new player response's init URLs; a reused
+    /// table stream keeps the map its own open wrote.
+    async fn open_table_stream<E>(
+        &self,
+        extractor: &Arc<E>,
+        key: &SabrKey,
+        fallbacks: &Arc<Mutex<InitFallbacks>>,
+    ) -> Result<Arc<SabrStream>, SabrServeError>
+    where
+        E: Extractor + Send + Sync + 'static,
+    {
+        let extractor = Arc::clone(extractor);
+        let video_id = key.video_id.clone();
+        let fallbacks = Arc::clone(fallbacks);
+        let opened = self
+            .table
+            .get_or_open(key.clone(), move || async move {
+                let id = VideoId::try_new(&video_id).map_err(|_| SabrServeError::Unavailable)?;
+                // Fresh on purpose: the SABR inputs are `serde(skip)`
+                // fields the cache strips, so only an uncached player
+                // response can carry them.
+                let fresh = extractor
+                    .streams_fresh(&id)
+                    .await
+                    .map_err(|_| SabrServeError::Unavailable)?;
+                let input = sabr_input_from_streams(&fresh).ok_or(SabrServeError::Unavailable)?;
+                let stream =
+                    SabrStream::open(input, HttpSabrTransport::new(), StreamLimits::default())
+                        .map(Arc::new)
+                        .map_err(|_| SabrServeError::Unavailable)?;
+                if let Ok(mut map) = fallbacks.lock() {
+                    *map = init_fallbacks(&fresh);
+                }
+                Ok::<Arc<SabrStream>, SabrServeError>(stream)
+            })
+            .await
+            .map_err(table_error)?;
+        Ok(opened)
+    }
+
+    /// Mint the sid for `key` (reusing the live one) and bind it.
+    fn register(&self, key: &SabrKey, source: &Arc<dyn SabrSegmentSource>) -> String {
+        let mut sids = match self.sids.lock() {
+            Ok(sids) => sids,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let sid = self
+            .key_sids
+            .lock()
+            .ok()
+            .and_then(|keys| keys.get(key).cloned())
+            .filter(|sid| sids.contains_key(sid))
+            .unwrap_or_else(new_sid);
+        sids.insert(
+            sid.clone(),
+            SidEntry {
+                source: Arc::clone(source),
+                key: key.clone(),
+            },
+        );
+        drop(sids);
+        if let Ok(mut keys) = self.key_sids.lock() {
+            keys.insert(key.clone(), sid.clone());
+        }
+        sid
+    }
+
+    /// Register `source` for (owner, video) under a fresh sid and return
+    /// the sid. Test seam: the fakes it registers never enter the table,
+    /// so they expire only through [`SabrSegmentSource::is_idle`].
+    pub fn register_fake(
+        &self,
+        owner: String,
+        video_id: &VideoId,
+        source: Arc<dyn SabrSegmentSource>,
+    ) -> String {
+        let key = SabrKey {
+            owner,
+            video_id: video_id.as_str().to_string(),
+        };
+        self.register(&key, &source)
+    }
+
+    /// Drop idle streams (the table's own sweep) and every sid whose
+    /// source has gone idle with them. Returns the number of streams the
+    /// table dropped.
+    pub fn sweep(&self, now: Instant) -> usize {
+        let dropped = self.table.sweep(now);
+        let mut sids = match self.sids.lock() {
+            Ok(sids) => sids,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        sids.retain(|_, entry| {
+            !entry.source.is_idle(self.limits.idle_timeout, now)
+                || self.table.get(&entry.key).is_some()
+        });
+        if let Ok(mut keys) = self.key_sids.lock() {
+            keys.retain(|_, sid| sids.contains_key(sid));
+        }
+        if let Ok(mut registry) = self.fallbacks.lock() {
+            registry.retain(|key, _| self.table.get(key).is_some());
+        }
+        dropped
+    }
+
+    /// Spawn the periodic sweep task. Like the other server jobs (the
+    /// cache sweep), the task ends when the server process exits.
+    pub fn spawn_sweep(self: &Arc<Self>) {
+        let serve = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(SABR_SWEEP_PERIOD);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                interval.tick().await;
+                serve.sweep(Instant::now());
+            }
+        });
+    }
+}
+
+/// Map the table's refusal onto caller-safe errors.
+fn table_error<E>(error: SabrTableError<E>) -> SabrServeError {
+    match error {
+        SabrTableError::TooManyStreams => SabrServeError::TableFull,
+        SabrTableError::TooManyForUser => SabrServeError::UserFull,
+        SabrTableError::Open(_) => SabrServeError::Unavailable,
+    }
+}
+
+/// A fresh 32-byte random sid, hex-encoded (from the session-token
+/// generator). Never logged.
+fn new_sid() -> String {
+    match auth::new_token() {
+        Ok(token) => token.token,
+        // The OS random source failing is not survivable for a sid, but
+        // the caller must not be poisoned: an empty sid can never collide
+        // (no lookup ever asks for it), so the stream simply stays
+        // unreachable instead of panicking the server.
+        Err(_) => String::new(),
+    }
+}
+
+/// Progressive itags (this value or below) are plain MP4/MKV files that
+/// a SABR session cannot stream at all: asking for one makes the session
+/// wait for segments that will never arrive. Mirrors the `sabrex` and
+/// PipePipe cutoff and the crate's net-test constant.
+const SABR_MIN_ADAPTIVE_ITAG: i32 = 18;
+/// Upper bound on formats a session is asked for, per media kind. A
+/// real player response lists dozens of formats, but YouTube only ever
+/// streams a handful of them; the rest stall every request made for
+/// them (observed in the end-to-end net test). The highest-bitrate
+/// formats are what a household connection watches, and the manifest
+/// only ever advertises formats the session actually produces.
+const SABR_MAX_REQUESTED_VIDEO_FORMATS: usize = 3;
+/// Audio counterpart of [`SABR_MAX_REQUESTED_VIDEO_FORMATS`].
+const SABR_MAX_REQUESTED_AUDIO_FORMATS: usize = 2;
+
+/// The adaptive (non-progressive) streams of one media kind, sorted for
+/// the SABR request list: video-only ahead of muxed, highest bitrate
+/// first, rustypipe's own order inside equal ranks.
+fn adaptive_streams(streams: &[PipedStream]) -> Vec<&PipedStream> {
+    let mut picked: Vec<&PipedStream> = streams
+        .iter()
+        .filter(|stream| stream.itag > SABR_MIN_ADAPTIVE_ITAG)
+        .collect();
+    picked.sort_by(|a, b| {
+        if a.video_only != b.video_only {
+            return if a.video_only {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            };
+        }
+        b.bitrate.cmp(&a.bitrate)
+    });
+    picked
+}
+
+/// The SABR start input a fresh player response implies, or `None` when
+/// the response carries no SABR URL or no adaptive format at all. Only
+/// adaptive formats qualify (progressive ones cannot be SABR-streamed),
+/// highest bitrate first, video-only ahead of muxed, and capped — the
+/// session is fed a short list, the way the reference clients feed
+/// their quality-selected formats.
+fn sabr_input_from_streams(streams: &Streams) -> Option<SabrStartInput> {
+    let url = streams.server_abr_streaming_url.clone()?;
+    let video_formats: Vec<SabrFormat> = adaptive_streams(&streams.video_streams)
+        .into_iter()
+        .take(SABR_MAX_REQUESTED_VIDEO_FORMATS)
+        .filter_map(sabr_format)
+        .collect();
+    let audio_formats: Vec<SabrFormat> = adaptive_streams(&streams.audio_streams)
+        .into_iter()
+        .take(SABR_MAX_REQUESTED_AUDIO_FORMATS)
+        .filter_map(sabr_format)
+        .collect();
+    if video_formats.is_empty() && audio_formats.is_empty() {
+        return None;
+    }
+    Some(SabrStartInput {
+        url,
+        // The player response may omit the per-video ustreamer config;
+        // the session driver then sends an empty one, like PipePipe.
+        ustreamer_config: streams
+            .video_playback_ustreamer_config
+            .clone()
+            .unwrap_or_default(),
+        video_formats,
+        audio_formats,
+        identity: SabrClientIdentity::mweb(),
+        player_response_context: None,
+        po_token: None,
+    })
+}
+
+/// The session's format entry for one adaptive stream, or `None` when it
+/// has no itag.
+fn sabr_format(stream: &PipedStream) -> Option<SabrFormat> {
+    (stream.itag > 0).then(|| SabrFormat {
+        itag: stream.itag,
+        last_modified: stream.last_modified.clone(),
+        xtags: String::new(),
+    })
+}
+
+/// One format's way to an init segment when the SABR session never
+/// pushes one: a plain range GET of the init byte range against the
+/// format's upstream URL (the `StreamError::InitUnavailable` case the
+/// stream layer documents).
+#[derive(Clone)]
+struct InitFallback {
+    url: String,
+    range: String,
+}
+
+/// The init fallbacks of one stream, by itag.
+type InitFallbacks = HashMap<i32, InitFallback>;
+
+/// How long one init-segment range GET may take.
+const SABR_INIT_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The init fallbacks the same player response that produced the SABR
+/// format list also implies: for every requested format, the plain
+/// upstream URL and the byte range covering its init segment. Formats
+/// without a usable URL get no entry (their init then stays unavailable).
+fn init_fallbacks(streams: &Streams) -> InitFallbacks {
+    let mut fallbacks = InitFallbacks::new();
+    let mut record = |stream: &PipedStream| {
+        if let Some(url) = stream.url.clone() {
+            fallbacks.insert(
+                stream.itag,
+                InitFallback {
+                    url,
+                    range: format!("{}-{}", stream.init_start, stream.init_end),
+                },
+            );
+        }
+    };
+    for stream in adaptive_streams(&streams.video_streams)
+        .into_iter()
+        .take(SABR_MAX_REQUESTED_VIDEO_FORMATS)
+    {
+        record(stream);
+    }
+    for stream in adaptive_streams(&streams.audio_streams)
+        .into_iter()
+        .take(SABR_MAX_REQUESTED_AUDIO_FORMATS)
+    {
+        record(stream);
+    }
+    fallbacks
+}
+
+/// Range-GET one init segment from its plain upstream URL. The URL is a
+/// signed upstream address: it is never logged, and failures answer with
+/// the same caller-safe error as a missing fallback.
+async fn fetch_init_range(fallback: &InitFallback) -> Result<Bytes, StreamError> {
+    let response = proxy::client(&[])
+        .get(&fallback.url)
+        .header(reqwest::header::RANGE, format!("bytes={}", fallback.range))
+        .timeout(SABR_INIT_FETCH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|_| StreamError::InitUnavailable)?;
+    if !response.status().is_success() {
+        return Err(StreamError::InitUnavailable);
+    }
+    response
+        .bytes()
+        .await
+        .map_err(|_| StreamError::InitUnavailable)
+}
+
+/// The adapter that lets the real [`SabrStream`] answer the segment
+/// routes through [`SabrSegmentSource`], papering over the documented
+/// case of a session that streams media but never pushes the format's
+/// init segment: such an init is range-GOT from the plain URL instead
+/// (see [`InitFallback`]). `has_init` from this adapter therefore means
+/// "the init is reachable", which is what the manifest builder asks.
+struct StreamSource {
+    stream: Arc<SabrStream>,
+    fallbacks: Arc<Mutex<InitFallbacks>>,
+    /// Fetched init bytes, so each fallback init is fetched once.
+    fetched: Mutex<HashMap<i32, Bytes>>,
+}
+
+impl StreamSource {
+    fn new(stream: Arc<SabrStream>, fallbacks: Arc<Mutex<InitFallbacks>>) -> Self {
+        Self {
+            stream,
+            fallbacks,
+            fetched: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl SabrSegmentSource for StreamSource {
+    fn get_init(
+        &self,
+        format: &FormatId,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        let stream = Arc::clone(&self.stream);
+        let format = format.clone();
+        Box::pin(async move {
+            match stream.get_init(&format).await {
+                Ok(bytes) => Ok(bytes),
+                Err(StreamError::InitUnavailable) => {
+                    if let Some(bytes) = self
+                        .fetched
+                        .lock()
+                        .ok()
+                        .and_then(|cache| cache.get(&format.itag).cloned())
+                    {
+                        return Ok(bytes);
+                    }
+                    let fallback = self
+                        .fallbacks
+                        .lock()
+                        .ok()
+                        .and_then(|fallbacks| fallbacks.get(&format.itag).cloned());
+                    let Some(fallback) = fallback else {
+                        return Err(StreamError::InitUnavailable);
+                    };
+                    let bytes = fetch_init_range(&fallback).await?;
+                    if let Ok(mut cache) = self.fetched.lock() {
+                        cache.insert(format.itag, bytes.clone());
+                    }
+                    Ok(bytes)
+                }
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    fn get_segment(
+        &self,
+        format: &FormatId,
+        sequence: i64,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        let stream = Arc::clone(&self.stream);
+        let format = format.clone();
+        Box::pin(async move { stream.get_segment(&format, sequence).await })
+    }
+
+    fn formats(&self) -> Vec<FormatDescription> {
+        let fallbacks = self.fallbacks.lock().ok();
+        self.stream
+            .formats()
+            .into_iter()
+            .map(|mut format| {
+                if !format.has_init {
+                    format.has_init = fallbacks
+                        .as_ref()
+                        .is_some_and(|fallbacks| fallbacks.contains_key(&format.key.itag));
+                }
+                format
+            })
+            .collect()
+    }
+
+    fn is_idle(&self, idle_timeout: Duration, now: Instant) -> bool {
+        self.stream.is_idle(idle_timeout, now)
+    }
+}
+
+#[cfg(test)]
+#[path = "sabr_serve_tests.rs"]
+mod tests;

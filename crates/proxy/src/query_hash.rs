@@ -10,7 +10,11 @@ use std::collections::BTreeSet;
 /// to space), sorted by (key, value) and deduplicated, each key then its
 /// value; then the request path, truncated at a `/range/` marker if present;
 /// then the secret.
-pub(crate) fn query_hash(pairs: &[(String, String)], path: &str, secret: &str) -> String {
+///
+/// Also used by the SABR segment proxy (yt-sabr-3b) to sign its own URLs:
+/// the same recipe over its own path and pairs, so "signed like the other
+/// proxy URLs" means byte-identical input to the same hash.
+pub fn query_hash(pairs: &[(String, String)], path: &str, secret: &str) -> String {
     let set = decoded_pairs(pairs);
     let mut hasher = blake3::Hasher::new();
     for (key, value) in &set {

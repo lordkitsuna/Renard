@@ -224,3 +224,24 @@ headers are not attributes and are not counted).
   `net_sabr_stream_random_access` passed: anonymous SABR random access on
   dQw4w9WgXcQ — init + first segments, then a 2:30 seek served by a
   re-estimated seek request through the table (31 s).
+- New tests, yt-sabr-3b: api unit `sabr_serve_tests` (4: sid reuse, owner
+  isolation, sweep frees table+fallbacks, init-fallback patching),
+  `sabr_proxy_tests` (6: signing round-trip, expire required, wrong
+  owner/itag/seq 404s, Range 206/416), `sabr_manifest_tests` (7: golden
+  MPD, signed SegmentURLs, cap, classification, duration-from-start-delta
+  when media headers omit durations), extractor cached
+  `streams_fresh` bypass (1), server route tests `sabr_routes` (9:
+  manifest 200/404s, segment auth surface, 503+Retry-After, masking).
+  New net test `net_sabr_http_end_to_end` (1) — **known failing until
+  yt-sabr-3b2** (live session never yields a timed, init-reachable
+  format; see docs/inventory/sabr-wire.md "Live observations"), so it
+  stays ignored-with-reason and the net suite does not count it.
+- Ignored total: **431** (+1 net). Network selection `--ignored net_`:
+  **63**; db = 431 − 63 = **368** (unchanged).
+- Regular suite, yt-sabr-3b run: **1199 passed / 0 failed / 431 ignored**
+  (110 binaries).
+- db suite, yt-sabr-3b run: see the run log (368 expected).
+- Network suite, yt-sabr-3b run: `net_sabr_http_end_to_end` is listed as
+  known-failing-by-design and stays ignored; the rest of the net suite
+  must pass (Twitch `net_twitch_vod*` "service error" remains a known
+  external flake).

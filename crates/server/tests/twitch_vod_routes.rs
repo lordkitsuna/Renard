@@ -191,6 +191,7 @@ fn app_with_stub(stub: &StubTwitch) -> Router {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        sabr: Arc::new(api::SabrServe::default()),
         db: None,
         accounts: AccountsSettings {
             registration_enabled: false,
@@ -473,6 +474,7 @@ async fn net_twitch_vod_playback() {
             twitch_send: None,
             twitch_links: api::TwitchLinkStore::new(),
             send_limiter: Arc::new(api::SendLimiter::new()),
+            sabr: Arc::new(api::SabrServe::default()),
             db: None,
             accounts: AccountsSettings {
                 registration_enabled: false,

@@ -23,6 +23,19 @@ data_dir = "data"
 # disable the check.
 # hash_secret = "change-me"
 
+# SABR stream serving (SABR-only videos get a DASH manifest whose segments
+# the server relays; all values here are optional).
+# [proxy.sabr]
+# Prefer SABR for every video, not only SABR-only ones. Default false.
+# prefer = false
+# Live SABR streams the server keeps at once. Default 16.
+# max_streams_total = 16
+# Live SABR streams per owner (a user, or an anonymous caller's IPv4 /24 /
+# IPv6 /64 network). Default 4.
+# max_streams_per_user = 4
+# Seconds without a segment request before a stream is closed. Default 120.
+# idle_timeout_secs = 120
+
 [cache]
 # How long `streams` results are kept, seconds.
 # streams_ttl_secs = 14400

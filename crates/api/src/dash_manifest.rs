@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use axum::body::Body;
 use axum::extract::Path;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::response::Response;
@@ -15,9 +16,16 @@ use extractor::Extractor;
 use model::streams::PipedStream;
 use model::streams::Streams;
 use model::video_id::VideoId;
+use sabr::FormatDescription;
+use sabr::FormatId;
 
 use crate::api_error::ApiError;
+use crate::client_addr::PeerAddr;
 use crate::config::ApiState;
+use crate::sabr_manifest::SABR_MANIFEST_POLL;
+use crate::sabr_manifest::SABR_MANIFEST_WAIT;
+use crate::sabr_manifest::build_sabr_mpd;
+use crate::sabr_serve::SabrSegmentSource;
 use crate::stream_urls::proxy_streams;
 
 /// One representation collected from a usable adaptive stream.
@@ -38,10 +46,15 @@ struct Representation {
 
 /// The GET /x/dash/{videoId}.mpd handler: fetches the stream metadata through
 /// the extractor (so every URL is already proxied) and returns a static
-/// on-demand MPD. Live videos or videos without usable adaptive streams give
-/// a 404; the client then falls back to the native player.
+/// on-demand MPD. Videos whose only adaptive formats are SABR ones (and any
+/// video, when `prefer_sabr` is configured) get a SABR-backed MPD whose URLs
+/// point at the `/proxy/sabr/...` routes. Live videos or videos without
+/// usable adaptive streams give a 404; the client then falls back to the
+/// native player.
 pub async fn dash_manifest<E>(
     State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    peer: PeerAddr,
     Path(video_id): Path<String>,
 ) -> Result<Response, ApiError>
 where
@@ -55,6 +68,18 @@ where
     let video_id =
         VideoId::try_new(id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
     let streams = Box::pin(state.extractor.streams(&video_id)).await?;
+    // SABR-only videos have no plain adaptive formats at all; with
+    // `prefer_sabr` every video takes the SABR path when it can.
+    let sabr_only =
+        !streams.livestream && streams.video_streams.is_empty() && streams.audio_streams.is_empty();
+    if (sabr_only || state.sabr.prefer_sabr())
+        && let Some(response) = sabr_dash(&state, &headers, peer, &video_id, &streams).await
+    {
+        return response;
+    }
+    // `prefer_sabr` failed or produced nothing usable: fall through to
+    // the plain manifest. A SABR-only video has no plain fallback, so
+    // the `None` case below turns into the 404.
     let streams = proxy_streams(
         streams,
         &state.public_url_proxy_base,
@@ -63,6 +88,145 @@ where
     let xml = build_mpd(&streams, &state.public_url_proxy_base)
         .ok_or_else(|| ApiError::not_found("No DASH streams for this video"))?;
     Ok(dash_response(xml))
+}
+
+/// The SABR-backed answer for this video: `None` means "not applicable,
+/// use the plain manifest" (only reachable when plain streams exist).
+/// `Some(Err(...))` is the final answer for a SABR-only video.
+async fn sabr_dash<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    peer: PeerAddr,
+    video_id: &VideoId,
+    streams: &Streams,
+) -> Option<Result<Response, ApiError>>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let plain_exist = !streams.video_streams.is_empty() || !streams.audio_streams.is_empty();
+    let owner = crate::sabr_proxy::owner_for(state, headers, peer.0).await;
+    let open = match state
+        .sabr
+        .open_stream(&state.extractor, video_id, owner)
+        .await
+    {
+        Ok(open) => open,
+        Err(error) => {
+            let full = crate::sabr_proxy::serve_full_response(&error);
+            return match (plain_exist, full) {
+                (true, _) => None,
+                (false, Some(response)) => Some(Ok(response)),
+                (false, None) => Some(Err(error.into())),
+            };
+        }
+    };
+    let formats = wait_for_timeline(&open.source).await;
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    match build_sabr_mpd(
+        &formats,
+        streams,
+        &open.sid,
+        &state.public_url_proxy_base,
+        state.hash_secret.as_deref(),
+        now_secs,
+    ) {
+        Some(xml) => Some(Ok(dash_response(xml))),
+        None => {
+            if plain_exist {
+                return None;
+            }
+            // The session opened but the stream never described anything
+            // the player could use; say so instead of 404ing a video that
+            // does exist.
+            Some(Err(ApiError::service_unavailable(
+                "the stream is not ready yet; retry shortly",
+            )))
+        }
+    }
+}
+
+/// Poll the stream until at least one format can carry a Representation
+/// (init received and a measured segment duration), or the wait budget
+/// runs out. Returns the final format snapshot. A fresh SABR session is
+/// passive — YouTube only pushes media for formats it has selected, and
+/// a request for an unselected format can stall — so this drives one
+/// format at a time, preferring the formats the session is demonstrably
+/// producing (media arriving, init still missing), then ones with an
+/// init still waiting for their first segment. Each format is driven
+/// once, never past the manifest budget; a failed drive is not the
+/// caller's problem, the loop simply moves on.
+async fn wait_for_timeline(
+    source: &std::sync::Arc<dyn SabrSegmentSource>,
+) -> Vec<FormatDescription> {
+    /// The stream-layer id for one described format.
+    fn format_id(format: &FormatDescription) -> FormatId {
+        FormatId {
+            itag: format.key.itag,
+            last_modified: format.key.last_modified,
+            xtags: format.xtags.clone(),
+        }
+    }
+    /// Whether one format can already carry a Representation: an init
+    /// and at least one segment whose duration is known — given by the
+    /// server or measured as the start-time delta to the next segment
+    /// (the same rule `sabr_manifest::representation` plans by).
+    fn usable(format: &FormatDescription) -> bool {
+        if !format.has_init {
+            return false;
+        }
+        format.timeline.iter().any(|entry| entry.duration_ms > 0)
+            || format
+                .timeline
+                .windows(2)
+                .any(|pair| pair[1].start_ms > pair[0].start_ms)
+    }
+    let deadline = tokio::time::Instant::now() + SABR_MANIFEST_WAIT;
+    let mut driven: Vec<i32> = Vec::new();
+    loop {
+        let formats = source.formats();
+        if formats.iter().any(usable) {
+            return formats;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return formats;
+        }
+        let target = formats
+            .iter()
+            .find(|format| {
+                !format.has_init
+                    && !format.timeline.is_empty()
+                    && !driven.contains(&format.key.itag)
+            })
+            .or_else(|| {
+                formats.iter().find(|format| {
+                    format.has_init && !usable(format) && !driven.contains(&format.key.itag)
+                })
+            })
+            .or_else(|| {
+                formats
+                    .iter()
+                    .find(|format| !driven.contains(&format.key.itag))
+            });
+        let Some(target) = target else {
+            tokio::time::sleep(SABR_MANIFEST_POLL.min(remaining)).await;
+            continue;
+        };
+        driven.push(target.key.itag);
+        let id = format_id(target);
+        let has_init = target.has_init;
+        let _ = tokio::time::timeout(remaining, async {
+            if has_init {
+                source.get_segment(&id, 0).await
+            } else {
+                source.get_init(&id).await
+            }
+        })
+        .await;
+    }
 }
 
 /// The 200 response of the handler.

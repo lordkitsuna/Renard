@@ -20,6 +20,19 @@ pub trait Extractor {
         video_id: &VideoId,
     ) -> impl Future<Output = Result<Streams, ExtractError>> + Send;
 
+    /// Fetches a FRESH, uncached `streams` payload for `video_id`. Caching
+    /// layers keep the payload's `serde(skip)` fields (the SABR inputs) out
+    /// of the cache, so a cache hit never carries them; callers that need
+    /// those fields (the SABR serving layer) use this instead of
+    /// [`Extractor::streams`]. The default goes straight to `streams`, so
+    /// only caching wrappers need to override it.
+    fn streams_fresh(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        self.streams(video_id)
+    }
+
     /// Fetches the first page of the video's comments.
     fn comments(
         &self,

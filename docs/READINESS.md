@@ -15,6 +15,17 @@ code was changed by this audit.
    `create-user <NAME> --admin`. Repro: follow INSTALL.md §First user, then check
    the `users` row — `is_admin` false. Fix: add `--admin` to the example. (Docs-only
    fix; the CLI itself is correct.)
+2. **Live SABR playback does not yet work — yt-sabr-3b2.** The SABR HTTP
+   layer (yt-sabr-3b: signed segment routes, session table, MPD builder,
+   `/streams` dash wiring) is built and unit/fixture-tested, but a real
+   YouTube session never delivers a timed, init-reachable format (only a
+   timing-less part of segment 1 per format; no init — measured
+   2026-12-01, docs/inventory/sabr-wire.md "Live observations"), so
+   `/x/dash/{id}.mpd` has nothing to list for live videos.
+   `net_sabr_http_end_to_end` is the open reproduction (ignored, marked
+   "known failing until yt-sabr-3b2"). Plain `/streams` URLs and the
+   byte-range `/x/dash` manifest are unaffected and remain the default
+   (`prefer_sabr` off).
 
 ## Should fix soon
 
