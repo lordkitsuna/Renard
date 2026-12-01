@@ -481,3 +481,26 @@ from the ported code.
 - yt-dlp wiki: Extractors page (rev 2025-06-11) and PO Token Guide (rev
   2026-07-12) — fetched 2026-11-30.
 - Own anonymous player-API probes, 2026-11-30 (method in §1).
+
+## 6. Result of the yt-sabr-2 net test (2026-12-01)
+
+`crates/sabr/tests/net_sabr_session.rs::net_sabr_session_anonymous` ran one
+real anonymous session for the reference video (fresh player response, no
+PO token; IOS identity first):
+**anonymous SABR works without a PO token.** The endpoint answered
+200 OK with `Content-Type: application/vnd.yt-ump` and the driver assembled
+3 media segments (146 KB total) for the requested formats
+(video 160/278/394, audio 139/249/250) in about 1.3 s; no `ProtectionPart`
+appeared, so MWEB was not tried (the loop stops at the first success).
+Two findings changed product code during this step:
+
+- The live response content type is **`application/vnd.yt-ump`** (matching
+  the `Accept` header from §2), not the `application/vnd.youtube.ustreamer`
+  spelling documented by upstream for media payloads. The driver now accepts
+  both spellings (`ACCEPT_CONTENT_TYPE` + `USTREAMER_CONTENT_TYPE`).
+- No `FormatInitialization` part arrived in the observed window: init
+  handling must stay optional, exactly as implemented.
+
+The answer is identity-independent as far as this test goes; it does not
+prove the `internal_client_name` numbers (UNVERIFIED note in
+`docs/inventory/sabr-wire.md`).

@@ -1,0 +1,715 @@
+//! Unit tests for the session driver. All fixtures use fake hosts and
+//! fake credentials; the scripted transport replays canned UMP byte
+//! streams so no network is ever touched.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use bytes::Bytes;
+
+use crate::messages::{DecodedPart, ProtectionState, StreamerContext, classify, wire};
+use crate::proto::{Reader, Value, Writer, varint_to_i64};
+use crate::transport::{TransportError, TransportResponse};
+
+use super::*;
+
+// ── The scripted transport ───────────────────────────────────────────
+
+/// One canned answer to one request.
+struct ScriptResponse {
+    content_type: Option<String>,
+    /// Body chunks, in order; the stream ends after the last one.
+    chunks: Vec<Vec<u8>>,
+    /// If set, this request fails with a transport error of this kind.
+    fail: Option<&'static str>,
+    /// If set, the body never produces a chunk (a stalled connection).
+    endless: bool,
+}
+
+impl ScriptResponse {
+    fn ump(chunks: Vec<Vec<u8>>) -> Self {
+        Self {
+            content_type: Some("application/vnd.yt-ump".to_string()),
+            chunks,
+            fail: None,
+            endless: false,
+        }
+    }
+
+    fn endless() -> Self {
+        Self {
+            content_type: Some("application/vnd.yt-ump".to_string()),
+            chunks: Vec::new(),
+            fail: None,
+            endless: true,
+        }
+    }
+}
+
+/// Everything the driver sent in one request, as observed by the fake.
+struct RecordedRequest {
+    url: String,
+    query: SabrQuery,
+    body: Vec<u8>,
+    at: tokio::time::Instant,
+}
+
+/// A transport that answers from a script; once the script is exhausted
+/// every further request fails, which is how tests end the session.
+struct ScriptedTransport {
+    responses: std::sync::Mutex<VecDeque<ScriptResponse>>,
+    requests: Arc<std::sync::Mutex<Vec<RecordedRequest>>>,
+}
+
+impl ScriptedTransport {
+    fn new(responses: Vec<ScriptResponse>) -> Self {
+        Self {
+            responses: std::sync::Mutex::new(responses.into()),
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    fn requests(&self) -> Arc<std::sync::Mutex<Vec<RecordedRequest>>> {
+        Arc::clone(&self.requests)
+    }
+}
+
+impl SabrTransport for ScriptedTransport {
+    async fn post(
+        &self,
+        url: String,
+        query: &SabrQuery,
+        body: Vec<u8>,
+    ) -> Result<TransportResponse, TransportError> {
+        {
+            let mut requests = self.requests.lock().expect("test lock");
+            requests.push(RecordedRequest {
+                url,
+                query: query.clone(),
+                body,
+                at: tokio::time::Instant::now(),
+            });
+        }
+        let next = self.responses.lock().expect("test lock").pop_front();
+        match next {
+            None => Err(TransportError::new(
+                "script-exhausted",
+                &"no scripted response is left",
+            )),
+            Some(script) => {
+                if let Some(kind) = script.fail {
+                    return Err(TransportError::new(kind, &"scripted transport failure"));
+                }
+                let body: crate::transport::ChunkStream<'static> = if script.endless {
+                    Box::pin(futures_util::stream::pending::<Result<Bytes, TransportError>>())
+                } else {
+                    let chunks: Vec<Result<Bytes, TransportError>> = script
+                        .chunks
+                        .into_iter()
+                        .map(|chunk| Ok(Bytes::from(chunk)))
+                        .collect();
+                    Box::pin(futures_util::stream::iter(chunks))
+                };
+                Ok(TransportResponse {
+                    status: 200,
+                    content_type: script.content_type,
+                    body,
+                })
+            }
+        }
+    }
+}
+
+// ── UMP fixture builders (fake hosts and payloads) ───────────────────
+
+fn ump_part(part_type: u32, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    crate::ump::write_compact_int(u64::from(part_type), &mut out).expect("fits");
+    crate::ump::write_compact_int(payload.len() as u64, &mut out).expect("fits");
+    out.extend_from_slice(payload);
+    out
+}
+
+/// A `MEDIA_HEADER` part payload. Field numbers follow the verified table
+/// in `docs/inventory/sabr-wire.md` (the same numbers `messages.rs` reads).
+fn media_header_payload(
+    header_id: u64,
+    itag: i32,
+    is_init: bool,
+    sequence: i32,
+    start_ms: i64,
+    duration_ms: i64,
+) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.put_varint(1, header_id); // headerId
+    w.put_string(2, "dQw4w9WgXcQ"); // videoId (a well-known id, not a secret)
+    w.put_int32(3, itag); // itag
+    w.put_varint(4, 1_735_000_000_000); // lastModified
+    w.put_bool(8, is_init); // isInitializationSegment
+    w.put_int32(9, sequence); // sequenceNumber
+    w.put_int64(11, start_ms); // startMs
+    w.put_int64(12, duration_ms); // durationMs
+    w.into_bytes()
+}
+
+fn media_header_part(
+    header_id: u64,
+    itag: i32,
+    is_init: bool,
+    sequence: i32,
+    start_ms: i64,
+    duration_ms: i64,
+) -> Vec<u8> {
+    ump_part(
+        crate::ump::part_type::MEDIA_HEADER,
+        &media_header_payload(header_id, itag, is_init, sequence, start_ms, duration_ms),
+    )
+}
+
+fn media_part(header_id: u8, bytes: &[u8]) -> Vec<u8> {
+    let mut payload = vec![header_id];
+    payload.extend_from_slice(bytes);
+    ump_part(crate::ump::part_type::MEDIA, &payload)
+}
+
+fn media_end_part() -> Vec<u8> {
+    ump_part(crate::ump::part_type::MEDIA_END, &[])
+}
+
+fn policy_part(backoff_ms: i64, cookie: &[u8]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.put_int64(4, backoff_ms); // backoffMs
+    if !cookie.is_empty() {
+        w.put_bytes(7, cookie); // playbackCookie
+    }
+    ump_part(crate::ump::part_type::NEXT_REQUEST_POLICY, &w.into_bytes())
+}
+
+fn protection_part(status: i32, max_retries: i32) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.put_int32(1, status); // status
+    w.put_int32(2, max_retries); // maxRetries
+    ump_part(
+        crate::ump::part_type::STREAM_PROTECTION_STATUS,
+        &w.into_bytes(),
+    )
+}
+
+fn redirect_part(url: &str) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.put_string(1, url); // url
+    ump_part(crate::ump::part_type::SABR_REDIRECT, &w.into_bytes())
+}
+
+/// One segment's worth of parts: header, media, end.
+fn segment_parts(
+    header_id: u8,
+    itag: i32,
+    data: &[u8],
+    start_ms: i64,
+    duration_ms: i64,
+) -> Vec<u8> {
+    let mut out = media_header_part(
+        u64::from(header_id),
+        itag,
+        false,
+        i32::from(header_id),
+        start_ms,
+        duration_ms,
+    );
+    out.extend_from_slice(&media_part(header_id, data));
+    out.extend_from_slice(&media_end_part());
+    out
+}
+
+// ── Input builders ───────────────────────────────────────────────────
+
+fn fake_input() -> SabrStartInput {
+    SabrStartInput {
+        url: "https://sabr.invalid/signed-path-token?init=1".to_string(),
+        // Base64url of "fake-config"; a fake, not a credential.
+        ustreamer_config: "ZmFrZS1jb25maWc".to_string(),
+        video_formats: vec![SabrFormat {
+            itag: 137,
+            last_modified: Some("1735000000000".to_string()),
+            xtags: String::new(),
+        }],
+        audio_formats: vec![SabrFormat {
+            itag: 140,
+            last_modified: None,
+            xtags: String::new(),
+        }],
+        identity: SabrClientIdentity::ios(),
+        player_response_context: None,
+        po_token: None,
+    }
+}
+
+/// Start a session against a scripted transport; returns the session and
+/// the request log so tests can inspect what was sent.
+fn start(
+    script: Vec<ScriptResponse>,
+) -> (SabrSession, Arc<std::sync::Mutex<Vec<RecordedRequest>>>) {
+    let transport = ScriptedTransport::new(script);
+    let requests = transport.requests();
+    let session = SabrSession::start(fake_input(), transport).expect("a valid input starts");
+    (session, requests)
+}
+
+/// Drain every item the driver produces, ending at the `EndOfStream`
+/// sentinel or the queue closing.
+async fn drain(session: &mut SabrSession) -> Vec<SabrItem> {
+    let mut items = Vec::new();
+    while let Some(item) = session.next_item().await {
+        let done = matches!(item, SabrItem::EndOfStream);
+        items.push(item);
+        if done {
+            break;
+        }
+    }
+    items
+}
+
+fn segments(items: &[SabrItem]) -> Vec<&SabrSegment> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            SabrItem::Segment(segment) => Some(segment),
+            _ => None,
+        })
+        .collect()
+}
+
+fn requests(log: &Arc<std::sync::Mutex<Vec<RecordedRequest>>>) -> Vec<RecordedRequest> {
+    let mut guard = log.lock().expect("test lock");
+    std::mem::take(&mut *guard)
+}
+
+/// Read one `int64`-style varint field from an encoded request body.
+fn request_int64(body: &[u8], field: u32) -> Option<i64> {
+    Reader::new(body).find_map(|entry| match entry {
+        Ok((number, Value::Varint(value))) if number == field => Some(varint_to_i64(value)),
+        _ => None,
+    })
+}
+
+// ── Tests ────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn happy_path_delivers_all_formats_in_wire_order() {
+    let mut response = Vec::new();
+    response.extend_from_slice(&media_header_part(0, 137, true, 0, 0, 0));
+    response.extend_from_slice(&media_part(0, b"INIT"));
+    response.extend_from_slice(&media_end_part());
+    response.extend_from_slice(&segment_parts(1, 137, b"AAAA", 0, 4000));
+    response.extend_from_slice(&segment_parts(2, 140, b"CCCC", 0, 4000));
+    response.extend_from_slice(&segment_parts(3, 137, b"BBBB", 4000, 4000));
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![response])]);
+
+    let items = drain(&mut session).await;
+    let segs = segments(&items);
+    assert_eq!(segs.len(), 4, "init, video A, audio, video B");
+    assert!(
+        segs[0].is_initialization,
+        "the first segment is the init segment"
+    );
+    assert_eq!(segs[0].data, Bytes::from_static(b"INIT"));
+    assert_eq!(segs[0].format.itag, 137);
+    assert_eq!(segs[1].data, Bytes::from_static(b"AAAA"));
+    assert!(!segs[1].is_initialization);
+    assert_eq!(segs[1].format.itag, 137);
+    assert_eq!(segs[2].format.itag, 140, "the audio segment follows");
+    assert_eq!(segs[3].data, Bytes::from_static(b"BBBB"), "wire order");
+    assert_eq!(segs[3].start_ms, 4000);
+    assert_eq!(segs[3].duration_ms, 4000);
+    assert_eq!(segs[3].sequence_number, Some(3));
+    // Script exhausted: the next request fails and the session ends.
+    assert!(matches!(
+        session.terminal_error(),
+        Some(SabrError::Transport(_))
+    ));
+}
+
+#[tokio::test]
+async fn byte_by_byte_chunks_reassemble_identically() {
+    let mut response = Vec::new();
+    response.extend_from_slice(&segment_parts(0, 137, b"0123456789abcdef", 0, 4000));
+    let whole = ScriptResponse::ump(vec![response.clone()]);
+    let tiny = ScriptResponse::ump(response.iter().map(|byte| vec![*byte]).collect());
+    let (mut session_a, _) = start(vec![whole]);
+    let (mut session_b, _) = start(vec![tiny]);
+    let items_a = drain(&mut session_a).await;
+    let items_b = drain(&mut session_b).await;
+    let segs_a = segments(&items_a);
+    let segs_b = segments(&items_b);
+    assert_eq!(segs_a.len(), 1);
+    assert_eq!(segs_a.len(), segs_b.len(), "framing survives chunk splits");
+    assert_eq!(segs_a[0].data, segs_b[0].data, "identical bytes either way");
+    assert_eq!(segs_a[0].data, Bytes::from_static(b"0123456789abcdef"));
+}
+
+#[tokio::test]
+async fn redirect_rotates_the_url_for_the_next_request() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![redirect_part(
+            "https://rotated.invalid/new-path?sig=9",
+        )]),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"DATA", 0, 4000)]),
+    ]);
+    let items = drain(&mut session).await;
+    let segs = segments(&items);
+    assert_eq!(segs.len(), 1, "the rotated response delivered media");
+    let log = requests(&log);
+    assert!(log.len() >= 2, "redirect response, then media response");
+    assert_eq!(
+        log[1].url, "https://rotated.invalid/new-path?init=1",
+        "the redirect replaces the path but our query survives"
+    );
+}
+
+#[tokio::test]
+async fn redirect_without_media_hits_the_loop_limit() {
+    let mut script = Vec::new();
+    for _ in 0..MAX_CONSECUTIVE_REDIRECTS_WITHOUT_MEDIA + 2 {
+        script.push(ScriptResponse::ump(vec![redirect_part(
+            "https://rotated.invalid/new-path",
+        )]));
+    }
+    let (mut session, log) = start(script);
+    let items = drain(&mut session).await;
+    assert!(
+        segments(&items).is_empty(),
+        "a pure redirect loop delivers nothing"
+    );
+    assert!(
+        matches!(session.terminal_error(), Some(SabrError::RedirectLoop)),
+        "the loop must terminate with RedirectLoop"
+    );
+    assert!(
+        requests(&log).len() <= MAX_CONSECUTIVE_REDIRECTS_WITHOUT_MEDIA as usize + 2,
+        "the driver must stop on its own, not run out the script"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn policy_backoff_is_honoured() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![policy_part(5_000, b"")]),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"DATA", 0, 4000)]),
+    ]);
+    // Let the first request happen, then confirm the second one waits.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    let first_at = {
+        let guard = log.lock().expect("test lock");
+        guard.first().expect("first request sent").at
+    };
+    tokio::time::advance(std::time::Duration::from_millis(4_900)).await;
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    {
+        let guard = log.lock().expect("test lock");
+        assert_eq!(guard.len(), 1, "the backoff must not be over yet");
+    }
+    tokio::time::advance(std::time::Duration::from_millis(200)).await;
+    let items = drain(&mut session).await;
+    assert_eq!(
+        segments(&items).len(),
+        1,
+        "the stream resumes after the backoff"
+    );
+    let guard = log.lock().expect("test lock");
+    let second_at = guard.get(1).expect("second request sent").at;
+    assert!(
+        second_at - first_at >= std::time::Duration::from_millis(5_000),
+        "the second request waited at least the policy backoff"
+    );
+}
+
+#[tokio::test]
+async fn backoff_longer_than_the_limit_terminates() {
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![policy_part(60_000, b"")])]);
+    drain(&mut session).await;
+    match session.terminal_error() {
+        Some(SabrError::InvalidInput(message)) => {
+            assert!(message.contains("backoff"), "the message names the cause");
+        }
+        other => panic!("expected an invalid-input termination, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn protection_status_terminates_the_session() {
+    for (status, expected) in [
+        (2, ProtectionState::AttestationPending),
+        (3, ProtectionState::Protected),
+    ] {
+        let (mut session, _log) =
+            start(vec![ScriptResponse::ump(vec![protection_part(status, 5)])]);
+        drain(&mut session).await;
+        match session.terminal_error() {
+            Some(SabrError::Protection {
+                status: got,
+                max_retries,
+            }) => {
+                assert_eq!(
+                    got, status,
+                    "status {status} must end the session ({expected})"
+                );
+                assert_eq!(max_retries, 5);
+            }
+            other => panic!("expected a protection termination for {expected}, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn unknown_protection_status_passes_through() {
+    let mut response = Vec::new();
+    response.extend_from_slice(&protection_part(7, 0));
+    response.extend_from_slice(&segment_parts(0, 137, b"DATA", 0, 4000));
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![response])]);
+    let items = drain(&mut session).await;
+    assert_eq!(
+        segments(&items).len(),
+        1,
+        "an undocumented status must not stop an otherwise working stream"
+    );
+}
+
+#[tokio::test]
+async fn truncated_response_terminates_as_parse_error() {
+    let mut response = segment_parts(0, 137, b"0123456789", 0, 4000);
+    let cut = response.len() - 5;
+    response.truncate(cut); // a media part that never finishes framing
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![response])]);
+    drain(&mut session).await;
+    assert!(
+        matches!(session.terminal_error(), Some(SabrError::Parse(_))),
+        "a body ending mid-frame is a parse failure"
+    );
+}
+
+#[tokio::test]
+async fn wrong_content_type_terminates_immediately() {
+    let mut wrong = ScriptResponse::ump(vec![segment_parts(0, 137, b"DATA", 0, 4000)]);
+    wrong.content_type = Some("application/json".to_string());
+    let (mut session, log) = start(vec![wrong]);
+    let items = drain(&mut session).await;
+    assert!(segments(&items).is_empty());
+    match session.terminal_error() {
+        Some(SabrError::WrongContentType(got)) => assert_eq!(got, "application/json"),
+        other => panic!("expected a wrong-content-type termination, got {other:?}"),
+    }
+    assert_eq!(requests(&log).len(), 1, "no retry after a non-UMP answer");
+}
+
+#[tokio::test]
+async fn ustreamer_content_type_spelling_is_accepted() {
+    // Upstream documents the media payload as application/vnd.youtube.yt-ustreamer;
+    // a response using that spelling must stream, not terminate.
+    let mut alt = ScriptResponse::ump(vec![segment_parts(0, 137, b"DATA", 0, 4000)]);
+    alt.content_type = Some("application/vnd.youtube.yt-ustreamer".to_string());
+    let (mut session, _log) = start(vec![alt]);
+    assert_eq!(segments(&drain(&mut session).await).len(), 1);
+    // Script exhausted (not a content-type rejection) ends the session.
+    assert!(matches!(
+        session.terminal_error(),
+        Some(SabrError::Transport(_))
+    ));
+}
+
+#[tokio::test]
+async fn repeated_empty_media_terminates_as_stalled() {
+    let mut response = media_header_part(0, 137, false, 0, 0, 4000);
+    for _ in 0..MAX_CONSECUTIVE_EMPTY_MEDIA + 2 {
+        response.extend_from_slice(&media_part(0, b""));
+    }
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![response])]);
+    drain(&mut session).await;
+    assert!(
+        matches!(session.terminal_error(), Some(SabrError::Stalled)),
+        "more than the limit of empty media parts must end the session"
+    );
+}
+
+#[tokio::test]
+async fn rn_increments_and_cpn_is_stable() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![]),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"D", 0, 1000)]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(log.len() >= 2, "at least the two scripted requests");
+    assert_eq!(log[0].query.rn, 0);
+    assert_eq!(log[1].query.rn, 1);
+    assert_eq!(log[0].query.alr, "yes");
+    assert_eq!(
+        log[0].query.content_playback_nonce, log[1].query.content_playback_nonce,
+        "one nonce per session"
+    );
+    assert_eq!(
+        log[0].query.content_playback_nonce.len(),
+        NONCE_LENGTH,
+        "the nonce has the standard length"
+    );
+}
+
+#[tokio::test]
+async fn policy_playback_cookie_is_echoed() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![policy_part(0, b"cookie-bytes")]),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"D", 0, 1000)]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(log.len() >= 2);
+    // Decode the second request: the streamer context must carry the
+    // server's cookie back out.
+    let streamer_context = Reader::new(&log[1].body)
+        .find_map(|entry| match entry {
+            Ok((wire::request::STREAMER_CONTEXT, Value::LengthDelimited(bytes))) => {
+                Some(StreamerContext::from_bytes(bytes).expect("our own request parses"))
+            }
+            _ => None,
+        })
+        .expect("the request carries a streamer context");
+    assert_eq!(streamer_context.playback_cookie, b"cookie-bytes");
+    assert!(
+        Reader::new(&log[0].body)
+            .filter_map(Result::ok)
+            .any(|(number, _)| number == wire::request::STREAMER_CONTEXT),
+        "even the first request has a streamer context (identity)"
+    );
+}
+
+#[tokio::test]
+async fn seek_restarts_the_stream_at_the_new_time() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"A", 0, 4000)]),
+        // The driver parks in this body; the seek must interrupt it.
+        ScriptResponse::endless(),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"B", 5_000, 1_000)]),
+    ]);
+    // Wait for the first segment, then ask for a different position.
+    let first = session.next_item().await;
+    assert!(matches!(first, Some(SabrItem::Segment(_))));
+    session.seek(5_000);
+    drain(&mut session).await;
+    let log = requests(&log);
+    let starts: Vec<i64> = log
+        .iter()
+        .skip(1)
+        .filter_map(|entry| request_int64(&entry.body, 4)) // mediaStartTimeMs
+        .collect();
+    assert!(
+        starts.contains(&5_000),
+        "after the seek a request must start at 5000 ms, got {starts:?}"
+    );
+}
+
+#[tokio::test]
+async fn debug_output_redacts_every_credential() {
+    let mut input = fake_input();
+    input.url = "https://sabr.invalid/SECRETPATH".to_string();
+    input.ustreamer_config = "!!!not base64!!!".to_string();
+    input.po_token = Some(b"SECRETTOKEN".to_vec());
+    input.player_response_context = Some(b"SECRETCtx".to_vec());
+    let rendered = format!("{input:?}");
+    for secret in ["SECRETPATH", "SECRETTOKEN", "SECRETCtx"] {
+        assert!(
+            !rendered.contains(secret),
+            "Debug must never print {secret}"
+        );
+    }
+    assert!(rendered.contains("redacted"), "the redactions are visible");
+
+    // Start refuses the bad config, and the error echoes no values.
+    let error = match SabrSession::start(input, ScriptedTransport::new(Vec::new())) {
+        Err(error) => error,
+        Ok(session) => {
+            session.request_close();
+            panic!("the config is not valid base64url, so start must fail");
+        }
+    };
+    let rendered = error.to_string();
+    assert!(
+        !rendered.contains("SECRETPATH"),
+        "errors never echo the url"
+    );
+    assert!(
+        !rendered.contains("not base64"),
+        "errors never echo the config"
+    );
+}
+
+#[tokio::test]
+async fn obviously_bad_input_is_rejected_up_front() {
+    let mut input = fake_input();
+    input.url = "http://sabr.invalid/signed-path".to_string();
+    assert!(matches!(
+        SabrSession::start(input, ScriptedTransport::new(Vec::new())),
+        Err(SabrError::InvalidInput(_))
+    ));
+
+    let mut input = fake_input();
+    input.video_formats.clear();
+    input.audio_formats.clear();
+    assert!(matches!(
+        SabrSession::start(input, ScriptedTransport::new(Vec::new())),
+        Err(SabrError::InvalidInput(_))
+    ));
+}
+
+#[tokio::test]
+async fn server_error_part_terminates_the_session() {
+    let mut w = Writer::new();
+    w.put_string(1, "internal-error"); // errorType
+    w.put_int32(2, 42); // code
+    let part = ump_part(crate::ump::part_type::SABR_ERROR, &w.into_bytes());
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![part])]);
+    drain(&mut session).await;
+    match session.terminal_error() {
+        Some(SabrError::Server { error_type, code }) => {
+            assert_eq!(error_type, "internal-error");
+            assert_eq!(code, 42);
+        }
+        other => panic!("expected the server error part to terminate, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn close_stops_the_driver_promptly() {
+    // A response whose body never ends: only steering can stop the driver.
+    let (mut session, _log) = start(vec![ScriptResponse::endless()]);
+    session.request_close();
+    let mut guard = 0;
+    while let Some(item) = session.next_item().await {
+        guard += 1;
+        if guard > 1_000 {
+            panic!("the session must end after a close");
+        }
+        if matches!(item, SabrItem::EndOfStream) {
+            break;
+        }
+    }
+    assert!(session.terminal_error().is_none(), "a close is clean");
+}
+
+#[tokio::test]
+async fn unknown_part_types_are_observed_not_fatal() {
+    let mut response = Vec::new();
+    response.extend_from_slice(&ump_part(99, b"whatever"));
+    response.extend_from_slice(&segment_parts(0, 137, b"D", 0, 1000));
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![response])]);
+    let items = drain(&mut session).await;
+    assert_eq!(segments(&items).len(), 1, "an unknown part is ignored");
+    // classify itself agrees that 99 is unknown:
+    assert!(matches!(
+        classify(99, b"x"),
+        Ok(DecodedPart::Unknown { part_type: 99, .. })
+    ));
+}

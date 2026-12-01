@@ -127,3 +127,40 @@ startSegmentIndex f4 i32 · endSegmentIndex f5 i32.
 - Verified 2026-11-30: anonymous `Ios` client returns both inputs for
   regular videos (`net_sabr_inputs_exposed_by_extractor` prints the
   producing client).
+
+## Session driver (yt-sabr-2)
+
+`crates/sabr/src/session.rs` + `transport.rs` drive one SABR session per
+video (library only; no routes exist yet). Non-obvious behaviour:
+
+- `SabrStartInput::new(url, ustreamer_config, formats)` validates once.
+  **The caller must build it from a FRESH, uncached player response**: the
+  URL and config are `serde(skip)` fields, so any cached or serialized
+  copy has them empty and the input is rejected.
+- `SabrClientIdentity` carries `internal_client_name`/`internal_client_version`
+  as plain i32/String. The numbers behind `ios()` (3) and `mweb()` (5) are
+  **UNVERIFIED against InnerTube** (inferred from PipePipe constants); fix
+  them from a real player response if a live probe disagrees.
+- Seek is applied at the loop top and also interrupts a live body via
+  `select!` on the control watch; a seek always restarts the stream (a
+  non-idempotent POST cannot resume at an offset) and re-requests the
+  initialization segment (delivered at most once per format).
+- Backoff: `backoff_ms` from `ServerPolicyPart` is honoured with an
+  interruptible sleep; values above `MAX_BACKOFF_MS` (30 s) are treated as
+  hostile and end the session with `InvalidInput`.
+- `RotateLinkPart` ends the response and replaces the URL, keeping OUR
+  query params (the link's own query is discarded — its signature lives in
+  the path). `MAX_CONSECUTIVE_REDIRECTS_WITHOUT_MEDIA` = 3 responses with
+  no media part end the session with `RedirectLoop`.
+- `ProtectionPart` ends the session immediately (`Protection { status }`;
+  401/403 mean "no PO token") — retrying cannot help.
+- Media parts carry no id: the segment id is taken from the UMP header's
+  `media_id`, falling back to the single open media part when the header
+  omits it; header ids that match no open part are ignored.
+- Session errors are `session::SabrError`, re-exported at the crate root as
+  `SabrSessionError` (`sabron::messages::SabrError` is the UMP status enum
+  and owns the short name). `terminal_error() == None` after the channel
+  closes means the stream ended cleanly (`EndOfStream` or input rejected).
+- `transport::IdleTimeoutStream` enforces `SEGMENT_IDLE_TIMEOUT` (30 s) per
+  chunk and maps the deadline to `TransportError::Timeout`; the driver
+  turns a stalled stream into `SabrSessionError::Stalled`.

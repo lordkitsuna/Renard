@@ -1,10 +1,10 @@
-//! Pure wire layer for YouTube's SABR (Server-Abr) adaptive streaming
-//! protocol: UMP part framing ([`ump`]), a minimal protobuf wire codec
-//! ([`proto`]) and the request/response message layouts ([`messages`]).
+//! Wire layer and session driver for YouTube's SABR (Server-Abr) adaptive
+//! streaming protocol: UMP part framing ([`ump`]), a minimal protobuf wire
+//! codec ([`proto`]), the request/response message layouts ([`messages`]),
+//! the HTTP transport ([`transport`]) and the session driver ([`session`]).
 //!
-//! No I/O, no network, no routes: this crate only turns bytes into typed
-//! parts/messages and back. The session driver (yt-sabr-2) will layer
-//! async HTTP on top.
+//! No routes and no UI: this crate turns bytes into typed parts/messages
+//! and drives one playback session from a caller-supplied streaming URL.
 //!
 //! Protocol reference: the layouts and framing were re-derived from the
 //! research in `docs/research/yt-auth-sabr.md` §2, cross-checked against
@@ -17,6 +17,8 @@
 
 pub mod messages;
 pub mod proto;
+pub mod session;
+pub mod transport;
 pub mod ump;
 
 pub use messages::{
@@ -25,6 +27,11 @@ pub use messages::{
     StreamProtectionStatus, StreamerContext, VISIBILITY_VISIBLE, VideoPlaybackAbrRequest, classify,
 };
 pub use proto::{ProtoError, Reader, Value, WireType, Writer};
+pub use session::{
+    SabrClientIdentity, SabrError as SabrSessionError, SabrFormat, SabrItem, SabrSegment,
+    SabrSession, SabrStartInput,
+};
+pub use transport::{HttpSabrTransport, SabrQuery, SabrTransport, TransportResponse};
 pub use ump::{
     MAX_COMPACT_INT_VALUE, MAX_PART_PAYLOAD_BYTES, Part, UmpError, UmpReader, part_type,
     read_compact_int, write_compact_int,

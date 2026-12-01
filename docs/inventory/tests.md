@@ -191,3 +191,19 @@ headers are not attributes and are not counted).
   the documented Twitch `service error` flake; passed on immediate rerun and
   on a targeted third run). `net_sabr_inputs_exposed_by_extractor` passed:
   the anonymous **Ios** client supplies both SABR inputs for dQw4w9WgXcQ.
+
+
+## Counts (yt-sabr-2, Dec 1 2026)
+- New tests: sabr `transport_tests.rs` (5) + `session_tests.rs` (18), unit,
+  **no ignores, no network** (scripted transport, tokio virtual time). New
+  integration binary `crates/sabr/tests/net_sabr_session.rs`: 1 ignored
+  `net_sabr_session_anonymous`. Sabr lib binary: 58 tests total.
+- Ignored total: **429** (+1 net). Network selection `--ignored net_`: **61**;
+  db = 429 − 61 = **368** (unchanged).
+- Regular suite, yt-sabr-2 run: **1148 passed / 0 failed / 429 ignored**
+  (110 binaries).
+- db suite: **368 passed / 0 failed** (110 binaries).
+- Network suite: **61 passed / 0 failed** — first fully green net run in
+  weeks (the Twitch `service error` flake stayed quiet).
+  `net_sabr_session_anonymous` passed: anonymous SABR delivers segments
+  without a PO token (docs/research/yt-auth-sabr.md §6).

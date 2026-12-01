@@ -16,6 +16,27 @@ use crate::proto::{self, ProtoError, Reader, Value, expect_bytes, expect_varint,
 /// `visibility` value meaning the player is visible.
 pub const VISIBILITY_VISIBLE: i32 = 1;
 
+/// Wire field numbers of the SABR messages (public so tests and tooling
+/// can build payloads without duplicating the layout; see
+/// `docs/inventory/sabr-wire.md` for the tables they implement).
+pub mod wire {
+    /// `VideoPlaybackAbrRequest` fields.
+    pub mod request {
+        /// `streamerContext` (message).
+        pub const STREAMER_CONTEXT: u32 = 19;
+    }
+
+    /// `StreamerContext` fields.
+    pub mod streamer_context {
+        /// `clientInfo` (message).
+        pub const CLIENT_INFO: u32 = 1;
+        /// `poToken` (bytes).
+        pub const PO_TOKEN: u32 = 2;
+        /// `playbackCookie` (bytes).
+        pub const PLAYBACK_COOKIE: u32 = 3;
+    }
+}
+
 /// Protobuf field numbers used below (verified per `sabr-wire.md`).
 mod field {
     // VideoPlaybackAbrRequest
@@ -295,6 +316,58 @@ impl StreamerContext {
             writer.put_int32(field::CONTEXT_UNSENT_CONTEXT_TYPES, *context_type);
         }
         writer.into_bytes()
+    }
+
+    /// Decodes a `StreamerContext` (used to verify echoed request bodies in
+    /// tests and by tooling; the session itself only writes one).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ProtoError> {
+        let mut context = Self::default();
+        read_fields(bytes, |number, value| {
+            match number {
+                field::CONTEXT_CLIENT_INFO => {
+                    let inner = expect_bytes(number, value)?;
+                    let mut info = ClientInfo::default();
+                    read_fields(inner, |number, value| {
+                        match number {
+                            field::CLIENT_INFO_HL => {
+                                info.hl = lossy_string(expect_bytes(number, value)?)
+                            }
+                            field::CLIENT_INFO_DEVICE_MAKE => {
+                                info.device_make = lossy_string(expect_bytes(number, value)?);
+                            }
+                            field::CLIENT_INFO_DEVICE_MODEL => {
+                                info.device_model = lossy_string(expect_bytes(number, value)?);
+                            }
+                            field::CLIENT_INFO_CLIENT_NAME => {
+                                info.client_name =
+                                    varint_to_i64(expect_varint(number, value)?) as i32;
+                            }
+                            field::CLIENT_INFO_CLIENT_VERSION => {
+                                info.client_version = lossy_string(expect_bytes(number, value)?);
+                            }
+                            field::CLIENT_INFO_OS_NAME => {
+                                info.os_name = lossy_string(expect_bytes(number, value)?);
+                            }
+                            field::CLIENT_INFO_OS_VERSION => {
+                                info.os_version = lossy_string(expect_bytes(number, value)?);
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    })?;
+                    context.client_info = Some(info);
+                }
+                field::CONTEXT_PO_TOKEN => {
+                    context.po_token = expect_bytes(number, value)?.to_vec();
+                }
+                field::CONTEXT_PLAYBACK_COOKIE => {
+                    context.playback_cookie = expect_bytes(number, value)?.to_vec();
+                }
+                _ => {}
+            }
+            Ok(())
+        })?;
+        Ok(context)
     }
 }
 
