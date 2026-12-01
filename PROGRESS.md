@@ -1,20 +1,21 @@
 # PROGRESS
 
 ## State
-yt-sabr-2 is done: the `sabr` crate now also drives a live SABR session
-(`session.rs` + `transport.rs`) — request, UMP part decoding, segments as a
-byte stream with seek, policy backoff, URL rotation and typed errors
-(docs/inventory/sabr-wire.md "Session driver"). The live net test answered
-the step's question: **anonymous SABR works without a PO token** (both SABR
-inputs come from a fresh, uncached player response only; responses use
-Content-Type `application/vnd.yt-ump`). Plain adaptive URLs still work too,
-so the canary is still far from firing; the wire is ready for the player to
-use it.
+yt-sabr-3a is done: the `sabr` crate gained a random-access stream layer
+(`stream.rs`) on top of the session driver — per-format init cache, segment
+timeline derived from media headers (no sidx parse), LRU byte cache with
+seek-based refill, per-request timeouts, and a keyed `SabrStreamTable` with
+single-flight open and idle sweep (policy + limits in
+docs/inventory/sabr-wire.md). Nothing outside `crates/sabr` changed: no
+routes, manifest or UI use it yet. The net test proves real random access
+on dQw4w9WgXcQ (init + first segments + a seek to 2:30 served by a
+re-estimated seek request).
 
 ## Next
-yt-sabr-3 — wire the session driver into the playback path behind a config
-flag (`player.sabr_enabled`, default off): /streams offers a SABR source,
-the watch page uses it when enabled, plain URLs remain the fallback
-(docs/research/yt-auth-sabr.md §4). The yt-auth-1..4 cookie track and
-Twitch chat send UI (twitch-send-2) + readiness-3 web UI gaps remain
-queued.
+yt-sabr-3b — playback wiring on `SabrStreamTable`: manifest generation and
+the `/x/dash` + proxy routes that serve init/segment bytes from the table,
+plus the LibreTube `/streams` wiring behind the `player.sabr_enabled` flag
+(default off; plain URLs remain the fallback). yt-sabr-3c then adds the
+end-to-end playback tests + browser playback check. The yt-auth-1..4 cookie
+track and Twitch chat send UI (twitch-send-2) + readiness-3 web UI gaps
+remain queued.

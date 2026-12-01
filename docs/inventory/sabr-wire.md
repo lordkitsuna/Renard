@@ -164,3 +164,65 @@ video (library only; no routes exist yet). Non-obvious behaviour:
 - `transport::IdleTimeoutStream` enforces `SEGMENT_IDLE_TIMEOUT` (30 s) per
   chunk and maps the deadline to `TransportError::Timeout`; the driver
   turns a stalled stream into `SabrSessionError::Stalled`.
+
+## Random-access stream layer (yt-sabr-3a)
+
+`stream.rs` wraps the session driver into a random-access cache:
+`SabrStream::open(SabrStartInput, transport, StreamLimits)` starts one
+pump task (the ONLY reader of the `SabrSession`) that feeds a bounded
+cache; callers fetch by `(format, sequence)` with `get_init` /
+`get_segment`. Library only — no routes, manifest or proxy yet.
+
+- **Timeline without sidx**: segment boundaries come from the
+  `startMs`/`durationMs` the driver reports on each media header as it
+  arrives. There is deliberately **no MP4 `sidx` box parser**: YouTube
+  pushes the header for every segment before its bytes, so the timeline
+  builds itself with zero extra requests and zero MP4 parsing; a DASH
+  manifest (3b) can emit SegmentTemplate with explicit `<SegmentTimeline>`
+  or a `SegmentURL` list straight from `FormatDescription::timeline`.
+- **Sequence numbers**: the header's `sequenceNumber` when present,
+  otherwise "one past the highest known" per format.
+- **Init segments**: arrive as UMP media with `isInitializationSegment`
+  and are cached per format, outside the LRU and never evicted. When a
+  format streams ≥ 2 media segments with no init (`MEDIA_WITHOUT_INIT_
+  BEFORE_UNAVAILABLE` = 2), `get_init` reports `InitUnavailable` — that
+  is YouTube's real behavior: init comes from the format's `url` via a
+  plain range GET, which only 3b can do.
+- **Seek policy** (`StreamLimits`, all named): estimate for a missing
+  segment = anchor row start + (target − anchor sequence) × duration.
+  Target behind the current push position, or farther ahead than
+  `forward_drive_limit` (default 60 s) past it → `session.seek(estimate)`;
+  otherwise just wait for the push. Seeks into one format are spaced by
+  `min_seek_distance` (default 1 s) while an earlier seek has shown no
+  effect. A seek interrupts the live body and POSTs again (the driver
+  cannot resume at an offset).
+- **Cache**: `max_cached_bytes` (default 64 MiB) with a global LRU over
+  `(format, sequence)`; eviction keeps timeline rows (`byte_len` → None)
+  so estimates survive. `max_segment_bytes` (default 16 MiB, must be
+  < the cache cap): an oversized segment ends the stream as
+  `SessionFailed(SabrSessionError::SegmentTooLarge)`. `open` rejects
+  nonsense limits (`InvalidInput`) instead of livelocking.
+- **Waiting**: each `get_*` gets `request_wait` (default 15 s) and waits
+  on a `Notify` fed by the pump; a miss with the session alive returns
+  `Timeout`, never a partial answer.
+- **Errors** (`StreamError`): `NotFound` (unknown format, negative or
+  past-`endSegmentNum` sequence, clean session end), `Timeout`,
+  `Protected { status, max_retries }` (PO-token wall — yt-sabr-4),
+  `SessionFailed(SabrSessionError)` (transport/protection/oversized),
+  `InitUnavailable`. Terminal causes outrank cache state: a dead session
+  answers every call with the mapped error.
+- **Table** (`SabrStreamTable<K: SabrStreamKey>`): single-flight
+  `get_or_open` (one factory run per key), caps `max_streams_total`
+  (default 16) and `max_streams_per_user` (default 4, via
+  `SabrStreamKey::owner`), `sweep(now)` drops streams idle for
+  `TableLimits::idle_timeout` (default 120 s), `close(key)`/`get`/`len`.
+- **Secrecy**: the stream layer never holds more secret material than the
+  session itself (URL/config live only in the driver); `Debug` of
+  `SabrStream`/`SabrStreamTable` prints counters only, and no error or
+  log line carries URLs, tokens or segment bytes.
+- **What yt-sabr-3b must do**: build the DASH manifest from
+  `FormatDescription` (timeline → SegmentTemplate/SegmentURL), serve
+  segment fetches through `get_segment`/`get_init`, and fall back to a
+  range GET on the format init URL when `get_init` says
+  `InitUnavailable`; keep one table per server and call `sweep` from a
+  job loop.

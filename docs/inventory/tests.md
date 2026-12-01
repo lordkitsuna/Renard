@@ -207,3 +207,20 @@ headers are not attributes and are not counted).
   weeks (the Twitch `service error` flake stayed quiet).
   `net_sabr_session_anonymous` passed: anonymous SABR delivers segments
   without a PO token (docs/research/yt-auth-sabr.md §6).
+
+## Counts (yt-sabr-3a, Dec 1 2026)
+- New tests: sabr `stream_tests.rs` (24), unit, **no ignores, no network**
+  (scripted transport reused from `session_tests`, virtual time). New
+  integration binary `crates/sabr/tests/net_sabr_stream.rs`: 1 ignored
+  `net_sabr_stream_random_access`. Sabr lib binary: 82 tests total.
+- Ignored total: **430** (+1 net). Network selection `--ignored net_`: **62**;
+  db = 430 − 62 = **368** (unchanged).
+- Regular suite, yt-sabr-3a run: **1172 passed / 0 failed / 430 ignored**
+  (111 binaries).
+- db suite: **368 passed / 0 failed** (111 binaries).
+- Network suite: **61 passed / 1 failed / 62 selected** — the only failure
+  was the known Twitch `net_twitch_vod` `service error` (external; still
+  failing on a solo rerun, unrelated to this step).
+  `net_sabr_stream_random_access` passed: anonymous SABR random access on
+  dQw4w9WgXcQ — init + first segments, then a 2:30 seek served by a
+  re-estimated seek request through the table (31 s).

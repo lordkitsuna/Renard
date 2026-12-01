@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 #[cfg(test)]
 #[path = "session_tests.rs"]
-mod session_tests;
+pub(crate) mod session_tests;
 
 use base64::Engine as _;
 use futures_util::StreamExt;
@@ -291,6 +291,9 @@ pub struct SabrSegment {
     pub start_ms: i64,
     /// Duration of the segment, milliseconds (0 when the server omitted it).
     pub duration_ms: i64,
+    /// Nominal bitrate of the segment's format in bits/s, from the media
+    /// header, when the server sent one (`Some` only for a positive value).
+    pub bitrate_bps: Option<i64>,
     /// The segment bytes.
     pub data: bytes::Bytes,
 }
@@ -412,6 +415,7 @@ struct Assembling {
     sequence_number: Option<i32>,
     start_ms: i64,
     duration_ms: i64,
+    bitrate_bps: i64,
     data: Vec<u8>,
 }
 
@@ -823,6 +827,7 @@ async fn handle_part(
                 sequence_number: Some(header.sequence_number),
                 start_ms: header.start_ms,
                 duration_ms: header.duration_ms,
+                bitrate_bps: header.bitrate_bps,
                 data: Vec::new(),
             };
             vars.assembling.insert(header.header_id, entry);
@@ -879,6 +884,11 @@ async fn handle_part(
                 sequence_number: entry.sequence_number,
                 start_ms: entry.start_ms,
                 duration_ms: entry.duration_ms,
+                bitrate_bps: if entry.bitrate_bps > 0 {
+                    Some(entry.bitrate_bps)
+                } else {
+                    None
+                },
                 data: bytes::Bytes::from(entry.data),
             };
             if tx.send(SabrItem::Segment(segment)).await.is_err() {

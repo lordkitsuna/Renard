@@ -16,7 +16,7 @@ use super::*;
 // ── The scripted transport ───────────────────────────────────────────
 
 /// One canned answer to one request.
-struct ScriptResponse {
+pub(crate) struct ScriptResponse {
     content_type: Option<String>,
     /// Body chunks, in order; the stream ends after the last one.
     chunks: Vec<Vec<u8>>,
@@ -27,7 +27,7 @@ struct ScriptResponse {
 }
 
 impl ScriptResponse {
-    fn ump(chunks: Vec<Vec<u8>>) -> Self {
+    pub(crate) fn ump(chunks: Vec<Vec<u8>>) -> Self {
         Self {
             content_type: Some("application/vnd.yt-ump".to_string()),
             chunks,
@@ -36,7 +36,7 @@ impl ScriptResponse {
         }
     }
 
-    fn endless() -> Self {
+    pub(crate) fn endless() -> Self {
         Self {
             content_type: Some("application/vnd.yt-ump".to_string()),
             chunks: Vec::new(),
@@ -44,32 +44,44 @@ impl ScriptResponse {
             endless: true,
         }
     }
+
+    /// Streams `chunks`, then holds the body open forever: the driver
+    /// delivers the parts and keeps the connection — its next request
+    /// happens only when a steer (seek) or a close interrupts the read.
+    pub(crate) fn ump_open(chunks: Vec<Vec<u8>>) -> Self {
+        Self {
+            content_type: Some("application/vnd.yt-ump".to_string()),
+            chunks,
+            fail: None,
+            endless: true,
+        }
+    }
 }
 
 /// Everything the driver sent in one request, as observed by the fake.
-struct RecordedRequest {
-    url: String,
-    query: SabrQuery,
-    body: Vec<u8>,
-    at: tokio::time::Instant,
+pub(crate) struct RecordedRequest {
+    pub(crate) url: String,
+    pub(crate) query: SabrQuery,
+    pub(crate) body: Vec<u8>,
+    pub(crate) at: tokio::time::Instant,
 }
 
 /// A transport that answers from a script; once the script is exhausted
 /// every further request fails, which is how tests end the session.
-struct ScriptedTransport {
+pub(crate) struct ScriptedTransport {
     responses: std::sync::Mutex<VecDeque<ScriptResponse>>,
     requests: Arc<std::sync::Mutex<Vec<RecordedRequest>>>,
 }
 
 impl ScriptedTransport {
-    fn new(responses: Vec<ScriptResponse>) -> Self {
+    pub(crate) fn new(responses: Vec<ScriptResponse>) -> Self {
         Self {
             responses: std::sync::Mutex::new(responses.into()),
             requests: Arc::new(std::sync::Mutex::new(Vec::new())),
         }
     }
 
-    fn requests(&self) -> Arc<std::sync::Mutex<Vec<RecordedRequest>>> {
+    pub(crate) fn requests(&self) -> Arc<std::sync::Mutex<Vec<RecordedRequest>>> {
         Arc::clone(&self.requests)
     }
 }
@@ -100,16 +112,20 @@ impl SabrTransport for ScriptedTransport {
                 if let Some(kind) = script.fail {
                     return Err(TransportError::new(kind, &"scripted transport failure"));
                 }
-                let body: crate::transport::ChunkStream<'static> = if script.endless {
-                    Box::pin(futures_util::stream::pending::<Result<Bytes, TransportError>>())
-                } else {
-                    let chunks: Vec<Result<Bytes, TransportError>> = script
-                        .chunks
-                        .into_iter()
-                        .map(|chunk| Ok(Bytes::from(chunk)))
-                        .collect();
-                    Box::pin(futures_util::stream::iter(chunks))
-                };
+                let chunks: Vec<Result<Bytes, TransportError>> = script
+                    .chunks
+                    .into_iter()
+                    .map(|chunk| Ok(Bytes::from(chunk)))
+                    .collect();
+                let body: crate::transport::ChunkStream<'static> =
+                    if script.endless {
+                        // Emit every chunk, then never finish: an open body.
+                        Box::pin(futures_util::stream::iter(chunks).chain(
+                            futures_util::stream::pending::<Result<Bytes, TransportError>>(),
+                        ))
+                    } else {
+                        Box::pin(futures_util::stream::iter(chunks))
+                    };
                 Ok(TransportResponse {
                     status: 200,
                     content_type: script.content_type,
@@ -122,7 +138,7 @@ impl SabrTransport for ScriptedTransport {
 
 // ── UMP fixture builders (fake hosts and payloads) ───────────────────
 
-fn ump_part(part_type: u32, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn ump_part(part_type: u32, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     crate::ump::write_compact_int(u64::from(part_type), &mut out).expect("fits");
     crate::ump::write_compact_int(payload.len() as u64, &mut out).expect("fits");
@@ -135,6 +151,7 @@ fn ump_part(part_type: u32, payload: &[u8]) -> Vec<u8> {
 fn media_header_payload(
     header_id: u64,
     itag: i32,
+    last_modified: u64,
     is_init: bool,
     sequence: i32,
     start_ms: i64,
@@ -144,7 +161,7 @@ fn media_header_payload(
     w.put_varint(1, header_id); // headerId
     w.put_string(2, "dQw4w9WgXcQ"); // videoId (a well-known id, not a secret)
     w.put_int32(3, itag); // itag
-    w.put_varint(4, 1_735_000_000_000); // lastModified
+    w.put_varint(4, last_modified); // lastModified
     w.put_bool(8, is_init); // isInitializationSegment
     w.put_int32(9, sequence); // sequenceNumber
     w.put_int64(11, start_ms); // startMs
@@ -152,7 +169,7 @@ fn media_header_payload(
     w.into_bytes()
 }
 
-fn media_header_part(
+pub(crate) fn media_header_part(
     header_id: u64,
     itag: i32,
     is_init: bool,
@@ -160,19 +177,50 @@ fn media_header_part(
     start_ms: i64,
     duration_ms: i64,
 ) -> Vec<u8> {
-    ump_part(
-        crate::ump::part_type::MEDIA_HEADER,
-        &media_header_payload(header_id, itag, is_init, sequence, start_ms, duration_ms),
+    media_header_part_lmt(
+        header_id,
+        itag,
+        MEDIA_LAST_MODIFIED,
+        is_init,
+        sequence,
+        start_ms,
+        duration_ms,
     )
 }
 
-fn media_part(header_id: u8, bytes: &[u8]) -> Vec<u8> {
+/// Like [`media_header_part`], with an explicit wire `lastModified`
+/// (0 = "the format has none", matching `SabrFormat::last_modified:
+/// None`).
+pub(crate) fn media_header_part_lmt(
+    header_id: u64,
+    itag: i32,
+    last_modified: u64,
+    is_init: bool,
+    sequence: i32,
+    start_ms: i64,
+    duration_ms: i64,
+) -> Vec<u8> {
+    ump_part(
+        crate::ump::part_type::MEDIA_HEADER,
+        &media_header_payload(
+            header_id,
+            itag,
+            last_modified,
+            is_init,
+            sequence,
+            start_ms,
+            duration_ms,
+        ),
+    )
+}
+
+pub(crate) fn media_part(header_id: u8, bytes: &[u8]) -> Vec<u8> {
     let mut payload = vec![header_id];
     payload.extend_from_slice(bytes);
     ump_part(crate::ump::part_type::MEDIA, &payload)
 }
 
-fn media_end_part() -> Vec<u8> {
+pub(crate) fn media_end_part() -> Vec<u8> {
     ump_part(crate::ump::part_type::MEDIA_END, &[])
 }
 
@@ -185,7 +233,7 @@ fn policy_part(backoff_ms: i64, cookie: &[u8]) -> Vec<u8> {
     ump_part(crate::ump::part_type::NEXT_REQUEST_POLICY, &w.into_bytes())
 }
 
-fn protection_part(status: i32, max_retries: i32) -> Vec<u8> {
+pub(crate) fn protection_part(status: i32, max_retries: i32) -> Vec<u8> {
     let mut w = Writer::new();
     w.put_int32(1, status); // status
     w.put_int32(2, max_retries); // maxRetries
@@ -195,23 +243,47 @@ fn protection_part(status: i32, max_retries: i32) -> Vec<u8> {
     )
 }
 
-fn redirect_part(url: &str) -> Vec<u8> {
+pub(crate) fn redirect_part(url: &str) -> Vec<u8> {
     let mut w = Writer::new();
     w.put_string(1, url); // url
     ump_part(crate::ump::part_type::SABR_REDIRECT, &w.into_bytes())
 }
 
+/// The `lastModified` every default fixture header carries; `fake_input`
+/// selects the video format with this value.
+pub(crate) const MEDIA_LAST_MODIFIED: u64 = 1_735_000_000_000;
+
 /// One segment's worth of parts: header, media, end.
-fn segment_parts(
+pub(crate) fn segment_parts(
     header_id: u8,
     itag: i32,
     data: &[u8],
     start_ms: i64,
     duration_ms: i64,
 ) -> Vec<u8> {
-    let mut out = media_header_part(
+    segment_parts_lmt(
+        header_id,
+        itag,
+        MEDIA_LAST_MODIFIED,
+        data,
+        start_ms,
+        duration_ms,
+    )
+}
+
+/// Like [`segment_parts`], with an explicit wire `lastModified`.
+pub(crate) fn segment_parts_lmt(
+    header_id: u8,
+    itag: i32,
+    last_modified: u64,
+    data: &[u8],
+    start_ms: i64,
+    duration_ms: i64,
+) -> Vec<u8> {
+    let mut out = media_header_part_lmt(
         u64::from(header_id),
         itag,
+        last_modified,
         false,
         i32::from(header_id),
         start_ms,
@@ -224,7 +296,7 @@ fn segment_parts(
 
 // ── Input builders ───────────────────────────────────────────────────
 
-fn fake_input() -> SabrStartInput {
+pub(crate) fn fake_input() -> SabrStartInput {
     SabrStartInput {
         url: "https://sabr.invalid/signed-path-token?init=1".to_string(),
         // Base64url of "fake-config"; a fake, not a credential.
@@ -280,13 +352,13 @@ fn segments(items: &[SabrItem]) -> Vec<&SabrSegment> {
         .collect()
 }
 
-fn requests(log: &Arc<std::sync::Mutex<Vec<RecordedRequest>>>) -> Vec<RecordedRequest> {
+pub(crate) fn requests(log: &Arc<std::sync::Mutex<Vec<RecordedRequest>>>) -> Vec<RecordedRequest> {
     let mut guard = log.lock().expect("test lock");
     std::mem::take(&mut *guard)
 }
 
 /// Read one `int64`-style varint field from an encoded request body.
-fn request_int64(body: &[u8], field: u32) -> Option<i64> {
+pub(crate) fn request_int64(body: &[u8], field: u32) -> Option<i64> {
     Reader::new(body).find_map(|entry| match entry {
         Ok((number, Value::Varint(value))) if number == field => Some(varint_to_i64(value)),
         _ => None,
