@@ -42,6 +42,11 @@ pub const SABR_MANIFEST_WAIT: std::time::Duration = std::time::Duration::from_se
 /// Poll interval while waiting for the stream's first timeline entries.
 pub const SABR_MANIFEST_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// Cap on one "drive" attempt inside [`SABR_MANIFEST_WAIT`]: a single
+/// `get_segment`/`get_init` must never consume the whole manifest
+/// budget, so the loop can keep polling every announced format.
+pub const SABR_MANIFEST_DRIVE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// One emitted segment: the stream's sequence number and our duration
 /// assumption for it.
 struct ManifestSegment {

@@ -245,3 +245,27 @@ headers are not attributes and are not counted).
   known-failing-by-design and stays ignored; the rest of the net suite
   must pass (Twitch `net_twitch_vod*` "service error" remains a known
   external flake).
+
+## Counts (yt-sabr-3b2, Dec 2 2026)
+- New tests: sabr lib — `messages_tests` +6 (MediaHeader f13/f14/f15, FIM
+  f6/f7/f9/f10), `segment_index_tests.rs` (module; 7: ticks_to_ms, sidx
+  v0/v1 + limits, live-fixture sidx for both tracks, synthetic WebM
+  Cues, fixture init-push parse), `stream_tests` +1
+  (`init_push_seeds_the_full_timeline_before_any_media`) and 1 policy
+  test rewritten (`forward_wait_does_not_seek_within_the_drive_limit`
+  → `forward_seek_past_the_cache_frontier_demands_the_estimate`: live
+  measurement killed the "wait, the push will crawl there" policy).
+  sabr integration binary `crates/sabr/tests/net_sabr_capture.rs`:
+  1 ignored `net_sabr_capture_fixtures` (the one live capture run) +
+  1 regular `fixture_files_have_no_secrets` (hygiene scan of the two
+  fixtures under `crates/sabr/testfiles/`).
+- Server net `net_sabr_http_end_to_end`: stays **ignored with an
+  explicit reason** (serves MPD + both inits + opening segments;
+  504s on a video segment past the opening push — see
+  docs/inventory/sabr-wire.md "Forward-playback gap (3b2)";
+  yt-sabr-3b2b owns the live proof of the demand-seek policy).
+- Ignored total: **432** (+1 capture run). db = **368** (unchanged).
+- Regular suite, yt-sabr-3b2 run: **1208 passed / 0 failed / 432
+  ignored** (114 binaries; totals summed from the per-binary
+  `test result:` lines).
+- db suite, yt-sabr-3b2 run: **368 passed / 0 failed** (114 binaries).

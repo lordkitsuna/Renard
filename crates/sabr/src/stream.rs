@@ -45,10 +45,15 @@
 //!
 //! - the estimate lies **before `pos`** and the segment is not cached:
 //!   the push will never rewind, so seek to the estimate;
-//! - the estimate lies **more than [`StreamLimits::forward_drive_limit`]
-//!   past `pos`**: waiting for the push to crawl there is slower than
-//!   jumping, so seek to the estimate;
-//! - otherwise: the push will reach it, just wait.
+//! - the segment lies **past the highest cached segment** of the
+//!   format: YouTube streams only around the position we report and
+//!   then goes silent (live-measured 2026-12-02), so waiting never
+//!   fetches it — seek to the estimate and demand it;
+//! - otherwise: the push is already bringing it, just wait.
+//!
+//! [`StreamLimits::forward_drive_limit`] is retained as a validation
+//! knob; the past-cache rule above replaced the old "far ahead" test
+//! once live behaviour was measured.
 //!
 //! A seek always moves the WHOLE session (all formats at once — that is
 //! what the protocol does) and restarts delivery at the target time.
@@ -56,14 +61,15 @@
 //! (nothing new has arrived for that format since), no second seek within
 //! [`StreamLimits::min_seek_distance`] of the first is issued.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque, btree_map};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::sync::{Notify, watch};
 
-use crate::messages::FormatId;
+use crate::messages::{ByteRange, FormatId};
+use crate::segment_index::{parse_container_index, ticks_to_ms};
 use crate::session::{
     SabrError as SabrSessionError, SabrItem, SabrSegment, SabrSession, SabrStartInput,
 };
@@ -315,10 +321,22 @@ struct FormatState {
     media_without_init: usize,
     end_time_ms: Option<i64>,
     end_segment_num: Option<i64>,
+    /// Init segment byte range inside the format's byte stream, from
+    /// `FORMAT_INITIALIZATION_METADATA`.
+    init_segment_range: Option<ByteRange>,
+    /// Segment-index byte range that follows the init, from
+    /// `FORMAT_INITIALIZATION_METADATA`.
+    index_range: Option<ByteRange>,
     /// The target of the seek still waiting to show effect, if any.
     pending_seek_ms: Option<i64>,
     /// Segment count when that seek was issued (to detect "no effect").
     pending_seek_seen: usize,
+    /// Stream offset where this format's media (the bytes the `sidx`
+    /// counts) starts: the init push length. `None` until the push.
+    media_base_bytes: Option<i64>,
+    /// Anchored media segments: `stream offset -> our sequence`, in
+    /// ascending offset order (see `anchor_sequence`).
+    anchored_bytes: Vec<(i64, i64)>,
 }
 
 impl FormatState {
@@ -333,14 +351,24 @@ impl FormatState {
             media_without_init: 0,
             end_time_ms: None,
             end_segment_num: None,
+            init_segment_range: None,
+            index_range: None,
             pending_seek_ms: None,
             pending_seek_seen: 0,
+            media_base_bytes: None,
+            anchored_bytes: Vec::new(),
         }
     }
 
-    /// End time (ms) of the latest segment seen for this format, if any.
+    /// End time (ms) of the latest segment actually **received** for
+    /// this format, if any. Timeline rows pre-seeded from the index
+    /// must not count: they describe the whole file, so the last row
+    /// would sit at the end of the media and make every uncached
+    /// segment look "behind the player" (which used to trigger a seek
+    /// for every first fetch, live-measured 2026-12-02).
     fn position_ms(&self) -> Option<i64> {
-        let (_, row) = self.timeline.iter().next_back()?;
+        let (sequence, _) = self.segments.iter().next_back()?;
+        let row = self.timeline.get(sequence)?;
         Some(row.start_ms + row.duration_ms)
     }
 
@@ -723,19 +751,26 @@ fn segment_lookup(shared: &mut Shared, format: &FormatId, sequence: i64) -> Look
     // faster (or only) route. Without any timeline knowledge we can only
     // wait: the session starts at time 0 and the push must deliver the
     // first headers before any estimate is possible.
+    //
+    // Measured live 2026-12-02: YouTube pushes a couple of segments
+    // around the reported position and then goes silent — it does not
+    // stream a whole file ahead of a passive client. So every segment
+    // past the cached frontier is demanded with a seek to its start
+    // time (rate-limited below); segments at or behind the frontier
+    // wait for the push, and a backward request always seeks.
     let estimate_ms = state.estimate_start_ms(sequence);
     let position_ms = state.position_ms();
+    let last_cached = state.segments.keys().next_back().copied();
+    let beyond_cache = !last_cached.is_some_and(|last| sequence <= last);
     let mut seek_to_ms = None;
     if let (Some(estimate), Some(position)) = (estimate_ms, position_ms) {
-        let forward_limit_ms = shared.limits.forward_drive_limit.as_millis().i64_clamped();
         let min_seek_ms = shared
             .limits
             .min_seek_distance
             .as_millis()
             .min(u64::MAX as u128) as u64;
         let behind = estimate < position;
-        let far_ahead = estimate > position.saturating_add(forward_limit_ms);
-        if behind || far_ahead {
+        if behind || beyond_cache {
             let target = estimate.max(0);
             // Rate limit: while an earlier seek's effect is pending (no
             // new segment for this format since), do not spam a second
@@ -752,21 +787,6 @@ fn segment_lookup(shared: &mut Shared, format: &FormatId, sequence: i64) -> Look
         }
     }
     Lookup::Awaiting { seek_to_ms }
-}
-
-/// `u128` (from `Duration::as_millis`) to `i64`, saturating.
-trait I64ClampedExt {
-    fn i64_clamped(self) -> i64;
-}
-
-impl I64ClampedExt for u128 {
-    fn i64_clamped(self) -> i64 {
-        if self > i64::MAX as u128 {
-            i64::MAX
-        } else {
-            self as i64
-        }
-    }
 }
 
 // ── The pump task ────────────────────────────────────────────────────
@@ -857,29 +877,56 @@ fn deliver(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, segment: SabrSegme
         if segment.is_initialization {
             // Init segments are never in the LRU and never counted
             // against the cache cap: small, mandatory, irreplaceable.
-            state.init = Some(segment.data);
+            // A SABR init push carries `init ‖ index`: seed the whole
+            // timeline from the container index (a top-level walk finds
+            // it wherever it sits), then keep only the init bytes for
+            // callers, so the manifest is complete before any media.
+            seed_timeline_from_index(state, &segment.data);
+            let push_len = i64::try_from(segment.data.len()).ok();
+            let (init, _index_bytes) = split_init_push(segment.data, state.init_segment_range);
+            state.media_base_bytes = push_len;
+            state.init = Some(init);
         } else {
             if state.init.is_none() {
                 state.media_without_init += 1;
             }
-            // Servers may omit the sequence number; assign the next one
-            // after the highest known segment of this format.
-            let sequence = match segment.sequence_number {
-                Some(number) => i64::from(number),
-                None => state.timeline.keys().next_back().map_or(0, |last| last + 1),
+            // YouTube's pushed media carries its own sequence numbers,
+            // which live in a different space than the 1..N rows seeded
+            // from the index push (measured 2026-12-02: pushes arrived
+            // under numbers far past the index). With an init push in
+            // hand, the media header's stream offset identifies the
+            // segment exactly, so anchor by bytes; otherwise fall back
+            // to the server's number, or to the next one when it is
+            // missing.
+            let anchored = match (state.media_base_bytes, segment.start_byte_range) {
+                (Some(base), offset) if offset > 0 => {
+                    anchor_sequence(state, offset.saturating_sub(base))
+                }
+                _ => None,
+            };
+            let sequence = match anchored {
+                Some(number) => number,
+                None => match segment.sequence_number {
+                    Some(number) => i64::from(number),
+                    None => state.timeline.keys().next_back().map_or(0, |last| last + 1),
+                },
             };
             let byte_len = segment.data.len();
             let replaced = state
                 .segments
                 .insert(sequence, CachedSegment { data: segment.data });
-            state.timeline.insert(
-                sequence,
-                TimelineRow {
-                    start_ms: segment.start_ms,
-                    duration_ms: segment.duration_ms,
-                    byte_len: Some(byte_len),
-                },
-            );
+            match state.timeline.entry(sequence) {
+                // An anchored row was pre-filled from the index and its
+                // byte length feeds later anchor walks: keep it.
+                btree_map::Entry::Occupied(_) => {}
+                btree_map::Entry::Vacant(slot) => {
+                    slot.insert(TimelineRow {
+                        start_ms: segment.start_ms,
+                        duration_ms: segment.duration_ms,
+                        byte_len: Some(byte_len),
+                    });
+                }
+            }
             if state.pending_seek_ms.is_some() && state.segments.len() != state.pending_seek_seen {
                 // The seek (or the push) moved the format on: allow a
                 // new seek for a distant target again.
@@ -896,6 +943,103 @@ fn deliver(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, segment: SabrSegme
     drop(shared);
     notify.notify_waiters();
     true
+}
+
+/// Map a media segment's byte offset (relative to the start of the
+/// media the index push describes) onto its seeded timeline row, and
+/// remember the anchor so following segments chain from it. YouTube
+/// numbers its pushed segments in a private space; the stream offsets
+/// in the media headers are the reliable identity (measured live
+/// 2026-12-02: offsets run contiguous behind the init push). Returns
+/// `None` when no seeded row can host the offset (e.g. an unknown row
+/// after a row of unknown size), and the caller falls back.
+fn anchor_sequence(state: &mut FormatState, offset: i64) -> Option<i64> {
+    // Continue an established chain: the first anchor at or before
+    // this offset, then the rows above it.
+    let mut previous: Option<(i64, i64)> = None;
+    for &(anchor_offset, sequence) in &state.anchored_bytes {
+        if anchor_offset > offset {
+            break;
+        }
+        previous = Some((anchor_offset, sequence));
+    }
+    let sequence = match previous {
+        Some((anchor_offset, anchor_seq)) => {
+            let mut sequence = anchor_seq;
+            let mut cursor = anchor_offset;
+            while cursor < offset {
+                let row_len = state.timeline.get(&sequence)?.byte_len?;
+                cursor = cursor.saturating_add(i64::try_from(row_len).unwrap_or(i64::MAX));
+                sequence = sequence.checked_add(1)?;
+            }
+            sequence
+        }
+        None => {
+            // First media of the format: locate the seeded row whose
+            // cumulative byte range contains the offset.
+            let mut start = 0i64;
+            let mut found: Option<i64> = None;
+            for (&sequence, row) in &state.timeline {
+                let len = i64::try_from(row.byte_len?).unwrap_or(i64::MAX);
+                if offset < start.saturating_add(len) {
+                    found = Some(sequence);
+                    break;
+                }
+                start = start.saturating_add(len);
+            }
+            found?
+        }
+    };
+    state.anchored_bytes.push((offset, sequence));
+    Some(sequence)
+}
+
+/// Split an init push into the init bytes and the index bytes after
+/// them, using the FIM's init range when it fits (`None` index part
+/// when the push is just the init or the range does not apply).
+fn split_init_push(data: Bytes, init_range: Option<ByteRange>) -> (Bytes, Option<Bytes>) {
+    if let Some(range) = init_range
+        && range.start == 0
+        && range.end >= 0
+    {
+        let end = (range.end as usize) + 1;
+        if end < data.len() {
+            return (data.slice(..end), Some(data.slice(end..)));
+        }
+    }
+    (data, None)
+}
+
+/// Pre-fill a format's timeline from the container index (MP4 `sidx` /
+/// WebM Cues) carried by its init push: every following segment's size
+/// and duration is known at init time. Sequence numbers start at 1 (0
+/// is the init push); rows of segments already cached are left alone,
+/// and later media headers overwrite seeded rows with measured values
+/// anyway.
+fn seed_timeline_from_index(state: &mut FormatState, push_bytes: &[u8]) {
+    let Some(index) = parse_container_index(push_bytes) else {
+        return;
+    };
+    let mut cumulative_ticks = 0u64;
+    for (offset, entry) in index.entries.iter().enumerate() {
+        let sequence = i64::try_from(offset).unwrap_or(i64::MAX) + 1;
+        let start_ms = ticks_to_ms(cumulative_ticks, index.timescale, false);
+        let duration_ms = ticks_to_ms(entry.duration_ticks, index.timescale, true);
+        cumulative_ticks = cumulative_ticks.saturating_add(entry.duration_ticks);
+        if state.segments.contains_key(&sequence) {
+            continue; // measured rows win over seeded ones
+        }
+        state.timeline.insert(
+            sequence,
+            TimelineRow {
+                start_ms,
+                duration_ms,
+                byte_len: entry
+                    .size_bytes
+                    .map(|size| usize::try_from(size).unwrap_or(usize::MAX)),
+            },
+        );
+    }
 }
 
 /// Evict least-recently-served media segments until the cache fits the
@@ -938,6 +1082,8 @@ fn record_format_initialization(
             }
             state.end_time_ms = meta.end_time_ms;
             state.end_segment_num = meta.end_segment_num;
+            state.init_segment_range = meta.init_segment_range;
+            state.index_range = meta.index_range;
         }
     }
     drop(shared);

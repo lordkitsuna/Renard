@@ -994,3 +994,18 @@ init-reachable format (see sabr-wire.md "Live observations"):
 `net_sabr_http_end_to_end` stays ignored as "known failing until
 yt-sabr-3b2"; manifest/routes/table/fallback are unit + fixture + route
 tested. Regular 1199/0, db 368/0.
+
+## yt-sabr-3b2 — live SABR timeline + init (as built)
+Captured one redacted live session to `crates/sabr/testfiles/` (prep +
+active UMP, media parts size-capped) and answered 2a/2b/2c in
+docs/inventory/sabr-wire.md: media-header timing comes from the nested
+f15 TimeRange ticks; part 42 supplies mime + init/index byte ranges
+(f6/f7) + end info (f9/f10); YouTube pushes FIM+init+index only for a
+request without `media_start_time_ms` and only for the formats it
+selects itself. `segment_index.rs` parses the pushed `sidx`/Cues into a
+complete 1..N timeline seeded at init time; media headers anchor onto
+those rows by byte offset (`start_byte_range`), sequence spaces
+aside. Live runs then measured the forward-playback gap (YouTube goes
+silent without an advancing reported position); demand-seek policy in
+`segment_lookup`, live proof deferred to yt-sabr-3b2b with
+`net_sabr_http_end_to_end` ignored-with-reason.

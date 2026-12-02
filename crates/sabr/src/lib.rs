@@ -17,6 +17,7 @@
 
 pub mod messages;
 pub mod proto;
+pub mod segment_index;
 pub mod session;
 pub mod stream;
 pub mod transport;

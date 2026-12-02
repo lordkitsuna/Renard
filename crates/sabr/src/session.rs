@@ -25,7 +25,7 @@
 //! error, `Debug` output or log line this module produces. Types that hold
 //! them carry hand-written `Debug` impls that print lengths only.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -291,6 +291,9 @@ pub struct SabrSegment {
     pub start_ms: i64,
     /// Duration of the segment, milliseconds (0 when the server omitted it).
     pub duration_ms: i64,
+    /// Byte offset of this segment in the format's byte stream, from the
+    /// media header (`0` when the server omitted the field).
+    pub start_byte_range: i64,
     /// Nominal bitrate of the segment's format in bits/s, from the media
     /// header, when the server sent one (`Some` only for a positive value).
     pub bitrate_bps: Option<i64>,
@@ -416,6 +419,7 @@ struct Assembling {
     start_ms: i64,
     duration_ms: i64,
     bitrate_bps: i64,
+    start_byte_range: i64,
     data: Vec<u8>,
 }
 
@@ -447,8 +451,9 @@ struct DriverVars {
     player_time_ms: i64,
     /// Buffered ranges we have delivered, per format.
     buffered: Vec<(FormatId, i64, i64)>,
-    /// Formats whose init segment we have already delivered.
-    init_delivered: HashSet<(i32, u64)>,
+    /// Whether any format's init segment has been received: before the
+    /// first init, requests stay PREPARATION-shaped (see `build_request`).
+    init_seen: bool,
     /// Open media parts keyed by header id.
     assembling: HashMap<u64, Assembling>,
     /// Header id of the most recent non-init media part (MediaEnd has no
@@ -486,9 +491,9 @@ impl DriverVars {
                 .collect(),
             ustreamer_config: config,
             requested_start_ms: None,
+            init_seen: false,
             player_time_ms: 0,
             buffered: Vec::new(),
-            init_delivered: HashSet::new(),
             assembling: HashMap::new(),
             last_media_id: None,
             consecutive_empty_media: 0,
@@ -529,10 +534,19 @@ enum PartAction {
 /// Build the next request body: our ABR state plus the selected formats,
 /// the config, and the streamer context with identity, cookie and token.
 fn build_request(vars: &mut DriverVars) -> Vec<u8> {
+    // A request without `media_start_time_ms` is a PREPARATION: it is the
+    // only shape measured to make YouTube push FORMAT_INITIALIZATION_
+    // METADATA + the init segment (live captures 2026-12-02; sending the
+    // field on the first request turned those pushes off entirely).
+    // Once the session has received inits, every request continues to
+    // carry our frontier: that is what asks YouTube to keep streaming
+    // media from it (without it, a session receives its opening push and
+    // then goes silent — measured 2026-12-02).
     let media_start_time_ms = vars
         .requested_start_ms
         .take()
-        .unwrap_or(vars.player_time_ms);
+        .or_else(|| vars.init_seen.then_some(vars.player_time_ms))
+        .unwrap_or(0);
     let buffered_ranges = vars
         .buffered
         .iter()
@@ -543,17 +557,6 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
             start_segment_index: None,
             end_segment_index: None,
         })
-        .collect();
-    let initialization_format_ids = vars
-        .video_formats
-        .iter()
-        .chain(vars.audio_formats.iter())
-        .filter(|format| {
-            !vars
-                .init_delivered
-                .contains(&(format.itag, format.last_modified))
-        })
-        .cloned()
         .collect();
     let mut sabr_contexts = Vec::new();
     if !vars.player_response_context.is_empty() {
@@ -568,7 +571,6 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
             visibility: VISIBILITY_VISIBLE,
             ..Default::default()
         }),
-        initialization_format_ids,
         buffered_ranges,
         media_start_time_ms,
         video_playback_ustreamer_config: vars.ustreamer_config.clone(),
@@ -825,9 +827,10 @@ async fn handle_part(
                 },
                 is_initialization: is_init,
                 sequence_number: Some(header.sequence_number),
-                start_ms: header.start_ms,
-                duration_ms: header.duration_ms,
+                start_ms: header.resolved_start_ms(),
+                duration_ms: header.resolved_duration_ms(),
                 bitrate_bps: header.bitrate_bps,
+                start_byte_range: header.start_byte_range,
                 data: Vec::new(),
             };
             vars.assembling.insert(header.header_id, entry);
@@ -870,12 +873,12 @@ async fn handle_part(
                 // counter already catches a stalled server.
                 return Ok(PartAction::Continue);
             }
+            if entry.is_initialization {
+                vars.init_seen = true;
+            }
             if !entry.is_initialization {
                 vars.player_time_ms = vars.player_time_ms.max(entry.start_ms + entry.duration_ms);
                 record_buffered(vars, &entry);
-            } else {
-                vars.init_delivered
-                    .insert((entry.format.itag, entry.format.last_modified));
             }
             vars.response_delivered_media = true;
             let segment = SabrSegment {
@@ -884,6 +887,7 @@ async fn handle_part(
                 sequence_number: entry.sequence_number,
                 start_ms: entry.start_ms,
                 duration_ms: entry.duration_ms,
+                start_byte_range: entry.start_byte_range,
                 bitrate_bps: if entry.bitrate_bps > 0 {
                     Some(entry.bitrate_bps)
                 } else {

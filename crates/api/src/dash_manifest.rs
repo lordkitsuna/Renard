@@ -22,6 +22,7 @@ use sabr::FormatId;
 use crate::api_error::ApiError;
 use crate::client_addr::PeerAddr;
 use crate::config::ApiState;
+use crate::sabr_manifest::SABR_MANIFEST_DRIVE;
 use crate::sabr_manifest::SABR_MANIFEST_POLL;
 use crate::sabr_manifest::SABR_MANIFEST_WAIT;
 use crate::sabr_manifest::build_sabr_mpd;
@@ -148,16 +149,16 @@ where
     }
 }
 
-/// Poll the stream until at least one format can carry a Representation
-/// (init received and a measured segment duration), or the wait budget
-/// runs out. Returns the final format snapshot. A fresh SABR session is
-/// passive — YouTube only pushes media for formats it has selected, and
-/// a request for an unselected format can stall — so this drives one
-/// format at a time, preferring the formats the session is demonstrably
-/// producing (media arriving, init still missing), then ones with an
-/// init still waiting for their first segment. Each format is driven
-/// once, never past the manifest budget; a failed drive is not the
-/// caller's problem, the loop simply moves on.
+/// Poll the stream until every format YouTube has announced (a
+/// `FORMAT_INITIALIZATION_METADATA` part arrived) can carry a
+/// Representation (init received and a measured segment duration), or the
+/// wait budget runs out. Returns the final format snapshot. A fresh SABR
+/// session is passive — YouTube only pushes media for formats it has
+/// selected — so this drives formats whose timeline already exists but
+/// are not usable yet (one `get_segment`/`get_init` each, capped by
+/// [`SABR_MANIFEST_DRIVE`]); formats still waiting for their init push
+/// are only polled. A failed drive is not the caller's problem, the loop
+/// simply moves on.
 async fn wait_for_timeline(
     source: &std::sync::Arc<dyn SabrSegmentSource>,
 ) -> Vec<FormatDescription> {
@@ -187,38 +188,47 @@ async fn wait_for_timeline(
     let mut driven: Vec<i32> = Vec::new();
     loop {
         let formats = source.formats();
-        if formats.iter().any(usable) {
+        // The plan is settled once every ANNOUNCED format can carry a
+        // Representation and at least one can. YouTube sends
+        // FORMAT_INITIALIZATION_METADATA (which gives a format its mime)
+        // immediately before it pushes that format's init segment and
+        // timeline, so an announced-but-not-yet-usable format means the
+        // push is in flight: returning at the FIRST usable format
+        // shipped an audio-only MPD while the video's announcement had
+        // landed and its init had not (measured live 2026-12-02).
+        // Formats YouTube never announced are its own ABR's business —
+        // waiting on them would make every request burn the budget — so
+        // they stay out of the manifest as before.
+        let any_usable = formats.iter().any(usable);
+        let announced_settled = formats
+            .iter()
+            .all(|format| format.mime_type.is_none() || usable(format));
+        if any_usable && announced_settled {
             return formats;
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return formats;
         }
-        let target = formats
-            .iter()
-            .find(|format| {
-                !format.has_init
-                    && !format.timeline.is_empty()
-                    && !driven.contains(&format.key.itag)
+        // An announced format with no timeline yet cannot be steered:
+        // its init push is in flight and a segment request on an empty
+        // timeline is a wait that would eat the budget. Poll instead.
+        let announced_pending = formats.iter().any(|format| {
+            format.mime_type.is_some() && !usable(format) && format.timeline.is_empty()
+        });
+        let target = (!announced_pending).then(|| {
+            formats.iter().find(|format| {
+                !usable(format) && !format.timeline.is_empty() && !driven.contains(&format.key.itag)
             })
-            .or_else(|| {
-                formats.iter().find(|format| {
-                    format.has_init && !usable(format) && !driven.contains(&format.key.itag)
-                })
-            })
-            .or_else(|| {
-                formats
-                    .iter()
-                    .find(|format| !driven.contains(&format.key.itag))
-            });
-        let Some(target) = target else {
+        });
+        let Some(target) = target.flatten() else {
             tokio::time::sleep(SABR_MANIFEST_POLL.min(remaining)).await;
             continue;
         };
         driven.push(target.key.itag);
         let id = format_id(target);
         let has_init = target.has_init;
-        let _ = tokio::time::timeout(remaining, async {
+        let _ = tokio::time::timeout(SABR_MANIFEST_DRIVE.min(remaining), async {
             if has_init {
                 source.get_segment(&id, 0).await
             } else {

@@ -106,6 +106,9 @@ mod field {
     pub const HEADER_BITRATE_BPS: u32 = 10;
     pub const HEADER_START_MS: u32 = 11;
     pub const HEADER_DURATION_MS: u32 = 12;
+    pub const HEADER_FORMAT_ID: u32 = 13;
+    pub const HEADER_SEGMENT_LENGTH_BYTES: u32 = 14;
+    pub const HEADER_TIME_RANGE: u32 = 15;
     // NextRequestPolicy
     pub const POLICY_BACKOFF_MS: u32 = 4;
     pub const POLICY_PLAYBACK_COOKIE: u32 = 7;
@@ -123,6 +126,10 @@ mod field {
     pub const FIM_END_TIME_MS: u32 = 3;
     pub const FIM_END_SEGMENT_NUM: u32 = 4;
     pub const FIM_MIME_TYPE: u32 = 5;
+    pub const FIM_INIT_SEGMENT_RANGE: u32 = 6;
+    pub const FIM_INDEX_RANGE: u32 = 7;
+    pub const FIM_END_TIME_TICKS: u32 = 9;
+    pub const FIM_END_TIME_TIMESCALE: u32 = 10;
 }
 
 /// Writes one nested `FormatId` field.
@@ -566,6 +573,81 @@ impl VideoPlaybackAbrRequest {
     }
 }
 
+/// `video_streaming.TimeRange`: a time span in container ticks. Media
+/// headers for pushed segments carry their timing here (fields 11/12
+/// are omitted); the timescale is per format (12800 for video, the
+/// audio sample rate for audio — live capture 2026-12-01).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TimeRange {
+    /// Range start in ticks.
+    pub start_ticks: i64,
+    /// Range length in ticks.
+    pub duration_ticks: i64,
+    /// Ticks per second.
+    pub timescale: i64,
+}
+
+impl TimeRange {
+    /// Decodes a `TimeRange` message.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ProtoError> {
+        let mut range = Self::default();
+        read_fields(bytes, |number, value| {
+            match number {
+                1 => range.start_ticks = varint_to_i64(expect_varint(number, value)?),
+                2 => range.duration_ticks = varint_to_i64(expect_varint(number, value)?),
+                3 => range.timescale = varint_to_i64(expect_varint(number, value)?),
+                _ => {}
+            }
+            Ok(())
+        })?;
+        Ok(range)
+    }
+
+    /// Start in milliseconds (rounded down, as YouTube's client does).
+    pub fn start_ms(&self) -> i64 {
+        if self.start_ticks <= 0 || self.timescale <= 0 {
+            return 0;
+        }
+        crate::segment_index::ticks_to_ms(self.start_ticks as u64, self.timescale as u64, false)
+    }
+
+    /// Length in milliseconds (rounded up, as YouTube's client does).
+    pub fn duration_ms(&self) -> i64 {
+        if self.duration_ticks <= 0 || self.timescale <= 0 {
+            return 0;
+        }
+        crate::segment_index::ticks_to_ms(self.duration_ticks as u64, self.timescale as u64, true)
+    }
+}
+
+/// `misc.Range`: an inclusive byte range. Media-header field 6 and the
+/// init/index ranges of `FormatInitializationMetadata` use it; live
+/// traffic fills only the two legacy fields, the newer pair overrides
+/// when present.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ByteRange {
+    /// First byte, inclusive.
+    pub start: i64,
+    /// Last byte, inclusive.
+    pub end: i64,
+}
+
+impl ByteRange {
+    /// Decodes a `Range` message (fields 1/2 legacy, 3/4 current).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ProtoError> {
+        let mut range = Self::default();
+        read_fields(bytes, |number, value| {
+            match number {
+                1 | 3 => range.start = varint_to_i64(expect_varint(number, value)?),
+                2 | 4 => range.end = varint_to_i64(expect_varint(number, value)?),
+                _ => {}
+            }
+            Ok(())
+        })?;
+        Ok(range)
+    }
+}
+
 /// One decoded `MEDIA_HEADER` part payload.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SabrMediaHeader {
@@ -593,6 +675,14 @@ pub struct SabrMediaHeader {
     pub start_ms: i64,
     /// Segment duration (ms).
     pub duration_ms: i64,
+    /// Full format key, when the header carries one (it does for pushed
+    /// segments; live capture 2026-12-01).
+    pub format_id: Option<FormatId>,
+    /// Exact segment size in bytes (init headers: init plus index).
+    pub segment_length_bytes: Option<i64>,
+    /// Segment timing in container ticks. Pushed-segment headers omit
+    /// fields 11/12, so this is the normal source of segment timing.
+    pub time_range: Option<TimeRange>,
 }
 
 impl SabrMediaHeader {
@@ -637,11 +727,41 @@ impl SabrMediaHeader {
                 field::HEADER_DURATION_MS => {
                     header.duration_ms = varint_to_i64(expect_varint(number, value)?);
                 }
+                field::HEADER_FORMAT_ID => {
+                    header.format_id = Some(FormatId::from_bytes(expect_bytes(number, value)?)?);
+                }
+                field::HEADER_SEGMENT_LENGTH_BYTES => {
+                    header.segment_length_bytes =
+                        Some(varint_to_i64(expect_varint(number, value)?));
+                }
+                field::HEADER_TIME_RANGE => {
+                    header.time_range = Some(TimeRange::from_bytes(expect_bytes(number, value)?)?);
+                }
                 _ => {}
             }
             Ok(())
         })?;
         Ok(header)
+    }
+
+    /// Segment start in ms: the stated value when positive, else the
+    /// `timeRange` derivation (mirrors YouTube's `getStartMs`).
+    pub fn resolved_start_ms(&self) -> i64 {
+        if self.start_ms > 0 {
+            self.start_ms
+        } else {
+            self.time_range.map_or(0, |range| range.start_ms())
+        }
+    }
+
+    /// Segment duration in ms: the stated value when positive, else the
+    /// `timeRange` derivation (mirrors YouTube's `getDurationMs`).
+    pub fn resolved_duration_ms(&self) -> i64 {
+        if self.duration_ms > 0 {
+            self.duration_ms
+        } else {
+            self.time_range.map_or(0, |range| range.duration_ms())
+        }
     }
 }
 
@@ -802,6 +922,15 @@ pub struct FormatInitializationMetadata {
     pub end_segment_num: Option<i64>,
     /// Format mime type, e.g. `video/mp4`.
     pub mime_type: String,
+    /// Byte range of the init segment inside the format's byte stream.
+    pub init_segment_range: Option<ByteRange>,
+    /// Byte range of the segment index (`sidx`/Cues) that follows.
+    pub index_range: Option<ByteRange>,
+    /// Last media time covered, in container ticks (with
+    /// [`Self::end_time_timescale`]).
+    pub end_time_ticks: Option<i64>,
+    /// Timescale for [`Self::end_time_ticks`].
+    pub end_time_timescale: Option<i64>,
 }
 
 impl FormatInitializationMetadata {
@@ -824,6 +953,21 @@ impl FormatInitializationMetadata {
                 }
                 field::FIM_MIME_TYPE => {
                     metadata.mime_type = lossy_string(expect_bytes(number, value)?);
+                }
+                field::FIM_INIT_SEGMENT_RANGE => {
+                    metadata.init_segment_range =
+                        Some(ByteRange::from_bytes(expect_bytes(number, value)?)?);
+                }
+                field::FIM_INDEX_RANGE => {
+                    metadata.index_range =
+                        Some(ByteRange::from_bytes(expect_bytes(number, value)?)?);
+                }
+                field::FIM_END_TIME_TICKS => {
+                    metadata.end_time_ticks = Some(varint_to_i64(expect_varint(number, value)?));
+                }
+                field::FIM_END_TIME_TIMESCALE => {
+                    metadata.end_time_timescale =
+                        Some(varint_to_i64(expect_varint(number, value)?));
                 }
                 _ => {}
             }

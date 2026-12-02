@@ -37,6 +37,7 @@ mod wire {
     pub(super) const FIM_FORMAT: u32 = 2;
     pub(super) const FIM_END_SEGMENT_NUM: u32 = 4;
     pub(super) const FIM_MIME_TYPE: u32 = 5;
+    pub(super) const FIM_INIT_SEGMENT_RANGE: u32 = 6;
 }
 
 fn video_format() -> FormatId {
@@ -267,15 +268,18 @@ async fn sequential_segments_two_formats_are_described_and_served() {
 }
 
 #[tokio::test]
-async fn forward_wait_does_not_seek_within_the_drive_limit() {
-    // The driver parks on the open body, so segment 5 can never arrive:
-    // the call must WAIT (not seek) and then time out with the session
-    // still on its first request.
+async fn forward_seek_past_the_cache_frontier_demands_the_estimate() {
+    // Live-measured (yt-sabr-3b2): YouTube pushes a couple of segments
+    // and then goes silent for a passive client, so a segment past the
+    // cached frontier must be DEMANDED with a seek to its start time —
+    // the old "wait, the push will crawl there" policy never completes.
+    // The scripted answer after the seek parks, so the fetch times out;
+    // the seek request itself is what we assert.
     let limits = StreamLimits {
         request_wait: Duration::from_millis(300),
         ..StreamLimits::default()
     };
-    let (stream, log) = open(vec![script_response_open(0, 2)], limits);
+    let (stream, log) = open(vec![script_response_open(0, 2), parked()], limits);
     assert!(stream.get_segment(&video_format(), 0).await.is_ok());
     let error = stream
         .get_segment(&video_format(), 5)
@@ -285,7 +289,11 @@ async fn forward_wait_does_not_seek_within_the_drive_limit() {
         matches!(error, StreamError::Timeout),
         "expected a timeout, got {error:?}"
     );
-    assert_eq!(log_len(&log), 1, "no seek was requested for a near target");
+    let starts = media_starts(&log);
+    assert!(
+        starts.contains(&25_000),
+        "the demand-seek estimate 25000 ms for segment 5 must appear in a request body, got {starts:?}"
+    );
 }
 
 #[tokio::test]
@@ -959,4 +967,107 @@ async fn fim_fixture_decodes_with_the_real_message() {
     let format = decoded.format.expect("the fixture names a format");
     assert_eq!(format.itag, VIDEO_ITAG);
     assert_eq!(format.last_modified, VIDEO_LAST_MODIFIED);
+}
+
+// ── Pre-manifest timeline from the init push (yt-sabr-3b2) ─────────
+
+/// Encode one MP4 box (no 64-bit sizes in tests).
+fn mp4_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(
+        &u32::try_from(payload.len() + 8)
+            .expect("small box")
+            .to_be_bytes(),
+    );
+    out.extend_from_slice(kind);
+    out.extend_from_slice(payload);
+    out
+}
+
+/// A version-0 `sidx` box: entries are (reference size, duration ticks).
+fn sidx_box(timescale: u32, entries: &[(u32, u32)]) -> Vec<u8> {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&0u32.to_be_bytes()); // version 0, no flags
+    payload.extend_from_slice(&1u32.to_be_bytes()); // reference_ID
+    payload.extend_from_slice(&timescale.to_be_bytes());
+    payload.extend_from_slice(&0u32.to_be_bytes()); // earliest presentation time
+    payload.extend_from_slice(&0u32.to_be_bytes()); // first offset
+    payload.extend_from_slice(&0u16.to_be_bytes()); // reserved
+    payload.extend_from_slice(&u16::try_from(entries.len()).expect("small").to_be_bytes());
+    for (size, duration) in entries {
+        payload.extend_from_slice(&size.to_be_bytes());
+        payload.extend_from_slice(&duration.to_be_bytes());
+        payload.extend_from_slice(&0x9000_0000u32.to_be_bytes()); // observed constant
+    }
+    mp4_box(b"sidx", &payload)
+}
+
+/// A FIM part carrying the init segment's byte range (fields 6).
+fn fim_with_init_range(itag: i32, last_modified: u64, mime: &str, init_last: i64) -> Vec<u8> {
+    let mut format = Writer::new();
+    format.put_int32(wire::FORMAT_ITAG, itag);
+    format.put_int64(wire::FORMAT_LAST_MODIFIED, last_modified as i64);
+    let mut init_range = Writer::new();
+    init_range.put_varint(1, 0);
+    init_range.put_varint(2, u64::try_from(init_last).expect("non-negative"));
+    let mut w = Writer::new();
+    w.put_string(wire::FIM_VIDEO_ID, "dQw4w9WgXcQ");
+    w.put_message(wire::FIM_FORMAT, &format);
+    w.put_string(wire::FIM_MIME_TYPE, mime);
+    w.put_message(wire::FIM_INIT_SEGMENT_RANGE, &init_range);
+    crate::session::session_tests::ump_part(
+        crate::ump::part_type::FORMAT_INITIALIZATION_METADATA,
+        &w.into_bytes(),
+    )
+}
+
+#[tokio::test]
+async fn init_push_seeds_the_full_timeline_before_any_media() {
+    // The live-push shape: init bytes (ftyp + moov), then a sidx box,
+    // delivered as ONE isInitializationSegment push; the FIM states the
+    // init range so the index bytes after it can be split off.
+    let init_bytes = {
+        let mut bytes = mp4_box(b"ftyp", b"dashiso6");
+        bytes.extend_from_slice(&mp4_box(b"moov", b"the-moov-payload"));
+        bytes
+    };
+    let push = {
+        let mut bytes = init_bytes.clone();
+        bytes.extend_from_slice(&sidx_box(1000, &[(1000, 5000), (1200, 5000), (900, 4000)]));
+        bytes
+    };
+    let init_last = i64::try_from(init_bytes.len() - 1).expect("small");
+    let mut body = fim_with_init_range(VIDEO_ITAG, VIDEO_LAST_MODIFIED, "video/mp4", init_last);
+    body.extend_from_slice(&init_parts(VIDEO_ITAG, VIDEO_LAST_MODIFIED, 100, &push));
+
+    let (stream, _log) = open(
+        vec![ScriptResponse::ump(vec![body]), parked()],
+        StreamLimits::default(),
+    );
+    wait_until("the seeded timeline", || {
+        video_desc(&stream).timeline.len() >= 3
+    })
+    .await;
+
+    let timeline: Vec<(i64, i64, i64, Option<usize>)> = video_desc(&stream)
+        .timeline
+        .iter()
+        .map(|e| (e.sequence, e.start_ms, e.duration_ms, e.byte_len))
+        .collect();
+    assert_eq!(
+        timeline,
+        vec![
+            (1, 0, 5000, Some(1000)),
+            (2, 5000, 5000, Some(1200)),
+            (3, 10000, 4000, Some(900)),
+        ],
+        "the manifest can be built from the push alone"
+    );
+
+    // The cached init is just the init bytes: no index tail.
+    let served = stream
+        .get_init(&video_format())
+        .await
+        .expect("the push carried the init");
+    assert_eq!(served, init_bytes, "callers get the init, not init+index");
 }

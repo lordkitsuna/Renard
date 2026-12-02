@@ -409,15 +409,20 @@ fn new_sid() -> String {
 /// wait for segments that will never arrive. Mirrors the `sabrex` and
 /// PipePipe cutoff and the crate's net-test constant.
 const SABR_MIN_ADAPTIVE_ITAG: i32 = 18;
-/// Upper bound on formats a session is asked for, per media kind. A
-/// real player response lists dozens of formats, but YouTube only ever
-/// streams a handful of them; the rest stall every request made for
-/// them (observed in the end-to-end net test). The highest-bitrate
-/// formats are what a household connection watches, and the manifest
-/// only ever advertises formats the session actually produces.
-const SABR_MAX_REQUESTED_VIDEO_FORMATS: usize = 3;
+/// Upper bound on formats a session is asked for, per media kind. The
+/// cap is generous on purpose: YouTube pushes the init + segment index
+/// only for the formats IT selects (playback start = the LOWEST
+/// bitrates of the requested ladder; measured live 2026-12-02 —
+/// requesting only the top formats yields media without init and no
+/// format-initialization metadata at all), so the list must reach the
+/// bottom of the ladder. Formats above the startup pick appear in the
+/// manifest only once YouTube pushes them, and the manifest builder
+/// only advertises formats the session actually produces, so nothing
+/// else stalls (a real player response lists dozens; dozens of selected
+/// formats also slow every SABR request — observed 2026-12-01).
+const SABR_MAX_REQUESTED_VIDEO_FORMATS: usize = 16;
 /// Audio counterpart of [`SABR_MAX_REQUESTED_VIDEO_FORMATS`].
-const SABR_MAX_REQUESTED_AUDIO_FORMATS: usize = 2;
+const SABR_MAX_REQUESTED_AUDIO_FORMATS: usize = 5;
 
 /// The adaptive (non-progressive) streams of one media kind, sorted for
 /// the SABR request list: video-only ahead of muxed, highest bitrate
@@ -444,8 +449,8 @@ fn adaptive_streams(streams: &[PipedStream]) -> Vec<&PipedStream> {
 /// the response carries no SABR URL or no adaptive format at all. Only
 /// adaptive formats qualify (progressive ones cannot be SABR-streamed),
 /// highest bitrate first, video-only ahead of muxed, and capped — the
-/// session is fed a short list, the way the reference clients feed
-/// their quality-selected formats.
+/// session is fed the ladder down to the lowest bitrate, because
+/// YouTube's initialization pushes go to the formats it picks itself.
 fn sabr_input_from_streams(streams: &Streams) -> Option<SabrStartInput> {
     let url = streams.server_abr_streaming_url.clone()?;
     let video_formats: Vec<SabrFormat> = adaptive_streams(&streams.video_streams)

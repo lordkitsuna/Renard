@@ -11,3 +11,9 @@ messages.rs were cross-checked against its GPL-3.0 sources
 additionally verified against YouTube's own generated protobuf classes in
 the `googlevideo` npm package v5.0.1. See docs/inventory/sabr-wire.md for
 the full verified/unverified tables.
+
+yt-sabr-3b2 additionally credited the same project's published SABR design
+notes (MediaHeader time-range derivation, the formatInitializationMetadata
+init/index ranges, and building the segment timeline from the MP4 sidx box
+or WebM Cues), which informed `segment_index.rs` and the stream-layer
+seeding. Again: documentation only, no code copied.

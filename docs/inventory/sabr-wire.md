@@ -316,3 +316,127 @@ What the HTTP layer saw against real YouTube (non-secret facts only):
   init through `ustreamerConfig`-driven requests). The routes, signing,
   table, fallback and MPD builder are unit/fixture-tested and stay.
 
+
+## Live SABR timeline + init push (yt-sabr-3b2, as built)
+
+Evidence: one live PREPARATION capture (`dQw4w9WgXcQ`, anonymous mweb),
+redacted to `crates/sabr/testfiles/sabr_capture_prep.ump` (media parts
+truncated to `TRUNCATED_MEDIA_BYTES`; the playback cookie and the FIM
+`formatStream` blob are dropped at parse time before any write; URLs →
+`https://redacted.invalid/redacted`; long base64 runs → `REDACTED-BASE64`)
+plus `sabr_capture_active.ump` (the first ACTIVE request's response). The
+capture test is `net_sabr_capture` (ignored); the hygiene test
+`fixture_files_have_no_secrets` (non-ignored) scans every file in
+`testfiles/` for upstream hosts, signed-URL markers and long base64 runs.
+Answers verified against the fixture and the googlevideo@5.0.1 protos.
+
+**2a — MediaHeader duration derivation.** The live response carries no
+field 12; timing lives in field 15 `timeRange`
+(`{startTicks, durationTicks, timescale}`): the init push's header for
+video 394 says duration 67,072 ticks at timescale 12800 → ceil = 5240 ms
+(exact, 5.24 s segments); audio 139 says 440,320 ticks at timescale
+44100 → ceil = 9985 ms; startTicks 0 everywhere. So
+`resolved_duration_ms` (field 12 if >0, else `ceil(ticks × 1000 /
+timescale)`) and `resolved_start_ms` (floor) are required; this matches
+the googlevideo library's `getDerivedSegmentStartMs`/`getDerivedDurationMs`.
+(The full-media durations — video sidx total 2,703,872 ticks = 211,240 ms,
+audio 9,317,399 ticks → 211,279 ms — come from the sidx, see below.)
+
+**2b — formatInitializationMetadata fields.** Per format push: f6
+`initSegmentRange` = `{0, 699}` (inclusive end, per googlevideo `misc.Range`)
+= the 700 init bytes (ftyp+moov) of the pushed part; f7 `indexRange` =
+`{700, 1187}` = the 488-byte `sidx` box that follows the init inside the
+same part. Both ranges are relative to the start of the pushed MEDIA
+part's payload. (Audio 139: `{0, 731}` / `{732, 1027}`.) f9 `endTimeTicks` = the push's total byte length (1188),
+f10 `endTimeTimescale` = the container's media timescale (12800/44100):
+a byte offset in "timescale units", not a time — decoded but unused.
+f12 `formatStream` is a long opaque per-format blob (the signed playback
+config); it is never stored, logged or written to a fixture.
+
+**2c — does YouTube push init+index in the PREPARATION response?** Yes —
+but only for a request that is really a PREPARATION, and only for the
+formats **YouTube selects itself**. Two measured conditions
+(2026-12-02, live):
+
+- The request must NOT carry `media_start_time_ms`. A request with that
+  field set is ACTIVE playback: YouTube then pushes media only, with no
+  `FORMAT_INITIALIZATION_METADATA` and no init push (this was the 3b
+  "no init via the session" failure — the driver sent the field on every
+  request). The known-good captured requests (PREPARATION and follow-up)
+  omit the field and both received FIM + init.
+- The pushes go to the formats YouTube picks for playback start — the
+  LOWEST bitrate of each requested track (fixture: 394 video + 139
+  audio; a later response added 160). A request listing only the
+  top-bitrate formats therefore gets nothing to init. The serving layer
+  must request the whole adaptive ladder down to the bottom
+  (`SABR_MAX_REQUESTED_VIDEO/AUDIO_FORMATS` = 16/5).
+- Declaring `initialization_format_ids` (f2) changed nothing: the
+  captures never sent it and still received every init. Not sent.
+
+The push itself, once YouTube selects the format: `MEDIA_HEADER` (f8=1
+"first in stream", f14 = total push length = init + index) followed by
+ONE `MEDIA` part carrying `init ‖ sidx` (f14 bytes). The client needs no
+range GETs against googlevideo: the whole segment timeline comes from
+that push.
+
+**Timeline building without waiting.** `segment_index.rs` parses the MP4
+`sidx` (v0/v1; reference count at box offset 30, 12-byte entries at 32:
+ref_type|size, duration ticks, and a third word that is the constant
+`0x9000_0000` in every entry of the live fixture — treated as reserved
+and ignored, matching the googlevideo library which reads only the first
+two words) into one row per
+segment: sequence 1..N, start from the media header (or the sidx
+earliest_presentation_time), per-row duration ms, exact byte lengths.
+The live fixture covers the full media: 38 refs totalling 2,703,872
+ticks = 211,240 ms (video 394); the audio sidx covers 22 refs. WebM
+delivery is served by `parse_webm_cues` (Cues track positions from the
+init push) with the same row shape; no live WebM fixture existed in this
+step, the parser is unit-tested on a synthetic Cues cluster.
+`SabrStream` seeds these rows at init time, before any media arrives,
+so `/x/dash` builds a complete SegmentList up front; measured media
+headers then overwrite the seeded rows with exact delivery data.
+
+### Forward-playback gap (3b2) — what the live runs measured
+
+Six live e2e runs (2026-12-02) established, in order:
+
+1. **The PREPARATION shape matters.** Only a request WITHOUT
+   `media_start_time_ms` (f11 of ClientAbrState) gets `FORMAT_INITIALIZATION_METADATA`
+   + the init/index push. A request carrying that field is ACTIVE
+   playback: media comes without init and no FIM ever arrives. (This is
+   what the 3b "no init via the session" runs hit.) `build_request`
+   therefore sends the field only once an init has been received
+   (`DriverVars::init_seen`).
+2. **YouTube pushes only a few segments and then goes silent.** A real
+   player keeps its `playerTimeMs` advancing as it plays, and YouTube
+   streams roughly a buffer ahead of that reported time. Our driver is
+   demand-driven and reports a frozen frontier, so after the opening
+   push (init + index + 1–2 media segments per selected format) nothing
+   more arrives: `get_segment` for the third segment waits and 504s.
+3. **Sequence spaces differ.** Pushed media headers carry YouTube's own
+   `sequenceNumber` (fixture: 1, 2, …) while the sidx seeds our rows at
+   1..N; the numbers only coincide for the first pushed segment. The
+   media header's f6 byte offset (`start_byte_range`, contiguous behind
+   the init push: 0 init, 1188, 115161, … live) is the reliable
+   identity, so `stream.rs` anchors measured segments onto the seeded
+   rows by byte offset (`anchor_sequence`) and keeps the seeded row
+   values (start/duration/size agree with the headers).
+4. **A position estimate must not count seeded rows.** `position_ms`
+   used the last timeline row, which after pre-seeding is the end of
+   the media; every uncached segment then looked "behind the player"
+   and triggered a seek request, which cleared the buffered report and
+   confused the server's responses. It now measures the last
+   **received** segment only.
+
+Current policy in `segment_lookup`: segments at the cached frontier
+wait for the push; every segment past it is demanded with a seek to its
+start time (rate-limited by `min_seek_distance`). This matches the
+server's observed behaviour but has NOT yet been verified live: the
+last verified state is MPD (38 video + 22 audio rows, both inits,
+first segments) serving correctly, with the run failing on a video
+segment past the opening push (`net_sabr_http_end_to_end`, kept
+`#[ignore]` with this reason). yt-sabr-3b2b: one live run of the
+demand-seek policy; if YouTube's answer to a seek-to-frontier is not
+"stream from there", the fallback is to advance `playerTimeMs`
+ourselves (pretend playback at the serving frontier) instead of using
+seek requests.

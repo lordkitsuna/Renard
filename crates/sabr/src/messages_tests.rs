@@ -376,3 +376,91 @@ fn malformed_payloads_error_instead_of_panicking() {
         let _ = FormatInitializationMetadata::from_bytes(&payload);
     }
 }
+
+#[test]
+fn pushed_media_header_times_from_time_range() {
+    // The shape of a real pushed-segment header (live capture
+    // 2026-12-01): fields 11/12 absent, timing in field 15.
+    let mut format = Writer::new();
+    format.put_varint(1, 394);
+    format.put_varint(2, 1_766_961_689_433_204);
+    let mut time_range = Writer::new();
+    time_range.put_varint(1, 67_072);
+    time_range.put_varint(2, 66_048);
+    time_range.put_varint(3, 12_800);
+    let mut writer = Writer::new();
+    writer.put_varint(1, 4); // headerId
+    writer.put_string(2, "dQw4w9WgXcQ");
+    writer.put_varint(3, 394); // itag
+    writer.put_varint(6, 46_524); // start byte range
+    writer.put_bool(8, false);
+    writer.put_varint(9, 2); // sequence number
+    writer.put_bytes(13, &format.into_bytes());
+    writer.put_int64(14, 42_613); // segment length bytes
+    writer.put_bytes(15, &time_range.into_bytes());
+
+    let header = SabrMediaHeader::from_bytes(&writer.into_bytes()).expect("header decodes");
+    assert_eq!(header.start_ms, 0);
+    assert_eq!(header.duration_ms, 0);
+    assert_eq!(header.resolved_start_ms(), 5240); // 67072/12800
+    assert_eq!(header.resolved_duration_ms(), 5160); // 66048/12800
+    assert_eq!(header.segment_length_bytes, Some(42_613));
+    let format_id = header.format_id.expect("header carries the format");
+    assert_eq!(format_id.itag, 394);
+}
+
+#[test]
+fn stated_millisecond_fields_win_over_time_range() {
+    let mut time_range = Writer::new();
+    time_range.put_varint(1, 67_072);
+    time_range.put_varint(2, 66_048);
+    time_range.put_varint(3, 12_800);
+    let mut writer = Writer::new();
+    writer.put_int64(11, 12_345);
+    writer.put_int64(12, 6_789);
+    writer.put_bytes(15, &time_range.into_bytes());
+
+    let header = SabrMediaHeader::from_bytes(&writer.into_bytes()).expect("header decodes");
+    assert_eq!(header.resolved_start_ms(), 12_345);
+    assert_eq!(header.resolved_duration_ms(), 6_789);
+}
+
+#[test]
+fn format_initialization_metadata_carries_ranges_and_tick_ends() {
+    let mut init_range = Writer::new();
+    init_range.put_varint(1, 0);
+    init_range.put_varint(2, 699);
+    let mut index_range = Writer::new();
+    index_range.put_varint(1, 700);
+    index_range.put_varint(2, 1_187);
+    let mut format = Writer::new();
+    format.put_varint(1, 394);
+    let mut writer = Writer::new();
+    writer.put_string(1, "dQw4w9WgXcQ");
+    writer.put_bytes(2, &format.into_bytes());
+    writer.put_int64(3, 213_040);
+    writer.put_int64(4, 38);
+    writer.put_string(5, "video/mp4; codecs=\"av01.0.00M.08\"");
+    writer.put_bytes(6, &init_range.into_bytes());
+    writer.put_bytes(7, &index_range.into_bytes());
+    writer.put_int64(9, 2_726_912);
+    writer.put_int64(10, 12_800);
+
+    let metadata =
+        FormatInitializationMetadata::from_bytes(&writer.into_bytes()).expect("metadata decodes");
+    assert_eq!(metadata.end_time_ms, Some(213_040));
+    assert_eq!(metadata.end_segment_num, Some(38));
+    assert_eq!(
+        metadata.init_segment_range,
+        Some(crate::messages::ByteRange { start: 0, end: 699 })
+    );
+    assert_eq!(
+        metadata.index_range,
+        Some(crate::messages::ByteRange {
+            start: 700,
+            end: 1_187
+        })
+    );
+    assert_eq!(metadata.end_time_ticks, Some(2_726_912));
+    assert_eq!(metadata.end_time_timescale, Some(12_800));
+}
