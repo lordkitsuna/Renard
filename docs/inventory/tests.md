@@ -269,3 +269,16 @@ headers are not attributes and are not counted).
   ignored** (114 binaries; totals summed from the per-binary
   `test result:` lines).
 - db suite, yt-sabr-3b2 run: **368 passed / 0 failed** (114 binaries).
+
+## Counts (yt-sabr-3b2b, Dec 2 2026)
+- No ignored-test changes: the same 432 stay ignored (368 db + 59 net +
+  5 `#[ignore = "requires test database"]`-style per the twitch-send-1
+  breakdown is unchanged; `net_sabr_http_end_to_end` remains ignored,
+  its reason string rewritten to the 3b2b finding).
+- sabr lib `stream_tests`: 1 policy test rewritten
+  (`forward_seek_past_the_cache_frontier_demands_the_estimate` →
+  `forward_demand_within_the_drive_window_redrives_at_the_frontier`:
+  the fallback replaced forward seeks with frontier re-drives) and 2
+  added (`cold_start_demand_drives_a_second_request`,
+  `drive_is_suppressed_while_it_shows_no_effect`). sabr lib binary now
+  **91 passed / 0 failed** (from 89).

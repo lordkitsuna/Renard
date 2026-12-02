@@ -84,7 +84,7 @@ fn full_request() -> VideoPlaybackAbrRequest {
             start_segment_index: Some(5),
             end_segment_index: Some(6),
         }],
-        media_start_time_ms: 30_000,
+        media_start_time_ms: Some(30_000),
         video_playback_ustreamer_config: vec![0xAA, 0xBB],
         selected_audio_format_ids: vec![FormatId {
             itag: 251,

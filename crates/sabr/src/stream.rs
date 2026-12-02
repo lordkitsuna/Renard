@@ -43,23 +43,32 @@
 //! duration`). With the current delivery position `pos` (the end time of
 //! the last segment seen for that format):
 //!
-//! - the estimate lies **before `pos`** and the segment is not cached:
-//!   the push will never rewind, so seek to the estimate;
-//! - the segment lies **past the highest cached segment** of the
-//!   format: YouTube streams only around the position we report and
-//!   then goes silent (live-measured 2026-12-02), so waiting never
-//!   fetches it — seek to the estimate and demand it;
+//! - the estimate lies **before `pos`**: the push will never rewind, so
+//!   seek to the estimate;
+//! - the estimate lies **past `pos + forward_drive_limit`**: a true far
+//!   seek (a player jump), so seek to the estimate;
+//! - otherwise the segment is **past the highest cached segment**: a
+//!   *drive*. YouTube streams only around the position we report and
+//!   then goes silent (live-measured 2026-12-02), and a position-carrying
+//!   `seek` to a forward target is answered like a fresh start, not
+//!   "continue from here" (same runs). So instead of seeking we re-post
+//!   the next request from our serving frontier, exactly as a playing
+//!   client does when its buffer runs dry: the driver abandons the
+//!   silent response but keeps the reported position and the buffered
+//!   ranges, and YouTube streams the next window from there.
 //! - otherwise: the push is already bringing it, just wait.
 //!
-//! [`StreamLimits::forward_drive_limit`] is retained as a validation
-//! knob; the past-cache rule above replaced the old "far ahead" test
-//! once live behaviour was measured.
+//! When media has not arrived at all but the index already gives us an
+//! estimate, the first demand is a drive from time 0 — the opening push
+//! may carry only init and index (measured 2026-12-02).
 //!
 //! A seek always moves the WHOLE session (all formats at once — that is
 //! what the protocol does) and restarts delivery at the target time.
 //! Seeks are rate-limited: while a seek for a format is still "in flight"
 //! (nothing new has arrived for that format since), no second seek within
-//! [`StreamLimits::min_seek_distance`] of the first is issued.
+//! [`StreamLimits::min_seek_distance`] of the first is issued. Drives are
+//! rate-limited the same way: while nothing new has arrived since the
+//! last drive, no second drive is issued.
 
 use std::collections::{BTreeMap, HashMap, VecDeque, btree_map};
 use std::sync::{Arc, Mutex};
@@ -331,6 +340,9 @@ struct FormatState {
     pending_seek_ms: Option<i64>,
     /// Segment count when that seek was issued (to detect "no effect").
     pending_seek_seen: usize,
+    /// Segment count when the last drive was issued: while nothing new
+    /// has arrived since, further drives are suppressed.
+    pending_drive_seen: Option<usize>,
     /// Stream offset where this format's media (the bytes the `sidx`
     /// counts) starts: the init push length. `None` until the push.
     media_base_bytes: Option<i64>,
@@ -355,6 +367,7 @@ impl FormatState {
             index_range: None,
             pending_seek_ms: None,
             pending_seek_seen: 0,
+            pending_drive_seen: None,
             media_base_bytes: None,
             anchored_bytes: Vec::new(),
         }
@@ -446,11 +459,20 @@ impl std::fmt::Debug for SabrStream {
 struct Controls {
     close_tx: watch::Sender<()>,
     seek_tx: watch::Sender<i64>,
+    drive_tx: watch::Sender<u64>,
 }
 
 impl Controls {
     fn send_seek(&self, milliseconds: i64) {
         let _ = self.seek_tx.send(milliseconds);
+    }
+
+    /// Signal one forward re-drive (a fresh request from the current
+    /// serving frontier). The value only exists to bump the watch
+    /// version so the pump sees every signal.
+    fn send_drive(&self) {
+        let next = self.drive_tx.borrow().wrapping_add(1);
+        let _ = self.drive_tx.send(next);
     }
 }
 
@@ -496,6 +518,7 @@ impl SabrStream {
         let session = SabrSession::start(input, transport).map_err(StreamError::SessionFailed)?;
         let (close_tx, close_rx) = watch::channel(());
         let (seek_tx, seek_rx) = watch::channel::<i64>(0);
+        let (drive_tx, drive_rx) = watch::channel::<u64>(0);
         let notify = Arc::new(Notify::new());
         let shared = Arc::new(Mutex::new(Shared {
             limits,
@@ -512,10 +535,15 @@ impl SabrStream {
             Arc::clone(&notify),
             close_rx,
             seek_rx,
+            drive_rx,
         ));
         Ok(Self {
             shared,
-            controls: Arc::new(Controls { close_tx, seek_tx }),
+            controls: Arc::new(Controls {
+                close_tx,
+                seek_tx,
+                drive_tx,
+            }),
             notify,
         })
     }
@@ -622,7 +650,7 @@ impl SabrStream {
         }
         waiter.as_mut().enable();
         loop {
-            let seek_target = {
+            let demand = {
                 let mut shared = match self.shared.lock() {
                     Ok(shared) => shared,
                     Err(poisoned) => poisoned.into_inner(),
@@ -631,13 +659,15 @@ impl SabrStream {
                 match probe(&mut shared) {
                     Lookup::Found(bytes) => return Ok(bytes),
                     Lookup::Fatal(error) => return Err(error),
-                    Lookup::Awaiting { seek_to_ms } => seek_to_ms,
+                    Lookup::Awaiting { demand } => demand,
                 }
             };
-            if let Some(milliseconds) = seek_target {
+            match demand {
                 // Deliberately outside the lock: `watch::send` never
                 // blocks, and the pump's driver reacts on its own task.
-                self.controls.send_seek(milliseconds);
+                Some(Demand::Seek(milliseconds)) => self.controls.send_seek(milliseconds),
+                Some(Demand::Drive) => self.controls.send_drive(),
+                None => {}
             }
             let now = tokio::time::Instant::now();
             if now >= deadline {
@@ -664,15 +694,24 @@ impl SabrStream {
 
 // ── Request-side lookups (run under the stream lock) ─────────────────
 
+/// What a waiting probe asks the driver to do about the miss.
+enum Demand {
+    /// Restart delivery at the given time (a player position change).
+    Seek(i64),
+    /// Re-post the next request from the serving frontier, keeping the
+    /// buffer report (a playing client asking for more).
+    Drive,
+}
+
 /// The one-shot answer of a `wait_for` probe.
 enum Lookup {
     /// The bytes are cached; done.
     Found(Bytes),
     /// No waiting can help: report this error now.
     Fatal(StreamError),
-    /// Still waiting. `seek_to_ms` asks the caller to request a session
-    /// seek (at most one per probe; the pump applies it to the driver).
-    Awaiting { seek_to_ms: Option<i64> },
+    /// Still waiting. `demand` optionally asks the driver to act (at
+    /// most one demand per probe; the pump applies it to the session).
+    Awaiting { demand: Option<Demand> },
 }
 
 /// Map a dead session's terminal cause onto a caller-facing error.
@@ -711,7 +750,7 @@ fn init_lookup(shared: &mut Shared, format: &FormatId) -> Lookup {
         // here; only an init-URL range GET (yt-sabr-3b) can.
         return Lookup::Fatal(StreamError::InitUnavailable);
     }
-    Lookup::Awaiting { seek_to_ms: None }
+    Lookup::Awaiting { demand: None }
 }
 
 /// `get_segment` probe: cached segment, or waiting with an optional seek
@@ -747,46 +786,68 @@ fn segment_lookup(shared: &mut Shared, format: &FormatId, sequence: i64) -> Look
         return Lookup::Fatal(StreamError::NotFound);
     }
 
-    // Decide whether the push will reach this segment or a seek is the
-    // faster (or only) route. Without any timeline knowledge we can only
-    // wait: the session starts at time 0 and the push must deliver the
-    // first headers before any estimate is possible.
+    // Decide what the driver should do to make this segment arrive.
+    // Without any timeline knowledge we can only wait: the session
+    // starts at time 0 and the push must deliver the first headers
+    // before any estimate is possible.
     //
-    // Measured live 2026-12-02: YouTube pushes a couple of segments
-    // around the reported position and then goes silent — it does not
-    // stream a whole file ahead of a passive client. So every segment
-    // past the cached frontier is demanded with a seek to its start
-    // time (rate-limited below); segments at or behind the frontier
-    // wait for the push, and a backward request always seeks.
+    // Measured live 2026-12-02: YouTube streams a window around the
+    // position we report and then goes silent, and a forward `seek` is
+    // answered like a fresh start rather than "continue from here". So
+    // a backward or far-forward demand seeks (a player position jump),
+    // while any other miss past the cache is DEMANDED with a drive: a
+    // fresh request from our serving frontier, keeping the buffer
+    // report, exactly as a playing client asks for its next window.
     let estimate_ms = state.estimate_start_ms(sequence);
     let position_ms = state.position_ms();
     let last_cached = state.segments.keys().next_back().copied();
     let beyond_cache = !last_cached.is_some_and(|last| sequence <= last);
-    let mut seek_to_ms = None;
-    if let (Some(estimate), Some(position)) = (estimate_ms, position_ms) {
+    let mut demand = None;
+    let seek = match (estimate_ms, position_ms) {
+        // A position is known only once media arrived, so the no-
+        // position arm is the cold start: the opening push may have
+        // carried just init and index, and only a request from time 0
+        // asks for media.
+        (Some(estimate), Some(position)) => {
+            let forward_limit_ms =
+                i64::try_from(shared.limits.forward_drive_limit.as_millis()).unwrap_or(i64::MAX);
+            let far_forward = estimate > position.saturating_add(forward_limit_ms);
+            estimate < position || far_forward
+        }
+        (Some(_), None) => false,
+        (None, _) => return Lookup::Awaiting { demand: None },
+    };
+    if seek {
+        let target = estimate_ms.unwrap_or(0).max(0);
         let min_seek_ms = shared
             .limits
             .min_seek_distance
             .as_millis()
-            .min(u64::MAX as u128) as u64;
-        let behind = estimate < position;
-        if behind || beyond_cache {
-            let target = estimate.max(0);
-            // Rate limit: while an earlier seek's effect is pending (no
-            // new segment for this format since), do not spam a second
-            // seek close to the first one.
-            let suppressed = state.pending_seek_ms.is_some_and(|previous| {
-                state.segments.len() == state.pending_seek_seen
-                    && previous.abs_diff(target) < min_seek_ms
-            });
-            if !suppressed {
-                state.pending_seek_ms = Some(target);
-                state.pending_seek_seen = state.segments.len();
-                seek_to_ms = Some(target);
-            }
+            .min(u128::from(u64::MAX)) as u64;
+        // Rate limit: while an earlier seek's effect is pending (no
+        // new segment for this format since), do not spam a second
+        // seek close to the first one.
+        let suppressed = state.pending_seek_ms.is_some_and(|previous| {
+            state.segments.len() == state.pending_seek_seen
+                && previous.abs_diff(target) < min_seek_ms
+        });
+        if !suppressed {
+            state.pending_seek_ms = Some(target);
+            state.pending_seek_seen = state.segments.len();
+            demand = Some(Demand::Seek(target));
+        }
+    } else if beyond_cache || position_ms.is_none() {
+        // Rate limit: while the last drive has shown no effect (no new
+        // segment for this format since), do not spam a second drive.
+        let suppressed = state
+            .pending_drive_seen
+            .is_some_and(|seen| state.segments.len() == seen);
+        if !suppressed {
+            state.pending_drive_seen = Some(state.segments.len());
+            demand = Some(Demand::Drive);
         }
     }
-    Lookup::Awaiting { seek_to_ms }
+    Lookup::Awaiting { demand }
 }
 
 // ── The pump task ────────────────────────────────────────────────────
@@ -800,6 +861,7 @@ async fn run_pump(
     notify: Arc<Notify>,
     mut close_rx: watch::Receiver<()>,
     mut seek_rx: watch::Receiver<i64>,
+    mut drive_rx: watch::Receiver<u64>,
 ) {
     loop {
         tokio::select! {
@@ -814,6 +876,12 @@ async fn run_pump(
                 }
                 let milliseconds = *seek_rx.borrow_and_update();
                 session.seek(milliseconds);
+            }
+            changed = drive_rx.changed() => {
+                if changed.is_err() {
+                    break; // drive sender (same Controls) dropped
+                }
+                session.drive();
             }
             item = session.next_item() => match item {
                 None => break, // queue closed: the driver is gone

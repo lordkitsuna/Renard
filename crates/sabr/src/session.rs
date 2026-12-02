@@ -408,6 +408,11 @@ fn proto_error(error: &ProtoError) -> SabrError {
 enum Control {
     Idle,
     Seek(i64),
+    /// Re-issue the next request from the current serving frontier, as a
+    /// playing client re-requests: the response is abandoned but buffer
+    /// bookkeeping and the reported position are KEPT (unlike `Seek`,
+    /// which restarts delivery and clears both).
+    Drive,
     Close,
 }
 
@@ -539,14 +544,14 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
     // METADATA + the init segment (live captures 2026-12-02; sending the
     // field on the first request turned those pushes off entirely).
     // Once the session has received inits, every request continues to
-    // carry our frontier: that is what asks YouTube to keep streaming
-    // media from it (without it, a session receives its opening push and
-    // then goes silent — measured 2026-12-02).
+    // carry our frontier — and it must carry it EXPLICITLY even at 0:
+    // omitting the field makes the request look like another
+    // PREPARATION, and YouTube then pushes prep parts and no media
+    // (live-measured 2026-12-02, two runs silent at the cold start).
     let media_start_time_ms = vars
         .requested_start_ms
         .take()
-        .or_else(|| vars.init_seen.then_some(vars.player_time_ms))
-        .unwrap_or(0);
+        .or_else(|| vars.init_seen.then_some(vars.player_time_ms.max(0)));
     let buffered_ranges = vars
         .buffered
         .iter()
@@ -627,7 +632,9 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
         match *control_rx.borrow_and_update() {
             Control::Close => break,
             Control::Seek(ms) => vars.apply_seek(ms),
-            Control::Idle => {}
+            // A pending drive needs no bookkeeping: this very iteration
+            // of the loop re-posts the request from the current frontier.
+            Control::Idle | Control::Drive => {}
         }
         vars.response_delivered_media = false;
         let outcome = stream_one_response(&transport, &mut vars, &mut control_rx, &tx).await;
@@ -711,6 +718,13 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
                 match *control_rx.borrow_and_update() {
                     Control::Seek(ms) => {
                         vars.apply_seek(ms);
+                        return Ok(());
+                    }
+                    Control::Drive => {
+                        // Abandon this silent response and re-post from
+                        // the frontier: buffer report and position stay,
+                        // so the next request looks like a playing
+                        // client asking for more ahead of its position.
                         return Ok(());
                     }
                     Control::Close => return Ok(()),
@@ -1029,6 +1043,15 @@ impl SabrSession {
     /// stream at that time.
     pub fn seek(&self, milliseconds: i64) {
         let _ = self.control_tx.send(Control::Seek(milliseconds));
+    }
+
+    /// Ask the driver to re-post its next request from the current
+    /// serving frontier, as a playing client does when its buffer runs
+    /// dry: the open response (if any) is abandoned, but the reported
+    /// position and the buffer ranges are kept, so YouTube is asked to
+    /// continue streaming from where we actually are.
+    pub fn drive(&self) {
+        let _ = self.control_tx.send(Control::Drive);
     }
 
     /// Why the session ended, once [`SabrItem::EndOfStream`] was seen.

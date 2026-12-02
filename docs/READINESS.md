@@ -15,19 +15,22 @@ code was changed by this audit.
    `create-user <NAME> --admin`. Repro: follow INSTALL.md §First user, then check
    the `users` row — `is_admin` false. Fix: add `--admin` to the example. (Docs-only
    fix; the CLI itself is correct.)
-2. **Live SABR playback: first seconds work, forward play does not —
-   yt-sabr-3b2b.** After yt-sabr-3b2 a real anonymous session pushes
-   FIM + init + `sidx` for the formats YouTube selects, `/x/dash`
-   emits a complete SegmentList (38 video + 22 audio rows measured
-   live) before any media, and `net_sabr_http_end_to_end` serves both
-   inits and the opening segments as valid fMP4. The remaining gap:
-   YouTube streams only around the playback position we report and
-   then goes silent, so a segment past the opening push 504s; a
-   demand-seek policy is implemented but not yet verified live
-   (docs/inventory/sabr-wire.md "Forward-playback gap (3b2)";
-   `net_sabr_http_end_to_end` is the open reproduction, ignored with
-   that reason). Plain `/streams` URLs and the byte-range `/x/dash`
-   manifest are unaffected and remain the default (`prefer_sabr` off).
+2. **Live SABR playback: manifest + inits work, media push does not
+   start — yt-sabr-3b2b.** After yt-sabr-3b2 a real anonymous session
+   pushes FIM + init + `sidx` for the formats YouTube selects,
+   `/x/dash` emits a complete SegmentList (38 video + 22 audio rows
+   measured live) before any media, and `net_sabr_http_end_to_end`
+   serves both inits as valid fMP4. The gap after 3b2b: in three live
+   runs no NON-init media part arrives at all — neither with the
+   demand-seek policy, nor with frontier re-drives, nor with an
+   explicit ACTIVE request (`media_start_time_ms = 0` present) — so
+   the first video segment 504s (evidence in docs/inventory/sabr-wire.md
+   "yt-sabr-3b2b"; the test stays ignored with that reason). The
+   serving layer (signed routes, manifest, Range, cache policy) is
+   built and offline-tested; what is missing is the trigger that makes
+   YouTube start the media push. Plain `/streams` URLs and the
+   byte-range `/x/dash` manifest are unaffected and remain the default
+   (`prefer_sabr` off).
 
 ## Should fix soon
 

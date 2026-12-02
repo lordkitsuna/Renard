@@ -181,7 +181,7 @@ fn parse_representations(mpd: &str) -> Vec<Representation> {
 }
 
 #[tokio::test]
-#[ignore = "requires network; failing: MPD + inits + first segments serve, but a video segment past the opening push 504s — see docs/inventory/sabr-wire.md 'Forward-playback gap (3b2)' (yt-sabr-3b2b)"]
+#[ignore = "requires network; failing: MPD + both inits + the sidx-seeded timeline serve, but NO non-init media parts arrive for any request shape (PREPARATION, frontier re-post, explicit ACTIVE f4=0) within request_wait, so the first video segment 504s — 3 live runs, evidence in docs/inventory/sabr-wire.md 'yt-sabr-3b2b' (follow-up: what state makes YouTube start the media push)"]
 async fn net_sabr_http_end_to_end() {
     let state = state();
     let router = api::router(state.clone());

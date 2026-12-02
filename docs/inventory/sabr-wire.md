@@ -440,3 +440,45 @@ demand-seek policy; if YouTube's answer to a seek-to-frontier is not
 "stream from there", the fallback is to advance `playerTimeMs`
 ourselves (pretend playback at the serving frontier) instead of using
 seek requests.
+
+### yt-sabr-3b2b — three live runs, what was sent and answered
+
+Three live e2e runs (2026-12-02, `net_sabr_http_end_to_end`), each the
+same flow: one request, then the manifest, then the first video
+segment. All three: MPD complete (38 video + 22 audio rows seeded from
+the init push's `sidx`), **both inits served**, then the first video
+segment 504s after `request_wait` (15 s). Part types/fields only:
+
+- **Run 1 (demand-seek policy as shipped).** Sent: request f1
+  (ClientAbrState: f34 visibility, f28 player_time omitted at 0), f5,
+  f16/17, f19; **f4 absent** (PREPARATION). YouTube answered: parts 35
+  (NextRequestPolicy), 42 (FIM), 20 (`is_initialization`)/21/22 —
+  init + `sidx`, **zero non-init media headers**. Demand-seek could
+  not even seek: no media ⇒ no position ⇒ the probe waited, and the
+  segment 504s. (Earlier 3b2 runs DID receive 1–2 media parts in the
+  opening push; these three did not — the opening push is not stable.)
+- **Run 2 (fallback: drive = re-post from the serving frontier keeping
+  position+buffers, no forward seek).** Sent: same request 1; on the
+  cold-start demand a DRIVE re-request — but at frontier 0 the encoder
+  omitted f4 (proto default), so request 2 was wire-identical to
+  another PREPARATION. Answer: no non-init media parts on either
+  request; segment 504s.
+- **Run 3 (f4 presence-modelled: post-init requests carry explicit
+  f4=0).** Sent: request 1 as in run 1 (f4 absent); request 2 (drive)
+  with **f4 present = 0**, f1 present. Answer: parts 35/42/20/21/22 as
+  before, **still zero non-init media headers** within 15 s of the
+  ACTIVE-shaped request; segment 504s.
+
+Conclusion so far: an explicit ACTIVE request (f4=0, fresh) issued
+right after the prep push does NOT by itself start a media stream —
+whatever makes YouTube stream is not just presence of f4. Remaining
+hypotheses for a follow-up step: (a) the request must echo a *grown*
+state — real clients also fill f1 subfields (bandwidth/throughput
+arrays f23, viewport f18/19) and echo buffered ranges (f3) after
+playing; (b) the opening push carrying media may depend on fields we
+leave zeroed in ClientAbrState; (c) session-stickiness: a real client
+keeps ONE long request open from the start and never re-posts at
+frontier 0. Evidence per run: three separate runs, same shape, minutes
+apart, so (c) is unlikely alone. The 3b2b code (drive policy + f4
+presence + offline tests) stays: it replaces seeks that never worked
+with re-requests a player really makes, and all offline suites pass.

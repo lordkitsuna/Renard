@@ -268,13 +268,14 @@ async fn sequential_segments_two_formats_are_described_and_served() {
 }
 
 #[tokio::test]
-async fn forward_seek_past_the_cache_frontier_demands_the_estimate() {
-    // Live-measured (yt-sabr-3b2): YouTube pushes a couple of segments
-    // and then goes silent for a passive client, so a segment past the
-    // cached frontier must be DEMANDED with a seek to its start time —
-    // the old "wait, the push will crawl there" policy never completes.
-    // The scripted answer after the seek parks, so the fetch times out;
-    // the seek request itself is what we assert.
+async fn forward_demand_within_the_drive_window_redrives_at_the_frontier() {
+    // Live-measured (yt-sabr-3b2b): a forward `seek` is answered like a
+    // fresh start, not "continue from here", so a segment past the
+    // cached frontier but within the drive window is demanded with a
+    // DRIVE: the driver re-posts from the serving frontier (segment 2
+    // ends at 15 000 ms), keeping the reported position and buffers.
+    // The scripted answer after the drive parks, so the fetch times
+    // out; the drive request itself is what we assert.
     let limits = StreamLimits {
         request_wait: Duration::from_millis(300),
         ..StreamLimits::default()
@@ -291,8 +292,104 @@ async fn forward_seek_past_the_cache_frontier_demands_the_estimate() {
     );
     let starts = media_starts(&log);
     assert!(
-        starts.contains(&25_000),
-        "the demand-seek estimate 25000 ms for segment 5 must appear in a request body, got {starts:?}"
+        starts.contains(&15_000),
+        "the drive must re-request from the serving frontier 15000 ms, got {starts:?}"
+    );
+    assert!(
+        !starts.contains(&25_000),
+        "a forward demand inside the drive window must not seek to its estimate, got {starts:?}"
+    );
+}
+
+#[tokio::test]
+async fn cold_start_demand_drives_a_second_request() {
+    // The live 3b2b run-1 shape: the opening push carries FIM + init +
+    // sidx and then goes silent — no media at all, so no position. The
+    // first demand must still drive a fresh request from the frontier
+    // (time 0); waiting alone 504s. That request must be ACTIVE on the
+    // wire: `media_start_time_ms` present and explicit (0), or YouTube
+    // sees another PREPARATION and never streams (run-2 evidence).
+    let init_bytes = {
+        let mut bytes = mp4_box(b"ftyp", b"dashiso6");
+        bytes.extend_from_slice(&mp4_box(b"moov", b"the-moov-payload"));
+        bytes
+    };
+    let push = {
+        let mut bytes = init_bytes.clone();
+        bytes.extend_from_slice(&sidx_box(1000, &[(1000, 5000), (1200, 5000), (900, 4000)]));
+        bytes
+    };
+    let init_last = i64::try_from(init_bytes.len() - 1).expect("small");
+    let mut body = fim_with_init_range(VIDEO_ITAG, VIDEO_LAST_MODIFIED, "video/mp4", init_last);
+    body.extend_from_slice(&init_parts(VIDEO_ITAG, VIDEO_LAST_MODIFIED, 100, &push));
+    let limits = StreamLimits {
+        request_wait: Duration::from_millis(300),
+        ..StreamLimits::default()
+    };
+    let (stream, log) = open(vec![ScriptResponse::ump_open(vec![body]), parked()], limits);
+    wait_until("the seeded timeline", || {
+        video_desc(&stream).timeline.len() >= 3
+    })
+    .await;
+    let error = stream
+        .get_segment(&video_format(), 2)
+        .await
+        .expect_err("the silent push cannot deliver");
+    assert!(
+        matches!(error, StreamError::Timeout),
+        "expected a timeout, got {error:?}"
+    );
+    assert!(
+        log_len(&log) >= 2,
+        "the cold-start demand must post a second request, got {}",
+        log_len(&log)
+    );
+    let starts = media_starts(&log);
+    assert_eq!(
+        starts.first().copied(),
+        Some(-1),
+        "the first request is a PREPARATION: it must omit media_start_time_ms, got {starts:?}"
+    );
+    assert!(
+        starts.contains(&0),
+        "the driven request must carry an explicit media_start_time_ms = 0, got {starts:?}"
+    );
+    assert!(
+        !starts.iter().any(|ms| *ms > 0),
+        "a cold start knows no position: no request may seek, got {starts:?}"
+    );
+}
+
+#[tokio::test]
+async fn drive_is_suppressed_while_it_shows_no_effect() {
+    // While the last drive produced nothing (no new segment for the
+    // format since), a further forward demand must not spam a second
+    // drive — the session's request budget is finite.
+    let limits = StreamLimits {
+        request_wait: Duration::from_millis(200),
+        ..StreamLimits::default()
+    };
+    let (stream, log) = open(vec![script_response_open(0, 0), parked(), parked()], limits);
+    assert!(stream.get_segment(&video_format(), 0).await.is_ok());
+    // Segment 5 estimates 25 000 ms, inside the 60 s window: a drive,
+    // which interrupts the open body and posts the parked continuation.
+    let error = stream.get_segment(&video_format(), 5).await;
+    assert!(
+        matches!(error, Err(StreamError::Timeout)),
+        "parked push: {error:?}"
+    );
+    let after_drive = log_len(&log);
+    assert!(after_drive >= 2, "the drive must post a second request");
+    // Segment 6: nothing arrived since the drive: suppressed.
+    let error = stream.get_segment(&video_format(), 6).await;
+    assert!(
+        matches!(error, Err(StreamError::Timeout)),
+        "parked push: {error:?}"
+    );
+    assert_eq!(
+        log_len(&log),
+        after_drive,
+        "a second drive must be suppressed while the first shows no effect"
     );
 }
 

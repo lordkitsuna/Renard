@@ -1009,3 +1009,15 @@ aside. Live runs then measured the forward-playback gap (YouTube goes
 silent without an advancing reported position); demand-seek policy in
 `segment_lookup`, live proof deferred to yt-sabr-3b2b with
 `net_sabr_http_end_to_end` ignored-with-reason.
+
+## yt-sabr-3b2b — forward-playback gap: fallback policy + 3 live runs (as built)
+Replaced forward seeks with frontier re-drives (`Control::Drive`:
+abandon the silent response, keep position + buffer report, re-post —
+what a playing client does), modelled `media_start_time_ms` as presence
+(post-init requests carry it explicitly, even 0), rate-limited drives
+like seeks, and added offline policy tests. Three live runs: MPD +
+both inits + sidx rows serve every time, but zero non-init media parts
+arrive for any request shape, so the first media segment 504s; the
+trigger for YouTube's media push is still unknown (evidence:
+docs/inventory/sabr-wire.md "yt-sabr-3b2b"). `net_sabr_http_end_to_end`
+stays ignored with the precise reason.

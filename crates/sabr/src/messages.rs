@@ -505,8 +505,12 @@ pub struct VideoPlaybackAbrRequest {
     pub initialization_format_ids: Vec<FormatId>,
     /// Currently buffered ranges.
     pub buffered_ranges: Vec<BufferedRange>,
-    /// Media start time for this request (ms; 0 unless seeking).
-    pub media_start_time_ms: i64,
+    /// Media start time for this request (ms). Presence matters: a
+    /// request WITHOUT it is a PREPARATION (init/index push only,
+    /// live-measured 2026-12-02); one WITH it — even an explicit `Some(0)`
+    /// — is an ACTIVE playback request that asks YouTube to stream media
+    /// from that time.
+    pub media_start_time_ms: Option<i64>,
     /// The `videoPlaybackUstreamerConfig` blob from the player response,
     /// echoed back unchanged.
     pub video_playback_ustreamer_config: Vec<u8>,
@@ -541,8 +545,8 @@ impl VideoPlaybackAbrRequest {
             range.to_writer(&mut child);
             writer.put_message(field::ABR_BUFFERED_RANGES, &child);
         }
-        if self.media_start_time_ms != 0 {
-            writer.put_int64(field::ABR_MEDIA_START_TIME_MS, self.media_start_time_ms);
+        if let Some(milliseconds) = self.media_start_time_ms {
+            writer.put_int64(field::ABR_MEDIA_START_TIME_MS, milliseconds);
         }
         if !self.video_playback_ustreamer_config.is_empty() {
             writer.put_bytes(
