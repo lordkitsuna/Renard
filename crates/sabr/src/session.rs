@@ -54,6 +54,15 @@ use crate::ump::{UmpError, UmpReader};
 const MAX_CONSECUTIVE_REDIRECTS_WITHOUT_MEDIA: u32 = 3;
 /// The longest backoff the server may ask us to wait, in milliseconds.
 const MAX_BACKOFF_MS: i64 = 30_000;
+
+/// Lowest resolution height reported in the playback ABR state (f21):
+/// the reference client never reports below 360 when a video format is
+/// active.
+const MIN_REPORTED_RESOLUTION_HEIGHT: i32 = 360;
+/// Enabled track mode (f40): audio only.
+const TRACK_MODE_AUDIO_ONLY: i32 = 1;
+/// Enabled track mode (f40): video only.
+const TRACK_MODE_VIDEO_ONLY: i32 = 2;
 /// Consecutive empty media parts before the stream is declared stalled.
 const MAX_CONSECUTIVE_EMPTY_MEDIA: u32 = 3;
 /// One assembled segment larger than this is protocol nonsense or a hostile
@@ -108,50 +117,73 @@ fn new_content_playback_nonce() -> String {
 
 /// The Innertube client identity a SABR session presents.
 ///
-/// The numbers below are the wire values for the `clientName` enum. They
-/// are UNVERIFIED: they come from the protocol research, not from a
-/// request we captured. If YouTube starts rejecting sessions with
-/// `Protection` or empty responses, these are the first suspects.
+/// `client_name` is the numeric `clientName` value of the Innertube
+/// client enum: WEB 1, MWEB 2, ANDROID 3, IOS 5 (verified against the
+/// reference client's published SABR request documentation — it runs
+/// SABR as MWEB with client id 2 — and consistent with the Innertube
+/// protocol; see docs/inventory/sabr-wire.md).
+///
+/// The identity MUST be the identity of the Innertube client whose
+/// player response seeded the session: a session echoes that response's
+/// ustreamer config, so client values from a different client are
+/// inconsistent. Build it with [`SabrClientIdentity::from_innertube`]
+/// from that client's constants (rustpiped: `extractor::sabr_client_identity`),
+/// never from a private copy.
 #[derive(Debug, Clone)]
 pub struct SabrClientIdentity {
     client_info: ClientInfo,
+    user_agent: String,
+}
+
+/// One Innertube client's identity values, the input to
+/// [`SabrClientIdentity::from_innertube`]. Each string mirrors exactly
+/// what that client's player request sends; empty means send nothing.
+#[derive(Debug, Clone)]
+pub struct SabrInnertubeClient<'a> {
+    /// Numeric `clientName` (WEB 1, MWEB 2, ANDROID 3, IOS 5; 0 sends nothing).
+    pub client_name: i32,
+    /// Client version string.
+    pub client_version: &'a str,
+    /// OS name (`"iPhone"` for IOS; empty when the client sends none).
+    pub os_name: &'a str,
+    /// OS version string (empty when the client sends none).
+    pub os_version: &'a str,
+    /// Device model (empty when the client sends none).
+    pub device_model: &'a str,
+    /// The user agent this client type sends, used on SABR requests.
+    pub user_agent: &'a str,
 }
 
 impl SabrClientIdentity {
-    /// The iOS client identity (numbers UNVERIFIED — see the note above).
-    pub fn ios() -> Self {
+    /// The identity of an Innertube client. SABR sessions report `hl`
+    /// `"en"`: rustpiped's extraction runs with the default en/US
+    /// localization and the SABR `ClientInfo` carries no country field
+    /// (verified: googlevideo 5.0.1 `streamer_context.proto`).
+    pub fn from_innertube(client: SabrInnertubeClient<'_>) -> Self {
         Self {
             client_info: ClientInfo {
                 hl: "en".to_string(),
-                device_make: "Apple".to_string(),
-                device_model: "iPhone16,2".to_string(),
-                client_name: 3,
-                client_version: "19.45.4".to_string(),
-                os_name: "iPhone".to_string(),
-                os_version: "18.1.0".to_string(),
-            },
-        }
-    }
-
-    /// The mobile-web client identity (numbers UNVERIFIED — see the note
-    /// above).
-    pub fn mweb() -> Self {
-        Self {
-            client_info: ClientInfo {
-                hl: "en".to_string(),
+                // The Innertube context sends no deviceMake for the app
+                // clients we run; do not invent one.
                 device_make: String::new(),
-                device_model: String::new(),
-                client_name: 5,
-                client_version: "2.20241120.03.00".to_string(),
-                os_name: "Android".to_string(),
-                os_version: "N/A".to_string(),
+                device_model: client.device_model.to_string(),
+                client_name: client.client_name,
+                client_version: client.client_version.to_string(),
+                os_name: client.os_name.to_string(),
+                os_version: client.os_version.to_string(),
             },
+            user_agent: client.user_agent.to_string(),
         }
     }
 
     /// The client info these fields map to.
     fn to_client_info(&self) -> ClientInfo {
         self.client_info.clone()
+    }
+
+    /// The user agent this identity's client sends (for the transport).
+    pub fn user_agent(&self) -> &str {
+        &self.user_agent
     }
 }
 
@@ -166,6 +198,15 @@ pub struct SabrFormat {
     pub last_modified: Option<String>,
     /// The format's xtags, if any.
     pub xtags: String,
+    /// Format width in px (0 when unknown; video formats only). Reported
+    /// in the playback ABR state (field 18).
+    pub width: i32,
+    /// Format height in px (0 when unknown; video formats only). Reported
+    /// in the playback ABR state (fields 19 and 21).
+    pub height: i32,
+    /// Format bitrate in bits/s (0 when unknown), summed into the
+    /// fallback bandwidth estimate.
+    pub bitrate_bits_per_sec: i64,
 }
 
 impl SabrFormat {
@@ -454,11 +495,30 @@ struct DriverVars {
     requested_start_ms: Option<i64>,
     /// furthest known media end time (our view of player time).
     player_time_ms: i64,
-    /// Buffered ranges we have delivered, per format.
-    buffered: Vec<(FormatId, i64, i64)>,
-    /// Whether any format's init segment has been received: before the
-    /// first init, requests stay PREPARATION-shaped (see `build_request`).
-    init_seen: bool,
+    /// Buffered segments per format (the ranges we advertise), keyed by
+    /// (itag, lastModified): delivered segment index -> (start, end).
+    buffered: BTreeMap<(i32, u64), BufferedTrack>,
+    /// The active video track: reported in top-level field 2 (and the
+    /// ABR state viewport) on playback requests.
+    active_video: Option<FormatId>,
+    /// The active audio track for field 2 (never the same itag as the
+    /// active video: a request cannot carry one itag as both).
+    active_audio: Option<FormatId>,
+    /// Viewport size from the active video format (ABR state f18/f19);
+    /// the height also sets the reported resolution class (f21).
+    viewport_width: i32,
+    viewport_height: i32,
+    /// Sum of the active formats' bitrates in bytes/s: the fallback
+    /// bandwidth estimate (f23) until measured throughput takes over.
+    estimated_bandwidth_bytes_per_sec: i64,
+    /// Non-init media bytes delivered this session, and when the first
+    /// arrived: the measured throughput reported as f23 on playback.
+    media_bytes: i64,
+    first_media_at: Option<std::time::Instant>,
+    /// Every STREAM_PROTECTION_STATUS (58) status value seen, in order:
+    /// diagnostics only (the crate has no logger), shared with the
+    /// session handle so tests and callers can record the evidence.
+    protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
     /// Open media parts keyed by header id.
     assembling: HashMap<u64, Assembling>,
     /// Header id of the most recent non-init media part (MediaEnd has no
@@ -475,7 +535,37 @@ struct DriverVars {
 }
 
 impl DriverVars {
-    fn new(input: &SabrStartInput, config: Vec<u8>) -> Self {
+    fn new(
+        input: &SabrStartInput,
+        config: Vec<u8>,
+        protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    ) -> Self {
+        // The active tracks are the head of each ladder: what we serve
+        // first. One video and one audio at most, never one itag as both
+        // (reference-client request rule).
+        let active_video = input.video_formats.first().map(SabrFormat::to_format_id);
+        let active_audio = input
+            .audio_formats
+            .first()
+            .map(SabrFormat::to_format_id)
+            .filter(|audio| {
+                active_video
+                    .as_ref()
+                    .is_none_or(|video| video.itag != audio.itag)
+            });
+        let viewport = active_video
+            .as_ref()
+            .and_then(|_| input.video_formats.first())
+            .map(|format| (format.width, format.height))
+            .unwrap_or((0, 0));
+        let estimated_bandwidth_bytes_per_sec = input
+            .video_formats
+            .first()
+            .into_iter()
+            .chain(input.audio_formats.first())
+            .map(|format| format.bitrate_bits_per_sec.max(0))
+            .sum::<i64>()
+            / 8;
         Self {
             url: input.url.clone(),
             cpn: new_content_playback_nonce(),
@@ -494,11 +584,18 @@ impl DriverVars {
                 .iter()
                 .map(SabrFormat::to_format_id)
                 .collect(),
+            active_video,
+            active_audio,
+            viewport_width: viewport.0,
+            viewport_height: viewport.1,
+            estimated_bandwidth_bytes_per_sec,
+            media_bytes: 0,
+            first_media_at: None,
+            protection_statuses,
             ustreamer_config: config,
             requested_start_ms: None,
-            init_seen: false,
             player_time_ms: 0,
-            buffered: Vec::new(),
+            buffered: BTreeMap::new(),
             assembling: HashMap::new(),
             last_media_id: None,
             consecutive_empty_media: 0,
@@ -524,6 +621,30 @@ impl DriverVars {
         self.rn += 1;
         current
     }
+
+    /// Bandwidth estimate for the playback ABR state (f23): measured
+    /// throughput once a meaningful window of media has arrived, else the
+    /// estimate from the active bitrates.
+    fn bandwidth_estimate(&self) -> i64 {
+        if let Some(since) = self.first_media_at {
+            let micros = since.elapsed().as_micros().max(1) as i64;
+            // Only trust the measurement once at least a quarter second
+            // of streaming has been observed.
+            if self.media_bytes > 0 && micros >= 250_000 {
+                return self.media_bytes.saturating_mul(1_000_000) / micros;
+            }
+        }
+        self.estimated_bandwidth_bytes_per_sec
+    }
+}
+
+/// Delivered (received) media segments of one format, keyed by wire
+/// segment index. The request layer advertises only up to the last
+/// contiguous run — never past a hole.
+struct BufferedTrack {
+    format: FormatId,
+    /// Segment index -> (start ms, end ms), received segments only.
+    ranges: BTreeMap<i64, (i64, i64)>,
 }
 
 /// The result of handling one decoded part.
@@ -543,26 +664,51 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
     // only shape measured to make YouTube push FORMAT_INITIALIZATION_
     // METADATA + the init segment (live captures 2026-12-02; sending the
     // field on the first request turned those pushes off entirely).
-    // Once the session has received inits, every request continues to
-    // carry our frontier — and it must carry it EXPLICITLY even at 0:
-    // omitting the field makes the request look like another
-    // PREPARATION, and YouTube then pushes prep parts and no media
-    // (live-measured 2026-12-02, two runs silent at the cold start).
+    // Only the FIRST request (rn 0) is a PREPARATION: the reference
+    // client includes playback state (active tracks, media start, full
+    // ABR state) in EVERY follow-up request, whether or not the inits
+    // have arrived yet (PipePipe request docs: "playback state is
+    // included for a follow-up request"). Repeated preparations are the
+    // one shape measured to keep YouTube in the preparation push.
+    let first_request = vars.rn == 0;
     let media_start_time_ms = vars
         .requested_start_ms
         .take()
-        .or_else(|| vars.init_seen.then_some(vars.player_time_ms.max(0)));
-    let buffered_ranges = vars
-        .buffered
-        .iter()
-        .map(|(format, start, end)| messages::BufferedRange {
-            format: format.clone(),
-            start_time_ms: *start,
-            duration_ms: (*end - *start).max(0),
-            start_segment_index: None,
-            end_segment_index: None,
-        })
-        .collect();
+        .or_else(|| (!first_request).then_some(vars.player_time_ms.max(0)));
+    // A request that carries a media start time is a PLAYBACK request:
+    // it declares the active tracks (top-level field 2) and reports the
+    // full player state. A PREPARATION request has no active tracks.
+    let playback = media_start_time_ms.is_some();
+    let buffered_ranges = vars.buffered.values().filter_map(buffered_range).collect();
+    let mut state = ClientAbrState {
+        player_time_ms: vars.player_time_ms,
+        visibility: VISIBILITY_VISIBLE,
+        ..Default::default()
+    };
+    if playback {
+        state.viewport_width = vars.viewport_width;
+        state.viewport_height = vars.viewport_height;
+        if vars.viewport_height > 0 {
+            state.sticky_resolution = vars.viewport_height.max(MIN_REPORTED_RESOLUTION_HEIGHT);
+        }
+        state.bandwidth_estimate = vars.bandwidth_estimate();
+        // Track modes are only reported when one track type is missing.
+        state.enabled_track_types =
+            match (vars.video_formats.is_empty(), vars.audio_formats.is_empty()) {
+                (false, true) => TRACK_MODE_VIDEO_ONLY,
+                (true, false) => TRACK_MODE_AUDIO_ONLY,
+                _ => 0,
+            };
+    }
+    let active_format_ids = if playback {
+        vars.active_audio
+            .iter()
+            .chain(vars.active_video.iter())
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut sabr_contexts = Vec::new();
     if !vars.player_response_context.is_empty() {
         sabr_contexts.push(messages::SabrContext {
@@ -571,11 +717,8 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
         });
     }
     let request = VideoPlaybackAbrRequest {
-        client_abr_state: Some(ClientAbrState {
-            player_time_ms: vars.player_time_ms,
-            visibility: VISIBILITY_VISIBLE,
-            ..Default::default()
-        }),
+        client_abr_state: Some(state),
+        initialization_format_ids: active_format_ids,
         buffered_ranges,
         media_start_time_ms,
         video_playback_ustreamer_config: vars.ustreamer_config.clone(),
@@ -618,6 +761,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
     tx: mpsc::Sender<SabrItem>,
     mut control_rx: watch::Receiver<Control>,
     terminal: Arc<std::sync::Mutex<Option<SabrError>>>,
+    protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
 ) {
     let config = match decode_ustreamer_config(&input.ustreamer_config) {
         Ok(config) => config,
@@ -626,7 +770,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
             return;
         }
     };
-    let mut vars = DriverVars::new(&input, config);
+    let mut vars = DriverVars::new(&input, config, protection_statuses);
     loop {
         // Consumer steering takes priority over everything else.
         match *control_rx.borrow_and_update() {
@@ -887,12 +1031,13 @@ async fn handle_part(
                 // counter already catches a stalled server.
                 return Ok(PartAction::Continue);
             }
-            if entry.is_initialization {
-                vars.init_seen = true;
-            }
             if !entry.is_initialization {
                 vars.player_time_ms = vars.player_time_ms.max(entry.start_ms + entry.duration_ms);
                 record_buffered(vars, &entry);
+                if vars.first_media_at.is_none() {
+                    vars.first_media_at = Some(std::time::Instant::now());
+                }
+                vars.media_bytes = vars.media_bytes.saturating_add(entry.data.len() as i64);
             }
             vars.response_delivered_media = true;
             let segment = SabrSegment {
@@ -925,18 +1070,27 @@ async fn handle_part(
             }
             Ok(PartAction::Continue)
         }
-        DecodedPart::StreamProtectionStatus(status) => match status.state() {
-            ProtectionState::Ok => Ok(PartAction::Continue),
-            ProtectionState::AttestationPending | ProtectionState::Protected => {
-                Ok(PartAction::End(SabrError::Protection {
-                    status: status.status,
-                    max_retries: status.max_retries,
-                }))
+        DecodedPart::StreamProtectionStatus(status) => {
+            // STREAM_PROTECTION_STATUS (58): record the STATUS VALUE in
+            // the session diagnostics (this crate has no logger; the
+            // values are the evidence the live tests print). A repeated
+            // 2 or a 3 is the PO-token wall — recorded, never minted.
+            if let Ok(mut seen) = vars.protection_statuses.lock() {
+                seen.push(status.status);
             }
-            // Any status we do not know: pass it through and let the
-            // stream prove whether it really works.
-            ProtectionState::Unknown(_) => Ok(PartAction::Continue),
-        },
+            match status.state() {
+                ProtectionState::Ok => Ok(PartAction::Continue),
+                ProtectionState::AttestationPending | ProtectionState::Protected => {
+                    Ok(PartAction::End(SabrError::Protection {
+                        status: status.status,
+                        max_retries: status.max_retries,
+                    }))
+                }
+                // Any status we do not know: pass it through and let the
+                // stream prove whether it really works.
+                ProtectionState::Unknown(_) => Ok(PartAction::Continue),
+            }
+        }
         DecodedPart::SabrError(error) => Ok(PartAction::End(SabrError::Server {
             error_type: error.error_type,
             code: error.code,
@@ -971,22 +1125,63 @@ fn pick_completed_segment(vars: &mut DriverVars) -> Option<u64> {
     }
 }
 
-/// Merge a delivered media range into the per-format buffer we report.
+/// Merge a delivered media segment into the per-format buffer we report,
+/// keyed by its wire segment index.
 fn record_buffered(vars: &mut DriverVars, entry: &Assembling) {
+    let Some(sequence) = entry.sequence_number else {
+        return;
+    };
     let start = entry.start_ms;
     let end = start + entry.duration_ms;
     let key = (entry.format.itag, entry.format.last_modified);
-    if let Some(existing) = vars
-        .buffered
-        .iter_mut()
-        .find(|(format, _, _)| (format.itag, format.last_modified) == key)
-        && start <= existing.2
-    {
-        existing.1 = existing.1.min(start);
-        existing.2 = existing.2.max(end);
-        return;
+    let track = vars.buffered.entry(key).or_insert_with(|| BufferedTrack {
+        format: entry.format.clone(),
+        ranges: BTreeMap::new(),
+    });
+    match track.ranges.get_mut(&i64::from(sequence)) {
+        Some((start_ms, end_ms)) => {
+            *start_ms = (*start_ms).min(start);
+            *end_ms = (*end_ms).max(end);
+        }
+        None => {
+            track.ranges.insert(i64::from(sequence), (start, end));
+        }
     }
-    vars.buffered.push((entry.format.clone(), start, end));
+}
+
+/// The buffered range to advertise for one format (reference-client
+/// shape): start time 0, duration = end time of the LAST CONTIGUOUS run
+/// of delivered segments — never past a hole — with that run's first and
+/// last segment indices. `None` when nothing (or nothing past time 0)
+/// is buffered.
+fn buffered_range(track: &BufferedTrack) -> Option<messages::BufferedRange> {
+    let mut iter = track.ranges.iter();
+    let (first_seq, (first_start, first_end)) = iter.next()?;
+    let mut first_seq = *first_seq;
+    let mut first_start = *first_start;
+    let mut run_end = *first_end;
+    let mut last_seq = first_seq;
+    for (seq, (start, end)) in iter {
+        if *start > run_end {
+            // A hole: stop advertising at it.
+            break;
+        }
+        run_end = run_end.max(*end);
+        first_seq = first_seq.min(*seq);
+        first_start = first_start.min(*start);
+        last_seq = *seq;
+    }
+    // Only advertise a track we have actually buffered past time 0.
+    if first_start != 0 || run_end <= 0 {
+        return None;
+    }
+    Some(messages::BufferedRange {
+        format: track.format.clone(),
+        start_time_ms: 0,
+        duration_ms: run_end,
+        start_segment_index: Some(i32::try_from(first_seq).unwrap_or(1)),
+        end_segment_index: Some(i32::try_from(last_seq).unwrap_or(1)),
+    })
 }
 
 // ── The consumer side ────────────────────────────────────────────────
@@ -998,6 +1193,7 @@ pub struct SabrSession {
     rx: Option<mpsc::Receiver<SabrItem>>,
     control_tx: watch::Sender<Control>,
     terminal: Arc<std::sync::Mutex<Option<SabrError>>>,
+    protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
     handle: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -1014,17 +1210,20 @@ impl SabrSession {
         let (tx, rx) = mpsc::channel(MAX_QUEUED_ITEMS);
         let (control_tx, control_rx) = watch::channel(Control::Idle);
         let terminal = Arc::new(std::sync::Mutex::new(None));
+        let protection_statuses = Arc::new(std::sync::Mutex::new(Vec::new()));
         let handle = tokio::spawn(run_driver(
             input,
             transport,
             tx,
             control_rx,
             Arc::clone(&terminal),
+            Arc::clone(&protection_statuses),
         ));
         Ok(Self {
             rx: Some(rx),
             control_tx,
             terminal,
+            protection_statuses,
             handle: Some(handle),
         })
     }
@@ -1062,6 +1261,22 @@ impl SabrSession {
             Ok(slot) => slot.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         }
+    }
+
+    /// Every `STREAM_PROTECTION_STATUS` (part 58) status value seen, in
+    /// the order seen — diagnostics/evidence only, values only. A
+    /// repeated `2` or a `3` is the PO-token wall.
+    pub fn protection_status_values(&self) -> Vec<i32> {
+        match self.protection_statuses.lock() {
+            Ok(seen) => seen.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// The shared diagnostics cell itself (for wrappers that outlive the
+    /// session, e.g. [`crate::stream::SabrStream`]).
+    pub(crate) fn protection_status_handle(&self) -> Arc<std::sync::Mutex<Vec<i32>>> {
+        Arc::clone(&self.protection_statuses)
     }
 
     /// Stop the driver and wait for the task to finish.

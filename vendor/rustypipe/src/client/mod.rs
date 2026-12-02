@@ -91,6 +91,105 @@ pub enum ClientType {
     Ios,
 }
 
+/// The Innertube `context.client` identity values a player request sends
+/// for one client type, plus the matching user agent.
+///
+/// Side protocols that echo a player response (e.g. SABR sessions) must
+/// present the same client identity as the client that produced the
+/// response; they take these values instead of keeping private copies.
+///
+/// `client_name` is the numeric `clientName` enum value used on the wire
+/// (WEB 1, MWEB 2, ANDROID 3, IOS 5). It is 0 where unverified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InnertubeClientIdentity {
+    /// Client name as sent in the Innertube context, e.g. `"IOS"`.
+    pub name: &'static str,
+    /// Numeric `clientName` value (0 = unverified, do not send).
+    pub client_name: i32,
+    /// Client version string.
+    pub client_version: &'static str,
+    /// OS name as sent for this client (empty when the client sends none).
+    pub os_name: &'static str,
+    /// OS version string (empty when the client sends none).
+    pub os_version: &'static str,
+    /// Device model (empty when the client sends none).
+    pub device_model: &'static str,
+    /// The user agent this client type sends. For the web clients this is
+    /// the default user agent, not a per-client customized one.
+    pub user_agent: Cow<'static, str>,
+}
+
+/// The Innertube client identity for `ctype` (see [`InnertubeClientIdentity`]).
+///
+/// The values mirror `get_context` and `user_agent` below; keep the three
+/// in sync when bumping client versions.
+pub fn innertube_client_identity(ctype: ClientType) -> InnertubeClientIdentity {
+    match ctype {
+        ClientType::Desktop => InnertubeClientIdentity {
+            name: "WEB",
+            client_name: 1,
+            client_version: DESKTOP_CLIENT_VERSION,
+            os_name: "",
+            os_version: "",
+            device_model: "",
+            user_agent: Cow::Borrowed(DEFAULT_UA),
+        },
+        ClientType::DesktopMusic => InnertubeClientIdentity {
+            name: "WEB_REMIX",
+            // UNVERIFIED: not part of the WEB/MWEB/ANDROID/IOS set.
+            client_name: 0,
+            client_version: DESKTOP_MUSIC_CLIENT_VERSION,
+            os_name: "",
+            os_version: "",
+            device_model: "",
+            user_agent: Cow::Borrowed(DEFAULT_UA),
+        },
+        ClientType::Mobile => InnertubeClientIdentity {
+            name: "MWEB",
+            client_name: 2,
+            client_version: MOBILE_CLIENT_VERSION,
+            os_name: "",
+            os_version: "",
+            device_model: "",
+            user_agent: Cow::Borrowed(MOBILE_UA),
+        },
+        ClientType::Tv => InnertubeClientIdentity {
+            name: "TVHTML5",
+            // UNVERIFIED: not part of the WEB/MWEB/ANDROID/IOS set.
+            client_name: 0,
+            client_version: TV_CLIENT_VERSION,
+            os_name: "",
+            os_version: "",
+            device_model: "SmartTV",
+            user_agent: Cow::Borrowed(TV_UA),
+        },
+        ClientType::Android => InnertubeClientIdentity {
+            name: "ANDROID",
+            client_name: 3,
+            client_version: ANDROID_CLIENT_VERSION,
+            os_name: "Android",
+            os_version: ANDROID_VERSION,
+            device_model: "",
+            user_agent: Cow::Owned(format!(
+                "com.google.android.youtube/{} (Linux; U; Android {}) gzip",
+                ANDROID_CLIENT_VERSION, ANDROID_VERSION
+            )),
+        },
+        ClientType::Ios => InnertubeClientIdentity {
+            name: "IOS",
+            client_name: 5,
+            client_version: IOS_CLIENT_VERSION,
+            os_name: "iPhone",
+            os_version: IOS_VERSION_BUILD,
+            device_model: IOS_DEVICE_MODEL,
+            user_agent: Cow::Owned(format!(
+                "com.google.ios.youtube/{} ({}; U; CPU iOS {} like Mac OS X)",
+                IOS_CLIENT_VERSION, IOS_DEVICE_MODEL, IOS_VERSION
+            )),
+        },
+    }
+}
+
 impl ClientType {
     fn is_web(self) -> bool {
         matches!(
@@ -1832,18 +1931,8 @@ impl RustyPipeQuery {
             ClientType::Desktop | ClientType::DesktopMusic => {
                 Cow::Borrowed(&self.client.inner.user_agent)
             }
-            ClientType::Mobile => MOBILE_UA.into(),
-            ClientType::Tv => TV_UA.into(),
-            ClientType::Android => format!(
-                "com.google.android.youtube/{} (Linux; U; Android {}) gzip",
-                ANDROID_CLIENT_VERSION, ANDROID_VERSION
-            )
-            .into(),
-            ClientType::Ios => format!(
-                "com.google.ios.youtube/{} ({}; U; CPU iOS {} like Mac OS X)",
-                IOS_CLIENT_VERSION, IOS_DEVICE_MODEL, IOS_VERSION
-            )
-            .into(),
+            // Constant-derived user agents live in one place.
+            other => innertube_client_identity(other).user_agent,
         }
     }
 

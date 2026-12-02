@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use crate::segment_index::{
-    SegmentIndexEntry, parse_container_index, parse_webm_cues, ticks_to_ms,
+    SegmentIndexEntry, parse_container_index, parse_mp4_sidx, parse_webm_cues, ticks_to_ms,
 };
 use crate::ump::{Part, UmpReader, part_type};
 
@@ -154,4 +154,52 @@ fn webm_cues_yield_sizes_and_durations() {
     );
     // Plain MP4 bytes are not Cues.
     assert!(parse_webm_cues(b"\0\0\x00\x18ftypdash").is_none());
+}
+
+/// The 8-wide vint form (first byte 0x01): the marker bit is the only
+/// set bit of the first byte. A u8 `0xff >> 8` shift used to panic.
+#[test]
+fn wide_vint_does_not_overflow() {
+    // 0x01 -> width 8, value bits from the first byte: 0; then seven
+    // bytes give the value.
+    let data = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05];
+    let (value, after) = super::read_vint(&data, 0).expect("width-8 vint parses");
+    assert_eq!(value, 5);
+    assert_eq!(after, 8);
+}
+
+/// Hostile variable-size-integer and box-header bytes for every public
+/// parser in this module: the all-`0xFF` form (the "unknown size"
+/// marker), a first `0x00` byte (the widest vint form: the first byte
+/// contributes no value bits; an unchecked `0xff >> 8` used to panic),
+/// truncated vints, truncated element payloads, and `sidx` boxes that
+/// declare more bytes than exist. Every parser must answer `None`
+/// (its typed failure) and must never panic.
+#[test]
+fn hostile_vint_bytes_are_rejected_without_panic() {
+    let hostile: &[&[u8]] = &[
+        &[],                                                     // empty input
+        &[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], // all 0xFF
+        &[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], // first byte 0x00
+        &[0x01, 0x02, 0x03],                                     // truncated width-8 vint
+        &[0x40],                                                 // vint header, no payload
+        &[0x18, 0x53, 0x80, 0x67, 0x44], // Segment id + size vint, no payload
+        &[0x1C, 0x53, 0xBB, 0x6B, 0x8F, 0x01], // Cues id, 127-byte size, 1 byte
+        &[0x00, 0x00, 0x00, 0xFF, b's', b'i', b'd', b'x'], // sidx oversize
+        &[0x00, 0x00, 0x00, 0x01, b's', b'i', b'd', b'x', 0x00], // 64-bit size truncated
+    ];
+    for bytes in hostile {
+        assert!(
+            parse_container_index(bytes).is_none(),
+            "parse_container_index must reject {bytes:02x?}"
+        );
+        assert!(
+            parse_mp4_sidx(bytes).is_none(),
+            "parse_mp4_sidx must reject {bytes:02x?}"
+        );
+        assert!(
+            parse_webm_cues(bytes).is_none(),
+            "parse_webm_cues must reject {bytes:02x?}"
+        );
+    }
 }

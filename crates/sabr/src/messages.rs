@@ -75,6 +75,9 @@ mod field {
     // ClientAbrState
     pub const STATE_VIEWPORT_WIDTH: u32 = 18;
     pub const STATE_VIEWPORT_HEIGHT: u32 = 19;
+    /// `stickyResolution` (verified: googlevideo 5.0.1
+    /// `video_streaming/client_abr_state.js`, field 21).
+    pub const STATE_STICKY_RESOLUTION: u32 = 21;
     pub const STATE_BANDWIDTH_ESTIMATE: u32 = 23;
     pub const STATE_PLAYER_TIME_MS: u32 = 28;
     pub const STATE_VISIBILITY: u32 = 34;
@@ -420,6 +423,10 @@ pub struct ClientAbrState {
     pub viewport_width: i32,
     /// Player viewport height (px).
     pub viewport_height: i32,
+    /// Reported resolution class (`stickyResolution`): the selected video
+    /// format's height, at least 360 when a video format exists
+    /// (reference-client behaviour; 0 omits the field).
+    pub sticky_resolution: i32,
     /// Bandwidth estimate (bytes/s).
     pub bandwidth_estimate: i64,
     /// Current playback position (ms).
@@ -445,6 +452,7 @@ impl Default for ClientAbrState {
         Self {
             viewport_width: 0,
             viewport_height: 0,
+            sticky_resolution: 0,
             bandwidth_estimate: 0,
             player_time_ms: 0,
             visibility: 0,
@@ -465,6 +473,9 @@ impl ClientAbrState {
         }
         if self.viewport_height != 0 {
             writer.put_int32(field::STATE_VIEWPORT_HEIGHT, self.viewport_height);
+        }
+        if self.sticky_resolution != 0 {
+            writer.put_int32(field::STATE_STICKY_RESOLUTION, self.sticky_resolution);
         }
         if self.bandwidth_estimate != 0 {
             writer.put_int64(field::STATE_BANDWIDTH_ESTIMATE, self.bandwidth_estimate);
@@ -501,7 +512,11 @@ impl ClientAbrState {
 pub struct VideoPlaybackAbrRequest {
     /// Player state for this request.
     pub client_abr_state: Option<ClientAbrState>,
-    /// Formats whose init segments we need metadata for.
+    /// Field 2 (`initializationFormatIds`): the formats the server should
+    /// treat as ours. A PREPARATION request leaves it empty (no selected
+    /// tracks); a playback request declares the ACTIVE audio + video
+    /// format ids here — at most one of each, never the same itag twice
+    /// (reference-client behaviour; fields 16/17 stay "preferred").
     pub initialization_format_ids: Vec<FormatId>,
     /// Currently buffered ranges.
     pub buffered_ranges: Vec<BufferedRange>,

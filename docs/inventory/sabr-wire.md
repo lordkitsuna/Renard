@@ -482,3 +482,54 @@ frontier 0. Evidence per run: three separate runs, same shape, minutes
 apart, so (c) is unlikely alone. The 3b2b code (drive policy + f4
 presence + offline tests) stays: it replaces seeks that never worked
 with re-requests a player really makes, and all offline suites pass.
+
+### yt-sabr-3d — request aligned to the verified reference client
+
+Changes (all verified against the PipePipe SABR docs and the googlevideo
+5.0.1 protos, numbers cross-checked field by field):
+
+- Identity match: the SABR session now presents the SAME Innertube client
+  as the player response that produced the SABR URL. The extractor's
+  player-client order is [IOS, Tv], so SABR sends the IOS identity
+  (clientName 5, version 20.03.02, iPhone iOS 18.2.1, model iPhone16,2,
+  matching user agent). `rustypipe::client::innertube_client_identity`
+  (vendor patch #9, additive) exposes the constants; a unit test pins the
+  SABR identity against the extractor's first-choice client (drift guard).
+- Playback requests (top-level f4 `playerTimeMs` present) declare the
+  ACTIVE tracks in top-level f2 (≤1 audio, ≤1 video, no itag twice).
+  Preparation (first request only) sends no f2.
+- Playback ClientAbrState: f18/f19 viewport from the active video format,
+  f21 resolution class (≥360), f23 bandwidth estimate (summed format
+  bitrates until measured throughput takes over), f28 playerTimeMs,
+  f34 visibility 1, f35 playback rate 1.0, f40 track-mode bitfield only
+  when one track type is missing.
+- Every follow-up request (rn ≥ 1) is playback-shaped, whether or not the
+  inits have arrived — the reference client includes playback state "for a
+  follow-up request"; repeated preparations are the one shape measured to
+  keep YouTube in the preparation push. The first request stays the
+  minimal preparation (only shape measured to earn the init pushes).
+- Buffered ranges per track: start 0, duration = end of the last
+  CONTIGUOUS run (never past a hole), with segment indices.
+- Diagnostics: the driver records every STREAM_PROTECTION_STATUS (part
+  58) status value; `SabrStream::protection_status_values()` exposes the
+  values (values only — never tokens, cookies or URLs) for tests/callers.
+
+Live evidence (2026-12-02, three SABR runs; the player fetch retried once
+returned a plain adaptive-URL response with no SABR URL — variance):
+
+- IOS identity: protection-status values [1] = ok (per googlevideo
+  StreamProtectionStatus 1 ok / 2 attestation pending / 3 protected), so
+  NOT an attestation refusal. Init (ftyp+moov) pushed; still zero media
+  parts; first segment 504s — identical symptom to 3b2b.
+- MWEB identity (same formats): the SABR server answered an explicit
+  `sabr.no_audio_selected` error — proof the server parses our field-2
+  selection, and that cross-identity format reuse is rejected.
+
+Conclusion: the request now matches the verified reference shape in every
+field we can observe, protection status says ok, and the server
+demonstrably reads our track selection — yet anonymous sessions receive
+preparation parts + inits and never media parts. The remaining hypothesis
+is session attestation (PO token minted against an attested player),
+tracked as the PO-token follow-up. `net_sabr_http_end_to_end` stays
+`#[ignore]` with this reason; `net_sabr_stream` now prints the recorded
+protection-status values.

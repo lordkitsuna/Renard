@@ -19,8 +19,8 @@ use extractor::Extractor as _;
 use extractor::RustyPipeExtractor;
 use model::video_id::VideoId;
 use sabr::{
-    FormatId, HttpSabrTransport, SabrClientIdentity, SabrFormat, SabrStartInput, SabrStream,
-    StreamError, StreamLimits,
+    FormatId, HttpSabrTransport, SabrClientIdentity, SabrFormat, SabrInnertubeClient,
+    SabrStartInput, SabrStream, StreamError, StreamLimits,
 };
 
 /// Video with a stable official upload; the IOS client answers it with
@@ -89,10 +89,7 @@ async fn net_sabr_stream_random_access() {
 
     let mut served = false;
     let mut protection_only = true;
-    for (label, identity) in [
-        ("IOS", SabrClientIdentity::ios()),
-        ("MWEB", SabrClientIdentity::mweb()),
-    ] {
+    for (label, identity) in [("IOS", ios_identity()), ("MWEB", mweb_identity())] {
         let input = SabrStartInput {
             url: url.clone(),
             ustreamer_config: config.clone(),
@@ -146,6 +143,9 @@ fn select_formats(streams: &model::Streams) -> (Vec<SabrFormat>, Vec<SabrFormat>
                 itag: s.itag,
                 last_modified: s.last_modified.clone(),
                 xtags: String::new(),
+                width: s.width.max(0),
+                height: s.height.max(0),
+                bitrate_bits_per_sec: i64::from(s.bitrate.max(0)),
             })
             .collect()
     };
@@ -211,7 +211,11 @@ async fn random_access(input: SabrStartInput) -> Outcome {
         Err(StreamError::InitUnavailable) => "init not pushed (InitUnavailable)".to_string(),
         Err(error) => {
             return Outcome {
-                summary: format!("init fetch failed for video {}: {error}", video_key.itag),
+                summary: format!(
+                    "init fetch failed for video {}: {error}; protection-status values {:?}",
+                    video_key.itag,
+                    stream.protection_status_values()
+                ),
                 protected: matches!(error, StreamError::Protected { .. }),
                 served: false,
             };
@@ -236,7 +240,11 @@ async fn random_access(input: SabrStartInput) -> Outcome {
                 if error_is_fatal(&error) {
                     stream.close();
                     return Outcome {
-                        summary: format!("{}; stopped at video seg {sequence}", notes.join("; ")),
+                        summary: format!(
+                            "{}; stopped at video seg {sequence}; protection-status values {:?}",
+                            notes.join("; "),
+                            stream.protection_status_values()
+                        ),
                         protected: matches!(error, StreamError::Protected { .. }),
                         served: false,
                     };
@@ -267,6 +275,10 @@ async fn random_access(input: SabrStartInput) -> Outcome {
         .map(|d| d.timeline.len())
         .unwrap_or(0);
     notes.push(format!("video timeline rows: {timeline}"));
+    notes.push(format!(
+        "protection-status values {:?}",
+        stream.protection_status_values()
+    ));
     stream.close();
     Outcome {
         summary: format!(
@@ -286,4 +298,31 @@ fn error_is_fatal(error: &StreamError) -> bool {
         error,
         StreamError::Protected { .. } | StreamError::SessionFailed(_)
     )
+}
+
+/// The IOS client identity: mirrors the rustypipe IOS client constants
+/// (the extractor's player client). Literals keep this test standalone.
+fn ios_identity() -> SabrClientIdentity {
+    SabrClientIdentity::from_innertube(SabrInnertubeClient {
+        client_name: 5,
+        client_version: "20.03.02",
+        os_name: "iPhone",
+        os_version: "18.2.1.22C161",
+        device_model: "iPhone16,2",
+        user_agent: "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X)",
+    })
+}
+
+/// The MWEB client identity (clientName 2): the client the verified
+/// reference implementation runs SABR with. Mirrors rustypipe's Mobile
+/// client constants.
+fn mweb_identity() -> SabrClientIdentity {
+    SabrClientIdentity::from_innertube(SabrInnertubeClient {
+        client_name: 2,
+        client_version: "2.20241217.07.00",
+        os_name: "",
+        os_version: "",
+        device_model: "",
+        user_agent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
+    })
 }

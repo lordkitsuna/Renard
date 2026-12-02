@@ -41,6 +41,12 @@ const SEEK_MARGIN: usize = 5;
 const MAX_MANIFEST_ATTEMPTS: usize = 2;
 /// Seconds to wait before a refetch.
 const REFETCH_WAIT_SECS: u64 = 10;
+/// YouTube sometimes answers the player with plain adaptive URLs (no
+/// `serverAbrStreamingUrl`); the route then serves the plain DASH MPD,
+/// which is not this test's subject. The player response is refetched
+/// this many times before the run fails; a run that never gets a SABR
+/// player response fails, it never passes silently.
+const MAX_PLAIN_RESPONSE_ATTEMPTS: usize = 3;
 
 /// A test state with the REAL extractor and a REAL SABR table.
 fn state() -> ApiState<RustyPipeExtractor> {
@@ -181,7 +187,7 @@ fn parse_representations(mpd: &str) -> Vec<Representation> {
 }
 
 #[tokio::test]
-#[ignore = "requires network; failing: MPD + both inits + the sidx-seeded timeline serve, but NO non-init media parts arrive for any request shape (PREPARATION, frontier re-post, explicit ACTIVE f4=0) within request_wait, so the first video segment 504s — 3 live runs, evidence in docs/inventory/sabr-wire.md 'yt-sabr-3b2b' (follow-up: what state makes YouTube start the media push)"]
+#[ignore = "requires network; failing: MPD + both inits + the sidx-seeded timeline serve, but NO non-init media parts arrive even with the request matching the verified reference shape (IOS identity match, field-2 active tracks, full ABR state, playback state from rn 1) — protection status 1 (ok), so not an attestation refusal; anonymous sessions get prep + inits and no media push (yt-sabr-3d: 3 SABR live runs, evidence in docs/inventory/sabr-wire.md; follow-up: attested/PO-token session)"]
 async fn net_sabr_http_end_to_end() {
     let state = state();
     let router = api::router(state.clone());
@@ -193,6 +199,7 @@ async fn net_sabr_http_end_to_end() {
     // can straddle it (measured 2026-12-02). A refetch rides the same
     // warm session; an MPD still missing a track kind fails below.
     let mut attempts = 0usize;
+    let mut plain_responses = 0usize;
     let (mpd, representations) = loop {
         attempts += 1;
         let mpd_text = {
@@ -207,6 +214,28 @@ async fn net_sabr_http_end_to_end() {
             }
         };
         let mpd = String::from_utf8(mpd_text).expect("the MPD is UTF-8");
+        // A plain-DASH MPD (SegmentBase) means this player response had
+        // no `serverAbrStreamingUrl` (Piped-compatible behaviour embeds
+        // the signed stream URLs there by design, so it also trips the
+        // leak check below). Refetch the player response up to
+        // MAX_PLAIN_RESPONSE_ATTEMPTS times, then fail the run.
+        if mpd.contains("<SegmentBase") {
+            plain_responses += 1;
+            if plain_responses >= MAX_PLAIN_RESPONSE_ATTEMPTS {
+                panic!(
+                    "player response had no SABR url (YouTube variance): \
+                     {plain_responses} player fetches in a row served \
+                     plain adaptive URLs"
+                );
+            }
+            println!(
+                "  player response was plain (no SABR url), {plain_responses}/\
+                 {MAX_PLAIN_RESPONSE_ATTEMPTS}; waiting {} s and refetching",
+                REFETCH_WAIT_SECS
+            );
+            tokio::time::sleep(std::time::Duration::from_secs(REFETCH_WAIT_SECS)).await;
+            continue;
+        }
         for marker in [
             "ustreamer",
             "googlevideo",

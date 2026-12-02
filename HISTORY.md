@@ -1021,3 +1021,16 @@ arrive for any request shape, so the first media segment 504s; the
 trigger for YouTube's media push is still unknown (evidence:
 docs/inventory/sabr-wire.md "yt-sabr-3b2b"). `net_sabr_http_end_to_end`
 stays ignored with the precise reason.
+
+## yt-sabr-3d (Dec 2 2026)
+SABR request aligned to the verified reference client: session identity
+now equals the extractor's player client (IOS, via vendor patch #9 +
+drift guard), playback requests declare active audio/video in field 2,
+carry the full ClientAbrState (viewport/resolution/bandwidth/time/
+visibility/rate) and become playback-shaped from rn 1; buffered ranges
+cap at the first hole; part-58 protection statuses recorded
+(`SabrStream::protection_status_values`). Fixed a real u8 shift overflow
+in the WebM vint reader; net_sabr_http now fails (never skips) on plain
+player responses after 3 refetches. Still no media push live: status 1
+(ok), prep+inits only — evidence and the attestation hypothesis in
+docs/inventory/sabr-wire.md "yt-sabr-3d"; Next = PO-token follow-up.

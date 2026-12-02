@@ -31,6 +31,7 @@ use sabr::FormatId;
 use sabr::HttpSabrTransport;
 use sabr::SabrClientIdentity;
 use sabr::SabrFormat;
+use sabr::SabrInnertubeClient;
 use sabr::SabrStartInput;
 use sabr::SabrStream;
 use sabr::SabrStreamKey;
@@ -288,10 +289,11 @@ impl SabrServe {
                     .await
                     .map_err(|_| SabrServeError::Unavailable)?;
                 let input = sabr_input_from_streams(&fresh).ok_or(SabrServeError::Unavailable)?;
-                let stream =
-                    SabrStream::open(input, HttpSabrTransport::new(), StreamLimits::default())
-                        .map(Arc::new)
-                        .map_err(|_| SabrServeError::Unavailable)?;
+                let transport = HttpSabrTransport::new()
+                    .with_user_agent(extractor::sabr_client_identity().user_agent.into_owned());
+                let stream = SabrStream::open(input, transport, StreamLimits::default())
+                    .map(Arc::new)
+                    .map_err(|_| SabrServeError::Unavailable)?;
                 if let Ok(mut map) = fallbacks.lock() {
                     *map = init_fallbacks(&fresh);
                 }
@@ -476,9 +478,30 @@ fn sabr_input_from_streams(streams: &Streams) -> Option<SabrStartInput> {
             .unwrap_or_default(),
         video_formats,
         audio_formats,
-        identity: SabrClientIdentity::mweb(),
+        identity: sabr_identity(),
         player_response_context: None,
         po_token: None,
+    })
+}
+
+/// The SABR client identity: the Innertube client whose player response
+/// carries `serverAbrStreamingUrl` + `videoPlaybackUstreamerConfig`.
+/// rustpiped's extraction fetches the player through rustypipe's
+/// `player_client_order` (IOS first, no botguard), so the identity is
+/// the extractor's IOS client — same constants, never a private copy.
+/// (The verified reference client runs SABR as MWEB; switching the SABR
+/// player fetch to MWEB would need a second player request and an
+/// unverified MWEB SABR response, so we match the client we use. See
+/// docs/inventory/sabr-wire.md "yt-sabr-3d".)
+fn sabr_identity() -> SabrClientIdentity {
+    let client = extractor::sabr_client_identity();
+    SabrClientIdentity::from_innertube(SabrInnertubeClient {
+        client_name: client.client_name,
+        client_version: client.client_version,
+        os_name: client.os_name,
+        os_version: client.os_version,
+        device_model: client.device_model,
+        user_agent: &client.user_agent,
     })
 }
 
@@ -488,7 +511,10 @@ fn sabr_format(stream: &PipedStream) -> Option<SabrFormat> {
     (stream.itag > 0).then(|| SabrFormat {
         itag: stream.itag,
         last_modified: stream.last_modified.clone(),
-        xtags: String::new(),
+        xtags: stream.xtags.clone().unwrap_or_default(),
+        width: stream.width.max(0),
+        height: stream.height.max(0),
+        bitrate_bits_per_sec: i64::from(stream.bitrate.max(0)),
     })
 }
 

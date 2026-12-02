@@ -138,6 +138,7 @@ impl std::fmt::Debug for TransportResponse {
 #[derive(Clone)]
 pub struct HttpSabrTransport {
     client: std::sync::OnceLock<reqwest::Client>,
+    user_agent: Option<String>,
 }
 
 impl HttpSabrTransport {
@@ -145,7 +146,17 @@ impl HttpSabrTransport {
     pub fn new() -> Self {
         Self {
             client: std::sync::OnceLock::new(),
+            user_agent: None,
         }
+    }
+
+    /// Send `user_agent` on every request. A SABR session must present
+    /// the user agent of its client identity
+    /// ([`crate::SabrClientIdentity::user_agent`]).
+    #[must_use]
+    pub fn with_user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        self.user_agent = Some(user_agent.into());
+        self
     }
 
     /// The lazily-built shared client. If the builder ever rejects these
@@ -195,10 +206,14 @@ impl SabrTransport for HttpSabrTransport {
         body: Vec<u8>,
     ) -> Result<TransportResponse, TransportError> {
         let client = self.client()?;
-        let response = client
+        let mut request = client
             .post(url)
             .header(reqwest::header::ACCEPT, ACCEPT_CONTENT_TYPE)
-            .header(reqwest::header::CONTENT_TYPE, REQUEST_CONTENT_TYPE)
+            .header(reqwest::header::CONTENT_TYPE, REQUEST_CONTENT_TYPE);
+        if let Some(user_agent) = &self.user_agent {
+            request = request.header(reqwest::header::USER_AGENT, user_agent);
+        }
+        let response = request
             .query(query)
             .body(body)
             .send()

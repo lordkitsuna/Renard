@@ -27,3 +27,4 @@ pub use extractor::Extractor;
 pub use rate_limited_extractor::RateLimitConfig;
 pub use rate_limited_extractor::RateLimitedExtractor;
 pub use rusty_pipe_extractor::RustyPipeExtractor;
+pub use rusty_pipe_extractor::sabr_client_identity;

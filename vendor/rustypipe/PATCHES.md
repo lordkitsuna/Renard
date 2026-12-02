@@ -81,6 +81,15 @@ upstream bugs block the Piped API and no release fixes them yet:
    now imports the `pub(crate)` badge/view-model types explicitly — without
    it the vendored crate's own `cargo test --lib` did not compile.
 
+9. `Innertube client identity`: `client::innertube_client_identity(ClientType)`
+   (and the `InnertubeClientIdentity` struct) expose the exact
+   `context.client` values (name, numeric `clientName` id, version, OS name
+   and version, device model) and user agent that a player request sends
+   for that client type, so side protocols echoing a player response (SABR)
+   present the same identity as the producing client instead of keeping
+   private copies. `RustyPipeQuery::user_agent` now delegates its
+   constant-derived branches to the same source. Additive only.
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 

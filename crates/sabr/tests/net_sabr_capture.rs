@@ -2,7 +2,8 @@
 //!
 //! This is the ONLY live-YouTube tool this step uses: it runs once, then
 //! all protocol analysis happens offline against the fixtures it writes
-//! under `testfiles/`.
+//! to a scratch dir under `.agent-tmp/` (set `SABR_CAPTURE_FIXTURES` to
+//! a directory to refresh the tracked `testfiles/` copies deliberately).
 //!
 //! It opens an anonymous session for one stable video and sends exactly
 //! two requests to one streaming endpoint (same `cpn`, `rn` 0 then 1):
@@ -95,18 +96,42 @@ const FORBIDDEN_HOSTS: &[&[u8]] = &[
     b"googleusercontent",
 ];
 
+/// Where a live capture run writes its fixtures. By default a scratch
+/// directory under `.agent-tmp/` (gitignored): an automated run must
+/// never rewrite tracked files. Only when `SABR_CAPTURE_FIXTURES` names
+/// a directory (a deliberate, manual fixture refresh) are files written
+/// there, so refreshing `testfiles/` stays an explicit opt-in.
+fn fixture_dir() -> PathBuf {
+    match std::env::var("SABR_CAPTURE_FIXTURES") {
+        Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("crates/<name> layout")
+            .join(".agent-tmp")
+            .join("sabr-capture"),
+    }
+}
+
 /// Fixture written by the capture: parts of the preparation response.
 fn prep_fixture_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("testfiles")
-        .join("sabr_capture_prep.ump")
+    fixture_dir().join("sabr_capture_prep.ump")
 }
 
 /// Fixture written by the capture: parts of the active-formats response.
 fn active_fixture_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("testfiles")
-        .join("sabr_capture_active.ump")
+    fixture_dir().join("sabr_capture_active.ump")
+}
+
+/// The TRACKED fixture copies under this crate's `testfiles/`, checked
+/// by the hygiene test on every normal run regardless of where the last
+/// capture wrote its scratch copies.
+fn tracked_fixture_paths() -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("testfiles");
+    vec![
+        dir.join("sabr_capture_prep.ump"),
+        dir.join("sabr_capture_active.ump"),
+    ]
 }
 
 #[tokio::test]
@@ -300,7 +325,10 @@ async fn net_sabr_capture_fixtures() {
             );
         }
     }
-    println!("capture complete: fixtures written under testfiles/");
+    println!(
+        "capture complete: fixtures written under {}",
+        fixture_dir().display()
+    );
 }
 
 // ── Live plumbing ────────────────────────────────────────────────────
@@ -315,6 +343,9 @@ fn pick_adaptive(streams: &[model::PipedStream], limit: usize) -> Vec<sabr::Sabr
             itag: stream.itag,
             last_modified: stream.last_modified.clone(),
             xtags: String::new(),
+            width: stream.width.max(0),
+            height: stream.height.max(0),
+            bitrate_bits_per_sec: i64::from(stream.bitrate.max(0)),
         })
         .collect()
 }
@@ -644,7 +675,12 @@ fn is_base64_byte(byte: u8) -> bool {
 /// an encoded blob.
 #[test]
 fn fixture_files_have_no_secrets() {
-    let fixtures = [prep_fixture_path(), active_fixture_path()];
+    // The tracked copies (always, when present) plus the scratch copies
+    // of the last capture run, if one was made.
+    let mut fixtures = tracked_fixture_paths();
+    fixtures.push(prep_fixture_path());
+    fixtures.push(active_fixture_path());
+    fixtures.dedup();
     let mut checked_any = false;
     for path in fixtures {
         if !path.exists() {

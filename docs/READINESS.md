@@ -16,19 +16,23 @@ code was changed by this audit.
    the `users` row — `is_admin` false. Fix: add `--admin` to the example. (Docs-only
    fix; the CLI itself is correct.)
 2. **Live SABR playback: manifest + inits work, media push does not
-   start — yt-sabr-3b2b.** After yt-sabr-3b2 a real anonymous session
+   start — yt-sabr-3d.** After yt-sabr-3b2 a real anonymous session
    pushes FIM + init + `sidx` for the formats YouTube selects,
    `/x/dash` emits a complete SegmentList (38 video + 22 audio rows
    measured live) before any media, and `net_sabr_http_end_to_end`
-   serves both inits as valid fMP4. The gap after 3b2b: in three live
-   runs no NON-init media part arrives at all — neither with the
-   demand-seek policy, nor with frontier re-drives, nor with an
-   explicit ACTIVE request (`media_start_time_ms = 0` present) — so
-   the first video segment 504s (evidence in docs/inventory/sabr-wire.md
-   "yt-sabr-3b2b"; the test stays ignored with that reason). The
+   serves both inits as valid fMP4. yt-sabr-3d aligned the request to
+   the verified reference client (same Innertube identity as the player
+   response, active tracks in field 2 on playback, full ClientAbrState,
+   playback state on every follow-up, buffered ranges): still zero
+   non-init media parts in three live runs, so the first video segment
+   504s. Protection status is 1 (ok — not an attestation refusal) and
+   the server demonstrably parses our field-2 selection (a cross-identity
+   attempt gets `sabr.no_audio_selected`), so the remaining hypothesis is
+   session attestation (PO token bound to an attested player) — the
+   PO-token follow-up (evidence in docs/inventory/sabr-wire.md
+   "yt-sabr-3d"; the test stays ignored with that reason). The
    serving layer (signed routes, manifest, Range, cache policy) is
-   built and offline-tested; what is missing is the trigger that makes
-   YouTube start the media push. Plain `/streams` URLs and the
+   built and offline-tested. Plain `/streams` URLs and the
    byte-range `/x/dash` manifest are unaffected and remain the default
    (`prefer_sabr` off).
 

@@ -429,6 +429,9 @@ struct Shared {
 /// clone-share behind an `Arc`; dropping every handle stops the driver.
 pub struct SabrStream {
     shared: Arc<Mutex<Shared>>,
+    /// STREAM_PROTECTION_STATUS (58) values seen by the session the pump
+    /// owns: values only, evidence for callers (never logged here).
+    protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
     /// Steering handles for the session the pump owns: close and seek
     /// requests reach the driver through the pump, which is the only
     /// code that touches the session.
@@ -529,6 +532,7 @@ impl SabrStream {
             terminal: None,
             last_request: tokio::time::Instant::now(),
         }));
+        let protection_statuses = session.protection_status_handle();
         tokio::spawn(run_pump(
             session,
             Arc::clone(&shared),
@@ -539,6 +543,7 @@ impl SabrStream {
         ));
         Ok(Self {
             shared,
+            protection_statuses,
             controls: Arc::new(Controls {
                 close_tx,
                 seek_tx,
@@ -546,6 +551,16 @@ impl SabrStream {
             }),
             notify,
         })
+    }
+
+    /// Every `STREAM_PROTECTION_STATUS` (part 58) status value seen by
+    /// the underlying session, in the order seen — evidence only, values
+    /// only. A repeated `2` or a `3` is the PO-token wall.
+    pub fn protection_status_values(&self) -> Vec<i32> {
+        match self.protection_statuses.lock() {
+            Ok(seen) => seen.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
     }
 
     /// The selected formats with everything seen about them so far, in

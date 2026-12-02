@@ -282,3 +282,26 @@ headers are not attributes and are not counted).
   added (`cold_start_demand_drives_a_second_request`,
   `drive_is_suppressed_while_it_shows_no_effect`). sabr lib binary now
   **91 passed / 0 failed** (from 89).
+
+## Counts (yt-sabr-3d, Dec 2 2026)
+- New unit tests: sabr `session_tests` +6 (prep shape has no field 2/f4,
+  playback declares field-2 active tracks + f4, muxed-itag dedup, full
+  playback ABR state f18/f19/f21/f23/f28/f34/f35 with f40 omitted,
+  buffered-range hole caps the duration, protection-status recording),
+  sabr `messages_tests` +1 (sticky-resolution golden via the request),
+  sabr `segment_index_tests` +2 (width-8 vint parses; hostile vint/box
+  bytes rejected by all three parsers without panic — found a real
+  u8 shift overflow), extractor +1 (SABR identity matches the extractor's
+  first-choice player client — drift guard).
+- sabr lib binary now **101 passed / 0 failed**.
+- Regular suite, yt-sabr-3d run: **1221 passed / 0 failed / 432 ignored**
+  (114 binaries). db suite: **368 passed / 0 failed** (114 binaries).
+- Network suite: **63 passed / 1 failed / 114 binaries** — the only
+  failure is the ignored `net_sabr_http_end_to_end` (re-run as evidence;
+  still ignored, reason rewritten to the 3d finding).
+- `net_sabr_http_end_to_end` behaviour changed: a plain adaptive-URL
+  player response (no SABR URL, YouTube variance — observed once this
+  session) is now refetched up to `MAX_PLAIN_RESPONSE_ATTEMPTS` (3) and
+  the run FAILS with "player response had no SABR url" — never a silent
+  pass. `net_sabr_stream` summaries now carry the recorded part-58
+  protection-status values.

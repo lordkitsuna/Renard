@@ -298,3 +298,49 @@ impl Extractor for RustyPipeExtractor {
         Ok(playlist_convert::playlist_page(&paginator, None))
     }
 }
+
+/// The Innertube client identity whose player response feeds a SABR
+/// session.
+///
+/// [`RustyPipeExtractor`]'s stream extraction (via `query.player()`) uses
+/// rustypipe's `player_client_order`. With no botguard configured (this
+/// project never configures one) that order starts with `Ios`, so the
+/// `serverAbrStreamingUrl` and `videoPlaybackUstreamerConfig` we serve
+/// SABR from are the IOS client's. A SABR session must present exactly
+/// this identity; callers take it from here — the same constants the
+/// extractor's player request uses — never from a private copy.
+pub fn sabr_client_identity() -> rustypipe::client::InnertubeClientIdentity {
+    rustypipe::client::innertube_client_identity(rustypipe::client::ClientType::Ios)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The identity a SABR session must present is the identity of the
+    /// client that actually produced the player response: the first
+    /// client in rustypipe's player order, with the same values.
+    #[test]
+    fn sabr_identity_matches_the_extractor_player_client() {
+        let client = RustyPipe::builder().build().expect("client builds offline");
+        let order = client.query().player_client_order();
+        let producing = order[0];
+        assert_eq!(
+            producing,
+            rustypipe::client::ClientType::Ios,
+            "player_client_order changed: the SABR identity must follow the first client"
+        );
+        assert_eq!(
+            sabr_client_identity(),
+            rustypipe::client::innertube_client_identity(producing),
+            "SABR identity drifted from the extractor's client values"
+        );
+        let identity = sabr_client_identity();
+        assert_eq!(
+            identity.client_name, 5,
+            "IOS is clientName 5 in the Innertube enum"
+        );
+        assert!(!identity.client_version.is_empty());
+        assert!(identity.user_agent.starts_with("com.google.ios.youtube/"));
+    }
+}

@@ -59,6 +59,7 @@ fn full_request() -> VideoPlaybackAbrRequest {
         client_abr_state: Some(ClientAbrState {
             viewport_width: 1920,
             viewport_height: 1080,
+            sticky_resolution: 0,
             bandwidth_estimate: 5_000_000,
             player_time_ms: 45_000,
             visibility: VISIBILITY_VISIBLE,
@@ -463,4 +464,25 @@ fn format_initialization_metadata_carries_ranges_and_tick_ends() {
     );
     assert_eq!(metadata.end_time_ticks, Some(2_726_912));
     assert_eq!(metadata.end_time_timescale, Some(12_800));
+}
+
+#[test]
+fn sticky_resolution_encodes_as_field_21() {
+    // `stickyResolution` (googlevideo 5.0.1 client_abr_state.js field 21):
+    // tag 21<<3|0 = 168 -> 0xA8 0x01, value 720 -> varint 0xD0 0x05; the
+    // state rides in request field 1 (tag 0x0A, length 10); the default
+    // playback rate 1.0 is always present (f35 fixed32 0x3F800000).
+    let request = VideoPlaybackAbrRequest {
+        client_abr_state: Some(ClientAbrState {
+            sticky_resolution: 720,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        request.to_bytes(),
+        [
+            0x0A, 0x0A, 0xA8, 0x01, 0xD0, 0x05, 0x9D, 0x02, 0x00, 0x00, 0x80, 0x3F
+        ]
+    );
 }

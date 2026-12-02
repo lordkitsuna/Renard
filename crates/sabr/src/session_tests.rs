@@ -305,16 +305,36 @@ pub(crate) fn fake_input() -> SabrStartInput {
             itag: 137,
             last_modified: Some("1735000000000".to_string()),
             xtags: String::new(),
+            width: 1920,
+            height: 1080,
+            bitrate_bits_per_sec: 4_000_000,
         }],
         audio_formats: vec![SabrFormat {
             itag: 140,
             last_modified: None,
             xtags: String::new(),
+            width: 0,
+            height: 0,
+            bitrate_bits_per_sec: 128_000,
         }],
-        identity: SabrClientIdentity::ios(),
+        identity: test_identity(),
         player_response_context: None,
         po_token: None,
     }
+}
+
+/// An IOS-client identity for tests: mirrors the values of the extractor's
+/// IOS client (rustypipe constants) so request-shape tests see realistic
+/// identity bytes.
+pub(crate) fn test_identity() -> SabrClientIdentity {
+    SabrClientIdentity::from_innertube(SabrInnertubeClient {
+        client_name: 5,
+        client_version: "20.03.02",
+        os_name: "iPhone",
+        os_version: "18.2.1.22C161",
+        device_model: "iPhone16,2",
+        user_agent: "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X)",
+    })
 }
 
 /// Start a session against a scripted transport; returns the session and
@@ -783,5 +803,234 @@ async fn unknown_part_types_are_observed_not_fatal() {
     assert!(matches!(
         classify(99, b"x"),
         Ok(DecodedPart::Unknown { part_type: 99, .. })
+    ));
+}
+
+// ── Request shape: PREPARATION vs playback (yt-sabr-3d) ──────────────
+
+/// The nested messages of one top-level request field, in order.
+pub(crate) fn request_messages(body: &[u8], field: u32) -> Vec<Vec<u8>> {
+    Reader::new(body)
+        .filter_map(Result::ok)
+        .filter_map(|(number, value)| match (number, value) {
+            (n, Value::LengthDelimited(bytes)) if n == field => Some(bytes.to_vec()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The itags of the `FormatId` messages in one repeated request field.
+pub(crate) fn request_format_itags(body: &[u8], field: u32) -> Vec<i64> {
+    request_messages(body, field)
+        .iter()
+        .map(|format| {
+            Reader::new(format)
+                .find_map(|entry| match entry {
+                    Ok((1, Value::Varint(itag))) => Some(itag as i64),
+                    _ => None,
+                })
+                .unwrap_or(0)
+        })
+        .collect()
+}
+
+/// One varint value of one field of a nested message (first match).
+fn varint_field(message: &[u8], field: u32) -> Option<u64> {
+    Reader::new(message).find_map(|entry| match entry {
+        Ok((number, Value::Varint(v))) if number == field => Some(v),
+        _ => None,
+    })
+}
+
+fn fixed32_field(message: &[u8], field: u32) -> Option<u32> {
+    Reader::new(message).find_map(|entry| match entry {
+        Ok((number, Value::Fixed32(v))) if number == field => Some(v),
+        _ => None,
+    })
+}
+
+/// A video init segment: receiving it makes the NEXT request a playback
+/// request (media start time present).
+pub(crate) fn init_segment_parts(header_id: u8, itag: i32) -> Vec<u8> {
+    let mut out = media_header_part(u64::from(header_id), itag, true, i32::from(header_id), 0, 0);
+    out.extend_from_slice(&media_part(header_id, b"I"));
+    out.extend_from_slice(&media_end_part());
+    out
+}
+
+#[tokio::test]
+async fn preparation_request_has_no_active_tracks_and_no_start_time() {
+    let (mut session, log) = start(vec![ScriptResponse::ump(vec![])]);
+    drain(&mut session).await;
+    let body = &requests(&log)[0].body;
+    assert!(
+        request_messages(body, 2).is_empty(),
+        "a PREPARATION request declares no active tracks (field 2)"
+    );
+    assert!(
+        request_int64(body, 4).is_none(),
+        "a PREPARATION request sends no mediaStartTimeMs (field 4)"
+    );
+}
+
+#[tokio::test]
+async fn playback_request_declares_active_tracks_in_field_2() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![init_segment_parts(0, 137)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(log.len() >= 2, "the driver re-requests after the init");
+    let body = &log[1].body;
+    assert_eq!(
+        request_int64(body, 4),
+        Some(0),
+        "a playback request carries mediaStartTimeMs"
+    );
+    let mut itags = request_format_itags(body, 2);
+    itags.sort_unstable();
+    assert_eq!(
+        itags,
+        vec![137, 140],
+        "field 2 declares exactly the active video + audio tracks"
+    );
+}
+
+#[tokio::test]
+async fn field_2_never_declares_one_itag_twice() {
+    // A muxed head format: the audio ladder starts with the same itag
+    // as the video ladder. The active audio must be dropped, so the
+    // request carries the itag once.
+    let mut input = fake_input();
+    input.audio_formats[0].itag = input.video_formats[0].itag;
+    let transport = ScriptedTransport::new(vec![
+        ScriptResponse::ump(vec![init_segment_parts(0, 137)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    let log = transport.requests();
+    let mut session = SabrSession::start(input, transport).expect("fake session starts");
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(log.len() >= 2);
+    let mut itags = request_format_itags(&log[1].body, 2);
+    itags.sort_unstable();
+    itags.dedup();
+    assert_eq!(
+        request_format_itags(&log[1].body, 2).len(),
+        itags.len(),
+        "no itag appears as both active audio and active video"
+    );
+    assert_eq!(itags, vec![137]);
+}
+
+#[tokio::test]
+async fn playback_request_reports_the_full_abr_state() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![init_segment_parts(0, 137)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    let state = request_messages(&log[1].body, 1)
+        .into_iter()
+        .next()
+        .expect("the playback request carries a ClientAbrState");
+    // Viewport from the active video format (f18/f19), resolution class
+    // f21, bandwidth f23, player time f28, visibility f34, rate f35.
+    assert_eq!(varint_field(&state, 18), Some(1920));
+    assert_eq!(varint_field(&state, 19), Some(1080));
+    assert_eq!(varint_field(&state, 21), Some(1080));
+    assert!(
+        varint_field(&state, 23).is_some_and(|b| b > 0),
+        "the playback state reports a bandwidth estimate"
+    );
+    assert_eq!(varint_field(&state, 34), Some(1), "visible");
+    assert_eq!(
+        fixed32_field(&state, 35),
+        Some(1.0f32.to_bits()),
+        "playback rate 1.0"
+    );
+    // Both track types exist, so f40 (track modes) stays omitted.
+    assert_eq!(varint_field(&state, 40), None);
+}
+
+#[tokio::test]
+async fn buffered_range_stops_at_a_hole_and_reports_segment_indices() {
+    // Segments 0 (0-4s), 1 (4-8s) and 3 (12-16s) arrive: segment 2 is
+    // missing, so the advertised range must end at segment 1 / 8 000 ms,
+    // never past the hole.
+    let mut response = segment_parts(0, 137, b"A", 0, 4_000);
+    response.extend_from_slice(&segment_parts(1, 137, b"B", 4_000, 4_000));
+    response.extend_from_slice(&segment_parts(3, 137, b"D", 12_000, 4_000));
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![response]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(log.len() >= 2);
+    let ranges = request_messages(&log[1].body, 3);
+    assert_eq!(ranges.len(), 1, "one range for the one buffered format");
+    let range = &ranges[0];
+    let itag = Reader::new(range)
+        .find_map(|entry| match entry {
+            Ok((1, Value::LengthDelimited(format))) => Some(
+                Reader::new(format)
+                    .find_map(|entry| match entry {
+                        Ok((1, Value::Varint(itag))) => Some(itag as i32),
+                        _ => None,
+                    })
+                    .unwrap_or(0),
+            ),
+            _ => None,
+        })
+        .expect("the range names its format");
+    assert_eq!(itag, 137);
+    assert_eq!(
+        varint_field(range, 3).unwrap_or(0),
+        8_000,
+        "duration ends at the last contiguous segment, not the hole"
+    );
+    assert_eq!(varint_field(range, 4), Some(0), "first segment index");
+    assert_eq!(
+        varint_field(range, 5),
+        Some(1),
+        "last contiguous segment index"
+    );
+}
+
+#[tokio::test]
+async fn every_request_carries_the_innertube_client_identity() {
+    let (mut session, log) = start(vec![ScriptResponse::ump(vec![])]);
+    drain(&mut session).await;
+    let body = &requests(&log)[0].body;
+    let context = request_messages(body, wire::request::STREAMER_CONTEXT)
+        .into_iter()
+        .next()
+        .expect("every request carries a streamer context");
+    let context = StreamerContext::from_bytes(&context).expect("our own request parses");
+    let info = context.client_info.expect("the identity is always sent");
+    // The test identity mirrors the extractor's IOS client constants.
+    assert_eq!(info.client_name, 5, "IOS is clientName 5");
+    assert_eq!(info.client_version, "20.03.02");
+    assert_eq!(info.os_name, "iPhone");
+    assert_eq!(info.os_version, "18.2.1.22C161");
+    assert_eq!(info.device_model, "iPhone16,2");
+    assert!(info.hl == "en");
+}
+
+#[tokio::test]
+async fn protection_status_values_are_recorded_as_evidence() {
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![protection_part(2, 3)])]);
+    drain(&mut session).await;
+    assert_eq!(
+        session.protection_status_values(),
+        vec![2],
+        "the 58 status value is recorded for the caller"
+    );
+    assert!(matches!(
+        session.terminal_error(),
+        Some(SabrError::Protection { status: 2, .. })
     ));
 }

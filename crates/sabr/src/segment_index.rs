@@ -159,7 +159,10 @@ fn read_vint(data: &[u8], at: usize) -> Option<(u64, usize)> {
     if at + length > data.len() {
         return None;
     }
-    let mut value = u64::from(first & (0xff >> length));
+    // Width 8: the marker bit is the first byte's only set bit, so the
+    // byte contributes no value bits (`0xff >> 8` would overflow u8).
+    let mask = if length >= 8 { 0 } else { 0xff >> length };
+    let mut value = u64::from(first & mask);
     for &byte in &data[at + 1..at + length] {
         value = (value << 8) | u64::from(byte);
     }
