@@ -1045,3 +1045,10 @@ degrade to the old no-token IOS path, hard call timeout; fixed a real
 freshness hole (`streams_fresh` fell back to cached `streams` behind Arc +
 RateLimited). Offline-tested against a fake-botguard fixture; live runs are
 yt-sabr-4b. Details: docs/inventory/sabr-wire.md "yt-sabr-4a".
+
+yt-sabr-3c (12-03): end-to-end browser validation of the default non-SABR
+path: new `net_playback_default_path` + `tests/browser/playback_check.cjs`
+(streams / mpd byte-level / MSE append / Shaka playback + muted-retry), all
+areas green live; AbortError (READINESS 7) not reproducible (0 console
+errors); found WebM `indexRange` is no DASH index (READINESS 8, check fails
+by design until the manifest call is made).

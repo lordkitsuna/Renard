@@ -34,7 +34,11 @@ code was changed by this audit.
    serving layer (signed routes, manifest, Range, cache policy) is
    built and offline-tested. Plain `/streams` URLs and the
    byte-range `/x/dash` manifest are unaffected and remain the default
-   (`prefer_sabr` off). yt-sabr-4a (12-03) built the PO-token plumbing:
+   (`prefer_sabr` off), and are now browser-verified end to end
+   (yt-sabr-3c, 12-03: `net_playback_default_path` — Shaka on `/ui/watch`
+   plays + seeks both test videos, `/streams` and proxied DASH segments
+   validated byte-level; see the Counts section of docs/inventory/tests.md).
+   yt-sabr-4a (12-03) built the PO-token plumbing:
    explicit-only `rustypipe-botguard` sidecar wiring, content tokens into
    every SABR request + `pot=` on init fallbacks, configurable MWEB/desktop
    SABR player client with matching identity — all offline-tested with a
@@ -74,13 +78,33 @@ code was changed by this audit.
    `rustpiped check-config` — a bad config only surfaces as a startup panic in
    the journal. Version reporting also means `/version` (below) stays unanswerable.
 7. **`/ui/watch` autoplay path shows a transient `AbortError`** in the console
-   ("The play() request was interrupted by a call to pause()", `player.js`
-   autoplay-retry logic around the `video.play()` calls at lines 261/823).
-   Playback itself works: with autoplay allowed the video reached
-   currentTime 39 s in 40 s; with the browser's default block policy the
-   muted-retry kicks in. Reproduce: open `/ui/watch?v=dQw4w9WgXcQ` in headless
-   Chromium without `--autoplay-policy=no-user-gesture-required`. Low visible
-   impact but worth verifying on real phones/desktops before rollout.
+   *(not reproducible as of yt-sabr-3c, 12-03)*. The new playback check
+   (`crates/server/tests/browser_playback.rs`, `net_playback_default_path`)
+   counts console errors and `AbortError` mentions on every run:
+   `dQw4w9WgXcQ` and `jNQXAC9IVRw` with autoplay allowed and with the block
+   policy emulated all produced **0 console lines, 0 errors, 0 AbortError
+   mentions**; the muted-retry path and its Unmute button work (the video
+   plays muted and unmutes on click). Note for reproducers: headless
+   Chromium here IGNORES `--autoplay-policy=user-gesture-required` (probe
+   recorded in `tests/browser/playback_check.cjs`), which is why the check
+   emulates the `NotAllowedError` rejection instead. If phones/desktops show
+   the old symptom, reopen with the device console attached.
+8. **WebM formats in `/x/dash` have no usable DASH index** *(found in
+   yt-sabr-3c, 12-03; not fixed — needs a design call)*. YouTube's
+   `index.start/end` for WebM adaptive formats is not a DASH segment index;
+   the manifest builder copies it verbatim into `SegmentBase@indexRange`.
+   Repro (12-03, live): `/x/dash/jNQXAC9IVRw.mpd` with WebM formats present
+   (itags 278/242/249/250/251; YouTube returns them intermittently — a later
+   request returned MP4 only): rep `278` (video/webm, vp09), indexRange
+   `700-767` → first bytes `62 e2 c5 c1 …` (no sidx, no Matroska Cues; the
+   MP4 rep's same range starts `00 00 00 44 73 69 64 78` = sidx). Effect: no
+   DASH player can address those Representations (Shaka ignores them and
+   plays the MP4 ones; `/ui/watch` playback unaffected). The playback check's
+   `dash_segments_<id>` FAILS by design when WebM reps are in the manifest,
+   with the message "WebM format has no DASH index …". Fix needs an owner
+   call because `dash_manifest_tests.rs::mpd_splits_sets_by_container`
+   deliberately asserts WebM sets appear: either drop WebM from the manifest
+   or emit them some other way — both change that test.
 
 ## Nice to have
 

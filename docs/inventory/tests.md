@@ -331,3 +331,31 @@ headers are not attributes and are not counted).
 - `net_botguard_*` were NOT run (no botguard binary in the image; by
   design they panic with "botguard not configured" rather than pass
   vacuously).
+
+## Counts (yt-sabr-3c, 12-03)
+- New: `crates/server/tests/browser_playback.rs` — ignored network test
+  `net_playback_default_path` (spawns a temp no-DB server, runs
+  `tests/browser/playback_check.cjs` through `/work/.browser-tools/run.sh`,
+  30-min budget, asserts on the JSON-line summary). The script's four areas
+  are also runnable standalone against a live server.
+- Script areas, live green run (video ids `dQw4w9WgXcQ` 213 s adaptive +
+  `jNQXAC9IVRw` 19 s short):
+  - `only=streams`: **22 checks / 0 failed** (Piped `/streams` shape,
+    proxied URLs, no upstream-host leak; live fetches browser=142
+    browser/proxy=61 proxyErrors=0 on the playback runs).
+  - `only=mpd`: **14 checks / 0 failed** (manifest well-formedness +
+    every Representation's init/index/2 media segments fetched through the
+    proxy and container-validated byte-level; live fetches node=84).
+  - `only=mse`: **1 check / 0 failed** (byte-level MSE: init + first
+    segments appended to MediaSource, `av01` rep 394 + `mp4a` rep 139,
+    buffered 19.97 s; live fetches node=9).
+  - `only=playback`: **13 checks / 0 failed** (Shaka `/ui/watch` real
+    playback: currentTime ≥ 20 s, seek resumes, muted-retry + Unmute
+    button via emulated autoplay block, 0 console errors; live fetches
+    browser=142 browser/proxy=61 proxyErrors=0).
+- Live fetches total across the recorded green runs: node ≈ 93,
+  browser ≈ 284 (browser/proxy ≈ 122 of them through our proxy),
+  proxy errors 0.
+- Known conditional failure (by design): `dash_segments_<id>` fails when
+  YouTube serves WebM adaptive formats, because their `indexRange` is not a
+  DASH index — see docs/READINESS.md "Should fix soon" item 8.
