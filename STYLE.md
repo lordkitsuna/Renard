@@ -128,4 +128,4 @@ over `dyn Trait`; `#[non_exhaustive]` on public enums and on public structs
 with public fields; anticipate trait impls users will need.
 
 ## Final review (main agent: after editing, before committing)
-Run `git add -A`, then `git diff --cached --unified=3 -- '*.rs'` once. Check only the added/changed lines against the rules above that are not marked **[lint]** (clippy covers those). Fix real violations; list them in the report as file:line | rule (section) | fix, or "none".
+Stage the step's files by name (never `git add -A`, never data/), then `git diff --cached --unified=3 -- '*.rs'` once. Check only the added/changed lines against the rules above that are not marked **[lint]** (clippy covers those). Fix real violations; list them in the report as file:line | rule (section) | fix, or "none".

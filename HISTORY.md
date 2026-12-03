@@ -1052,3 +1052,11 @@ path: new `net_playback_default_path` + `tests/browser/playback_check.cjs`
 areas green live; AbortError (READINESS 7) not reproducible (0 console
 errors); found WebM `indexRange` is no DASH index (READINESS 8, check fails
 by design until the manifest call is made).
+
+yt-dash-webm-1 (12-03): investigated READINESS 8 (WebM indexRange "not a
+DASH index"): not reproducible and not ours — proxied rep bytes are valid
+EBML init + Matroska Cues; YouTube only remaps some EBML IDs (Segment
+18 53 80 67, CueTrack f7, CueClusterPosition f1). playback_check.cjs now
+validates WebM reps as WebM (Cues-parsed, clusters fetched) with byte
+evidence on failure; STYLE.md final-review rule fixed (stage named files,
+never git add -A).

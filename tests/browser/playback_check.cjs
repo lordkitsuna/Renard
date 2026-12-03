@@ -161,23 +161,149 @@ function sidxRanges(buf, resourceStart) {
 
 const MEDIA_BOXES = new Set(["moof", "mdat"]);
 const CUES_ID = 0x1c53bb6b; // Matroska Cues: the WebM equivalent of a sidx index
-const CLUSTER_ID = 0x1f43bb6b;
-const SEGMENT_ID = 0x18538067;
+// Matroska standard IDs and the remapped ones YouTube writes in its DASH
+// WebM streams (Segment 18 53 80 67 and a 4-byte Cluster ID, seen live;
+// CueTrack/CueClusterPosition appear as 0xf7/0xf1 in those Cues too).
+const SEGMENT_IDS = new Set([0x18532880, 0x18538067]);
+const CLUSTER_IDS = new Set([0x1440a581, 0x1f43b675]);
 
 
 function plausibleMedia(buf) {
   if (buf.length < 8) return "too short";
   if (isMatroska(buf)) return "ebml";
   const first4 = buf.readUInt32BE(0);
-  if (first4 === SEGMENT_ID || first4 === CLUSTER_ID || first4 === CUES_ID) return "matroska-element";
+  if (SEGMENT_IDS.has(first4) || CLUSTER_IDS.has(first4) || first4 === CUES_ID) return "matroska-element";
   const types = topLevelTypes(buf);
   const ok = types.filter((type) => MEDIA_BOXES.has(type));
-  return ok.length ? types.join(",") : `unexpected(${types.slice(0, 3).join(",")})`;
+  return ok.length ? types.join(",") : `unexpected(${types.slice(0, 3).join(",")}) bytes ${hexHead(buf, 4)}`;
 }
 
 /** True when the slice starts with a Matroska element (Cues or Cluster). */
 function isMatroskaIndex(buf) {
   return buf.length >= 4 && buf.readUInt32BE(0) === CUES_ID;
+}
+
+/** Reads an EBML variable-size integer at `offset`; `id` picks ID semantics
+ * (IDs keep the marker bit in the value, sizes do not). */
+function readVint(buf, offset, id) {
+  const first = buf[offset];
+  if (first === undefined) return null;
+  let size = 1;
+  let mask = 0x80;
+  while (size <= 8 && !(first & mask)) {
+    mask >>= 1;
+    size += 1;
+  }
+  if (size > 8 || offset + size > buf.length) return null;
+  // Element IDs keep the marker bit (the ID is the whole vint); sizes do not.
+  let value = id ? first : first & (mask - 1);
+  for (let i = 1; i < size; i += 1) value = value * 256 + buf[offset + i];
+  return { value, size };
+}
+
+/** Byte offset where the top-level Segment's data begins in an init blob
+ * (CueClusterPosition values are relative to that). */
+function segmentDataStart(initBuf) {
+  let offset = 0;
+  while (offset < initBuf.length) {
+    const id = readVint(initBuf, offset, true);
+    if (!id) return null;
+    const size = readVint(initBuf, offset + id.size, false);
+    if (!size) return null;
+    if (SEGMENT_IDS.has(id.value)) return offset + id.size + size.size;
+    if (size.value >= 0x7ffffffffffffe) return null; // unknown size, cannot walk on
+    offset += id.size + size.size + size.value;
+  }
+  return null;
+}
+
+/** Reads a big-endian unsigned integer of `length` bytes at `offset`. */
+function readUInt(buf, offset, length) {
+  if (length <= 0 || offset + length > buf.length) return null;
+  let value = 0;
+  for (let i = 0; i < length; i += 1) value = value * 256 + buf[offset + i];
+  return value;
+}
+
+/** Parses a top-level Cues element: the byte ranges of its first `count`
+ * clusters. CueClusterPosition values are relative to the Segment data
+ * start; the clusters themselves sit wherever the file puts them, so the
+ * ranges are derived from consecutive positions (or the file size). */
+function cuesRanges(cuesBuf, cuesStart, segmentStart, totalSize, count) {
+  if (!isMatroskaIndex(cuesBuf)) return null;
+  const cuesSize = readVint(cuesBuf, 4, false);
+  if (!cuesSize) return null;
+  const positions = [];
+  let offset = 4 + cuesSize.size;
+  const end = Math.min(cuesBuf.length, 4 + cuesSize.size + cuesSize.value);
+  while (offset + 1 <= end) {
+    const id = readVint(cuesBuf, offset, true);
+    if (!id || id.value !== 0xbb) break; // a CuePoint ends the walk
+    const size = readVint(cuesBuf, offset + id.size, false);
+    if (!size || bodyEnds(cuesBuf, offset + id.size + size.size, size.value, end)) break;
+    const bodyStart = offset + id.size + size.size;
+    // Inside the CuePoint, a cluster position is the uint leaf of the
+    // track-positions element: standard CueTrackPositions/CueClusterPosition
+    // (B7/B1), or the non-standard IDs (F7/F1) YouTube writes in its
+    // Cues (same layout and value semantics, confirmed live 12-03).
+    let cluster = null;
+    let inner = bodyStart;
+    const innerEnd = bodyStart + size.value;
+    while (inner + 1 <= innerEnd) {
+      const innerId = readVint(cuesBuf, inner, true);
+      const innerSize = innerId ? readVint(cuesBuf, inner + innerId.size, false) : null;
+      if (!innerId || !innerSize) break;
+      const valueStart = inner + innerId.size + innerSize.size;
+      const valueEnd = valueStart + innerSize.value;
+      if (valueEnd > innerEnd) break;
+      if (innerId.value === 0xb7 || innerId.value === 0xf7) {
+        let deep = valueStart;
+        while (deep + 1 <= valueEnd) {
+          const deepId = readVint(cuesBuf, deep, true);
+          const deepSize = deepId ? readVint(cuesBuf, deep + deepId.size, false) : null;
+          if (!deepId || !deepSize) break;
+          const deepValue = deep + deepId.size + deepSize.size;
+          const deepEnd = deepValue + deepSize.value;
+          if (deepEnd > valueEnd) break;
+          if ((deepId.value === 0xb1 || deepId.value === 0xf1) && deepSize.value <= 8) {
+            cluster = readUInt(cuesBuf, deepValue, deepSize.value);
+          }
+          deep = deepEnd;
+        }
+        break; // one track position per CuePoint is enough
+      }
+      inner = valueEnd;
+    }
+    if (cluster === null) break;
+    positions.push(cluster);
+    offset = bodyStart + size.value;
+  }
+  if (!positions.length || segmentStart === null) return null;
+  positions.sort((a, b) => a - b);
+  const lastEnd = totalSize !== null && totalSize !== undefined ? totalSize - 1 : null;
+  const ranges = [];
+  for (let i = 0; i < Math.min(positions.length, count); i += 1) {
+    const start = segmentStart + positions[i];
+    // A cluster ends where the next one begins; the last one ends at the
+    // file size, or, unknown, where the Cues element begins when that is
+    // after it.
+    let stop = i + 1 < positions.length ? segmentStart + positions[i + 1] - 1 : lastEnd;
+    if (stop === null && start < cuesStart) stop = cuesStart - 1;
+    if (stop !== null && stop > start) ranges.push({ start, end: stop });
+  }
+  return ranges.length ? { referenceCount: positions.length, ranges } : null;
+}
+
+/** True when an element body of `size` bytes at `bodyStart` runs past `end`. */
+function bodyEnds(buf, bodyStart, size, end) {
+  return size > end - bodyStart || bodyStart + size > buf.length + 1024 * 1024;
+}
+
+/** First bytes of a buffer as a lowercase hex string (failure evidence). */
+function hexHead(buf, count = 8) {
+  return Array.from(buf.subarray(0, Math.min(buf.length, count)))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join(" ");
 }
 
 /** The container the declared mimeType promises: "mp4", "webm" or "". */
@@ -283,9 +409,11 @@ async function checkSegments(videoId, parsed) {
     if (!fetched.index) problems.push("no SegmentBase/@indexRange");
     else if (fetched.index.status !== 206) problems.push(`index ${fetched.index.status}`);
     else if (fetched.index.sidx) notes.push(`${rep.id}: sidx ${fetched.index.referenceCount} refs`);
-    else if (isMatroskaIndex(fetched.index.body)) notes.push(`${rep.id}: Matroska Cues`);
-    else if (declaredContainer(rep.mimeType) === "webm") problems.push("WebM format has no DASH index: indexRange holds neither sidx nor Cues and no media segments are addressable (known gap, docs/READINESS.md yt-sabr-3c)");
-    else problems.push("indexRange is neither a sidx box nor a Matroska Cues element");
+    else if (isMatroskaIndex(fetched.index.body)) {
+      if (fetched.index.cues) notes.push(`${rep.id}: Matroska Cues (${fetched.index.referenceCount} cue points)`);
+      else problems.push(`${rep.id}: indexRange holds a Cues element with no parseable CuePoint (first bytes ${hexHead(fetched.index.body)})`);
+    } else if (declaredContainer(rep.mimeType) === "webm") problems.push(`${rep.id}: WebM indexRange ${rep.indexRange} starts with ${hexHead(fetched.index.body)} — not Matroska Cues (expected 1c 53 bb 6b)`);
+    else problems.push(`${rep.id}: indexRange ${rep.indexRange} starts with ${hexHead(fetched.index.body)} — neither a sidx box nor a Matroska Cues element`);
     for (const [position, segment] of fetched.segments.entries()) {
       if (segment.status !== 206) problems.push(`segment ${position + 1} ${segment.status}`);
       else if (segment.from === null || (segment.to !== null && segment.to > segment.requested.end)) {
@@ -303,7 +431,7 @@ async function checkSegments(videoId, parsed) {
   record(
     `dash_segments_${videoId}`,
     failures.length === 0,
-    failures.length ? failures.join(" | ") : `${reps.length} representations: inits match their mimeType, sidx indexes and 2 media segments each are valid containers; no WebM representations are addressable-free (${notes.slice(0, 3).join(", ")})`,
+    failures.length ? failures.join(" | ") : `${reps.length} representations: inits match their mimeType, every indexRange holds a parseable sidx or Matroska Cues index and the resolved media segments are valid containers (${notes.slice(0, 3).join(", ")})`,
   );
 }
 
@@ -315,8 +443,8 @@ function parseRange(value) {
 // --- Media Source Extensions feed ------------------------------------------
 
 /**
- * Fetches one Representation's init range, its index (an sidx box for fMP4;
- * for WebM there is no usable index) and the first `count` media segments,
+ * Fetches one Representation's init range, its index (an sidx box for fMP4,
+ * a Matroska Cues element for WebM) and the first `count` media segments,
  * resolved from the index exactly like a DASH player resolves them.
  */
 async function fetchInitAndSegments(rep, count = 2) {
@@ -332,10 +460,16 @@ async function fetchInitAndSegments(rep, count = 2) {
     index.sidx = !!parsedIndex;
     index.referenceCount = parsedIndex ? parsedIndex.referenceCount : 0;
     if (parsedIndex) ranges = parsedIndex.ranges.slice(0, count);
+    else if (isMatroskaIndex(index.body)) {
+      // WebM: CueClusterPosition values are relative to the top-level
+      // Segment's data start, which lives inside the init bytes.
+      const segmentStart = init ? segmentDataStart(init.body) : null;
+      const cues = cuesRanges(index.body, indexRange.start, segmentStart, total, count);
+      index.cues = !!cues;
+      index.referenceCount = cues ? cues.referenceCount : 0;
+      if (cues) ranges = cues.ranges;
+    }
   }
-  // WebM formats have no sidx and their indexRange points at plain media
-  // bytes, so no media segments can be resolved for them: only MP4 formats
-  // are DASH-addressable (documented finding for yt-sabr-3c).
   const segments = [];
   for (const range of ranges || []) {
     const segment = withRange(await rangeFetch(baseUrl, range.start, range.end), range);

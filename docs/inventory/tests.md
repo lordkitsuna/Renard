@@ -356,6 +356,18 @@ headers are not attributes and are not counted).
 - Live fetches total across the recorded green runs: node ≈ 93,
   browser ≈ 284 (browser/proxy ≈ 122 of them through our proxy),
   proxy errors 0.
-- Known conditional failure (by design): `dash_segments_<id>` fails when
-  YouTube serves WebM adaptive formats, because their `indexRange` is not a
-  DASH index — see docs/READINESS.md "Should fix soon" item 8.
+- ~~Known conditional failure (by design): `dash_segments_<id>` fails when
+  YouTube serves WebM adaptive formats~~ — resolved in yt-dash-webm-1:
+  WebM index ranges ARE Matroska Cues (the 3c sighting did not reproduce);
+  the check now validates WebM reps as WebM instead of failing them.
+  See docs/READINESS.md item 8.
+
+## yt-dash-webm-1 (12-03)
+- `tests/browser/playback_check.cjs`: `dash_segments_<id>` no longer fails
+  WebM reps by design. It parses the Cues element at `@indexRange` (accepting
+  the standard IDs and the remapped ones YouTube writes: Segment
+  `18 53 80 67`, CueTrack `0xf7`, CueClusterPosition `0xf1`), resolves the
+  first clusters (positions relative to the Segment data start, found in the
+  init bytes), fetches them and shape-checks them. Failure messages now carry
+  the first bytes of the fetched index/segment (`hexHead`) for forensics.
+  `SEGMENT_ID`/`CLUSTER_ID` became ID sets. No Rust test changes.

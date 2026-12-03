@@ -90,21 +90,30 @@ code was changed by this audit.
    emulates the `NotAllowedError` rejection instead. If phones/desktops show
    the old symptom, reopen with the device console attached.
 8. **WebM formats in `/x/dash` have no usable DASH index** *(found in
-   yt-sabr-3c, 12-03; not fixed — needs a design call)*. YouTube's
-   `index.start/end` for WebM adaptive formats is not a DASH segment index;
-   the manifest builder copies it verbatim into `SegmentBase@indexRange`.
-   Repro (12-03, live): `/x/dash/jNQXAC9IVRw.mpd` with WebM formats present
-   (itags 278/242/249/250/251; YouTube returns them intermittently — a later
-   request returned MP4 only): rep `278` (video/webm, vp09), indexRange
-   `700-767` → first bytes `62 e2 c5 c1 …` (no sidx, no Matroska Cues; the
-   MP4 rep's same range starts `00 00 00 44 73 69 64 78` = sidx). Effect: no
-   DASH player can address those Representations (Shaka ignores them and
-   plays the MP4 ones; `/ui/watch` playback unaffected). The playback check's
-   `dash_segments_<id>` FAILS by design when WebM reps are in the manifest,
-   with the message "WebM format has no DASH index …". Fix needs an owner
-   call because `dash_manifest_tests.rs::mpd_splits_sets_by_container`
-   deliberately asserts WebM sets appear: either drop WebM from the manifest
-   or emit them some other way — both change that test.
+   yt-sabr-3c, 12-03; NOT REPRODUCED and not a defect in yt-dash-webm-1,
+   12-03 — closed)*. The 3c observation (rep `278`, indexRange `700-767` ->
+   `62 e2 c5 c1`, neither sidx nor Cues) does not reproduce. Live evidence
+   (jNQXAC9IVRw, same video): through our proxy the rep-278 BaseURL (which
+   carries `itag=278&mime=video/webm&clen=185292`) returns initRange 0-216
+   starting `1a 45 df a3` (EBML) and indexRange 217-265 starting
+   `1c 53 bb 6b` (Matroska Cues, 3 CuePoints; first cluster at 266, right
+   after the Cues). The proxy is body-transparent: it forwards the upstream
+   query verbatim, converts the client `Range` header into googlevideo's
+   `range=` query parameter and relays the bytes unmodified
+   (`crates/proxy/src/video_playback.rs`), so those bytes are YouTube's
+   own. Our manifest wiring is pass-through (`piped_streams.rs` ->
+   `dash_manifest.rs`) with no format mix-up. What IS real: YouTube writes
+   **remapped EBML element IDs** in its DASH WebM — Segment `18 53 80 67`
+   (standard `18 53 28 80`), CueTrack `0xf7` / CueClusterPosition `0xf1`
+   (standard `0xb5`/`0xb1`) — while Cues/CuePoint/CueTime/CueTrackPositions
+   stay standard; a strict parser that knows only standard IDs misreads the
+   file (a plausible origin for 3c's `62 e2 c5 c1`, plus YouTube's
+   intermittent format-variant churn — a later 3c-era request returned MP4
+   only). The playback check no longer fails WebM reps by design: it now
+   validates them as WebM (EBML init, Cues parsed with standard and
+   remapped IDs, first clusters fetched and shape-checked) and fails with
+   the index's first bytes in the message if a future manifest ever carries
+   a non-Cues indexRange. No product change needed.
 
 ## Nice to have
 
