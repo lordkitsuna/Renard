@@ -81,6 +81,39 @@ info level by default (`log_level` in the config, or `RUST_LOG` for a
 one-off override); access lines, warnings for upstream failures and the
 startup lines go to stderr, which the journal captures.
 
+## Botguard for SABR (optional)
+
+SABR playback can carry a PO token minted by the external
+[`rustypipe-botguard`](https://codeberg.org/ThetaDev/rustypipe-botguard) sidecar.
+This is entirely opt-in: the server NEVER auto-detects the binary, and nothing
+about plain `/streams` playback changes when it is off.
+
+1. Obtain the binary yourself (the server never downloads or installs it) and make
+   it executable by the service user.
+2. Enable it in the config:
+
+   ```toml
+   [youtube.botguard]
+   bin = "/opt/rustpiped/rustypipe-botguard"
+   # Optional; defaults to <data_dir>/rustypipe/bg_snapshot.bin
+   # snapshot_file = "/var/lib/rustpiped/bg_snapshot.bin"
+
+   [proxy.sabr]
+   # Which client fetches the SABR player response while botguard is on:
+   # "mweb" (default) or "desktop". Ignored while botguard is off.
+   player_client = "mweb"
+   ```
+
+3. Check it: `./rustpiped check-config` prints the SABR player client and, when
+   botguard is configured, probes the binary once and reports its version — or a
+   clear "configured but unusable" line. The same probe runs at startup.
+   The snapshot file is created inside the data directory (never `$HOME`).
+
+Tokens are secrets: they appear only inside SABR requests to Google, never in
+logs, API JSON, or error messages. If the sidecar is missing, hangs or fails,
+the server warns once and SABR keeps working exactly as before (no-token IOS
+path); plain streaming is never affected.
+
 ## First user
 
 Accounts need the database. Registration is disabled by default, so the

@@ -37,6 +37,16 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
 ## YouTube
 - Extraction through the vendored, patched rustypipe behind our `Extractor` trait
   (`vendor/rustypipe/PATCHES.md`). No PO tokens / botguard in use (iOS/TV clients).
+- Botguard (2026-12-02, owner-approved; supersedes "no botguard in use" above as far
+  as SABR goes): the external `rustypipe-botguard` sidecar, enabled ONLY by an
+  explicit `[youtube.botguard] bin` path — never auto-detected (we always pass
+  `no_botguard()` unless configured). PO tokens flow only into SABR requests
+  (streamerContext f2 + `pot=` on init fallbacks), never into `/streams` JSON,
+  caches, logs or Debug output (`PoToken` newtype, `serde(skip)`, redacted Debug).
+  SABR player client is configurable (`[proxy.sabr] player_client`, `mweb` default /
+  `desktop`); the session identity follows the client that produced the player
+  response. A missing or broken sidecar degrades to today's no-token IOS path with
+  one warning; hard per-call timeout. Live validation of the tokens is yt-sabr-4b.
 - Politeness: Cached(RateLimited(RustyPipe)); one stable client identity; outbound rate
   limit + circuit breaker with stale-if-error; persistent cache in Postgres.
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS

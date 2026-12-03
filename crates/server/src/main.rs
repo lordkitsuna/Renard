@@ -92,7 +92,12 @@ fn main() {
         }
         cli::Command::CheckConfig { config } => {
             match cli::check_config(config.as_deref()) {
-                Ok(()) => println!("rustpiped: config OK"),
+                Ok(config) => {
+                    println!("rustpiped: config OK");
+                    for line in cli::botguard_report_lines(&config) {
+                        println!("rustpiped: {line}");
+                    }
+                }
                 Err(err) => {
                     eprintln!("rustpiped: {err}");
                     std::process::exit(1);
@@ -183,8 +188,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     if let Some(db) = database.as_ref() {
         server::cache_sweep::spawn_cache_sweep(db.clone());
     }
-    let inner = RustyPipeExtractor::new(&storage_dir)
-        .map_err(|source| ServerError::Extractor { source })?;
+    let inner = build_extractor(&config, &storage_dir).await?;
     let rate_limited = RateLimitedExtractor::new(inner, config.rate_limit.to_rate_config());
     let extractor = std::sync::Arc::new(match database.clone() {
         Some(db) => CachedExtractor::new(rate_limited, config.cache.to_cache_config())
@@ -266,6 +270,42 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
 
 /// Opens and migrates the account database when a URL is configured. The
 /// error messages are fixed and never include the connection URL.
+/// Builds the inner extractor. With `[youtube.botguard] bin` configured
+/// the sidecar is probed first (hard timeout, typed errors): a usable one
+/// is reported once at startup (version only, never tokens), and an
+/// unusable one degrades to today's botguard-less behaviour with a single
+/// warning instead of failing the start.
+async fn build_extractor(
+    config: &ServerConfig,
+    storage_dir: &Path,
+) -> Result<RustyPipeExtractor, ServerError> {
+    let botguard = match config.botguard_config() {
+        None => {
+            return RustyPipeExtractor::new(storage_dir)
+                .map_err(|source| ServerError::Extractor { source });
+        }
+        Some(botguard) => botguard,
+    };
+    let kind = config.sabr_player_client();
+    let client = extractor::BotguardClient::new(botguard.clone());
+    match client.version().await {
+        Ok(version) => {
+            logging::info(&format!(
+                "botguard enabled: {version} (sabr player client {kind})"
+            ));
+            RustyPipeExtractor::with_botguard(storage_dir, botguard, kind)
+                .map_err(|source| ServerError::Extractor { source })
+        }
+        Err(error) => {
+            logging::warn(&format!(
+                "botguard configured but unusable: {error}; \
+                 SABR stays on the no-token path"
+            ));
+            RustyPipeExtractor::new(storage_dir).map_err(|source| ServerError::Extractor { source })
+        }
+    }
+}
+
 async fn connect_db(config: &DbConfig) -> Result<Option<db::Db>, String> {
     let Some(url) = config.database_url.as_deref() else {
         return Ok(None);

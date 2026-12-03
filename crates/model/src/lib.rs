@@ -28,6 +28,6 @@ pub use search::{
 };
 pub use source::{ChannelRef, Item, ItemKind, LiveStatus, Playback, PlaybackFormat, Service};
 pub use streams::{
-    ChapterSegment, MetaInfo, PipedStream, PreviewFrames, StreamItem, Streams, Subtitle,
+    ChapterSegment, MetaInfo, PipedStream, PoToken, PreviewFrames, StreamItem, Streams, Subtitle,
 };
 pub use video_id::{InvalidVideoId, VideoId};

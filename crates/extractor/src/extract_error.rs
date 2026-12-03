@@ -34,6 +34,14 @@ pub enum ExtractError {
     #[error("YouTube is rate limiting this server; try again later")]
     Throttled,
 
+    /// The optional botguard sidecar failed (missing binary, crash, bad
+    /// output or timeout). SABR degrades to the no-token path with this.
+    #[error("botguard: {reason}")]
+    Botguard {
+        /// What went wrong, without any token material.
+        reason: String,
+    },
+
     /// Any other failure (network, HTTP status, deobfuscation, ...).
     #[error(transparent)]
     Upstream(#[from] Arc<rustypipe::error::Error>),

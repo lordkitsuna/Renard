@@ -50,6 +50,9 @@ pub struct ServerConfig {
     /// Twitch chat sending (token encryption key); off unless configured.
     #[serde(default)]
     pub twitch: TwitchSection,
+    /// YouTube client settings (the optional `rustypipe-botguard` sidecar).
+    #[serde(default)]
+    pub youtube: YoutubeSection,
     /// The log level: `error`, `warn` or `info` (the default). The
     /// `RUST_LOG` environment variable overrides it when it names a level.
     #[serde(default = "default_log_level")]
@@ -78,6 +81,31 @@ pub struct ProxySection {
     pub sabr: SabrSection,
 }
 
+/// YouTube client settings.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct YoutubeSection {
+    /// The optional `rustypipe-botguard` sidecar (yt-sabr-4a). SABR and
+    /// the web-family player clients only use PO tokens while this names
+    /// a binary: without a `[youtube.botguard] bin`, the extractor runs
+    /// with botguard explicitly disabled (no auto-detection).
+    pub botguard: YoutubeBotguardSection,
+}
+
+/// The `[youtube.botguard]` section: the external `rustypipe-botguard`
+/// binary (an external runtime component, never a cargo dependency) that
+/// mints PO tokens server-side.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct YoutubeBotguardSection {
+    /// Path to the `rustypipe-botguard` binary. `None` (the default)
+    /// keeps botguard off even if a binary sits next to the server.
+    pub bin: Option<String>,
+    /// The botguard snapshot file. Default: `bg_snapshot.bin` inside the
+    /// extractor's data directory (`<data_dir>/rustypipe`), never `$HOME`.
+    pub snapshot_file: Option<String>,
+}
+
 /// The `[proxy.sabr]` section: the live SABR stream-table limits and
 /// whether SABR is preferred for every video. Every field is optional.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
@@ -92,6 +120,11 @@ pub struct SabrSection {
     pub max_streams_per_user: usize,
     /// Seconds without a segment request after which a stream is closed.
     pub idle_timeout_secs: u64,
+    /// Which web-family Innertube client fetches the SABR player response
+    /// while `[youtube.botguard]` is enabled: `"mweb"` (the default, like
+    /// PipePipe) or `"desktop"`. Ignored while botguard is off, where the
+    /// SABR player response keeps coming from the IOS client.
+    pub player_client: String,
 }
 
 impl Default for SabrSection {
@@ -101,8 +134,13 @@ impl Default for SabrSection {
             max_streams_total: sabr::DEFAULT_MAX_STREAMS_TOTAL,
             max_streams_per_user: sabr::DEFAULT_MAX_STREAMS_PER_USER,
             idle_timeout_secs: sabr::DEFAULT_IDLE_TIMEOUT.as_secs(),
+            player_client: default_sabr_player_client(),
         }
     }
+}
+
+fn default_sabr_player_client() -> String {
+    "mweb".to_string()
 }
 
 impl SabrSection {
@@ -114,6 +152,35 @@ impl SabrSection {
             max_streams_per_user: self.max_streams_per_user,
             idle_timeout: std::time::Duration::from_secs(self.idle_timeout_secs),
         }
+    }
+}
+
+impl ServerConfig {
+    /// The enabled botguard sidecar (`[youtube.botguard] bin` set), with
+    /// the snapshot file defaulting to `bg_snapshot.bin` inside the
+    /// extractor data dir (`<data_dir>/rustypipe`) — never `$HOME`.
+    #[must_use]
+    pub fn botguard_config(&self) -> Option<extractor::BotguardConfig> {
+        let bin = PathBuf::from(self.youtube.botguard.bin.as_ref()?);
+        let snapshot_file = self.youtube.botguard.snapshot_file.as_ref().map_or_else(
+            || {
+                PathBuf::from(&self.data_dir)
+                    .join("rustypipe")
+                    .join("bg_snapshot.bin")
+            },
+            PathBuf::from,
+        );
+        Some(extractor::BotguardConfig { bin, snapshot_file })
+    }
+
+    /// The configured SABR player client. `validate` has already rejected
+    /// anything unparsable by the time the server runs, so an invalid
+    /// value here (only reachable in a non-validated config) falls back
+    /// to the documented default.
+    #[must_use]
+    pub fn sabr_player_client(&self) -> extractor::SabrPlayerClient {
+        extractor::SabrPlayerClient::from_config(&self.proxy.sabr.player_client)
+            .unwrap_or(extractor::SabrPlayerClient::Mweb)
     }
 }
 
@@ -132,6 +199,7 @@ impl Default for ServerConfig {
             accounts: AccountsConfig::default(),
             db: DbConfig::default(),
             twitch: TwitchSection::default(),
+            youtube: YoutubeSection::default(),
             log_level: default_log_level(),
         }
     }
@@ -197,6 +265,11 @@ impl ServerConfig {
                     self.accounts.session_ttl_days
                 ),
             });
+        }
+        if let Err(message) =
+            extractor::SabrPlayerClient::from_config(&self.proxy.sabr.player_client)
+        {
+            return Err(ConfigError::Validation { message });
         }
         for (name, value) in [
             (
@@ -479,5 +552,40 @@ hash_secret = "secret"
             error.contains("error, warn or info"),
             "the error lists the valid names: {error}"
         );
+    }
+
+    #[test]
+    fn botguard_defaults_off_with_mweb_player_client() {
+        let config = ServerConfig::default();
+        assert_eq!(config.youtube.botguard.bin, None);
+        assert_eq!(config.youtube.botguard.snapshot_file, None);
+        assert_eq!(config.proxy.sabr.player_client, "mweb");
+        let config: ServerConfig = toml::from_str("").expect("empty parses");
+        assert_eq!(config.youtube.botguard.bin, None);
+        assert_eq!(config.proxy.sabr.player_client, "mweb");
+    }
+
+    #[test]
+    fn botguard_and_player_client_parse() {
+        let config: ServerConfig = toml::from_str(
+            r#"
+            [youtube.botguard]
+            bin = "/usr/local/bin/rustypipe-botguard"
+            snapshot_file = "data/bg.bin"
+
+            [proxy.sabr]
+            player_client = "desktop"
+            "#,
+        )
+        .expect("parses");
+        assert_eq!(
+            config.youtube.botguard.bin.as_deref(),
+            Some("/usr/local/bin/rustypipe-botguard")
+        );
+        assert_eq!(
+            config.youtube.botguard.snapshot_file.as_deref(),
+            Some("data/bg.bin")
+        );
+        assert_eq!(config.proxy.sabr.player_client, "desktop");
     }
 }

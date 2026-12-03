@@ -25,6 +25,15 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
         (**self).streams(video_id)
     }
 
+    /// Delegates so the fresh-SABR override is not lost behind an `Arc`
+    /// (the trait default would route back through `streams`).
+    fn streams_fresh(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        (**self).streams_fresh(video_id)
+    }
+
     /// Fetches the first page of the video's comments.
     fn comments(
         &self,

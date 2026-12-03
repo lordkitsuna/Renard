@@ -703,6 +703,57 @@ async fn seek_restarts_the_stream_at_the_new_time() {
     );
 }
 
+/// With a PO token in the input (botguard on, yt-sabr-4a), it goes into
+/// streamerContext field 2 of EVERY request the driver sends (its
+/// encoding itself is pinned by the hand-computed bytes test in
+/// messages_tests), and never into the request URL.
+#[tokio::test]
+async fn po_token_is_sent_in_every_request_body_never_in_the_url() {
+    let token: &[u8] = b"content-po-token";
+    let expected = {
+        // field 2 (streamerContext.poToken is itself nested, but the
+        // token bytes appear verbatim under a tag+len prefix).
+        let mut marker = vec![0x12, token.len() as u8];
+        marker.extend_from_slice(token);
+        marker
+    };
+    let transport = ScriptedTransport::new(vec![
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"D", 0, 1000)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    let log_arc = transport.requests();
+    let mut input = fake_input();
+    input.po_token = Some(token.to_vec());
+    let mut session = SabrSession::start(input, transport).expect("a valid input starts");
+    drain(&mut session).await;
+    let log = requests(&log_arc);
+    assert!(
+        log.len() >= 2,
+        "the driver must have sent more than one request"
+    );
+    for entry in &log {
+        assert!(
+            entry.body.windows(expected.len()).any(|w| w == expected),
+            "every request body must carry the PO token under field 2"
+        );
+        assert!(
+            !entry.url.contains("content-po-token"),
+            "the PO token must never appear in the request URL"
+        );
+    }
+    // Without a token, no such marker appears (today's IOS path).
+    let transport = ScriptedTransport::new(vec![ScriptResponse::ump(vec![])]);
+    let log_arc = transport.requests();
+    let mut session = SabrSession::start(fake_input(), transport).expect("starts without a token");
+    drain(&mut session).await;
+    let log = requests(&log_arc);
+    assert!(
+        !log.iter()
+            .any(|entry| entry.body.windows(expected.len()).any(|w| w == expected)),
+        "no token, no marker"
+    );
+}
+
 #[tokio::test]
 async fn debug_output_redacts_every_credential() {
     let mut input = fake_input();

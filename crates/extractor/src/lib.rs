@@ -3,6 +3,7 @@
 //! Phase 1 adds the async trait and a rustypipe-backed implementation,
 //! including PO tokens via rustypipe-botguard.
 
+mod botguard;
 mod cached_extractor;
 mod channel_convert;
 mod comments_convert;
@@ -17,6 +18,10 @@ pub mod rusty_pipe_extractor;
 mod search_convert;
 mod shared_arc;
 
+pub use botguard::{
+    BOTGUARD_CALL_TIMEOUT, BOTGUARD_TOKEN_FALLBACK_VALIDITY, BOTGUARD_TOKEN_REFRESH_MARGIN,
+    BotguardClient, BotguardConfig, BotguardVersion,
+};
 pub use cached_extractor::CacheConfig;
 pub use cached_extractor::CachedExtractor;
 pub use cached_extractor::PERSISTENT_MAX_AGE_SECS;
@@ -27,4 +32,5 @@ pub use extractor::Extractor;
 pub use rate_limited_extractor::RateLimitConfig;
 pub use rate_limited_extractor::RateLimitedExtractor;
 pub use rusty_pipe_extractor::RustyPipeExtractor;
+pub use rusty_pipe_extractor::SabrPlayerClient;
 pub use rusty_pipe_extractor::sabr_client_identity;

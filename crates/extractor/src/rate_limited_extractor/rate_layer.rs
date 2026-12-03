@@ -121,6 +121,20 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         self.guarded(Box::pin(async move { inner.streams(&video_id).await }))
     }
 
+    /// The SABR path stays rate limited and keeps reaching the inner
+    /// extractor's `streams_fresh` (which carries the SABR inputs and,
+    /// with botguard, the PO token).
+    fn streams_fresh(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        let video_id = video_id.clone();
+        let inner = self.inner.clone();
+        self.guarded(Box::pin(
+            async move { inner.streams_fresh(&video_id).await },
+        ))
+    }
+
     /// Fetches the first page of the video's comments.
     fn comments(
         &self,

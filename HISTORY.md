@@ -1034,3 +1034,14 @@ in the WebM vint reader; net_sabr_http now fails (never skips) on plain
 player responses after 3 refetches. Still no media push live: status 1
 (ok), prep+inits only — evidence and the attestation hypothesis in
 docs/inventory/sabr-wire.md "yt-sabr-3d"; Next = PO-token follow-up.
+
+## yt-sabr-4a (Dec 3 2026)
+rustypipe-botguard sidecar wired for SABR PO tokens (owner-approved,
+explicit `[youtube.botguard] bin` only — `no_botguard()` otherwise), with
+`[proxy.sabr] player_client` (mweb|desktop) and identity-following SABR
+sessions; content tokens (model `PoToken`, `serde(skip)`, redacted Debug)
+into streamerContext f2 + `pot=` init fallbacks; typed errors, warn-once
+degrade to the old no-token IOS path, hard call timeout; fixed a real
+freshness hole (`streams_fresh` fell back to cached `streams` behind Arc +
+RateLimited). Offline-tested against a fake-botguard fixture; live runs are
+yt-sabr-4b. Details: docs/inventory/sabr-wire.md "yt-sabr-4a".

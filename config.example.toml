@@ -35,6 +35,24 @@ data_dir = "data"
 # max_streams_per_user = 4
 # Seconds without a segment request before a stream is closed. Default 120.
 # idle_timeout_secs = 120
+# Web-family Innertube client used for the SABR player response while
+# [youtube.botguard] is enabled: "mweb" (the default, like PipePipe) or
+# "desktop". Ignored while botguard is off (SABR then stays on the IOS
+# client, exactly as before yt-sabr-4a).
+# player_client = "mweb"
+
+[youtube]
+# Optional `rustypipe-botguard` sidecar (see INSTALL.md): an external
+# binary the server calls to mint PO tokens. There is NO auto-detection:
+# without `bin` set, botguard stays off and the client order and SABR
+# behaviour do not change.
+# [youtube.botguard]
+# Path to the rustypipe-botguard binary (API version 1).
+# bin = "/usr/local/bin/rustypipe-botguard"
+# Snapshot file the binary keeps its browser state in. Default:
+# `bg_snapshot.bin` inside the extractor data dir (`<data_dir>/rustypipe`).
+# Never defaults to `$HOME`.
+# snapshot_file = "data/rustypipe/bg_snapshot.bin"
 
 [cache]
 # How long `streams` results are kept, seconds.

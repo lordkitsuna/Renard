@@ -139,6 +139,7 @@ where
         sabr: Arc::new(api::SabrServe::new(
             config.proxy.sabr.table_limits(),
             config.proxy.sabr.prefer,
+            config.sabr_player_client(),
         )),
     }
     .with_db(database)

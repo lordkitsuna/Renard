@@ -533,3 +533,40 @@ is session attestation (PO token minted against an attested player),
 tracked as the PO-token follow-up. `net_sabr_http_end_to_end` stays
 `#[ignore]` with this reason; `net_sabr_stream` now prints the recorded
 protection-status values.
+
+## PO tokens + botguard sidecar (yt-sabr-4a, as built)
+
+- Enable path: `[youtube.botguard] bin` (+ optional `snapshot_file`, default
+  `<data_dir>/rustypipe/bg_snapshot.bin`). Without `bin` the extractor is built
+  with `no_botguard()` explicitly, so rustypipe's auto-detection (PATH/CWD)
+  cannot fire; behaviour is byte-identical to yt-sabr-3d.
+- `[proxy.sabr] player_client` (`mweb` default | `desktop`) selects the client
+  for the SABR player fetch (`Extractor::streams_fresh` → vendored
+  `player_from_client`, which fetches with minted content PO tokens). The SABR
+  session identity (request `clientInfo` + transport UA) follows this client via
+  `extractor::sabr_client_identity(client)`. Identity matrix: MWEB `clientName` 2
+  (browser UA), Desktop WEB `clientName` 1 (browser UA), Ios 5 (com.google.ios UA).
+- Our own `BotguardClient` (crates/extractor/src/botguard.rs) speaks the sidecar
+  CLI (`--snapshot-file <p> -- <ident...>` → tokens + `valid_until=`/
+  `from_snapshot=`; `--version` → "rustypipe-botguard-api N"): content-token
+  minting per video id, cached until `valid_until − 5 min`
+  (`BOTGUARD_TOKEN_REFRESH_MARGIN`), fallback validity 12 h when the binary
+  reports none, hard call timeout 10 s (`BOTGUARD_CALL_TIMEOUT`), typed
+  `ExtractError::Botguard` (stderr tail ≤ 200 chars; stdout, where tokens live,
+  never appears in errors). `streams_fresh` treats a token failure as
+  non-fatal: warn once, continue token-less.
+- Token flow: `Streams.po_token: Option<PoToken>` (`serde(skip)` both
+  directions, Debug `PoToken(<redacted>)`, accessor `expose()`) →
+  `SabrStartInput.po_token` → streamerContext field 2 on every SABR request;
+  plus `pot=<urlencoded token>` appended to every init-segment range-GET
+  fallback URL (`?`/`&`-aware). Never in `/streams` JSON, caches (the cache
+  strips it via serde skip; SABR always uses `streams_fresh`), logs or API
+  errors (mapped to a generic upstream error).
+- Freshness chain fixed on the way: `streams_fresh` now passes through
+  `Arc<dyn Extractor>` (shared_arc.rs) and `RateLimitedExtractor`
+  (rate_layer.rs) instead of silently falling back to the cached `streams`.
+- Offline proof: fixture `crates/extractor/tests/fixtures/fake-botguard`
+  (API-1 CLI double with FAIL/HANG modes) drives the version/cache/timeout/
+  typed-error/redaction tests; `crates/extractor/tests/net_botguard.rs` are the
+  ignored live tests (fail loudly when `RUSTPIPED_BOTGUARD_BIN` is unset).
+  Live validation (MWEB then desktop, with `prefer` on): yt-sabr-4b.

@@ -115,6 +115,7 @@ fn serve() -> SabrServe {
             idle_timeout: Duration::from_secs(10),
         },
         false,
+        extractor::SabrPlayerClient::Ios,
     )
 }
 
@@ -195,4 +196,84 @@ fn fake_error_is_returned_to_the_caller() {
         .expect_err("the configured failure surfaces");
     assert!(matches!(error, StreamError::Timeout));
     assert_eq!(source.requests(), 1, "the fake saw the request");
+}
+
+/// A streams payload with SABR inputs and one token (yt-sabr-4a).
+fn streams_with_token(token: Option<&str>) -> Streams {
+    let mut streams = Streams {
+        server_abr_streaming_url: Some("https://sabr.invalid/signed?sqtm=1".to_string()),
+        video_playback_ustreamer_config: Some("cfg".to_string()),
+        video_streams: vec![PipedStream {
+            mime_type: Some("video/mp4".into()),
+            codec: Some("av01.0.08M.08".into()),
+            video_only: true,
+            itag: 137,
+            bitrate: 4_000_000,
+            url: Some("https://video.invalid/init?sqtm=xyz".to_string()),
+            init_start: 0,
+            init_end: 999,
+            ..Default::default()
+        }],
+        ..Streams::default()
+    };
+    streams.po_token = token.map(model::streams::PoToken::new);
+    streams
+}
+
+/// The content PO token travels from the payload into the SABR session
+/// input (and from there into every streamerContext), and a payload
+/// without one keeps the old no-token input.
+#[test]
+fn po_token_flows_into_the_sabr_start_input() {
+    let input = sabr_input_from_streams(
+        &streams_with_token(Some("FAKETOKEN-vid")),
+        extractor::SabrPlayerClient::Mweb,
+    )
+    .expect("SABR inputs present");
+    assert_eq!(input.po_token.as_deref(), Some("FAKETOKEN-vid".as_bytes()));
+    assert_eq!(
+        input.identity.user_agent(),
+        extractor::sabr_client_identity(extractor::SabrPlayerClient::Mweb).user_agent,
+        "the session identity follows the SABR player client"
+    );
+
+    let none = sabr_input_from_streams(&streams_with_token(None), extractor::SabrPlayerClient::Ios)
+        .expect("SABR inputs present");
+    assert_eq!(none.po_token, None, "no token, no input change");
+}
+
+/// With a token, every init-segment fallback URL carries it as `pot=`
+/// (percent-encoded, appended `?`/`&`-aware); without one, the URLs are
+/// untouched (yt-sabr-4a).
+#[test]
+fn init_fallback_urls_carry_the_pot_parameter() {
+    let with_token = init_fallbacks(&streams_with_token(Some("a b+c")));
+    let url = &with_token.values().next().expect("one fallback").url;
+    assert!(
+        url.starts_with("https://video.invalid/init?sqtm=xyz&"),
+        "{url}"
+    );
+    assert!(
+        url.contains("pot=a%20b%2Bc"),
+        "token must be encoded: {url}"
+    );
+    assert!(!url.contains("a b"), "raw token bytes must not leak: {url}");
+
+    let plain = init_fallbacks(&streams_with_token(None));
+    assert_eq!(
+        plain.values().next().expect("one fallback").url,
+        "https://video.invalid/init?sqtm=xyz"
+    );
+}
+
+/// A URL without a query gets `?pot=` instead of `&pot=`.
+#[test]
+fn pot_parameter_uses_the_right_separator() {
+    let mut streams = streams_with_token(Some("t"));
+    streams.video_streams[0].url = Some("https://video.invalid/init".to_string());
+    let fallbacks = init_fallbacks(&streams);
+    assert_eq!(
+        fallbacks.values().next().expect("one fallback").url,
+        "https://video.invalid/init?pot=t"
+    );
 }

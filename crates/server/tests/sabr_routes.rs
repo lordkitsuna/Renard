@@ -229,6 +229,7 @@ fn state(hash_secret: Option<&str>) -> ApiState<SabrStubExtractor> {
                 idle_timeout: std::time::Duration::from_secs(120),
             },
             false,
+            extractor::SabrPlayerClient::Ios,
         )),
         db: None,
         accounts: AccountsSettings {

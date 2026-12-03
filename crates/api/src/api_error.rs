@@ -160,6 +160,9 @@ impl From<ExtractError> for ApiError {
             ExtractError::Throttled => {
                 ApiError::throttled("YouTube is rate limiting this server; try again later")
             }
+            // The botguard reason names local paths and sidecar stderr:
+            // it never goes to a client (yt-sabr-4a).
+            ExtractError::Botguard { .. } => ApiError::upstream("upstream error"),
         }
     }
 }

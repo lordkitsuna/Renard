@@ -305,3 +305,29 @@ headers are not attributes and are not counted).
   the run FAILS with "player response had no SABR url" — never a silent
   pass. `net_sabr_stream` summaries now carry the recorded part-58
   protection-status values.
+
+## Counts (yt-sabr-4a, Dec 3 2026)
+- New tests: model `po_token_is_never_serialized_or_printed` (JSON both
+  directions + Debug); extractor lib +3 (SABR identity per player client,
+  `from_config` parsing, explicit-config-only construction incl.
+  missing-binary -> `ExtractError::Botguard`); extractor integration
+  binary `botguard.rs` +7 (fake-botguard fixture: `--version` app+API,
+  mint + cache-until-valid_until + snapshot-path passed, per-video
+  tokens, missing binary / failing binary / hang -> hard timeout, all
+  typed, none leaking stdout); extractor ignored binary `net_botguard.rs`
+  +3 (`net_botguard_*`, fail loudly without `RUSTPIPED_BOTGUARD_BIN` —
+  yt-sabr-4b); sabr lib `session_tests` +1 (token under f2 in EVERY
+  request body, never in the URL; absent token -> no marker); api
+  `sabr_serve_tests` +3 (token flows into `SabrStartInput` + identity
+  follows client, `pot=` appended percent-encoded on fallback URLs,
+  `?`/`&` separator).
+- Regular suite, yt-sabr-4a run: **1239 passed / 0 failed / 435 ignored**
+  (116 binaries). db suite: **368 passed / 0 failed** (116 binaries).
+- Network suite (non-botguard, `--ignored net_ --skip net_botguard`):
+  **63 passed / 1 failed / 116 binaries** — the only failure is the
+  ignored `net_sabr_http_end_to_end` (run as evidence; still the 3d
+  blocker: inits served, first video segment 504, zero media push;
+  becomes the yt-sabr-4b validation test with botguard on).
+- `net_botguard_*` were NOT run (no botguard binary in the image; by
+  design they panic with "botguard not configured" rather than pass
+  vacuously).

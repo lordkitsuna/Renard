@@ -71,7 +71,11 @@ fn state() -> ApiState<RustyPipeExtractor> {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
-        sabr: Arc::new(SabrServe::new(TableLimits::default(), true)),
+        sabr: Arc::new(SabrServe::new(
+            TableLimits::default(),
+            true,
+            extractor::SabrPlayerClient::Ios,
+        )),
         db: None,
         accounts: AccountsSettings {
             registration_enabled: false,

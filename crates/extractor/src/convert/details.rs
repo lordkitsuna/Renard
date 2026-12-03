@@ -73,6 +73,9 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
         // serde(skip) keeps them out of the Piped JSON (see model::streams).
         server_abr_streaming_url: player.server_abr_streaming_url.clone(),
         video_playback_ustreamer_config: player.video_playback_ustreamer_config.clone(),
+        // The PO token never comes from the player response itself: it is
+        // minted separately (botguard) by the SABR path when configured.
+        po_token: None,
     }
 }
 

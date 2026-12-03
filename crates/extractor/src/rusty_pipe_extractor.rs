@@ -28,17 +28,126 @@ use crate::search_convert;
 /// An [`Extractor`] that queries YouTube through rustypipe.
 pub struct RustyPipeExtractor {
     client: RustyPipe,
+    /// The botguard sidecar, when `[youtube.botguard] bin` enabled one.
+    botguard: Option<crate::botguard::BotguardClient>,
+    /// The client the SABR player response is fetched with (only
+    /// meaningful with botguard; `Ios` is what plain extraction uses).
+    sabr_player_client: SabrPlayerClient,
+}
+
+/// Which Innertube client produces the SABR player response (yt-sabr-4a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SabrPlayerClient {
+    /// The IOS client — what extraction used before botguard existed;
+    /// used whenever botguard is off.
+    Ios,
+    /// The mobile web client (MWEB, `clientName` 2), like PipePipe.
+    Mweb,
+    /// The desktop web client (WEB, `clientName` 1).
+    Desktop,
+}
+
+impl SabrPlayerClient {
+    /// Parses the `[proxy.sabr] player_client` value. Only the
+    /// web-family names are configurable; `Ios` is the internal default
+    /// while botguard is off.
+    pub fn from_config(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "mweb" => Ok(Self::Mweb),
+            "desktop" => Ok(Self::Desktop),
+            other => Err(format!(
+                "player_client must be one of mweb, desktop, got {other:?}"
+            )),
+        }
+    }
+
+    /// The rustypipe client type this maps to.
+    #[must_use]
+    pub fn client_type(self) -> rustypipe::client::ClientType {
+        match self {
+            Self::Ios => rustypipe::client::ClientType::Ios,
+            Self::Mweb => rustypipe::client::ClientType::Mobile,
+            Self::Desktop => rustypipe::client::ClientType::Desktop,
+        }
+    }
+}
+
+impl std::fmt::Display for SabrPlayerClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::Ios => "ios",
+            Self::Mweb => "mweb",
+            Self::Desktop => "desktop",
+        };
+        f.write_str(name)
+    }
 }
 
 impl RustyPipeExtractor {
-    /// Creates an extractor with a rustypipe client that caches its data in
-    /// `storage_dir`.
+    /// Creates an extractor with a rustypipe client that caches its data
+    /// in `storage_dir`. Botguard is EXPLICITLY off: rustypipe would
+    /// otherwise auto-detect a `rustypipe-botguard` binary next to the
+    /// server and silently change the client order.
     pub fn new(storage_dir: &Path) -> Result<Self, ExtractError> {
         let client = RustyPipe::builder()
             .storage_dir(storage_dir)
+            .no_botguard()
             .build()
             .map_err(|source| ExtractError::Upstream(Arc::new(source)))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            botguard: None,
+            sabr_player_client: SabrPlayerClient::Ios,
+        })
+    }
+
+    /// Creates an extractor with the botguard sidecar enabled: rustypipe
+    /// mints PO tokens for its web-family player requests, and the SABR
+    /// player response is fetched with `sabr_player_client`.
+    ///
+    /// A missing or unusable binary fails typed as
+    /// [`ExtractError::Botguard`] (the vendored client verifies it at
+    /// build time); the caller (server startup) then falls back to the
+    /// plain [`RustyPipeExtractor::new`] path, so SABR degrades to
+    /// today's behaviour with a warning and no panic.
+    pub fn with_botguard(
+        storage_dir: &Path,
+        config: crate::botguard::BotguardConfig,
+        sabr_player_client: SabrPlayerClient,
+    ) -> Result<Self, ExtractError> {
+        let client = RustyPipe::builder()
+            .storage_dir(storage_dir)
+            .botguard_bin(config.bin.clone())
+            .botguard_snapshot_file(config.snapshot_file.clone())
+            .build()
+            .map_err(|source| match source {
+                Error::Extraction(ExtractionError::Botguard(reason)) => ExtractError::Botguard {
+                    reason: reason.into_owned(),
+                },
+                // The vendored client reports a missing/unusable configured
+                // binary as `Other("rustypipe-botguard binary not found")`.
+                Error::Other(message) if message.contains("botguard") => ExtractError::Botguard {
+                    reason: message.into_owned(),
+                },
+                other => ExtractError::Upstream(Arc::new(other)),
+            })?;
+        Ok(Self {
+            client,
+            botguard: Some(crate::botguard::BotguardClient::new(config)),
+            sabr_player_client,
+        })
+    }
+
+    /// The botguard sidecar client, when enabled.
+    #[must_use]
+    pub fn botguard(&self) -> Option<&crate::botguard::BotguardClient> {
+        self.botguard.as_ref()
+    }
+
+    /// The client the SABR player response comes from.
+    #[must_use]
+    pub fn sabr_player_client(&self) -> SabrPlayerClient {
+        self.sabr_player_client
     }
 }
 
@@ -55,6 +164,31 @@ impl Extractor for RustyPipeExtractor {
         .map_err(map_error)?;
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
+        Ok(streams)
+    }
+
+    /// The SABR path (yt-sabr-4a). Without botguard this is exactly the
+    /// plain fresh fetch (IOS player response, no token). With botguard
+    /// the player response is fetched with the configured web-family
+    /// client (which rustypipe fetches with minted PO tokens) and the
+    /// content PO token is minted for the video and attached. A botguard
+    /// failure is not fatal: the payload simply carries no token, so the
+    /// SABR session degrades to the no-token path, warned about once.
+    async fn streams_fresh(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
+        let Some(botguard) = &self.botguard else {
+            return self.streams(video_id).await;
+        };
+        let query = self.client.query();
+        let player = Box::pin(
+            query.player_from_client(video_id.as_str(), self.sabr_player_client.client_type()),
+        )
+        .await
+        .map_err(map_error)?;
+        let mut streams = convert::streams_from_player(&player);
+        match botguard.content_po_token(video_id.as_str()).await {
+            Ok(token) => streams.po_token = Some(token),
+            Err(error) => botguard.warn_once(&error.to_string()),
+        }
         Ok(streams)
     }
 
@@ -300,17 +434,22 @@ impl Extractor for RustyPipeExtractor {
 }
 
 /// The Innertube client identity whose player response feeds a SABR
-/// session.
+/// session, for the given SABR player client.
 ///
 /// [`RustyPipeExtractor`]'s stream extraction (via `query.player()`) uses
 /// rustypipe's `player_client_order`. With no botguard configured (this
-/// project never configures one) that order starts with `Ios`, so the
-/// `serverAbrStreamingUrl` and `videoPlaybackUstreamerConfig` we serve
-/// SABR from are the IOS client's. A SABR session must present exactly
-/// this identity; callers take it from here — the same constants the
-/// extractor's player request uses — never from a private copy.
-pub fn sabr_client_identity() -> rustypipe::client::InnertubeClientIdentity {
-    rustypipe::client::innertube_client_identity(rustypipe::client::ClientType::Ios)
+/// project explicitly disables it unless `[youtube.botguard]` names a
+/// binary) that order starts with `Ios`, so the `serverAbrStreamingUrl`
+/// and `videoPlaybackUstreamerConfig` we serve SABR from are the IOS
+/// client's. With botguard enabled the SABR player response instead comes
+/// from the configured web-family client (`Mweb`/`Desktop`). A SABR
+/// session must present exactly the identity of the client that produced
+/// its player response; callers take it from here — the same constants the
+/// player request uses — never from a private copy.
+pub fn sabr_client_identity(
+    client: SabrPlayerClient,
+) -> rustypipe::client::InnertubeClientIdentity {
+    rustypipe::client::innertube_client_identity(client.client_type())
 }
 
 #[cfg(test)]
@@ -331,16 +470,87 @@ mod tests {
             "player_client_order changed: the SABR identity must follow the first client"
         );
         assert_eq!(
-            sabr_client_identity(),
+            sabr_client_identity(SabrPlayerClient::Ios),
             rustypipe::client::innertube_client_identity(producing),
             "SABR identity drifted from the extractor's client values"
         );
-        let identity = sabr_client_identity();
+        let identity = sabr_client_identity(SabrPlayerClient::Ios);
         assert_eq!(
             identity.client_name, 5,
             "IOS is clientName 5 in the Innertube enum"
         );
         assert!(!identity.client_version.is_empty());
         assert!(identity.user_agent.starts_with("com.google.ios.youtube/"));
+    }
+
+    /// The web-family SABR players carry the web identities: MWEB is
+    /// clientName 2, desktop WEB is clientName 1 (yt-sabr-4a).
+    #[test]
+    fn sabr_identity_follows_the_configured_sabr_player_client() {
+        let mweb = sabr_client_identity(SabrPlayerClient::Mweb);
+        assert_eq!(mweb.client_name, 2, "MWEB is clientName 2");
+        assert!(
+            mweb.user_agent.starts_with("Mozilla/"),
+            "MWEB presents as a browser"
+        );
+        let desktop = sabr_client_identity(SabrPlayerClient::Desktop);
+        assert_eq!(desktop.client_name, 1, "WEB is clientName 1");
+        assert!(
+            desktop.user_agent.starts_with("Mozilla/"),
+            "desktop presents as a browser"
+        );
+    }
+
+    /// Only the web-family names are configurable.
+    #[test]
+    fn sabr_player_client_config_parsing() {
+        assert_eq!(
+            SabrPlayerClient::from_config("mweb"),
+            Ok(SabrPlayerClient::Mweb)
+        );
+        assert_eq!(
+            SabrPlayerClient::from_config(" Desktop "),
+            Ok(SabrPlayerClient::Desktop)
+        );
+        assert!(SabrPlayerClient::from_config("ios").is_err());
+        assert!(SabrPlayerClient::from_config("tv").is_err());
+    }
+
+    /// Botguard is opt-in: the plain extractor has no sidecar and SABR
+    /// stays on IOS; `with_botguard` records the sidecar and client, and
+    /// a missing binary fails typed instead of panicking.
+    #[test]
+    fn botguard_is_explicit_config_only() {
+        let dir =
+            std::env::temp_dir().join(format!("rustpiped-botguard-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let plain = RustyPipeExtractor::new(&dir).expect("plain builds");
+        assert!(plain.botguard().is_none(), "new() must not enable botguard");
+        assert_eq!(plain.sabr_player_client(), SabrPlayerClient::Ios);
+
+        let fake =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-botguard");
+        let config = crate::botguard::BotguardConfig {
+            bin: fake,
+            snapshot_file: dir.join("bg_snapshot.bin"),
+        };
+        let enabled = RustyPipeExtractor::with_botguard(&dir, config, SabrPlayerClient::Mweb)
+            .expect("builds");
+        assert!(enabled.botguard().is_some());
+        assert_eq!(enabled.sabr_player_client(), SabrPlayerClient::Mweb);
+
+        let missing = crate::botguard::BotguardConfig {
+            bin: dir.join("definitely-not-installed"),
+            snapshot_file: dir.join("bg_snapshot.bin"),
+        };
+        let error = match RustyPipeExtractor::with_botguard(&dir, missing, SabrPlayerClient::Mweb) {
+            Ok(_) => panic!("a missing binary must fail typed"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, ExtractError::Botguard { .. }),
+            "missing binary must be ExtractError::Botguard, got {error}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

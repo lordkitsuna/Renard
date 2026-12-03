@@ -34,7 +34,12 @@ code was changed by this audit.
    serving layer (signed routes, manifest, Range, cache policy) is
    built and offline-tested. Plain `/streams` URLs and the
    byte-range `/x/dash` manifest are unaffected and remain the default
-   (`prefer_sabr` off).
+   (`prefer_sabr` off). yt-sabr-4a (12-03) built the PO-token plumbing:
+   explicit-only `rustypipe-botguard` sidecar wiring, content tokens into
+   every SABR request + `pot=` on init fallbacks, configurable MWEB/desktop
+   SABR player client with matching identity — all offline-tested with a
+   fake sidecar; live validation (MWEB then desktop, `prefer` on) is
+   yt-sabr-4b and stays behind this blocker until then.
 
 ## Should fix soon
 

@@ -89,6 +89,38 @@ pub struct Streams {
     /// logged. Consumed internally by the SABR client.
     #[serde(skip)]
     pub video_playback_ustreamer_config: Option<String>,
+    /// The content-bound PO token for this video (minted by the optional
+    /// botguard sidecar, yt-sabr-4a). Never serialized into Piped JSON and
+    /// never printed: [`PoToken`]'s `Debug` redacts it.
+    #[serde(skip)]
+    pub po_token: Option<PoToken>,
+}
+
+/// A proof-of-origin token for SABR requests (yt-sabr-4a).
+///
+/// A secret: the only printed form is `<redacted>`, and it never
+/// implements `Display`. Read the value with [`PoToken::expose`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct PoToken(String);
+
+impl PoToken {
+    /// Wraps a freshly minted token value.
+    #[must_use]
+    pub fn new(secret: impl Into<String>) -> Self {
+        Self(secret.into())
+    }
+
+    /// The token value, for putting on the wire only. Never print it.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for PoToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PoToken(<redacted>)")
+    }
 }
 
 /// One downloadable stream (audio or video) of a video.
@@ -243,4 +275,47 @@ pub struct MetaInfo {
     /// Display texts of the section's links.
     #[serde(default, deserialize_with = "crate::serde_support::null_as_default")]
     pub url_texts: Vec<Option<String>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A PO token never leaves the process: it is not serialized into the
+    /// `/streams` JSON (neither direction) and never printed.
+    #[test]
+    fn po_token_is_never_serialized_or_printed() {
+        let streams = Streams {
+            po_token: Some(PoToken::new("SECRET-PO-TOKEN")),
+            ..Default::default()
+        };
+
+        let json = serde_json::to_string(&streams).expect("serializes");
+        assert!(!json.contains("SECRET-PO-TOKEN"), "JSON leaks the token");
+        let lower = json.to_ascii_lowercase();
+        assert!(!lower.contains("potoken"), "JSON carries the field: {json}");
+        assert!(
+            !lower.contains("po_token"),
+            "JSON carries the field: {json}"
+        );
+
+        // Deserialization cannot smuggle one in either (serde skip).
+        let back: Streams = serde_json::from_str(
+            r#"{"uploaderVerified": false, "livestream": false,
+                "duration": -1, "views": -1, "likes": -1,
+                "dislikes": -1, "uploaderSubscriberCount": -1, "uploaded": -1,
+                "poToken": "SECRET-PO-TOKEN", "po_token": "SECRET-PO-TOKEN"}"#,
+        )
+        .expect("parses");
+        assert!(back.po_token.is_none());
+
+        // Debug shows presence only, never the value.
+        let debug = format!("{:?}", streams.po_token);
+        assert_eq!(debug, "Some(PoToken(<redacted>))");
+        let streams_debug = format!("{streams:?}");
+        assert!(
+            !streams_debug.contains("SECRET-PO-TOKEN"),
+            "Streams Debug leaks the token"
+        );
+    }
 }

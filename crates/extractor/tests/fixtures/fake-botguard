@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Test double for rustypipe-botguard (API version 1), yt-sabr-4a.
+#
+# Speaks the CLI contract:
+#   --version                                   -> app line + "rustypipe-botguard-api 1"
+#   --snapshot-file <PATH> -- <ident>...        -> one "FAKETOKEN-<ident>" per
+#                                                  identity, then
+#                                                  valid_until=... from_snapshot=false
+# Special identities: "FAIL" exits non-zero, "HANG" sleeps far past any
+# sane call timeout. Set FAKE_BOTGUARD_MARKER=<file> to append one line
+# per call (call counting / snapshot-path assertions in tests).
+set -u
+
+if [ "${1:-}" = "--version" ]; then
+    echo "fake-botguard 9.9.9-test"
+    echo "rustypipe-botguard-api 1"
+    exit 0
+fi
+
+snapshot=""
+args=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --snapshot-file) snapshot="${2:-}"; shift 2 ;;
+        --) shift; args=("$@"); break ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+
+# Call marker: one line per call, next to the snapshot file (tests pass a
+# scratch snapshot path and count the lines; no env needed).
+if [ -n "$snapshot" ]; then
+    printf 'called snapshot=%s idents=%s\n' "$snapshot" "${args[*]-}" >>"$snapshot.calls"
+fi
+
+for ident in "${args[@]-}"; do
+    case "$ident" in
+        HANG) sleep 120; exit 0 ;;
+        FAIL) echo "fake-botguard: simulated failure" >&2; exit 3 ;;
+    esac
+done
+
+for ident in "${args[@]-}"; do
+    printf 'FAKETOKEN-%s ' "$ident"
+done
+valid=$(( $(date +%s) + 7200 ))
+printf 'valid_until=%s from_snapshot=false\n' "$valid"

@@ -148,6 +148,10 @@ pub struct SabrServe {
     /// Per-stream init fallbacks (see [`init_fallbacks`]), living and
     /// dying with the table entry they belong to.
     fallbacks: Mutex<HashMap<SabrKey, Arc<Mutex<InitFallbacks>>>>,
+    /// The Innertube client whose player response feeds SABR (yt-sabr-4a):
+    /// IOS while botguard is off, the configured web-family client with
+    /// it. The session identity and transport UA must match it.
+    identity_client: extractor::SabrPlayerClient,
 }
 
 impl std::fmt::Debug for SabrServe {
@@ -165,14 +169,24 @@ impl std::fmt::Debug for SabrServe {
 
 impl Default for SabrServe {
     fn default() -> Self {
-        Self::new(DEFAULT_SABR_TABLE_LIMITS, false)
+        Self::new(
+            DEFAULT_SABR_TABLE_LIMITS,
+            false,
+            extractor::SabrPlayerClient::Ios,
+        )
     }
 }
 
 impl SabrServe {
-    /// The serving state for the configured limits and preference.
+    /// The serving state for the configured limits, preference and SABR
+    /// player client (the extractor must fetch its SABR player response
+    /// with the same client, or the session identity will not match).
     #[must_use]
-    pub fn new(limits: TableLimits, prefer_sabr: bool) -> Self {
+    pub fn new(
+        limits: TableLimits,
+        prefer_sabr: bool,
+        identity_client: extractor::SabrPlayerClient,
+    ) -> Self {
         Self {
             table: SabrStreamTable::new(limits.clone()),
             limits,
@@ -180,6 +194,7 @@ impl SabrServe {
             sids: Mutex::new(HashMap::new()),
             key_sids: Mutex::new(HashMap::new()),
             fallbacks: Mutex::new(HashMap::new()),
+            identity_client,
         }
     }
 
@@ -277,6 +292,7 @@ impl SabrServe {
         let extractor = Arc::clone(extractor);
         let video_id = key.video_id.clone();
         let fallbacks = Arc::clone(fallbacks);
+        let identity_client = self.identity_client;
         let opened = self
             .table
             .get_or_open(key.clone(), move || async move {
@@ -288,9 +304,13 @@ impl SabrServe {
                     .streams_fresh(&id)
                     .await
                     .map_err(|_| SabrServeError::Unavailable)?;
-                let input = sabr_input_from_streams(&fresh).ok_or(SabrServeError::Unavailable)?;
-                let transport = HttpSabrTransport::new()
-                    .with_user_agent(extractor::sabr_client_identity().user_agent.into_owned());
+                let input = sabr_input_from_streams(&fresh, identity_client)
+                    .ok_or(SabrServeError::Unavailable)?;
+                let transport = HttpSabrTransport::new().with_user_agent(
+                    extractor::sabr_client_identity(identity_client)
+                        .user_agent
+                        .into_owned(),
+                );
                 let stream = SabrStream::open(input, transport, StreamLimits::default())
                     .map(Arc::new)
                     .map_err(|_| SabrServeError::Unavailable)?;
@@ -453,7 +473,10 @@ fn adaptive_streams(streams: &[PipedStream]) -> Vec<&PipedStream> {
 /// highest bitrate first, video-only ahead of muxed, and capped — the
 /// session is fed the ladder down to the lowest bitrate, because
 /// YouTube's initialization pushes go to the formats it picks itself.
-fn sabr_input_from_streams(streams: &Streams) -> Option<SabrStartInput> {
+fn sabr_input_from_streams(
+    streams: &Streams,
+    client: extractor::SabrPlayerClient,
+) -> Option<SabrStartInput> {
     let url = streams.server_abr_streaming_url.clone()?;
     let video_formats: Vec<SabrFormat> = adaptive_streams(&streams.video_streams)
         .into_iter()
@@ -478,23 +501,29 @@ fn sabr_input_from_streams(streams: &Streams) -> Option<SabrStartInput> {
             .unwrap_or_default(),
         video_formats,
         audio_formats,
-        identity: sabr_identity(),
+        identity: sabr_identity(client),
         player_response_context: None,
-        po_token: None,
+        // The content PO token minted for this video (botguard only;
+        // `None` without it or when minting failed, exactly the old
+        // behaviour). The session puts it into streamerContext field 2
+        // of every request.
+        po_token: streams
+            .po_token
+            .as_ref()
+            .map(|token| token.expose().as_bytes().to_vec()),
     })
 }
 
 /// The SABR client identity: the Innertube client whose player response
 /// carries `serverAbrStreamingUrl` + `videoPlaybackUstreamerConfig`.
-/// rustpiped's extraction fetches the player through rustypipe's
-/// `player_client_order` (IOS first, no botguard), so the identity is
-/// the extractor's IOS client — same constants, never a private copy.
-/// (The verified reference client runs SABR as MWEB; switching the SABR
-/// player fetch to MWEB would need a second player request and an
-/// unverified MWEB SABR response, so we match the client we use. See
-/// docs/inventory/sabr-wire.md "yt-sabr-3d".)
-fn sabr_identity() -> SabrClientIdentity {
-    let client = extractor::sabr_client_identity();
+/// Without botguard rustpiped's extraction fetches the player through
+/// rustypipe's `player_client_order` (IOS first, botguard explicitly off),
+/// so the identity is the IOS client. With botguard the SABR player
+/// response comes from the configured web-family client (MWEB or desktop
+/// WEB), and the identity follows it — same constants, never a private
+/// copy. (See docs/inventory/sabr-wire.md "yt-sabr-4a".)
+fn sabr_identity(client: extractor::SabrPlayerClient) -> SabrClientIdentity {
+    let client = extractor::sabr_client_identity(client);
     SabrClientIdentity::from_innertube(SabrInnertubeClient {
         client_name: client.client_name,
         client_version: client.client_version,
@@ -538,10 +567,23 @@ const SABR_INIT_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// format list also implies: for every requested format, the plain
 /// upstream URL and the byte range covering its init segment. Formats
 /// without a usable URL get no entry (their init then stays unavailable).
+/// When the payload carries a content PO token (botguard on, yt-sabr-4a),
+/// every fallback URL gets it as an extra `pot=` query parameter.
 fn init_fallbacks(streams: &Streams) -> InitFallbacks {
+    let pot = streams
+        .po_token
+        .as_ref()
+        .map(|token| format!("pot={}", url_encode_component(token.expose())));
     let mut fallbacks = InitFallbacks::new();
     let mut record = |stream: &PipedStream| {
         if let Some(url) = stream.url.clone() {
+            let url = match &pot {
+                Some(pot) => {
+                    let sep = if url.contains('?') { '&' } else { '?' };
+                    format!("{url}{sep}{pot}")
+                }
+                None => url,
+            };
             fallbacks.insert(
                 stream.itag,
                 InitFallback {
@@ -564,6 +606,23 @@ fn init_fallbacks(streams: &Streams) -> InitFallbacks {
         record(stream);
     }
     fallbacks
+}
+
+/// Percent-encode one query-parameter VALUE (unreserved characters
+/// kept, everything else `%XX`, UTF-8 bytes). Tokens are normally
+/// URL-safe already; this keeps the fallback URL correct whatever the
+/// binary returns.
+fn url_encode_component(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(char::from(*byte));
+            }
+            other => encoded.push_str(&format!("%{other:02X}")),
+        }
+    }
+    encoded
 }
 
 /// Range-GET one init segment from its plain upstream URL. The URL is a

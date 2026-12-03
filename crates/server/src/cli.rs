@@ -60,8 +60,37 @@ pub fn version_line() -> &'static str {
 /// Loads and validates the config file, the same code path startup uses,
 /// without connecting to the database or binding a port. The error is the
 /// message to print; it never contains the database URL.
-pub fn check_config(path: Option<&Path>) -> Result<(), crate::server_config::ConfigError> {
-    ServerConfig::load(path).map(|_| ())
+pub fn check_config(
+    path: Option<&Path>,
+) -> Result<ServerConfig, crate::server_config::ConfigError> {
+    ServerConfig::load(path)
+}
+
+/// The `check-config` report lines about the optional botguard sidecar
+/// and the SABR player client. Never prints token material: the probe
+/// surfaces the `--version` output only (app + API versions).
+pub fn botguard_report_lines(config: &ServerConfig) -> Vec<String> {
+    let mut lines = vec![format!(
+        "sabr player client: {} (used while botguard is enabled)",
+        config.sabr_player_client()
+    )];
+    match config.botguard_config() {
+        None => {
+            lines.push("botguard: off (SABR stays on the IOS client, no PO tokens)".to_string())
+        }
+        Some(botguard) => {
+            let client = extractor::BotguardClient::new(botguard);
+            match client.version_blocking() {
+                Ok(version) => {
+                    lines.push(format!("botguard: enabled, {version}"));
+                }
+                Err(error) => lines.push(format!(
+                    "botguard: configured but unusable: {error} (SABR falls back to the plain path)"
+                )),
+            }
+        }
+    }
+    lines
 }
 
 /// The usage string shown for a command line that does not parse.
