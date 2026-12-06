@@ -130,6 +130,10 @@ h1 {
   font-weight: 600;
 }
 
+.form-notice {
+  font-weight: 600;
+}
+
 form.signin {
   max-width: 22rem;
 }
@@ -1135,4 +1139,33 @@ button:hover {
 }
 .twitch-chat[data-chat-hidden="1"] .chat-body {
   display: none;
+}
+
+/* Settings page: the YouTube account section (yt-auth-3b). */
+.youtube-cookies {
+  margin-top: 1.5rem;
+}
+
+.youtube-cookies-warning {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--live);
+  background: var(--bg-raised);
+}
+
+.youtube-cookies-hint,
+.youtube-cookies-status {
+  color: var(--text-muted);
+}
+
+.youtube-cookies-store textarea {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+}
+
+.youtube-cookies-test,
+.youtube-cookies-remove {
+  display: inline-block;
+  margin-right: 0.75rem;
 }

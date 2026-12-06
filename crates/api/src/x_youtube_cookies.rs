@@ -142,157 +142,159 @@ fn unix_ms(at: OffsetDateTime) -> i64 {
     i64::try_from(at.unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
 }
 
-fn disabled() -> ApiError {
-    ApiError::service_unavailable("YouTube cookies are not configured on this instance")
-        .user_facing()
+/// Why a cookie operation did not happen. [`CookieOpError::message`] is
+/// safe to show the user (never a cookie value).
+#[derive(Debug)]
+pub enum CookieOpError {
+    /// No sealing key is configured (the feature is off).
+    Disabled,
+    /// The user has no stored cookies (test only).
+    NotStored,
+    /// The paste was refused; the reason names no value.
+    Invalid(String),
+    /// A test ran less than [`TEST_INTERVAL`] ago; seconds to wait.
+    TooSoon(u64),
+    /// The database failed.
+    Storage,
+    /// The test fetch failed for a reason that says nothing about the
+    /// cookies (nothing recorded).
+    Upstream(ApiError),
 }
 
-fn storage_error() -> ApiError {
-    ApiError::service_unavailable("Your YouTube cookies are temporarily unavailable").user_facing()
-}
-
-/// The signed-in user, the database and the key, or the refusal.
-async fn context<E>(
-    state: &ApiState<E>,
-    headers: &HeaderMap,
-) -> Result<(Uuid, db::Db, Arc<db::TokenKey>), ApiError>
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    let Some(database) = state.db.clone() else {
-        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
-    };
-    if key_from_headers(headers).is_some() {
-        return Err(ApiError::unauthorized("An invalid Session ID was provided.").user_facing());
+impl CookieOpError {
+    /// The user-facing explanation.
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::Disabled => "YouTube cookies are not configured on this instance.".to_owned(),
+            Self::NotStored => "No YouTube cookies are stored for this account.".to_owned(),
+            Self::Invalid(reason) => reason.clone(),
+            Self::TooSoon(wait) => format!("Please wait {wait} seconds before testing again."),
+            Self::Storage => {
+                "Your YouTube cookies are temporarily unavailable. Please try again in a minute."
+                    .to_owned()
+            }
+            Self::Upstream(error) => error.message().to_owned(),
+        }
     }
-    let (user, _session) = authenticate_session(state, headers).await?;
-    let Some(key) = state.youtube_cookies.key.clone() else {
-        return Err(disabled());
-    };
-    Ok((user.id, database, key))
+
+    fn into_response(self) -> Response {
+        match self {
+            Self::Disabled => ApiError::service_unavailable(self.message())
+                .user_facing()
+                .into_response(),
+            Self::NotStored => ApiError::not_found(self.message())
+                .user_facing()
+                .into_response(),
+            Self::Invalid(reason) => ApiError::invalid_request(reason)
+                .user_facing()
+                .into_response(),
+            Self::TooSoon(wait) => ApiError::too_many_requests(wait),
+            Self::Storage => ApiError::service_unavailable(self.message())
+                .user_facing()
+                .into_response(),
+            Self::Upstream(error) => error.into_response(),
+        }
+    }
 }
 
-async fn status<E>(
-    State(state): State<ApiState<E>>,
-    headers: HeaderMap,
-) -> Result<Json<CookieStatus>, ApiError>
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    let (user, database, _key) = context(&state, &headers).await?;
-    let account = database
+fn database_and_key<E>(state: &ApiState<E>) -> Result<(db::Db, Arc<db::TokenKey>), CookieOpError> {
+    let Some(key) = state.youtube_cookies.key.clone() else {
+        return Err(CookieOpError::Disabled);
+    };
+    let Some(database) = state.db.clone() else {
+        return Err(CookieOpError::Disabled);
+    };
+    Ok((database, key))
+}
+
+/// The user's stored-cookie status (`None`: nothing stored).
+///
+/// # Errors
+/// [`CookieOpError::Disabled`] or [`CookieOpError::Storage`].
+pub async fn youtube_cookie_status<E>(
+    state: &ApiState<E>,
+    user: Uuid,
+) -> Result<Option<db::YouTubeAccount>, CookieOpError> {
+    let (database, _key) = database_and_key(state)?;
+    database
         .youtube_account(user)
         .await
-        .map_err(|_| storage_error())?;
-    Ok(Json(CookieStatus::from_account(account)))
+        .map_err(|_| CookieOpError::Storage)
 }
 
-async fn store<E>(
-    State(state): State<ApiState<E>>,
-    headers: HeaderMap,
-    body: Request,
-) -> Result<Json<CookieStatus>, ApiError>
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    let (user, database, key) = context(&state, &headers).await?;
-    let Ok(bytes) = axum::body::to_bytes(body.into_body(), MAX_BODY_BYTES).await else {
-        return Err(ApiError::invalid_request(
-            "That is too large for a YouTube cookie export (at most 32 KiB).",
-        )
-        .user_facing());
-    };
-    let Ok(parsed) = serde_json::from_slice::<StoreBody>(&bytes) else {
-        return Err(
-            ApiError::invalid_request("Send {\"cookies\": \"...\"} as JSON.").user_facing(),
-        );
-    };
+/// Validates and stores the user's pasted cookies (a cookies.txt export or
+/// a `Cookie` header value), replacing any earlier ones.
+///
+/// # Errors
+/// [`CookieOpError::Invalid`] with the reason, or `Disabled` / `Storage`.
+pub async fn store_youtube_cookie<E>(
+    state: &ApiState<E>,
+    user: Uuid,
+    pasted: &str,
+) -> Result<db::YouTubeAccount, CookieOpError> {
+    let (database, key) = database_and_key(state)?;
     let now = OffsetDateTime::now_utc().unix_timestamp();
-    let cookie = normalize_cookie_input(&parsed.cookies, now)
-        .map_err(|error| ApiError::invalid_request(error.to_string()).user_facing())?;
-    let account = database
+    let cookie = normalize_cookie_input(pasted, now)
+        .map_err(|error| CookieOpError::Invalid(error.to_string()))?;
+    database
         .upsert_youtube_cookie(&key, user, &cookie)
         .await
-        .map_err(|_| storage_error())?;
-    Ok(Json(CookieStatus::from_account(Some(account))))
+        .map_err(|_| CookieOpError::Storage)
 }
 
-async fn remove<E>(
-    State(state): State<ApiState<E>>,
-    headers: HeaderMap,
-) -> Result<StatusCode, ApiError>
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    let (user, database, _key) = context(&state, &headers).await?;
+/// Removes the user's stored cookies (idempotent).
+///
+/// # Errors
+/// `Disabled` / `Storage`.
+pub async fn remove_youtube_cookie<E>(
+    state: &ApiState<E>,
+    user: Uuid,
+) -> Result<(), CookieOpError> {
+    let (database, _key) = database_and_key(state)?;
     database
         .delete_youtube_account(user)
         .await
-        .map_err(|_| storage_error())?;
-    Ok(StatusCode::NO_CONTENT)
+        .map_err(|_| CookieOpError::Storage)
 }
 
-async fn test<E>(State(state): State<ApiState<E>>, headers: HeaderMap) -> Response
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    match run_test(&state, &headers).await {
-        Ok(result) => Json(CookieTestResponse {
-            result: result.as_str(),
-        })
-        .into_response(),
-        Err(TestRefusal::Api(error)) => error.into_response(),
-        Err(TestRefusal::TooSoon(wait)) => ApiError::too_many_requests(wait),
-    }
-}
-
-enum TestRefusal {
-    Api(ApiError),
-    TooSoon(u64),
-}
-
-impl From<ApiError> for TestRefusal {
-    fn from(error: ApiError) -> Self {
-        Self::Api(error)
-    }
-}
-
-async fn run_test<E>(
+/// Tests the user's stored cookies with one signed-in player request
+/// (at most once per [`TEST_INTERVAL`] per user) and records the verdict.
+///
+/// # Errors
+/// See [`CookieOpError`].
+pub async fn test_youtube_cookie<E>(
     state: &ApiState<E>,
-    headers: &HeaderMap,
-) -> Result<db::YouTubeCookieTest, TestRefusal>
+    user: Uuid,
+) -> Result<db::YouTubeCookieTest, CookieOpError>
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let (user, database, key) = context(state, headers).await?;
+    let (database, key) = database_and_key(state)?;
     let cookie = match database.youtube_cookie(&key, user).await {
         Ok(Some(cookie)) => cookie,
-        Ok(None) => {
-            return Err(
-                ApiError::not_found("No YouTube cookies are stored for this account")
-                    .user_facing()
-                    .into(),
-            );
-        }
+        Ok(None) => return Err(CookieOpError::NotStored),
         // Another key or a tampered row: the stored cookie is unusable.
         Err(db::DbError::SecretSeal) => {
             return record(&database, user, db::YouTubeCookieTest::Invalid).await;
         }
-        Err(_) => return Err(storage_error().into()),
+        Err(_) => return Err(CookieOpError::Storage),
     };
     state
         .youtube_cookies
         .claim_test(user, Instant::now())
-        .map_err(TestRefusal::TooSoon)?;
+        .map_err(CookieOpError::TooSoon)?;
     let Some(credentials) = Credentials::from_cookie_header(cookie.expose()) else {
         return record(&database, user, db::YouTubeCookieTest::Invalid).await;
     };
-    let video = VideoId::try_new(TEST_VIDEO_ID).expect("the test video id is valid");
+    let Ok(video) = VideoId::try_new(TEST_VIDEO_ID) else {
+        return Err(CookieOpError::Upstream(ApiError::upstream("upstream error")));
+    };
     let outcome = state
         .extractor
         .streams_with_credentials(&video, &credentials)
         .await;
-    let result = classify_test(outcome).map_err(TestRefusal::Api)?;
+    let result = classify_test(outcome).map_err(CookieOpError::Upstream)?;
     record(&database, user, result).await
 }
 
@@ -300,12 +302,104 @@ async fn record(
     database: &db::Db,
     user: Uuid,
     result: db::YouTubeCookieTest,
-) -> Result<db::YouTubeCookieTest, TestRefusal> {
+) -> Result<db::YouTubeCookieTest, CookieOpError> {
     database
         .record_youtube_cookie_test(user, result)
         .await
-        .map_err(|_| TestRefusal::Api(storage_error()))?;
+        .map_err(|_| CookieOpError::Storage)?;
     Ok(result)
+}
+
+/// The signed-in user behind a JSON request (session only), or the refusal.
+async fn caller<E>(state: &ApiState<E>, headers: &HeaderMap) -> Result<Uuid, Response>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if state.db.is_none() {
+        return Err(ApiError::not_found(NOT_ENABLED)
+            .user_facing()
+            .into_response());
+    }
+    if key_from_headers(headers).is_some() {
+        return Err(
+            ApiError::unauthorized("An invalid Session ID was provided.")
+                .user_facing()
+                .into_response(),
+        );
+    }
+    authenticate_session(state, headers)
+        .await
+        .map(|(user, _session)| user.id)
+        .map_err(IntoResponse::into_response)
+}
+
+async fn status<E>(State(state): State<ApiState<E>>, headers: HeaderMap) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let user = match caller(&state, &headers).await {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    match youtube_cookie_status(&state, user).await {
+        Ok(account) => Json(CookieStatus::from_account(account)).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn store<E>(State(state): State<ApiState<E>>, headers: HeaderMap, body: Request) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let user = match caller(&state, &headers).await {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    let Ok(bytes) = axum::body::to_bytes(body.into_body(), MAX_BODY_BYTES).await else {
+        return CookieOpError::Invalid(
+            "That is too large for a YouTube cookie export (at most 32 KiB).".to_owned(),
+        )
+        .into_response();
+    };
+    let Ok(parsed) = serde_json::from_slice::<StoreBody>(&bytes) else {
+        return CookieOpError::Invalid("Send {\"cookies\": \"...\"} as JSON.".to_owned())
+            .into_response();
+    };
+    match store_youtube_cookie(&state, user, &parsed.cookies).await {
+        Ok(account) => Json(CookieStatus::from_account(Some(account))).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn remove<E>(State(state): State<ApiState<E>>, headers: HeaderMap) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let user = match caller(&state, &headers).await {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    match remove_youtube_cookie(&state, user).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn test<E>(State(state): State<ApiState<E>>, headers: HeaderMap) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let user = match caller(&state, &headers).await {
+        Ok(user) => user,
+        Err(response) => return response,
+    };
+    match test_youtube_cookie(&state, user).await {
+        Ok(result) => Json(CookieTestResponse {
+            result: result.as_str(),
+        })
+        .into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 /// Turns the signed-in fetch into a verdict about the cookies. Failures

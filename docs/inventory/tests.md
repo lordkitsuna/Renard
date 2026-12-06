@@ -486,3 +486,16 @@ headers are not attributes and are not counted).
   signed-in fetches by its fake `SAPISID` value.
 - `crates/api/src/extensions.rs`: `youtubeCookies` needs a database and a
   key.
+
+## yt-auth-3b (12-06)
+- `crates/web/src/youtube_cookies_tests.rs`: the section without cookies
+  (warning, paste form only), with cookies (status, verdict text, test /
+  remove / replace), notices and the outage line.
+- `crates/server/tests/web_youtube_cookie_routes.rs`: hidden without a
+  secret; paste refused with the reason (no value echoed), a cookies.txt
+  paste stored (value never on the page), test → working then "wait",
+  remove; cross-site and wrong-CSRF posts refused.
+- Browser smoke (CSS changed): all 11 checks ok. Note: the smoke test is
+  NOT `#[ignore]`d — run it as
+  `cargo test -p server --test browser_smoke net_browser_ui_smoke`
+  (AGENTS.md's `-- --ignored` form filters it out).

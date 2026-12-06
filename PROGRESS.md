@@ -14,10 +14,13 @@ be stored encrypted (`youtube_accounts`, bound to the user) and ride on a
 single fetch (rustypipe patch 11; `Extractor::streams_with_credentials`),
 isolated from shared caches and the shared circuit breaker. Not wired
 into config or routes yet.
-yt-auth-3a (12-06): `/x/youtube/cookies` routes (store/status/remove/test).
+yt-auth-3 (12-06): users can paste, test and remove their own YouTube
+cookies (`/x/youtube/cookies`, `/ui/settings`). Nothing uses them for
+playback yet.
 ## Next
-yt-auth-3b: the YouTube cookies section of `/ui/settings` (paste form,
-status, test and remove buttons, the approved ban-risk text). Then
-yt-auth-4 (signed-in fallback in the streams path). Optional SABR
-follow-ups: cache the Deobfuscator per player, a browser run of
-`/ui/watch` with `prefer_sabr` on.
+yt-auth-4: when an anonymous `/streams` fetch hits a login/bot wall, retry
+once with the requesting user's stored cookies (no shared caching of the
+result). Open question for it: browser-client answers are often SABR-only,
+so the signed-in result may have to be served through the SABR path.
+Optional SABR follow-ups: cache the Deobfuscator per player, a browser run
+of `/ui/watch` with `prefer_sabr` on.

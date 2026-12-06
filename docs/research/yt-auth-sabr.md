@@ -387,7 +387,11 @@ formats → working; login rejected → expired; bot/sign-in wall or an empty
 answer → bot_check; an unopenable stored envelope → invalid; throttling or
 an unrelated upstream failure → error, nothing recorded. Caveat: with a
 dead cookie YouTube may simply answer as for a guest (a bot wall), so
-`bot_check` can also mean "no longer signed in". 3b: the settings page.
+`bot_check` can also mean "no longer signed in". **3b done the same
+day:** the YouTube account section of `/ui/settings` (approved warning,
+status, paste / test / remove forms; shown only with a database and a
+secret), on the same shared operations as the JSON routes
+(`api::store_youtube_cookie` etc.).
 
 ### yt-auth-4 — fallback logic + cache isolation
 Scope: in the streams path, on `ExtractError` mapped from

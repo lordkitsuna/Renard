@@ -67,11 +67,16 @@ where
     let Some(db) = &state.db else {
         return crate::pages::not_enabled_page();
     };
-    let body = match db.list_api_keys(user).await {
+    let keys = match db.list_api_keys(user).await {
         Ok(keys) => settings_body(&keys, &session.csrf, None),
         Err(_) => settings_body(&[], &session.csrf, Some(SETTINGS_UNAVAILABLE)),
     };
-    render(&session, "Settings", body)
+    let youtube = crate::youtube_cookies::section(&state, user, &session.csrf, None).await;
+    render(
+        &session,
+        "Settings",
+        html! { (keys) @if let Some(youtube) = youtube { (youtube) } },
+    )
 }
 
 /// `POST /ui/settings/api-keys`: create a key and show it once on the
@@ -174,7 +179,23 @@ async fn form_checks<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    if body.len() > MAX_FORM_BODY {
+    form_checks_up_to(state, session, peer, headers, body, fields, MAX_FORM_BODY).await
+}
+
+/// [`form_checks`] with a larger body allowance (the YouTube cookie paste).
+pub(crate) async fn form_checks_up_to<E>(
+    state: &ApiState<E>,
+    session: Result<WebSession, WebSessionRejection>,
+    peer: PeerAddr,
+    headers: &HeaderMap,
+    body: &Bytes,
+    fields: &HashMap<String, String>,
+    max_body: usize,
+) -> Result<(WebSession, Uuid), Box<Response>>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if body.len() > max_body {
         return Err(Box::new(crate::subscriptions::text(
             StatusCode::PAYLOAD_TOO_LARGE,
             TOO_LARGE,
@@ -238,7 +259,7 @@ fn settings_message(session: &WebSession, message: &'static str) -> Response {
 }
 
 /// The page shell for the settings views.
-fn render(session: &WebSession, title: &str, body: Markup) -> Response {
+pub(crate) fn render(session: &WebSession, title: &str, body: Markup) -> Response {
     let view = SessionView::from_session(session);
     Html(layout(title, Some(&view), "", body).into_string()).into_response()
 }

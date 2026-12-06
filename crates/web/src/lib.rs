@@ -22,6 +22,7 @@ mod subscriptions_io;
 mod twitch;
 mod urlenc;
 mod watch;
+mod youtube_cookies;
 mod youtube_urls;
 
 pub use assets::{

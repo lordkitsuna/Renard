@@ -1103,3 +1103,7 @@ yt-auth-3a (12-06): `/x/youtube/cookies` GET/PUT/DELETE + `/test`
 signed-in player request per test, once a minute per user; verdicts
 recorded); key from the Twitch secret under YouTube labels; extension
 `youtubeCookies`.
+
+yt-auth-3b (12-06): `/ui/settings` YouTube account section (approved
+warning, status, paste / test / remove forms) on shared api operations;
+CSS for the section.

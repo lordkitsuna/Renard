@@ -100,9 +100,13 @@ pub use crate::x_chat_twitch::{
     TwitchChatSend, TwitchLinkStore,
 };
 pub use crate::x_twitch::{TwitchImportResponse, import_twitch_follows};
-pub use crate::x_youtube_cookies::YouTubeCookies;
+pub use crate::x_youtube_cookies::{
+    CookieOpError, TEST_INTERVAL as YOUTUBE_COOKIE_TEST_INTERVAL, YouTubeCookies,
+    remove_youtube_cookie, store_youtube_cookie, test_youtube_cookie, youtube_cookie_status,
+};
+pub use crate::youtube_cookie_input::MAX_COOKIE_INPUT_BYTES;
 pub use db::twitch_live_for_user;
-pub use db::{ApiKey, TwitchLiveRow};
+pub use db::{ApiKey, TwitchLiveRow, YouTubeAccount, YouTubeCookieTest};
 pub use model::source::{ChannelRef, LiveStatus, Service};
 pub use model::streams::StreamItem;
 pub use sources::Source;

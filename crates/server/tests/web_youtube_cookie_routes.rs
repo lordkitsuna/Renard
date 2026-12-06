@@ -1,0 +1,284 @@
+//! Route tests for the YouTube account section of `/ui/settings`
+//! (yt-auth-3b): shown only with a sealing secret, the paste / test /
+//! remove forms, their CSRF and origin checks, and that no cookie value
+//! ever appears on a page. Cookie values are fakes; the stub extractor
+//! answers a signed-in fetch by the fake `SAPISID` value.
+
+mod common;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use db::TestDb;
+use relay::RelayConfig;
+use server::app::app_with_database;
+use server::server_config::ServerConfig;
+use tower::ServiceExt;
+
+use common::StubExtractor;
+use common::accounts::register;
+
+const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
+const CROSS_SITE: &str = "Cross-site request rejected.";
+const INVALID_CSRF: &str = "Invalid CSRF token.";
+
+/// Sends a form-encoded request to the router with the given `Origin` and
+/// `rp_session` cookie (when not `None`) and returns the status, the
+/// response headers and the body text.
+async fn send(
+    router: &Router,
+    method: &str,
+    path: &str,
+    origin: Option<&str>,
+    cookie: Option<&str>,
+    body: &str,
+) -> (StatusCode, HeaderMap, String) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, "localhost")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(origin) = origin {
+        builder = builder.header(header::ORIGIN, origin);
+    }
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    let request = builder
+        .body(Body::from(body.to_string()))
+        .expect("the request builds");
+    let response = router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("the request succeeds");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .expect("the body reads");
+    (
+        status,
+        headers,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
+}
+
+/// The token from the `rp_session` `Set-Cookie` on the response.
+fn set_cookie_token(headers: &HeaderMap) -> String {
+    let cookie = headers
+        .get(header::SET_COOKIE)
+        .expect("the cookie is set")
+        .to_str()
+        .expect("the cookie is text");
+    let pair = cookie
+        .split(';')
+        .next()
+        .expect("the name and value precede the attributes");
+    let (_, token) = pair.split_once('=').expect("the cookie name and value");
+    token.trim().to_string()
+}
+
+/// The CSRF token the web UI computes for a session token: the hex of
+/// `sha256("rustpiped-csrf-v1:" + token)` (like the other web tests).
+fn csrf_of(token: &str) -> String {
+    let digest = auth::hash_token(&format!("rustpiped-csrf-v1:{token}"));
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    hex
+}
+
+/// The web-UI login POST seen under `localhost`, returning the session
+/// token from the cookie.
+async fn ui_login(router: &Router) -> String {
+    let (status, headers, _body) = send(
+        router,
+        "POST",
+        "/ui/login",
+        Some("http://localhost"),
+        None,
+        CORRECT_LOGIN,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "the login redirects");
+    set_cookie_token(&headers)
+}
+
+/// A registration-enabled router backed by the test database, with a
+/// (fake) sealing secret when `with_secret`.
+fn db_app(test_db: &TestDb, with_secret: bool) -> Router {
+    let mut config = ServerConfig::default();
+    config.accounts.registration_enabled = true;
+    if with_secret {
+        config.twitch.token_key = Some("test-token-key-that-is-at-least-32-chars".to_owned());
+    }
+    app_with_database(
+        &config,
+        StubExtractor,
+        RelayConfig::default(),
+        Some(test_db.db().clone()),
+    )
+}
+
+/// Registers alice, signs her in through the web form and returns the
+/// session cookie and CSRF token as one form-body suffix.
+async fn signed_in(router: &Router) -> (String, String) {
+    register(router.clone(), "alice").await;
+    let token = ui_login(router).await;
+    (format!("rp_session={token}"), csrf_of(&token))
+}
+
+/// Form-encodes one value (everything but ASCII alphanumerics escaped).
+fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() {
+                (byte as char).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+const SECRET_VALUE: &str = "good-secret-value";
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_section_needs_a_secret() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, false);
+    let (cookie, _csrf) = signed_in(&router).await;
+    let (status, _, body) = send(&router, "GET", "/ui/settings", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!body.contains("YouTube account"), "hidden without a secret");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn paste_test_and_remove_through_the_settings_page() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let (cookie, csrf) = signed_in(&router).await;
+
+    let (status, _, body) = send(&router, "GET", "/ui/settings", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("YouTube account"), "the section is shown");
+    assert!(body.contains("Never upload cookies for an account you care about keeping."));
+    assert!(body.contains("No cookies stored."));
+
+    // A paste without sign-in cookies is refused with the reason.
+    let form = format!("cookies={}&csrf={csrf}", encode("PREF=only-pref"));
+    let (status, _, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("These sign-in cookies are missing"), "{body}");
+    assert!(!body.contains("only-pref"), "no value echoed");
+
+    // A cookies.txt export is stored; the value never shows.
+    let export = format!(
+        ".youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\t{SECRET_VALUE}\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsid-value\n"
+    );
+    let form = format!("cookies={}&csrf={csrf}", encode(&export));
+    let (status, _, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Cookies saved."), "{body}");
+    assert!(body.contains("Not tested yet."));
+    assert!(
+        !body.contains(SECRET_VALUE),
+        "the cookie never appears on a page"
+    );
+
+    // Test: working, then rate limited.
+    let form = format!("csrf={csrf}");
+    let (_, _, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies/test",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert!(
+        body.contains("Working: YouTube played the test video as you."),
+        "{body}"
+    );
+    let (_, _, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies/test",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert!(body.contains("before testing again"), "{body}");
+
+    // Remove.
+    let (_, _, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies/remove",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert!(body.contains("Cookies removed."), "{body}");
+    assert!(body.contains("No cookies stored."));
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn cookie_forms_check_origin_and_csrf() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let (cookie, csrf) = signed_in(&router).await;
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    let (status, _, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://evil.example"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, CROSS_SITE);
+    let form = format!("cookies={}&csrf=wrong", encode("SAPISID=good; SID=s"));
+    let (status, _, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body, INVALID_CSRF);
+    test_db.drop_schema().await;
+}

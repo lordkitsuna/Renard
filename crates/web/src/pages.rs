@@ -55,6 +55,18 @@ where
         )
         .route("/ui/settings", get(crate::api_keys::settings_page))
         .route(
+            "/ui/settings/youtube-cookies",
+            post(crate::youtube_cookies::store_post),
+        )
+        .route(
+            "/ui/settings/youtube-cookies/test",
+            post(crate::youtube_cookies::test_post),
+        )
+        .route(
+            "/ui/settings/youtube-cookies/remove",
+            post(crate::youtube_cookies::remove_post),
+        )
+        .route(
             "/ui/settings/api-keys",
             post(crate::api_keys::api_key_create_post),
         )
