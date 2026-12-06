@@ -570,3 +570,35 @@ protection-status values.
   typed-error/redaction tests; `crates/extractor/tests/net_botguard.rs` are the
   ignored live tests (fail loudly when `RUSTPIPED_BOTGUARD_BIN` is unset).
   Live validation (MWEB then desktop, with `prefer` on): yt-sabr-4b.
+
+## Live botguard runs (yt-sabr-4b, 2026-12-06)
+Run in a cloud session (the desktop was offline) with the pinned
+`rustypipe-botguard` v0.1.2 x86_64-linux release (sha256
+`4f2ec561…3129`, see INSTALL.md).
+- `net_botguard_version_probe`, `net_botguard_mints_a_content_token`: pass
+  (API version 1; a content token is minted in < 1 s and cached).
+- `net_botguard_sabr_player_path_mints_a_token` (MWEB player response):
+  FAILS before any SABR request — `Upstream(Extraction(Deobfuscation("could
+  not extract sig fn name")))`. Every web-family client (`Mobile`, `Desktop`)
+  makes rustypipe fetch deobfuscation data from the player JS first, and the
+  vendored 0.11.4 regex deobfuscator cannot parse the current player
+  (05692067). Upstream rustypipe: last release 0.11.4 (2025-04-23), last
+  deobfuscator change 2025-04-23, so no upstream fix exists. Desktop has
+  the same dependency, so it was not run separately.
+- Found and fixed on the way: with botguard configured rustypipe reorders its
+  player clients to `[Desktop, Ios, Tv]`, and a deobfuscation error does not
+  fall through to the next client (`ExtractionError::switch_client` is
+  false for it), so enabling botguard broke EVERY plain `/streams` call.
+  `RustyPipeExtractor::streams` now pins the plain path to
+  `PLAIN_PLAYER_CLIENTS = [Ios, Tv]` (rustypipe's botguard-off order);
+  live regression test `net_botguard_plain_streams_still_work`.
+- `net_sabr_http_end_to_end` can now run with botguard: set
+  `RUSTPIPED_BOTGUARD_BIN` (and `RUSTPIPED_SABR_PLAYER_CLIENT=mweb|desktop`,
+  default mweb); without it the test keeps the anonymous IOS path.
+- Blocker / next: a maintained player-JS challenge solver (n + sig) for the
+  web-family clients. Candidate: yt-dlp's `yt-dlp-ejs` solver bundle
+  (Unlicense; bundles meriyah ISC + astring MIT; 0.9.0 released
+  2026-12-05; ~150 KB of JS) executed in the rquickjs engine the vendored
+  rustypipe already links — no new crate. Not yet tried against the live
+  player; needs the owner's go-ahead (new vendored third-party code).
+

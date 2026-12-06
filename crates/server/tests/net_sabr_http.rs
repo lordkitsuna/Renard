@@ -48,11 +48,36 @@ const REFETCH_WAIT_SECS: u64 = 10;
 /// player response fails, it never passes silently.
 const MAX_PLAIN_RESPONSE_ATTEMPTS: usize = 3;
 
+/// The live run's player client: botguard off (the default) keeps the
+/// anonymous IOS path; with `RUSTPIPED_BOTGUARD_BIN` set (yt-sabr-4b) the
+/// extractor mints PO tokens and fetches the SABR player response with
+/// `RUSTPIPED_SABR_PLAYER_CLIENT` (`mweb`, the default, or `desktop`).
+fn live_extractor() -> (RustyPipeExtractor, extractor::SabrPlayerClient) {
+    let storage = std::path::Path::new(".agent-tmp/rp-storage");
+    let Some(bin) = std::env::var_os("RUSTPIPED_BOTGUARD_BIN") else {
+        let extractor = RustyPipeExtractor::new(storage).expect("rustypipe client builds");
+        return (extractor, extractor::SabrPlayerClient::Ios);
+    };
+    let name = std::env::var("RUSTPIPED_SABR_PLAYER_CLIENT").unwrap_or_else(|_| "mweb".into());
+    let client = match name.as_str() {
+        "mweb" => extractor::SabrPlayerClient::Mweb,
+        "desktop" => extractor::SabrPlayerClient::Desktop,
+        other => panic!("RUSTPIPED_SABR_PLAYER_CLIENT must be mweb or desktop, got {other:?}"),
+    };
+    let config = extractor::BotguardConfig {
+        bin: bin.into(),
+        snapshot_file: storage.join("bg_snapshot.bin"),
+    };
+    let extractor = RustyPipeExtractor::with_botguard(storage, config, client)
+        .expect("rustypipe client with botguard builds");
+    println!("  botguard on, SABR player client {name}");
+    (extractor, client)
+}
+
 /// A test state with the REAL extractor and a REAL SABR table.
 fn state() -> ApiState<RustyPipeExtractor> {
     let relay_config = RelayConfig::default();
-    let extractor = RustyPipeExtractor::new(std::path::Path::new(".agent-tmp/rp-storage"))
-        .expect("rustypipe client builds");
+    let (extractor, sabr_client) = live_extractor();
     ApiState {
         extractor: Arc::new(extractor),
         public_url_proxy_base: "https://example.com/proxy".to_string(),
@@ -71,11 +96,7 @@ fn state() -> ApiState<RustyPipeExtractor> {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
-        sabr: Arc::new(SabrServe::new(
-            TableLimits::default(),
-            true,
-            extractor::SabrPlayerClient::Ios,
-        )),
+        sabr: Arc::new(SabrServe::new(TableLimits::default(), true, sabr_client)),
         db: None,
         accounts: AccountsSettings {
             registration_enabled: false,

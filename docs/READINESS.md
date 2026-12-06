@@ -38,6 +38,15 @@ code was changed by this audit.
    (yt-sabr-3c, 12-03: `net_playback_default_path` — Shaka on `/ui/watch`
    plays + seeks both test videos, `/streams` and proxied DASH segments
    validated byte-level; see the Counts section of docs/inventory/tests.md).
+   yt-sabr-4b (12-06) ran the PO-token path live: the pinned
+   `rustypipe-botguard` v0.1.2 binary works (version probe + content token
+   mint pass), but the web-family player response (MWEB and desktop) cannot
+   be fetched at all: the vendored rustypipe 0.11.4 deobfuscator no longer
+   reads YouTube's current player JS (`Deobfuscation("could not extract sig
+   fn name")`, player 05692067; upstream rustypipe has had no deobfuscator
+   change since 2025-04). So no web-client SABR session can start yet; the
+   next step is a maintained player-JS challenge solver (owner decision
+   pending, see docs/inventory/sabr-wire.md "yt-sabr-4b").
    yt-sabr-4a (12-03) built the PO-token plumbing:
    explicit-only `rustypipe-botguard` sidecar wiring, content tokens into
    every SABR request + `pot=` on init fallbacks, configurable MWEB/desktop

@@ -89,7 +89,15 @@ This is entirely opt-in: the server NEVER auto-detects the binary, and nothing
 about plain `/streams` playback changes when it is off.
 
 1. Obtain the binary yourself (the server never downloads or installs it) and make
-   it executable by the service user.
+   it executable by the service user. Tested release: v0.1.2,
+   `rustypipe-botguard-v0.1.2-x86_64-unknown-linux-gnu.tar.xz`, sha256
+   `4f2ec561e8f9fadece7deadc6ce0624fbdedd852222c3eb194c22153b1323129`
+   (yt-sabr-4b, 2026-12-06).
+
+   **Current limitation (yt-sabr-4b):** the web-family SABR player response
+   (MWEB/desktop) needs player-JS deobfuscation that the vendored rustypipe
+   can no longer do, so with botguard on SABR still falls back to the plain
+   path. Plain `/streams` keeps working (it stays on the IOS/TV clients).
 2. Enable it in the config:
 
    ```toml

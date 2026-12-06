@@ -371,3 +371,22 @@ headers are not attributes and are not counted).
   init bytes), fetches them and shape-checks them. Failure messages now carry
   the first bytes of the fetched index/segment (`hexHead`) for forensics.
   `SEGMENT_ID`/`CLUSTER_ID` became ID sets. No Rust test changes.
+
+## yt-sabr-4b (12-06, cloud session)
+- New live test `crates/extractor/tests/net_botguard.rs::net_botguard_plain_streams_still_work`
+  (ignored; needs `RUSTPIPED_BOTGUARD_BIN`): plain `/streams` extraction must
+  keep working with botguard configured. Failed before the fix
+  (`Deobfuscation("could not extract sig fn name")`), passes after.
+- `crates/server/tests/net_sabr_http.rs`: `live_extractor()` builds the
+  extractor with botguard when `RUSTPIPED_BOTGUARD_BIN` is set
+  (`RUSTPIPED_SABR_PLAYER_CLIENT` = mweb|desktop, default mweb); otherwise
+  unchanged (anonymous IOS).
+- Live botguard results: `net_botguard_version_probe` pass,
+  `net_botguard_mints_a_content_token` pass,
+  `net_botguard_sabr_player_path_mints_a_token` FAIL (deobfuscation, see
+  sabr-wire.md "Live botguard runs"), `net_botguard_plain_streams_still_work`
+  pass.
+- Cloud-session runs: the browser runner is set with
+  `RUSTPIPED_BROWSER_RUNNER` (node + global playwright), the test database
+  is a local throwaway Postgres; counts match the desktop baseline.
+

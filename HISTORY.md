@@ -1060,3 +1060,10 @@ EBML init + Matroska Cues; YouTube only remaps some EBML IDs (Segment
 validates WebM reps as WebM (Cues-parsed, clusters fetched) with byte
 evidence on failure; STYLE.md final-review rule fixed (stage named files,
 never git add -A).
+
+yt-sabr-4b (12-06, cloud session): live botguard runs with the pinned
+rustypipe-botguard v0.1.2 — tokens mint; web-family SABR player responses
+blocked by the vendored deobfuscator (current player JS unreadable). Fixed:
+botguard on no longer breaks plain `/streams` (plain path pinned to
+[Ios, Tv], live test `net_botguard_plain_streams_still_work`);
+`net_sabr_http_end_to_end` can run with botguard via env vars.

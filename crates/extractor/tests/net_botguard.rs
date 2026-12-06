@@ -125,3 +125,34 @@ async fn net_botguard_sabr_player_path_mints_a_token() {
         reason: String::new(),
     };
 }
+
+#[tokio::test]
+#[ignore = "live botguard run (yt-sabr-4b): needs the real binary"]
+async fn net_botguard_plain_streams_still_work() {
+    // Turning botguard on must never break the ordinary /streams path
+    // (rustypipe reorders its player clients when botguard is present).
+    let Some(bin) = std::env::var_os("RUSTPIPED_BOTGUARD_BIN").map(PathBuf::from) else {
+        panic!(
+            "botguard not configured: set RUSTPIPED_BOTGUARD_BIN to the rustypipe-botguard binary"
+        );
+    };
+    let dir = tempfile_shim::Dir::new("net-botguard-plain");
+    let extractor = extractor::RustyPipeExtractor::with_botguard(
+        &dir.path,
+        BotguardConfig {
+            bin,
+            snapshot_file: dir.path.join("bg_snapshot.bin"),
+        },
+        extractor::SabrPlayerClient::Mweb,
+    )
+    .expect("extractor with botguard builds");
+    let id = model::video_id::VideoId::try_new("dQw4w9WgXcQ").expect("valid id");
+    let streams = extractor
+        .streams(&id)
+        .await
+        .expect("plain streams still extract with botguard on");
+    assert!(
+        !streams.video_streams.is_empty(),
+        "plain streams carry video formats"
+    );
+}

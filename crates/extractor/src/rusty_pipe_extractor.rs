@@ -35,6 +35,18 @@ pub struct RustyPipeExtractor {
     sabr_player_client: SabrPlayerClient,
 }
 
+/// The player clients of the plain `/streams` path, in order: the same
+/// list rustypipe uses without botguard. Kept explicit because rustypipe
+/// moves `Desktop` to the front when botguard is configured, and the
+/// desktop client needs player-JS deobfuscation, which the vendored
+/// deobfuscator can no longer do (yt-sabr-4b, 2026-12-06: "could not
+/// extract sig fn name"); a deobfuscation error does not fall through to
+/// the next client, so botguard would otherwise break every `/streams`.
+const PLAIN_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
+    rustypipe::client::ClientType::Ios,
+    rustypipe::client::ClientType::Tv,
+];
+
 /// Which Innertube client produces the SABR player response (yt-sabr-4a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SabrPlayerClient {
@@ -156,7 +168,7 @@ impl Extractor for RustyPipeExtractor {
         let query = self.client.query();
         let (player, details) = Box::pin(async {
             try_join!(
-                query.player(video_id.as_str()),
+                query.player_from_clients(video_id.as_str(), PLAIN_PLAYER_CLIENTS),
                 query.video_details(video_id.as_str()),
             )
         })
