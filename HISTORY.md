@@ -1079,3 +1079,9 @@ with an init only, SABR contexts 57/59 stored and echoed, drives wait for a
 quiet response, stream waiter no longer spins after its first wake-up
 (starved the session), transport idle timer registers its waker.
 `net_sabr_http_end_to_end` passes live for MWEB and desktop.
+
+yt-patch-1 (12-06): rustypipe patch 11, per-call credentials —
+`UserAuthCookie` + `RustyPipeQuery::user_auth_cookie` +
+`RustyPipe::user_auth_resolve_cookie`; a query carrying a cookie never uses
+the client-wide cookie/OAuth token; nothing cached or stored. Offline
+vendor tests inspect the built request headers.

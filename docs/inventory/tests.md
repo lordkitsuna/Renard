@@ -430,3 +430,14 @@ headers are not attributes and are not counted).
   must come at the 30 s idle mark, not at the outer timeout).
 - `net_sabr_http_end_to_end`: passes live (MacBook VM, cross-built) with
   `RUSTPIPED_SABR_PLAYER_CLIENT=mweb` and `=desktop`.
+
+## yt-patch-1 (12-06)
+- vendored rustypipe `client::tests`: six offline per-call-credential
+  tests (rustypipe patch 11). Run them from `vendor/rustypipe` with
+  `cargo test --lib --target-dir ../../target/vendor-rp -- per_call
+  client_wide user_auth_cookie_debug`, then `git checkout Cargo.lock`
+  there (the standalone build rewrites the vendor lock file) and delete
+  any `src/serializer/snapshots/*.snap.new`.
+- The full vendor `--lib` run has 156 pre-existing failures (129 are
+  missing upstream fixture files the vendored copy does not ship); the
+  set is identical with and without patch 11.

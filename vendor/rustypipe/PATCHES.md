@@ -106,6 +106,26 @@ upstream bugs block the Piped API and no release fixes them yet:
    URL's `n` parameter gets the same transform as a format URL's
    (`StreamsMapper::map_sabr_url`; untransformed it answers 403).
 
+11. `per-call credentials` (yt-patch-1, 2026-12-06): upstream keeps ONE
+   login (cookie or OAuth token) per client, so one user's cookie would be
+   every user's. New public `client::UserAuthCookie` (caller-owned cookie;
+   `new` from a `Cookie` header value, `from_cookie_txt` from a Netscape
+   file; serde-transparent so a resolved cookie can be stored; `Debug`
+   shows only the length) and `RustyPipeQuery::user_auth_cookie(&cookie)`.
+   While a query carries one, web-client requests use it (cookie +
+   SAPISIDHASH + session headers) whenever auth is on for the query, and
+   NO client-wide credential is ever used: `auth_enabled` /
+   `auth_enabled_clients` report web clients only, an authenticated TV
+   request fails with `NoLogin` instead of sending the client-wide OAuth
+   token, and the PO-token identity is the cookie's own datasync ID.
+   `RustyPipe::user_auth_resolve_cookie` resolves its session headers (one
+   request to youtube.com; fails when YouTube does not see a login).
+   Nothing about it is cached or written to storage. Existing calls behave
+   as before (`auth_cookie_override` is `None` by default). Offline tests
+   in `client::tests` (`per_call_*`, `client_wide_cookie_*`,
+   `user_auth_cookie_debug_and_validation`) build real requests with
+   pre-seeded client versions and inspect the headers.
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -163,3 +183,7 @@ Changed files (vs. registry 0.11.4):
 Both patches should go upstream to rustypipe later; delete this vendored copy
 once a release contains them.
 - `src/deobfuscate.rs`, `src/client/player.rs`, `Cargo.toml` — patch 10.
+- `src/client/mod.rs`, `src/client/player.rs` — patch 11 (`UserAuthCookie`,
+  `RustyPipeQuery::user_auth_cookie`, `RustyPipe::user_auth_resolve_cookie`,
+  per-query cookie in `request_builder`/`auth_enabled*`, PO-token datasync
+  ID via `RustyPipeQuery::auth_datasync_id`; offline tests).

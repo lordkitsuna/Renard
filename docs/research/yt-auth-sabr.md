@@ -372,6 +372,14 @@ Files: `crates/extractor/src/{rate_limited_extractor,cached_extractor}`,
 ### yt-patch-1 — vendor: per-call credentials (see 3.2)
 One PATCHES.md entry; `client/mod.rs`, `client/player.rs`. Tests: existing
 vendor tests stay green; our own yt-auth-4 exercises it. ~1 builder day.
+**Done 2026-12-06 (rustypipe patch 11).** Final API (differs from the 3.2
+sketch): `client::UserAuthCookie` (opaque, redacted Debug, serde-
+transparent), `RustyPipeQuery::user_auth_cookie(&cookie)` (does NOT turn
+auth on by itself: combine with `.authenticated()`, or let
+`player_from_clients`' login retry use it), and
+`RustyPipe::user_auth_resolve_cookie` (session headers + login check, one
+request). Cookie auth applies to web clients only: yt-auth-4 must retry
+with a web client list, since the plain path is `[Ios, Tv]`.
 
 ### yt-sabr-1 — SABR wire codec (pure, offline)
 Scope: `crates/sabr/src/{ump.rs, proto.rs, messages.rs}`: UMP compact-int

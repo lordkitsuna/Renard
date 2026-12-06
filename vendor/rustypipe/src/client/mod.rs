@@ -427,6 +427,53 @@ impl AuthCookie {
     }
 }
 
+/// A YouTube login cookie owned by the caller and attached to individual
+/// queries with [`RustyPipeQuery::user_auth_cookie`] (rustpiped patch 11:
+/// per-call credentials).
+///
+/// Unlike [`RustyPipe::user_auth_set_cookie`], it is never stored in the
+/// client cache or written to the storage directory, and a query carrying
+/// one never falls back to the client-wide cookie or OAuth token. Its
+/// `Debug` output never shows the cookie.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UserAuthCookie(AuthCookie);
+
+impl UserAuthCookie {
+    /// Wrap a raw `Cookie` header value (`NAME=value; NAME2=value2`).
+    ///
+    /// Without [`RustyPipe::user_auth_resolve_cookie`] the session headers
+    /// (`X-Goog-AuthUser`, `X-Goog-PageId`, the datasync ID needed for PO
+    /// tokens) are unknown; YouTube then uses the account's default
+    /// profile.
+    pub fn new<S: Into<String>>(cookie: S) -> Result<Self, Error> {
+        let cookie = cookie.into();
+        if cookie.trim().is_empty() {
+            return Err(Error::Auth(AuthError::NoLogin));
+        }
+        Ok(Self(AuthCookie::new(cookie)))
+    }
+
+    /// Parse the `.youtube.com` cookies of a Netscape HTTP Cookie File.
+    pub fn from_cookie_txt(cookies: &str) -> Result<Self, Error> {
+        Self::new(util::parse_netscape_cookies(cookies, ".youtube.com")?)
+    }
+
+    /// `true` once the session headers were resolved.
+    pub fn has_session_headers(&self) -> bool {
+        self.0.session_index.is_some()
+    }
+}
+
+impl std::fmt::Debug for UserAuthCookie {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserAuthCookie")
+            .field("cookie_len", &self.0.cookie.len())
+            .field("has_session_headers", &self.has_session_headers())
+            .finish()
+    }
+}
+
 pub(crate) const DEFAULT_UA: &str =
     "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0";
 pub(crate) const MOBILE_UA: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36";
@@ -501,6 +548,9 @@ struct RustyPipeOpts {
     strict: bool,
     auth: Option<bool>,
     visitor_data: Option<String>,
+    /// Per-query login cookie (patch 11); replaces every client-wide
+    /// credential while set.
+    auth_cookie_override: Option<Arc<AuthCookie>>,
 }
 
 /// Builder to construct a new RustyPipe client
@@ -657,6 +707,7 @@ impl Default for RustyPipeOpts {
             strict: false,
             auth: None,
             visitor_data: None,
+            auth_cookie_override: None,
         }
     }
 }
@@ -1762,6 +1813,19 @@ impl RustyPipe {
         Ok(())
     }
 
+    /// Resolve the session headers of a caller-owned login cookie (one
+    /// request to the YouTube website). Fails with an authentication error
+    /// when YouTube does not accept the cookie as logged in, so this also
+    /// checks the cookie. Nothing is cached or stored (patch 11).
+    pub async fn user_auth_resolve_cookie(
+        &self,
+        cookie: &UserAuthCookie,
+    ) -> Result<UserAuthCookie, Error> {
+        let mut resolved = cookie.0.clone();
+        self.extract_session_headers(&mut resolved).await?;
+        Ok(UserAuthCookie(resolved))
+    }
+
     /// Attempt to fetch the YouTube website with login cookies to check if the user is successfully logged in
     /// and the session is still valid.
     pub async fn user_auth_check_cookie(&self) -> Result<(), Error> {
@@ -1896,6 +1960,41 @@ impl RustyPipeQuery {
         self
     }
 
+    /// Use a caller-owned login cookie for this query instead of the
+    /// client-wide credentials (patch 11).
+    ///
+    /// The cookie authenticates browser-based clients (Desktop,
+    /// DesktopMusic, Mobile) whenever authentication is on for the query
+    /// ([`RustyPipeQuery::authenticated`], or the automatic login retry of
+    /// [`RustyPipeQuery::player_from_clients`]). While it is set, the
+    /// client-wide cookie and OAuth token are never used: the TV client
+    /// counts as having no login.
+    #[must_use]
+    pub fn user_auth_cookie(mut self, cookie: &UserAuthCookie) -> Self {
+        self.opts.auth_cookie_override = Some(Arc::new(cookie.0.clone()));
+        self
+    }
+
+    /// The login cookie for web clients: the per-query cookie if set, else
+    /// the client-wide one.
+    fn web_auth_cookie(&self) -> Result<AuthCookie, Error> {
+        match &self.opts.auth_cookie_override {
+            Some(cookie) => Ok(cookie.as_ref().clone()),
+            None => self.client.user_auth_cookie(),
+        }
+    }
+
+    /// The datasync ID of the login used by this query (PO token identity).
+    pub(crate) fn auth_datasync_id(&self) -> Result<String, Error> {
+        match &self.opts.auth_cookie_override {
+            Some(cookie) => cookie
+                .user_syncid
+                .clone()
+                .ok_or(Error::Auth(AuthError::NoLogin)),
+            None => self.client.user_auth_datasync_id(),
+        }
+    }
+
     /// Set the YouTube visitor data ID
     ///
     /// YouTube assigns a session cookie to each user which is used for personalized
@@ -1942,6 +2041,9 @@ impl RustyPipeQuery {
         if self.opts.auth == Some(false) {
             return false;
         }
+        if self.opts.auth_cookie_override.is_some() {
+            return ctype.is_web();
+        }
         if ctype.is_web() {
             let auth_cookie = self.client.inner.cache.auth_cookie.read().unwrap();
             auth_cookie.is_some()
@@ -1960,6 +2062,8 @@ impl RustyPipeQuery {
     ) -> impl Iterator<Item = ClientType> + 'a {
         let (has_cookie, has_token) = if self.opts.auth == Some(false) {
             (false, false)
+        } else if self.opts.auth_cookie_override.is_some() {
+            (true, false)
         } else {
             let auth_cookie = self.client.inner.cache.auth_cookie.read().unwrap();
             let oauth_token = self.client.inner.cache.oauth_token.read().unwrap();
@@ -2224,7 +2328,7 @@ impl RustyPipeQuery {
 
         if self.opts.auth == Some(true) {
             if ctype.is_web() {
-                let auth_cookie = self.client.user_auth_cookie()?;
+                let auth_cookie = self.web_auth_cookie()?;
 
                 if let Some(auth_header) = Self::sapisidhash_header(&auth_cookie.cookie, ctype) {
                     r = r.header(header::AUTHORIZATION, auth_header);
@@ -2237,6 +2341,10 @@ impl RustyPipeQuery {
                 }
                 cookie = Some(auth_cookie.cookie);
             } else if ctype == ClientType::Tv {
+                // A per-query cookie replaces every client-wide credential.
+                if self.opts.auth_cookie_override.is_some() {
+                    return Err(Error::Auth(AuthError::NoLogin));
+                }
                 let access_token = self.client.user_auth_access_token().await?;
                 r = r.header(header::AUTHORIZATION, format!("Bearer {}", access_token));
             }
@@ -2854,6 +2962,144 @@ mod tests {
     use super::*;
 
     use rstest::rstest;
+
+    // ── Per-call credentials (patch 11) — offline ──────────────────────
+    // Fake cookie values only; nothing here is a credential.
+
+    const USER_COOKIE: &str = "SAPISID=user-sapisid; SID=user-sid";
+    const GLOBAL_COOKIE: &str = "SAPISID=global-sapisid; SID=global-sid";
+
+    /// A client with no storage whose web client versions are pre-seeded,
+    /// so building a request needs no network.
+    async fn offline_client() -> RustyPipe {
+        let rp = RustyPipe::builder()
+            .no_storage()
+            .no_botguard()
+            .build()
+            .unwrap();
+        for ctype in [ClientType::Desktop, ClientType::Mobile, ClientType::Tv] {
+            *rp.inner.cache.clients[&ctype].write().await = CacheEntry::from(ClientData {
+                version: "2.20990101.00.00".to_owned(),
+            });
+        }
+        rp
+    }
+
+    fn set_global_credentials(rp: &RustyPipe) {
+        *rp.inner.cache.auth_cookie.write().unwrap() =
+            Some(AuthCookie::new(GLOBAL_COOKIE.to_owned()));
+        *rp.inner.cache.oauth_token.write().unwrap() = Some(OauthToken {
+            access_token: "global-access".to_owned(),
+            refresh_token: "global-refresh".to_owned(),
+            expires_at: OffsetDateTime::now_utc() + time::Duration::hours(1),
+        });
+    }
+
+    fn header<'a>(req: &'a reqwest::Request, name: &str) -> Option<&'a str> {
+        req.headers().get(name).and_then(|v| v.to_str().ok())
+    }
+
+    /// Every `Cookie` header value (web clients send the consent cookie
+    /// first and the login cookie as a second header).
+    fn cookies(req: &reqwest::Request) -> Vec<&str> {
+        req.headers()
+            .get_all("cookie")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn per_call_cookie_replaces_the_client_wide_cookie() {
+        let rp = offline_client().await;
+        set_global_credentials(&rp);
+        let cookie = UserAuthCookie::new(USER_COOKIE).unwrap();
+        let query = rp.query().user_auth_cookie(&cookie).authenticated();
+        let req = query
+            .request_builder(ClientType::Desktop, "player", None)
+            .await
+            .unwrap()
+            .build()
+            .unwrap();
+        let sent = cookies(&req);
+        assert!(sent.contains(&USER_COOKIE), "{sent:?}");
+        assert!(!sent.contains(&GLOBAL_COOKIE), "{sent:?}");
+        assert!(header(&req, "authorization").is_some_and(|v| v.starts_with("SAPISIDHASH ")));
+    }
+
+    #[tokio::test]
+    async fn per_call_cookie_never_falls_back_to_the_oauth_token() {
+        let rp = offline_client().await;
+        set_global_credentials(&rp);
+        let cookie = UserAuthCookie::new(USER_COOKIE).unwrap();
+        let query = rp.query().user_auth_cookie(&cookie).authenticated();
+        assert!(!query.auth_enabled(ClientType::Tv));
+        assert!(query.auth_enabled(ClientType::Mobile));
+        assert!(!query.auth_enabled(ClientType::Ios));
+        assert_eq!(
+            query
+                .auth_enabled_clients(&[ClientType::Tv, ClientType::Ios, ClientType::Desktop])
+                .collect::<Vec<_>>(),
+            vec![ClientType::Desktop]
+        );
+        let err = query
+            .request_builder(ClientType::Tv, "player", None)
+            .await
+            .err()
+            .expect("an authenticated TV request with a per-call cookie must fail");
+        assert!(matches!(err, Error::Auth(AuthError::NoLogin)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn per_call_cookie_unused_when_unauthenticated() {
+        let rp = offline_client().await;
+        let cookie = UserAuthCookie::new(USER_COOKIE).unwrap();
+        let query = rp.query().user_auth_cookie(&cookie);
+        let req = query
+            .request_builder(ClientType::Desktop, "player", None)
+            .await
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(cookies(&req), vec![CONSENT_COOKIE, CONSENT_COOKIE]);
+        assert!(header(&req, "authorization").is_none());
+        assert!(!query.clone().unauthenticated().auth_enabled(ClientType::Desktop));
+    }
+
+    #[tokio::test]
+    async fn client_wide_cookie_still_works_without_a_per_call_cookie() {
+        let rp = offline_client().await;
+        set_global_credentials(&rp);
+        let req = rp
+            .query()
+            .authenticated()
+            .request_builder(ClientType::Desktop, "player", None)
+            .await
+            .unwrap()
+            .build()
+            .unwrap();
+        assert!(cookies(&req).contains(&GLOBAL_COOKIE));
+    }
+
+    #[tokio::test]
+    async fn per_call_cookie_is_not_cached_or_stored() {
+        let rp = offline_client().await;
+        let cookie = UserAuthCookie::new(USER_COOKIE).unwrap();
+        let _query = rp.query().user_auth_cookie(&cookie).authenticated();
+        assert!(rp.inner.cache.auth_cookie.read().unwrap().is_none());
+    }
+
+    #[test]
+    fn user_auth_cookie_debug_and_validation() {
+        let cookie = UserAuthCookie::new(USER_COOKIE).unwrap();
+        let debug = format!("{cookie:?}");
+        assert!(!debug.contains("sapisid") && !debug.contains("SID="), "{debug}");
+        assert!(!cookie.has_session_headers());
+        assert!(UserAuthCookie::new("  ").is_err());
+        let txt = ".youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tx\n";
+        let from_txt = UserAuthCookie::from_cookie_txt(txt).unwrap();
+        assert_eq!(from_txt.0.cookie, "SAPISID=x");
+    }
 
     // 1.20240506.01.00-canary_control_1.20240508.01.01
     // 1.20240508.01.01-canary_experiment_1.20240506.01.00
