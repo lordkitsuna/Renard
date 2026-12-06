@@ -167,6 +167,39 @@ fn top_level_boxes(bytes: &[u8]) -> Vec<String> {
     boxes
 }
 
+/// EBML magic of a WebM init (the EBML header element id).
+const WEBM_EBML_HEADER: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
+/// Matroska Segment element id (follows the EBML header in an init).
+const WEBM_SEGMENT: [u8; 4] = [0x18, 0x53, 0x80, 0x67];
+/// Matroska Cluster element id (every WebM media segment starts with one).
+const WEBM_CLUSTER: [u8; 4] = [0x1f, 0x43, 0xb6, 0x75];
+
+/// The container an init describes: fMP4 (`ftyp` + `moov`) or WebM (EBML
+/// header followed by a Segment). `None`: neither — an invalid init.
+fn init_container(init: &[u8]) -> Option<&'static str> {
+    let boxes = top_level_boxes(init);
+    if boxes.contains(&"ftyp".to_string()) && boxes.contains(&"moov".to_string()) {
+        return Some("fmp4");
+    }
+    if init.starts_with(&WEBM_EBML_HEADER) && init.windows(4).any(|w| w == WEBM_SEGMENT) {
+        return Some("webm");
+    }
+    None
+}
+
+/// Whether a media segment is a valid fragment of `container`: fMP4
+/// `moof` + `mdat`, or a WebM segment that starts with a Cluster.
+fn is_valid_segment(container: &str, bytes: &[u8]) -> bool {
+    match container {
+        "fmp4" => {
+            let boxes = top_level_boxes(bytes);
+            boxes.contains(&"moof".to_string()) && boxes.contains(&"mdat".to_string())
+        }
+        "webm" => bytes.starts_with(&WEBM_CLUSTER),
+        _ => false,
+    }
+}
+
 /// One Representation of the MPD: its type (video/audio) and URLs.
 struct Representation {
     content_type: String,
@@ -212,7 +245,7 @@ fn parse_representations(mpd: &str) -> Vec<Representation> {
 }
 
 #[tokio::test]
-#[ignore = "requires network; failing: MPD + both inits + the sidx-seeded timeline serve, but NO non-init media parts arrive even with the request matching the verified reference shape (IOS identity match, field-2 active tracks, full ABR state, playback state from rn 1) — protection status 1 (ok), so not an attestation refusal; anonymous sessions get prep + inits and no media push (yt-sabr-3d: 3 SABR live runs, evidence in docs/inventory/sabr-wire.md; follow-up: attested/PO-token session)"]
+#[ignore = "requires network + rustypipe-botguard (RUSTPIPED_BOTGUARD_BIN, MWEB); failing at the first video segment: with the yt-sabr-4c fixes YouTube pushes inits, WebM Cues and media (live 2026-12-06, MacBook), but after the cold-start format (243) it ramps up to a higher format (271) toward the head-of-ladder state we report, so later segments of the manifest's format never arrive (504); next: pin the active format to the one the player requests (yt-sabr-4d). Without botguard (IOS) YouTube now usually returns no SABR url at all."]
 async fn net_sabr_http_end_to_end() {
     let state = state();
     let router = api::router(state.clone());
@@ -351,7 +384,10 @@ async fn net_sabr_http_end_to_end() {
     );
 
     // Every first three segments and both inits, through the signed
-    // URLs exactly as embedded, are served and are valid fMP4.
+    // URLs exactly as embedded, are served and are valid fMP4 or WebM
+    // (YouTube picks the container per session; MWEB chose WebM 243/251
+    // on 2026-12-06). The segments must match their init's container.
+    let mut video_container = "";
     for rep in &representations {
         let (status, _, init) = send(&router, Method::GET, &local_url(&rep.init_url), None).await;
         assert_eq!(
@@ -360,14 +396,19 @@ async fn net_sabr_http_end_to_end() {
             "init served ({} side)",
             rep.content_type
         );
-        let init_boxes = top_level_boxes(&init);
-        assert!(
-            init_boxes.contains(&"ftyp".to_string()) && init_boxes.contains(&"moov".to_string()),
-            "{} init is fMP4 (has ftyp and moov): {init_boxes:?}",
-            rep.content_type
-        );
+        let container = init_container(&init).unwrap_or_else(|| {
+            panic!(
+                "{} init is neither fMP4 (ftyp + moov) nor WebM (EBML + Segment): boxes {:?}, head {:02x?}",
+                rep.content_type,
+                top_level_boxes(&init),
+                &init[..init.len().min(8)]
+            )
+        });
+        if rep.content_type == video.content_type {
+            video_container = container;
+        }
         println!(
-            "{} init served: {} bytes, boxes {init_boxes:?}",
+            "{} init served: {} bytes, {container}",
             rep.content_type,
             init.len()
         );
@@ -379,11 +420,12 @@ async fn net_sabr_http_end_to_end() {
                 "segment served ({} side)",
                 rep.content_type
             );
-            let boxes = top_level_boxes(&bytes);
             assert!(
-                boxes.contains(&"moof".to_string()) && boxes.contains(&"mdat".to_string()),
-                "{} segment is a valid fMP4 fragment (moof + mdat): {boxes:?}",
-                rep.content_type
+                is_valid_segment(container, &bytes),
+                "{} segment is a valid {container} fragment: boxes {:?}, head {:02x?}",
+                rep.content_type,
+                top_level_boxes(&bytes),
+                &bytes[..bytes.len().min(8)]
             );
         }
         println!(
@@ -432,13 +474,13 @@ async fn net_sabr_http_end_to_end() {
         StatusCode::OK,
         "the far segment serves after a seek ({elapsed:?})"
     );
-    let boxes = top_level_boxes(&bytes);
     assert!(
-        boxes.contains(&"moof".to_string()) && boxes.contains(&"mdat".to_string()),
-        "the sought segment is a valid fragment: {boxes:?}"
+        is_valid_segment(video_container, &bytes),
+        "the sought segment is a valid {video_container} fragment: head {:02x?}",
+        &bytes[..bytes.len().min(8)]
     );
     println!(
-        "seek served in {elapsed:?}: {} bytes, boxes {boxes:?}",
+        "seek served in {elapsed:?}: {} bytes ({video_container})",
         bytes.len()
     );
 

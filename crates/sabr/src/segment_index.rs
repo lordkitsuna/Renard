@@ -138,7 +138,7 @@ const ID_CUES: &[u8] = &[0x1c, 0x53, 0xbb, 0x6b];
 const ID_CUE_POINT: &[u8] = &[0xbb];
 const ID_CUE_TIME: &[u8] = &[0xb3];
 const ID_CUE_TRACK_POSITIONS: &[u8] = &[0xb7];
-const ID_CUE_CLUSTER_POSITION: &[u8] = &[0xf7];
+const ID_CUE_CLUSTER_POSITION: &[u8] = &[0xf1];
 
 /// Parse the first WebM `Cues` element found at the top level of
 /// `data`, inside a top-level `Segment`, or as `data` itself. Cue times
@@ -200,21 +200,25 @@ fn find_cues(data: &[u8], depth: u8) -> Option<&[u8]> {
             return Some(data);
         }
         let (size, after_size) = read_vint(data, after_id)?;
-        // The all-ones size means "unknown/streaming": unusable here.
-        if size == (1u64 << (7 * (after_size - after_id))) - 1
-            || after_size.checked_add(size as usize)? > data.len()
-        {
-            return None;
+        // The all-ones size means "unknown/streaming".
+        let unknown = size == (1u64 << (7 * (after_size - after_id))) - 1;
+        let declared_end = after_size.checked_add(usize::try_from(size).ok()?);
+        if depth > 0 && id == ID_SEGMENT {
+            // A DASH init push holds only the start of the Segment (its
+            // declared size spans the whole file, or is unknown): search
+            // the bytes that are here.
+            let end = match declared_end {
+                Some(end) if !unknown && end <= data.len() => end,
+                _ => data.len(),
+            };
+            return find_cues(&data[after_size..end], depth - 1);
         }
-        let end = after_size + size as usize;
+        let end = match declared_end {
+            Some(end) if !unknown && end <= data.len() => end,
+            _ => return None,
+        };
         if id == ID_CUES {
             return Some(&data[at..end]);
-        }
-        if depth > 0
-            && id == ID_SEGMENT
-            && let Some(cues) = find_cues(&data[after_size..end], depth - 1)
-        {
-            return Some(cues);
         }
         at = end;
     }

@@ -45,8 +45,15 @@ code was changed by this audit.
    reads YouTube's current player JS (`Deobfuscation("could not extract sig
    fn name")`, player 05692067; upstream rustypipe has had no deobfuscator
    change since 2025-04). So no web-client SABR session can start yet; the
-   next step is a maintained player-JS challenge solver (owner decision
-   pending, see docs/inventory/sabr-wire.md "yt-sabr-4b").
+   next step is a maintained player-JS challenge solver.
+   yt-sabr-4c (12-06) added it (vendored yt-dlp-ejs solver in QuickJS,
+   owner-approved) plus the SABR-only player mapping and the SABR URL `n`
+   transform: live from a stable IP (the MacBook) an MWEB + PO-token SABR
+   session now gets HTTP 200, init + WebM Cues for its formats, and real
+   media pushes — the first media ever. Remaining gap: YouTube starts at a
+   low format (243) and ramps up toward the head-of-ladder state we report
+   (271), so later segments of the manifest's format never arrive; next is
+   pinning the active format to what the player requests (yt-sabr-4d).
    yt-sabr-4a (12-03) built the PO-token plumbing:
    explicit-only `rustypipe-botguard` sidecar wiring, content tokens into
    every SABR request + `pot=` on init fallbacks, configurable MWEB/desktop
@@ -111,18 +118,18 @@ code was changed by this audit.
    `range=` query parameter and relays the bytes unmodified
    (`crates/proxy/src/video_playback.rs`), so those bytes are YouTube's
    own. Our manifest wiring is pass-through (`piped_streams.rs` ->
-   `dash_manifest.rs`) with no format mix-up. What IS real: YouTube writes
-   **remapped EBML element IDs** in its DASH WebM — Segment `18 53 80 67`
-   (standard `18 53 28 80`), CueTrack `0xf7` / CueClusterPosition `0xf1`
-   (standard `0xb5`/`0xb1`) — while Cues/CuePoint/CueTime/CueTrackPositions
-   stay standard; a strict parser that knows only standard IDs misreads the
-   file (a plausible origin for 3c's `62 e2 c5 c1`, plus YouTube's
-   intermittent format-variant churn — a later 3c-era request returned MP4
-   only). The playback check no longer fails WebM reps by design: it now
-   validates them as WebM (EBML init, Cues parsed with standard and
-   remapped IDs, first clusters fetched and shape-checked) and fails with
-   the index's first bytes in the message if a future manifest ever carries
-   a non-Cues indexRange. No product change needed.
+   `dash_manifest.rs`) with no format mix-up. *Correction (yt-sabr-4c,
+   12-06):* the IDs this item first called "YouTube-remapped" (Segment
+   `18 53 80 67`, CueTrack `0xf7`, CueClusterPosition `0xf1`, Cluster
+   `1f 43 b6 75`) are the STANDARD Matroska IDs; the "standard" values
+   quoted beside them were wrong. YouTube's DASH WebM is standard. The
+   real defect was ours: `crates/sabr/src/segment_index.rs` read the
+   cluster position from `0xf7` (CueTrack) and gave up on a Segment whose
+   declared size runs past the init push — both fixed in yt-sabr-4c. The
+   playback check validates WebM reps as WebM (EBML init, Cues parsed,
+   first clusters fetched and shape-checked; it accepts both ID sets) and
+   fails with the index's first bytes in the message if a future manifest
+   ever carries a non-Cues indexRange.
 
 ## Nice to have
 

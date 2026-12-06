@@ -602,3 +602,31 @@ Run in a cloud session (the desktop was offline) with the pinned
   rustypipe already links — no new crate. Not yet tried against the live
   player; needs the owner's go-ahead (new vendored third-party code).
 
+## Web-client SABR with a solver (yt-sabr-4c, 2026-12-06)
+- Player JS: vendored yt-dlp-ejs 0.9.0 solver run in QuickJS (rquickjs
+  0.15; rustypipe patch 10). Live: n and sig solved for player 05692067;
+  ~5 s once per player version, then ~1 ms per call. `net_botguard_*`: all
+  four pass (cloud session).
+- rustypipe now keeps URL-less formats of a SABR-only response and applies
+  the `n` transform to `serverAbrStreamingUrl`. Without the transform the
+  SABR POST answered HTTP 403 even from a stable IP; with it, 200.
+- Cloud-session caveat: from the cloud container googlevideo answered 403
+  regardless (egress IP not stable); live SABR runs were done on the
+  MacBook VM (aarch64, stable IP) with a cross-built test binary
+  (`cargo zigbuild --target aarch64-unknown-linux-gnu.2.35`).
+- MWEB live run (dQw4w9WgXcQ, botguard v0.1.2): rn 0 → parts 47/58/52/53
+  (protection status present), 42 FIM for several formats, init pushes
+  (EBML, init+Cues) for 243 (VP9 360p), 251 (Opus), later 271; media
+  header + media + end for 243 seq 1 (131 920 B = Cues row 1 exactly) and
+  251 seq 1. The byte anchor (`start_byte_range` − init push length) maps
+  pushes onto the Cues rows correctly.
+- WebM Cues parser fixes: CueClusterPosition is `0xf1` (we read `0xf7`,
+  CueTrack), and a Segment whose declared size passes the push end (DASH
+  init push) is searched as far as the bytes go. Timelines: 243 → 38 rows,
+  251 → 22 rows.
+- Remaining: rn 1 (player time 5240) brought media for a NEW format 271
+  (1440p): YouTube ramps up from its cold-start format toward the state
+  we report (active video = ladder head 313, viewport/bandwidth from it),
+  so the manifest's 243 seq 2+ never arrives → 504. Next (yt-sabr-4d):
+  make the active format / reported resolution follow the format the
+  player requests.

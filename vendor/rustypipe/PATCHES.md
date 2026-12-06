@@ -90,6 +90,22 @@ upstream bugs block the Piped API and no release fixes them yet:
    private copies. `RustyPipeQuery::user_agent` now delegates its
    constant-derived branches to the same source. Additive only.
 
+10. `player-JS solver` (yt-sabr-4c, 2026-12-06, owner-approved): the regex
+   deobfuscator no longer matched YouTube's player ("could not extract sig
+   fn name"), which blocked every web-family client. `DeobfData::extract_fns`
+   now runs the vendored yt-dlp-ejs solver (`../yt-dlp-ejs/`, see its
+   README) in QuickJS on its own 32 MiB-stack thread (via `spawn_blocking`,
+   tokio `rt` feature added) and caches its preprocessed player in
+   `sig_fn` (defines `deobf_sig` + `deobf_nsig`; `nsig_fn` stays empty);
+   the result is verified once before caching. The old regex extractors and
+   their tests were removed. `rquickjs` 0.9.0 → 0.15.0 (the 0.9 engine took
+   517 s per player in the solver, 0.15 about 5 s). Also in
+   `client/player.rs`: a response with `serverAbrStreamingUrl` and URL-less
+   formats is complete (no "no adaptive stream URLs" retry) and keeps those
+   formats with an empty URL (`StreamsMapper::sabr_only`), and the SABR
+   URL's `n` parameter gets the same transform as a format URL's
+   (`StreamsMapper::map_sabr_url`; untransformed it answers 403).
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -146,3 +162,4 @@ Changed files (vs. registry 0.11.4):
 
 Both patches should go upstream to rustypipe later; delete this vendored copy
 once a release contains them.
+- `src/deobfuscate.rs`, `src/client/player.rs`, `Cargo.toml` — patch 10.

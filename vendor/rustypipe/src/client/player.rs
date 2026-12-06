@@ -375,7 +375,7 @@ impl MapResponse<VideoPlayer> for response::Player {
                 .ok_or(ExtractionError::InvalidData(Cow::Borrowed(
                     "no streaming data",
                 )))?;
-        let server_abr_streaming_url = streaming_data.server_abr_streaming_url.clone();
+        let mut server_abr_streaming_url = streaming_data.server_abr_streaming_url.clone();
         let video_playback_ustreamer_config = self
             .player_config
             .media_common_config
@@ -396,7 +396,10 @@ impl MapResponse<VideoPlayer> for response::Player {
         }
         // Sometimes YouTube Desktop does not output any URLs for adaptive streams.
         // Since this is currently rare, it is best to retry the request in this case.
+        // rustpiped patch 10: web-family clients are SABR-only now (no per-format
+        // URLs, only `serverAbrStreamingUrl`); that response is complete, not an error.
         if !is_live
+            && server_abr_streaming_url.is_none()
             && !streaming_data.adaptive_formats.c.is_empty()
             && streaming_data
                 .adaptive_formats
@@ -429,8 +432,16 @@ impl MapResponse<VideoPlayer> for response::Player {
                 ctx.deobf,
                 ctx.session_po_token.as_ref().map(|t| t.po_token.as_str()),
             )?;
+            // rustpiped patch 10: a SABR-only response keeps its URL-less
+            // formats (their metadata drives the SABR session).
+            mapper.sabr_only = server_abr_streaming_url.is_some();
             mapper.map_streams(streaming_data.formats);
             mapper.map_streams(streaming_data.adaptive_formats);
+            // rustpiped patch 10: the SABR URL's `n` needs the same transform
+            // as a format URL's (web-family clients), or googlevideo answers 403.
+            if let Some(url) = server_abr_streaming_url.take() {
+                server_abr_streaming_url = Some(mapper.map_sabr_url(url)?);
+            }
             let mut res = mapper.output()?;
             warnings.append(&mut res.warnings);
             res.c
@@ -563,6 +574,10 @@ struct StreamsMapper<'a> {
     last_nsig: String,
     /// Last deobfuscated nsig parameter
     last_nsig_deobf: String,
+    /// The response streams over SABR only: a format without `url` and
+    /// `signatureCipher` maps with an empty URL instead of failing
+    /// (rustpiped patch 10).
+    sabr_only: bool,
 }
 
 #[derive(Default)]
@@ -590,6 +605,7 @@ impl<'a> StreamsMapper<'a> {
             first_err: None,
             last_nsig: String::new(),
             last_nsig_deobf: String::new(),
+            sabr_only: false,
         })
     }
 
@@ -682,6 +698,23 @@ impl<'a> StreamsMapper<'a> {
         Ok((url_base, url_params))
     }
 
+    /// Apply the `n` transform to the `serverAbrStreamingUrl` (rustpiped
+    /// patch 10). Without deobfuscation data (IOS/TV) the URL is unchanged.
+    fn map_sabr_url(&mut self, url: String) -> Result<String, DeobfError> {
+        if self.deobf.is_none() {
+            return Ok(url);
+        }
+        let (url_base, mut url_params) =
+            util::url_to_params(&url).or(Err(DeobfError::Extraction("sabr url params")))?;
+        if !url_params.contains_key("n") {
+            return Ok(url);
+        }
+        self.deobf_nsig(&mut url_params)?;
+        Url::parse_with_params(url_base.as_str(), url_params.iter())
+            .map(|url| url.to_string())
+            .map_err(|_| DeobfError::Other("could not combine the SABR url".into()))
+    }
+
     fn deobf_nsig(&mut self, url_params: &mut BTreeMap<String, String>) -> Result<(), DeobfError> {
         if let Some(n) = url_params.get("n") {
             let nsig = if n == &self.last_nsig {
@@ -715,6 +748,12 @@ impl<'a> StreamsMapper<'a> {
                         format!("Could not deobfuscate signatureCipher `{signature_cipher}`: {e}")
                             .into(),
                     )
+                        })
+                    }
+                    None if self.sabr_only => {
+                        return Ok(UrlMapRes {
+                            url: String::new(),
+                            xtags: None,
                         })
                     }
                     None => Err(ExtractionError::InvalidData(

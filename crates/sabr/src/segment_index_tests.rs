@@ -113,13 +113,15 @@ fn webm_cues_yield_sizes_and_durations() {
     let id_cue_point = [0xbbu8];
     let id_cue_time = [0xb3u8];
     let id_positions = [0xb7u8];
-    let id_cluster_position = [0xf7u8];
+    // Standard Matroska IDs: CueTrack 0xF7 comes first (track number 1)
+    // and must not be mistaken for CueClusterPosition 0xF1.
+    let id_cue_track = [0xf7u8];
+    let id_cluster_position = [0xf1u8];
     let cue_point = |time: u32, position: u32| {
         let mut payload = ebml_uint(&id_cue_time, time);
-        payload.extend_from_slice(&ebml_element(
-            &id_positions,
-            &ebml_uint(&id_cluster_position, position),
-        ));
+        let mut positions = ebml_uint(&id_cue_track, 1);
+        positions.extend_from_slice(&ebml_uint(&id_cluster_position, position));
+        payload.extend_from_slice(&ebml_element(&id_positions, &positions));
         ebml_element(&id_cue_point, &payload)
     };
     let mut cues_payload = Vec::new();
@@ -201,5 +203,47 @@ fn hostile_vint_bytes_are_rejected_without_panic() {
             parse_webm_cues(bytes).is_none(),
             "parse_webm_cues must reject {bytes:02x?}"
         );
+    }
+}
+
+/// A DASH WebM init push: EBML header, then the START of a Segment whose
+/// declared size spans the whole file (or is unknown), holding Info and
+/// Cues. The Cues must still be found (yt-sabr-4c live run, itags 243/251).
+#[test]
+fn webm_cues_found_in_a_truncated_segment() {
+    let cue_point = |time: u32, position: u32| {
+        let mut payload = ebml_uint(&[0xb3], time);
+        let mut positions = ebml_uint(&[0xf7], 1);
+        positions.extend_from_slice(&ebml_uint(&[0xf1], position));
+        payload.extend_from_slice(&ebml_element(&[0xb7], &positions));
+        ebml_element(&[0xbb], &payload)
+    };
+    let mut cues_payload = Vec::new();
+    for (time, position) in [(0u32, 220u32), (5240, 132_140), (10_480, 262_000)] {
+        cues_payload.extend_from_slice(&cue_point(time, position));
+    }
+    let cues = ebml_element(&[0x1c, 0x53, 0xbb, 0x6b], &cues_payload);
+    let info = ebml_element(
+        &[0x15, 0x49, 0xa9, 0x66],
+        &ebml_uint(&[0x2a, 0xd7, 0xb1], 1_000_000),
+    );
+    let header = ebml_element(&[0x1a, 0x45, 0xdf, 0xa3], &ebml_uint(&[0x42, 0x86], 1));
+    let mut segment_body = info;
+    segment_body.extend_from_slice(&cues);
+    for size_field in [
+        // declared 1 MB: far more than the push holds
+        vec![0x01u8, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x42, 0x40],
+        // unknown size (all ones)
+        vec![0x01u8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+    ] {
+        let mut push = header.clone();
+        push.extend_from_slice(&[0x18, 0x53, 0x80, 0x67]);
+        push.extend_from_slice(&size_field);
+        push.extend_from_slice(&segment_body);
+        let index = parse_container_index(&push).expect("Cues inside a truncated Segment");
+        assert_eq!(index.timescale, 1000);
+        assert_eq!(index.entries.len(), 3);
+        assert_eq!(index.entries[0].duration_ticks, 5240);
+        assert_eq!(index.entries[0].size_bytes, Some(131_920));
     }
 }

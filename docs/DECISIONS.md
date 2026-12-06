@@ -47,6 +47,14 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   `desktop`); the session identity follows the client that produced the player
   response. A missing or broken sidecar degrades to today's no-token IOS path with
   one warning; hard per-call timeout. Live validation of the tokens is yt-sabr-4b.
+  With botguard on, plain `/streams` stays on rustypipe's botguard-off client order
+  `[Ios, Tv]` (yt-sabr-4b): only the SABR player response uses the web client.
+- Player-JS solver (2026-12-06, owner-approved): web-family clients need YouTube's
+  `n`/`sig` challenges solved. We vendor yt-dlp's maintained solver bundle
+  (`vendor/yt-dlp-ejs/`, Unlicense + bundled ISC/MIT, pinned with sha256) and run
+  it in the QuickJS engine rustypipe already links (rquickjs upgraded 0.9 → 0.15
+  for speed); no external JS runtime, no new crate. Updating = replacing the two
+  bundle files from a newer yt-dlp-ejs release (see its README).
 - Politeness: Cached(RateLimited(RustyPipe)); one stable client identity; outbound rate
   limit + circuit breaker with stale-if-error; persistent cache in Postgres.
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS

@@ -1,19 +1,18 @@
 # PROGRESS
 
 ## State
-yt-sabr-4b (12-06, cloud session; the desktop builders are offline) ran the
-PO-token path live with the pinned `rustypipe-botguard` v0.1.2: the binary
-works (version probe + content token pass), but no web-family (MWEB or
-desktop) SABR session can start, because the vendored rustypipe 0.11.4
-deobfuscator cannot read YouTube's current player JS ("could not extract
-sig fn name"; upstream has no fix). Fixed on the way: with botguard
-configured, every plain `/streams` call failed (rustypipe put the desktop
-client first and a deobfuscation error does not fall through); the plain
-path is now pinned to [Ios, Tv]. Default playback (plain `/streams`,
-byte-range `/x/dash`) is unaffected and browser-verified (yt-sabr-3c).
+yt-sabr-4c (12-06, cloud session; live SABR runs on the MacBook VM): the
+web-family SABR path now works up to media: player-JS solved by the
+vendored yt-dlp-ejs solver (QuickJS, rquickjs 0.15), SABR-only responses
+keep their formats, the SABR URL `n` is transformed, WebM Cues are parsed.
+An MWEB + PO-token session gets inits, Cues timelines and real media
+pushes. Not yet playable end to end: YouTube ramps from its cold-start
+format (243) to a higher one (271), so the manifest's format stops after
+segment 1-2. Default playback (plain /streams, byte-range /x/dash) is
+unaffected.
 ## Next
-yt-sabr-4c (needs the owner's go-ahead): a maintained player-JS challenge
-solver (n + sig) for the web-family clients, likely the yt-dlp-ejs solver
-bundle run in the rquickjs engine rustypipe already links; then rerun
-`net_botguard_*` and `net_sabr_http_end_to_end` with MWEB, then desktop.
-Then yt-patch-1, yt-auth-1..4.
+yt-sabr-4d: pin the SABR session's active video/audio format (field 2,
+16/17, reported viewport/resolution/bandwidth) to the format the player
+requests, so YouTube keeps pushing the manifest's formats; then rerun
+net_sabr_http_end_to_end (MWEB, then desktop) on the MacBook. Then
+yt-patch-1, yt-auth-1..4.

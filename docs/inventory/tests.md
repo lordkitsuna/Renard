@@ -390,3 +390,20 @@ headers are not attributes and are not counted).
   `RUSTPIPED_BROWSER_RUNNER` (node + global playwright), the test database
   is a local throwaway Postgres; counts match the desktop baseline.
 
+## yt-sabr-4c (12-06)
+- `crates/sabr/src/segment_index_tests.rs`: the synthetic Cues fixture now
+  uses the standard IDs (CueTrack 0xF7 before CueClusterPosition 0xF1, so a
+  parser reading the wrong one fails); new
+  `webm_cues_found_in_a_truncated_segment` (EBML header + Segment with a
+  declared size past the push end, and with unknown size).
+- `crates/server/tests/net_sabr_http.rs`: inits and segments are validated
+  per container — fMP4 (`ftyp`+`moov` / `moof`+`mdat`) or WebM (EBML header
+  + Segment / segment starting with a Cluster); the ignore reason names the
+  format-ramp gap. Live runs on the MacBook VM (cross-built binary).
+- vendored rustypipe deobfuscator tests replaced (old regex extractors
+  removed); vendor tests are not part of the workspace run.
+- Gotcha (seen 12-06): a FAILED live capture (`net_sabr_capture_fixtures`,
+  e.g. googlevideo 403 from an unstable egress IP) still writes tiny
+  scratch fixtures to `.agent-tmp/sabr-capture/`, and the regular-suite
+  hygiene test `fixture_files_have_no_secrets` then fails on them ("has no
+  header/metadata parts"). Delete that scratch folder after such a run.
