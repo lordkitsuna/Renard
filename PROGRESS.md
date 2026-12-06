@@ -9,13 +9,15 @@ initialized formats, SABR context echo (57/59, desktop), drive deferral,
 and a stream waiter that spun after its first wake-up and starved the
 session. Default playback (plain /streams, byte-range /x/dash,
 `prefer_sabr` off) is unchanged.
-yt-patch-1 + yt-auth-1 (12-06): a per-user YouTube cookie can ride on a
+yt-patch-1, yt-auth-1, yt-auth-2 (12-06): a per-user YouTube cookie can
+be stored encrypted (`youtube_accounts`, bound to the user) and ride on a
 single fetch (rustypipe patch 11; `Extractor::streams_with_credentials`),
 isolated from shared caches and the shared circuit breaker. Not wired
-into any route yet (no stored cookies until yt-auth-2).
+into config or routes yet.
 ## Next
-yt-auth-2: encrypted per-user cookie storage — needs the owner's approval
-of the `yt_accounts` schema (docs/research/yt-auth-sabr.md). Then
-yt-auth-3 (settings UI, "Test my cookies"), yt-auth-4 (fallback).
-Optional SABR follow-ups: cache the Deobfuscator per player (~0.3 s per
-web player request), a browser run of `/ui/watch` with `prefer_sabr` on.
+yt-auth-3: settings page + `/x/youtube/cookies` routes + "Test my cookies".
+Needs the owner's answers first: may the test make one real player
+request per click; the ban-risk wording; which secret seals the cookies
+(`[twitch] token_key` today is Twitch-named). Then yt-auth-4 (fallback).
+Optional SABR follow-ups: cache the Deobfuscator per player, a browser run
+of `/ui/watch` with `prefer_sabr` on.

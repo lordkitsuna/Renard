@@ -24,6 +24,7 @@ mod twitch_accounts;
 mod twitch_live;
 mod users;
 mod x_feed;
+mod youtube_accounts;
 
 pub use api_keys::ApiKey;
 pub use bookmarks::Bookmark;
@@ -49,7 +50,8 @@ pub use token_crypto::CryptoError;
 pub use token_crypto::HASH_SECRET_DOMAIN;
 pub use token_crypto::TOKEN_KEY_DOMAIN;
 pub use token_crypto::TokenKey;
-pub use token_crypto::{decrypt, encrypt};
+pub use token_crypto::YOUTUBE_COOKIE_KEY_DOMAIN;
+pub use token_crypto::{decrypt, decrypt_bound, encrypt, encrypt_bound};
 pub use twitch_accounts::TwitchAccount;
 pub use twitch_accounts::TwitchAccountInput;
 pub use twitch_accounts::TwitchCredential;
@@ -59,6 +61,7 @@ pub use twitch_live::{
 };
 pub use users::User;
 pub use x_feed::{XFeedCursor, XFeedItem, XSubscription};
+pub use youtube_accounts::{YouTubeAccount, YouTubeCookie, YouTubeCookieTest};
 
 #[cfg(test)]
 #[path = "migrations_tests.rs"]

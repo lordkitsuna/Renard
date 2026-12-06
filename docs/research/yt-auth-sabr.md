@@ -357,6 +357,17 @@ envelope via existing `token_crypto`). Tests: db harness round-trip +
 wrong-key failure + redaction. Files: `crates/db/*`. Deps: none.
 Approval: **schema**.
 
+**Done 2026-12-06 (yt-auth-2).** Owner approved a simplified schema:
+`youtube_accounts(user_id PK → users ON DELETE CASCADE, cookie_blob,
+updated_at, last_test_at, last_test_result text CHECK in working /
+bot_check / expired / invalid)` — no `service` column, a four-way result
+instead of a bool. Key: `TokenKey::derive(secret,
+YOUTUBE_COOKIE_KEY_DOMAIN)` (one instance key, domain-separated from
+Twitch); instead of a per-user key, each envelope carries the owner's user
+id as GCM associated data (`encrypt_bound`), so a blob moved to another
+row does not open. Storing a new cookie clears the old test result. Not
+yet wired to config or routes (yt-auth-3 picks the secret source).
+
 ### yt-auth-3 — settings UI + routes + "Test my cookies"
 Scope: `POST/DELETE /x/youtube/cookies` (paste Netscape `cookies.txt` or
 raw `Cookie:` header; validate: parse names, require at least

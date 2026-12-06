@@ -457,3 +457,16 @@ headers are not attributes and are not counted).
   only. `api_error.rs`: both new variants map to generic bodies.
 - No live test: it would need a real account cookie (owner-provided, in
   yt-auth-3).
+
+## yt-auth-2 (12-06)
+- `crates/db/src/youtube_accounts_tests.rs` (database, `#[ignore]`d like
+  the rest): store/read back, tests recorded and cleared by a new cookie,
+  no plaintext in the row, no opening under another key or in another
+  user's row, idempotent delete + user cascade, the CHECK constraint;
+  plus an offline round trip of the result values.
+- `crates/db/src/token_crypto_tests.rs`: a bound envelope opens only with
+  its context; the YouTube and Twitch sub-keys differ.
+- Cloud-session gotcha: the sandbox kills the throwaway Postgres between
+  commands now and then (log shows crash recovery). Restart it before
+  every database run (`pg_isready` first); the owner allows running the
+  database suites on the MacBook VM instead if this gets in the way.

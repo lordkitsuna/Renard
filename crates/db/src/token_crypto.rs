@@ -1,4 +1,5 @@
-//! Encryption of secrets at rest (Twitch OAuth tokens): AES-256-GCM
+//! Encryption of secrets at rest (Twitch OAuth tokens, YouTube login
+//! cookies): AES-256-GCM
 //! envelopes keyed by a per-instance sub-key derived from a configured
 //! secret with a domain-separation label, so the encryption key can never
 //! collide with any other use of the same secret.
@@ -28,6 +29,11 @@ pub const TOKEN_KEY_DOMAIN: &str = "rustpiped:twitch-tokens:v1";
 /// The domain label for the Twitch token sub-key derived from the legacy
 /// `hash_secret` (a weaker fallback; `token_key` is preferred).
 pub const HASH_SECRET_DOMAIN: &str = "rustpiped:twitch-tokens-from-hash-secret:v1";
+
+/// The domain label for the YouTube login-cookie sub-key (yt-auth-2),
+/// derived from the same instance secret as the Twitch key but never equal
+/// to it.
+pub const YOUTUBE_COOKIE_KEY_DOMAIN: &str = "rustpiped:youtube-cookies:v1";
 
 /// A failure of envelope encryption or decryption.
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +84,21 @@ impl TokenKey {
 /// [`CryptoError::Random`] or [`CryptoError::Encrypt`] when the cipher or
 /// the system random source fails.
 pub fn encrypt(key: &TokenKey, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
+    encrypt_bound(key, plaintext, &[])
+}
+
+/// Like [`encrypt`], with `context` as GCM associated data: the envelope
+/// opens only with the same `context` (e.g. the owning user id), so it
+/// cannot be moved to another row. Same envelope layout; the context is
+/// not stored.
+///
+/// # Errors
+/// As [`encrypt`].
+pub fn encrypt_bound(
+    key: &TokenKey,
+    plaintext: &[u8],
+    context: &[u8],
+) -> Result<Vec<u8>, CryptoError> {
     let mut nonce = [0_u8; NONCE_LEN];
     openssl::rand::rand_bytes(&mut nonce).map_err(|_| CryptoError::Random)?;
     let mut tag = [0_u8; TAG_LEN];
@@ -85,7 +106,7 @@ pub fn encrypt(key: &TokenKey, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError>
         Cipher::aes_256_gcm(),
         &key.bytes,
         Some(&nonce),
-        &[],
+        context,
         plaintext,
         &mut tag,
     )
@@ -104,6 +125,15 @@ pub fn encrypt(key: &TokenKey, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError>
 /// [`CryptoError::Decrypt`] when the version is unknown, the envelope is
 /// truncated, the key is different, or any byte was tampered with.
 pub fn decrypt(key: &TokenKey, blob: &[u8]) -> Result<Vec<u8>, CryptoError> {
+    decrypt_bound(key, blob, &[])
+}
+
+/// Decrypts an envelope written by [`encrypt_bound`] with the same
+/// `context`.
+///
+/// # Errors
+/// As [`decrypt`], and also when `context` differs.
+pub fn decrypt_bound(key: &TokenKey, blob: &[u8], context: &[u8]) -> Result<Vec<u8>, CryptoError> {
     let (&version, rest) = blob.split_first().ok_or(CryptoError::Decrypt)?;
     if version != VERSION_AES_256_GCM || rest.len() <= NONCE_LEN + TAG_LEN {
         return Err(CryptoError::Decrypt);
@@ -115,7 +145,7 @@ pub fn decrypt(key: &TokenKey, blob: &[u8]) -> Result<Vec<u8>, CryptoError> {
         Cipher::aes_256_gcm(),
         &key.bytes,
         Some(nonce),
-        &[],
+        context,
         ciphertext,
         tag,
     )

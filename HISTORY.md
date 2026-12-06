@@ -1092,3 +1092,8 @@ bypasses in both directions, rate layer guards, Arc forwards;
 RustyPipeExtractor fetches as the user on [Desktop, Mobile]; login
 rejections become `CredentialsRejected` (not a throttle). Not wired into
 any route yet.
+
+yt-auth-2 (12-06): migration `youtube_accounts` (owner-approved schema);
+`db::youtube_accounts` upsert / status / decrypting read / record test /
+delete; envelopes bound to the user id (`token_crypto::encrypt_bound`),
+sub-key domain `rustpiped:youtube-cookies:v1`.

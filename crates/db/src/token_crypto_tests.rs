@@ -84,3 +84,29 @@ fn the_debug_repr_hides_the_key_bytes() {
         "the secret stays out of logs: {shown}"
     );
 }
+
+#[test]
+fn a_bound_envelope_opens_only_with_its_context() {
+    let key = key("instance-secret");
+    let blob = encrypt_bound(&key, b"cookie-jar", b"user-a").expect("encrypts");
+    assert_eq!(
+        decrypt_bound(&key, &blob, b"user-a").expect("same context opens"),
+        b"cookie-jar"
+    );
+    assert!(
+        decrypt_bound(&key, &blob, b"user-b").is_err(),
+        "another context must fail the tag check"
+    );
+    assert!(
+        decrypt(&key, &blob).is_err(),
+        "an unbound open of a bound envelope must fail"
+    );
+}
+
+#[test]
+fn the_youtube_and_twitch_sub_keys_differ() {
+    let twitch = TokenKey::derive("instance-secret", TOKEN_KEY_DOMAIN);
+    let youtube = TokenKey::derive("instance-secret", YOUTUBE_COOKIE_KEY_DOMAIN);
+    let blob = encrypt(&twitch, b"x").expect("encrypts");
+    assert!(decrypt(&youtube, &blob).is_err(), "domain-separated keys");
+}

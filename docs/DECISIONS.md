@@ -66,6 +66,9 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   reads or writes any cache shared between users, stays rate limited, and a rejected
   cookie (`CredentialsRejected`) never trips the shared circuit breaker. The trait
   default refuses rather than fetching anonymously.
+- YouTube cookie storage (yt-auth-2, schema owner-approved 2026-12-06): table
+  `youtube_accounts`, one encrypted cookie per user (AES-256-GCM envelope bound to the
+  user id), plus the latest "Test my cookies" result.
 - Politeness: Cached(RateLimited(RustyPipe)); one stable client identity; outbound rate
   limit + circuit breaker with stale-if-error; persistent cache in Postgres.
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS
