@@ -407,3 +407,26 @@ headers are not attributes and are not counted).
   scratch fixtures to `.agent-tmp/sabr-capture/`, and the regular-suite
   hygiene test `fixture_files_have_no_secrets` then fails on them ("has no
   header/metadata parts"). Delete that scratch folder after such a run.
+
+## yt-sabr-4d (12-06)
+- `crates/sabr/src/session_tests.rs`: format pinning
+  (`a_pinned_format_becomes_the_active_and_only_preferred_track`,
+  `the_first_pushed_init_is_adopted_until_a_player_pins`,
+  `a_player_pin_overrides_the_adopted_format`,
+  `without_any_init_or_pin_the_ladder_head_and_full_preferences_stay`),
+  field 2 (`field_2_omits_active_formats_without_an_init`; the older
+  field-2 tests now push both inits), SABR contexts
+  (`a_sabr_context_update_is_echoed_on_the_next_request`,
+  `keep_existing_does_not_overwrite_and_policy_steers_sending`), drive
+  deferral (`a_drive_waits_while_the_response_is_still_delivering`). The
+  scripted transport gained paced bodies (`ScriptResponse::ump_paced_open`).
+- `crates/sabr/src/stream_tests.rs`:
+  `a_requested_format_is_pinned_on_the_next_request`,
+  `a_waiter_woken_early_keeps_yielding_until_its_segment_arrives` (fails with
+  Timeout on the old spinning waiter); four drive tests wait 1 s (longer than
+  the 500 ms drive quiet window).
+- `crates/sabr/src/transport_tests.rs`:
+  `idle_timeout_wakes_a_waiting_reader_by_itself` (paused clock; the error
+  must come at the 30 s idle mark, not at the outer timeout).
+- `net_sabr_http_end_to_end`: passes live (MacBook VM, cross-built) with
+  `RUSTPIPED_SABR_PLAYER_CLIENT=mweb` and `=desktop`.

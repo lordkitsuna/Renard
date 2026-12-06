@@ -1,18 +1,15 @@
 # PROGRESS
 
 ## State
-yt-sabr-4c (12-06, cloud session; live SABR runs on the MacBook VM): the
-web-family SABR path now works up to media: player-JS solved by the
-vendored yt-dlp-ejs solver (QuickJS, rquickjs 0.15), SABR-only responses
-keep their formats, the SABR URL `n` is transformed, WebM Cues are parsed.
-An MWEB + PO-token session gets inits, Cues timelines and real media
-pushes. Not yet playable end to end: YouTube ramps from its cold-start
-format (243) to a higher one (271), so the manifest's format stops after
-segment 1-2. Default playback (plain /streams, byte-range /x/dash) is
-unaffected.
+yt-sabr-4d (12-06, cloud session; live runs on the MacBook VM): web-client
+SABR plays end to end with botguard — `net_sabr_http_end_to_end` passes for
+MWEB (VP9 360p) and desktop (VP9 up to 2160p), Opus audio: manifest,
+inits, segments, range, seek. Fixes: format pinning + cold-start adoption, field 2 limited to
+initialized formats, SABR context echo (57/59, desktop), drive deferral,
+and a stream waiter that spun after its first wake-up and starved the
+session. Default playback (plain /streams, byte-range /x/dash,
+`prefer_sabr` off) is unchanged.
 ## Next
-yt-sabr-4d: pin the SABR session's active video/audio format (field 2,
-16/17, reported viewport/resolution/bandwidth) to the format the player
-requests, so YouTube keeps pushing the manifest's formats; then rerun
-net_sabr_http_end_to_end (MWEB, then desktop) on the MacBook. Then
-yt-patch-1, yt-auth-1..4.
+yt-patch-1, yt-auth-1..4. Optional SABR follow-ups: cache the
+Deobfuscator per player (~0.3 s per web player request), a browser run of
+`/ui/watch` with `prefer_sabr` on.

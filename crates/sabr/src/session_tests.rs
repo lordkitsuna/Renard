@@ -24,6 +24,9 @@ pub(crate) struct ScriptResponse {
     fail: Option<&'static str>,
     /// If set, the body never produces a chunk (a stalled connection).
     endless: bool,
+    /// If set, each chunk after the first arrives this long after the
+    /// previous one (a response still downloading).
+    pace: Option<std::time::Duration>,
 }
 
 impl ScriptResponse {
@@ -33,6 +36,7 @@ impl ScriptResponse {
             chunks,
             fail: None,
             endless: false,
+            pace: None,
         }
     }
 
@@ -42,18 +46,28 @@ impl ScriptResponse {
             chunks: Vec::new(),
             fail: None,
             endless: true,
+            pace: None,
         }
     }
 
     /// Streams `chunks`, then holds the body open forever: the driver
     /// delivers the parts and keeps the connection — its next request
     /// happens only when a steer (seek) or a close interrupts the read.
+    /// Like [`Self::ump_open`], with `pace` between chunks.
+    pub(crate) fn ump_paced_open(chunks: Vec<Vec<u8>>, pace: std::time::Duration) -> Self {
+        Self {
+            pace: Some(pace),
+            ..Self::ump_open(chunks)
+        }
+    }
+
     pub(crate) fn ump_open(chunks: Vec<Vec<u8>>) -> Self {
         Self {
             content_type: Some("application/vnd.yt-ump".to_string()),
             chunks,
             fail: None,
             endless: true,
+            pace: None,
         }
     }
 }
@@ -117,14 +131,30 @@ impl SabrTransport for ScriptedTransport {
                     .into_iter()
                     .map(|chunk| Ok(Bytes::from(chunk)))
                     .collect();
+                let pace = script.pace;
+                let chunks: Box<
+                    dyn futures_util::Stream<Item = Result<Bytes, TransportError>> + Send + Unpin,
+                > = match pace {
+                    None => Box::new(futures_util::stream::iter(chunks)),
+                    Some(pace) => Box::new(Box::pin(
+                        futures_util::stream::iter(chunks.into_iter().enumerate()).then(
+                            move |(index, chunk)| async move {
+                                if index > 0 {
+                                    tokio::time::sleep(pace).await;
+                                }
+                                chunk
+                            },
+                        ),
+                    )),
+                };
                 let body: crate::transport::ChunkStream<'static> =
                     if script.endless {
                         // Emit every chunk, then never finish: an open body.
-                        Box::pin(futures_util::stream::iter(chunks).chain(
-                            futures_util::stream::pending::<Result<Bytes, TransportError>>(),
-                        ))
+                        Box::pin(chunks.chain(futures_util::stream::pending::<
+                            Result<Bytes, TransportError>,
+                        >()))
                     } else {
-                        Box::pin(futures_util::stream::iter(chunks))
+                        Box::pin(chunks)
                     };
                 Ok(TransportResponse {
                     status: 200,
@@ -909,6 +939,14 @@ pub(crate) fn init_segment_parts(header_id: u8, itag: i32) -> Vec<u8> {
     out
 }
 
+/// The fixture audio format's init push (its `lastModified` is 0).
+pub(crate) fn audio_init_parts(header_id: u8) -> Vec<u8> {
+    let mut out = media_header_part_lmt(u64::from(header_id), 140, 0, true, 0, 0, 0);
+    out.extend_from_slice(&media_part(header_id, b"A"));
+    out.extend_from_slice(&media_end_part());
+    out
+}
+
 #[tokio::test]
 async fn preparation_request_has_no_active_tracks_and_no_start_time() {
     let (mut session, log) = start(vec![ScriptResponse::ump(vec![])]);
@@ -927,7 +965,7 @@ async fn preparation_request_has_no_active_tracks_and_no_start_time() {
 #[tokio::test]
 async fn playback_request_declares_active_tracks_in_field_2() {
     let (mut session, log) = start(vec![
-        ScriptResponse::ump(vec![init_segment_parts(0, 137)]),
+        ScriptResponse::ump(vec![init_segment_parts(0, 137), audio_init_parts(1)]),
         ScriptResponse::ump(vec![]),
     ]);
     drain(&mut session).await;
@@ -1084,4 +1122,332 @@ async fn protection_status_values_are_recorded_as_evidence() {
         session.terminal_error(),
         Some(SabrError::Protection { status: 2, .. })
     ));
+}
+
+// ── Format pinning (yt-sabr-4d) ──────────────────────────────────────
+
+/// A two-rung video ladder: the 2160p head and the 480p rung a player
+/// actually plays.
+fn ladder_input() -> SabrStartInput {
+    let mut input = fake_input();
+    input.video_formats = vec![
+        SabrFormat {
+            itag: 313,
+            last_modified: Some("1735000000000".to_string()),
+            xtags: String::new(),
+            width: 3840,
+            height: 2160,
+            bitrate_bits_per_sec: 16_000_000,
+        },
+        SabrFormat {
+            itag: 243,
+            last_modified: Some("1735000000000".to_string()),
+            xtags: String::new(),
+            width: 854,
+            height: 480,
+            bitrate_bits_per_sec: 1_000_000,
+        },
+    ];
+    input
+}
+
+fn format_id(itag: i32) -> FormatId {
+    FormatId {
+        itag,
+        last_modified: MEDIA_LAST_MODIFIED,
+        xtags: String::new(),
+    }
+}
+
+#[tokio::test]
+async fn a_pinned_format_becomes_the_active_and_only_preferred_track() {
+    let transport = ScriptedTransport::new(vec![
+        ScriptResponse::ump(vec![init_segment_parts(0, 243), audio_init_parts(1)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    let log = transport.requests();
+    let mut session = SabrSession::start(ladder_input(), transport).expect("fake session starts");
+    // The test runtime is single-threaded: the driver has not run yet,
+    // so the pin is in place before the first request is built.
+    session.pin_handle().pin(&format_id(243));
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(log.len() >= 2, "the driver re-requests after the init");
+
+    // PREPARATION keeps the whole ladder preferred, so every init comes.
+    assert_eq!(request_format_itags(&log[0].body, 17), vec![313, 243]);
+
+    let body = &log[1].body;
+    let mut active = request_format_itags(body, 2);
+    active.sort_unstable();
+    assert_eq!(active, vec![140, 243], "field 2 carries the pinned video");
+    assert_eq!(
+        request_format_itags(body, 17),
+        vec![243],
+        "preferred video narrows to the pinned format"
+    );
+    assert_eq!(
+        request_format_itags(body, 16),
+        vec![140],
+        "an unpinned track keeps its full preferred list"
+    );
+    let state = request_messages(body, 1)
+        .into_iter()
+        .next()
+        .expect("the playback request carries a ClientAbrState");
+    assert_eq!(varint_field(&state, 18), Some(854));
+    assert_eq!(varint_field(&state, 19), Some(480));
+    assert_eq!(varint_field(&state, 21), Some(480));
+    assert_eq!(
+        varint_field(&state, 23),
+        Some((1_000_000 + 128_000) / 8),
+        "the bandwidth estimate is the pinned bitrates"
+    );
+}
+
+#[tokio::test]
+async fn the_first_pushed_init_is_adopted_until_a_player_pins() {
+    // YouTube starts 243 (its own choice); the next request must not
+    // report the 2160p ladder head, or YouTube ramps away from 243.
+    let transport = ScriptedTransport::new(vec![
+        ScriptResponse::ump(vec![init_segment_parts(0, 243), audio_init_parts(1)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    let log = transport.requests();
+    let mut session = SabrSession::start(ladder_input(), transport).expect("fake session starts");
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(
+        log.len() >= 2,
+        "expected a follow-up request, got {}",
+        log.len()
+    );
+    assert_eq!(request_format_itags(&log[1].body, 17), vec![243]);
+    let mut active = request_format_itags(&log[1].body, 2);
+    active.sort_unstable();
+    assert_eq!(active, vec![140, 243]);
+}
+
+#[tokio::test]
+async fn a_player_pin_overrides_the_adopted_format() {
+    let transport = ScriptedTransport::new(vec![
+        ScriptResponse::ump(vec![init_segment_parts(0, 243)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    let log = transport.requests();
+    let mut session = SabrSession::start(ladder_input(), transport).expect("fake session starts");
+    session.pin_handle().pin(&format_id(313));
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(
+        log.len() >= 2,
+        "expected a follow-up request, got {}",
+        log.len()
+    );
+    assert_eq!(request_format_itags(&log[1].body, 17), vec![313]);
+}
+
+#[tokio::test]
+async fn without_any_init_or_pin_the_ladder_head_and_full_preferences_stay() {
+    let transport = ScriptedTransport::new(vec![ScriptResponse::ump(vec![])]);
+    let log = transport.requests();
+    let mut session = SabrSession::start(ladder_input(), transport).expect("fake session starts");
+    session.pin_handle().pin(&format_id(999)); // unknown: ignored
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert_eq!(request_format_itags(&log[0].body, 17), vec![313, 243]);
+}
+
+// ── Drive deferral (yt-sabr-4d) ──────────────────────────────────────
+
+#[tokio::test]
+async fn a_drive_waits_while_the_response_is_still_delivering() {
+    // Live 2026-12-06: abandoning a response mid-segment makes YouTube
+    // resend that segment from its start, so an eager drive got about
+    // one segment per request. A drive must let a delivering response
+    // run, and re-post only once it falls silent.
+    let parts: Vec<Vec<u8>> = (1u8..=4)
+        .map(|i| segment_parts(i, 137, b"payload", i64::from(i - 1) * 5_000, 5_000))
+        .collect();
+    let transport = ScriptedTransport::new(vec![
+        ScriptResponse::ump_paced_open(parts, std::time::Duration::from_millis(150)),
+        ScriptResponse::ump(vec![]),
+    ]);
+    let log = transport.requests();
+    let mut session = SabrSession::start(fake_input(), transport).expect("fake session starts");
+    let mut delivered = 0;
+    while delivered < 4 {
+        match session.next_item().await {
+            Some(SabrItem::Segment(_)) => {
+                delivered += 1;
+                if delivered == 1 {
+                    session.drive();
+                }
+            }
+            Some(SabrItem::EndOfStream) | None => break,
+            Some(_) => {}
+        }
+    }
+    assert_eq!(
+        delivered, 4,
+        "every paced segment arrives despite the drive"
+    );
+    assert_eq!(
+        log.lock().expect("test lock").len(),
+        1,
+        "no re-post while the response was delivering"
+    );
+    drain(&mut session).await;
+    assert!(
+        log.lock().expect("test lock").len() >= 2,
+        "the pending drive re-posts once the response is quiet"
+    );
+}
+
+// ── SABR contexts (parts 57 / 59, yt-sabr-4d desktop) ────────────────
+
+fn context_update_part(
+    context_type: i32,
+    value: &[u8],
+    send_by_default: bool,
+    write_policy: i32,
+) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.put_int32(1, context_type);
+    w.put_bytes(3, value);
+    w.put_bool(4, send_by_default);
+    if write_policy != 0 {
+        w.put_int32(5, write_policy);
+    }
+    ump_part(crate::ump::part_type::SABR_CONTEXT_UPDATE, &w.into_bytes())
+}
+
+fn sending_policy_part(start: &[i32], stop: &[i32], discard: &[i32]) -> Vec<u8> {
+    let mut w = Writer::new();
+    for &t in start {
+        w.put_int32(1, t);
+    }
+    // Packed, as protobuf encoders emit repeated scalars by default.
+    let mut packed = Vec::new();
+    for &t in stop {
+        packed.push(u8::try_from(t).expect("small test type"));
+    }
+    if !packed.is_empty() {
+        w.put_bytes(2, &packed);
+    }
+    for &t in discard {
+        w.put_int32(3, t);
+    }
+    ump_part(
+        crate::ump::part_type::SABR_CONTEXT_SENDING_POLICY,
+        &w.into_bytes(),
+    )
+}
+
+/// (type, value) of every SABR context in a request, and its unsent types.
+fn request_contexts(body: &[u8]) -> (Vec<(u64, Vec<u8>)>, Vec<u64>) {
+    let context = request_messages(body, 19)
+        .into_iter()
+        .next()
+        .expect("every request carries a streamer context");
+    let sent = request_messages(&context, 5)
+        .iter()
+        .map(|ctx| {
+            let context_type = varint_field(ctx, 1).unwrap_or(0);
+            let value = request_messages(ctx, 2)
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            (context_type, value)
+        })
+        .collect();
+    let unsent = Reader::new(&context)
+        .filter_map(Result::ok)
+        .filter_map(|(number, value)| match value {
+            Value::Varint(v) if number == 6 => Some(v),
+            _ => None,
+        })
+        .collect();
+    (sent, unsent)
+}
+
+#[tokio::test]
+async fn a_sabr_context_update_is_echoed_on_the_next_request() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![context_update_part(5, b"ctx-a", true, 0)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(
+        log.len() >= 2,
+        "expected a follow-up request, got {}",
+        log.len()
+    );
+    let (first, _) = request_contexts(&log[0].body);
+    assert!(first.iter().all(|(t, _)| *t != 5), "nothing to echo yet");
+    let (sent, unsent) = request_contexts(&log[1].body);
+    assert!(
+        sent.contains(&(5, b"ctx-a".to_vec())),
+        "the stored context is echoed: {sent:?}"
+    );
+    assert!(
+        unsent.is_empty(),
+        "every stored context is active: {unsent:?}"
+    );
+}
+
+#[tokio::test]
+async fn keep_existing_does_not_overwrite_and_policy_steers_sending() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![
+            context_update_part(5, b"first", true, 0),
+            context_update_part(5, b"second", true, 2), // KEEP_EXISTING
+            context_update_part(7, b"seven", false, 0),
+            context_update_part(9, b"nine", true, 0),
+        ]),
+        ScriptResponse::ump(vec![sending_policy_part(&[7], &[5], &[9])]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(
+        log.len() >= 3,
+        "expected two follow-up requests, got {}",
+        log.len()
+    );
+    let (sent, unsent) = request_contexts(&log[1].body);
+    assert!(sent.contains(&(5, b"first".to_vec())), "kept: {sent:?}");
+    assert!(sent.contains(&(9, b"nine".to_vec())));
+    assert_eq!(
+        unsent,
+        vec![7],
+        "a stored but inactive type is reported unsent"
+    );
+    let (sent, unsent) = request_contexts(&log[2].body);
+    let types: Vec<u64> = sent.iter().map(|(t, _)| *t).filter(|t| *t != 0).collect();
+    assert_eq!(types, vec![7], "start 7, stop 5, discard 9: {sent:?}");
+    assert_eq!(unsent, vec![5]);
+}
+
+#[tokio::test]
+async fn field_2_omits_active_formats_without_an_init() {
+    // Desktop web, live 2026-12-06: declaring a format in field 2 tells
+    // YouTube we hold its init, so it pushed media and never the init.
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![init_segment_parts(0, 137)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(
+        log.len() >= 2,
+        "expected a follow-up request, got {}",
+        log.len()
+    );
+    assert_eq!(
+        request_format_itags(&log[1].body, 2),
+        vec![137],
+        "the audio track has no init yet: not declared"
+    );
 }

@@ -277,7 +277,9 @@ async fn forward_demand_within_the_drive_window_redrives_at_the_frontier() {
     // The scripted answer after the drive parks, so the fetch times
     // out; the drive request itself is what we assert.
     let limits = StreamLimits {
-        request_wait: Duration::from_millis(300),
+        // Longer than the session's drive quiet window (500 ms): a drive
+        // waits for the open response to fall silent before re-posting.
+        request_wait: Duration::from_millis(1_000),
         ..StreamLimits::default()
     };
     let (stream, log) = open(vec![script_response_open(0, 2), parked()], limits);
@@ -323,7 +325,7 @@ async fn cold_start_demand_drives_a_second_request() {
     let mut body = fim_with_init_range(VIDEO_ITAG, VIDEO_LAST_MODIFIED, "video/mp4", init_last);
     body.extend_from_slice(&init_parts(VIDEO_ITAG, VIDEO_LAST_MODIFIED, 100, &push));
     let limits = StreamLimits {
-        request_wait: Duration::from_millis(300),
+        request_wait: Duration::from_millis(1_000),
         ..StreamLimits::default()
     };
     let (stream, log) = open(vec![ScriptResponse::ump_open(vec![body]), parked()], limits);
@@ -366,7 +368,7 @@ async fn drive_is_suppressed_while_it_shows_no_effect() {
     // format since), a further forward demand must not spam a second
     // drive — the session's request budget is finite.
     let limits = StreamLimits {
-        request_wait: Duration::from_millis(200),
+        request_wait: Duration::from_millis(1_000),
         ..StreamLimits::default()
     };
     let (stream, log) = open(vec![script_response_open(0, 0), parked(), parked()], limits);
@@ -1167,4 +1169,95 @@ async fn init_push_seeds_the_full_timeline_before_any_media() {
         .await
         .expect("the push carried the init");
     assert_eq!(served, init_bytes, "callers get the init, not init+index");
+}
+
+#[tokio::test]
+async fn a_requested_format_is_pinned_on_the_next_request() {
+    // yt-sabr-4d: the ladder head (299) is not what the player plays.
+    // Its demand for 137 must make the driven request declare 137 as
+    // the active video and the only preferred video format.
+    let mut input = crate::session::session_tests::fake_input();
+    let mut head = input.video_formats[0].clone();
+    head.itag = 299;
+    head.bitrate_bits_per_sec = 8_000_000;
+    input.video_formats.insert(0, head);
+    let init_bytes = {
+        let mut bytes = mp4_box(b"ftyp", b"dashiso6");
+        bytes.extend_from_slice(&mp4_box(b"moov", b"the-moov-payload"));
+        bytes
+    };
+    let push = {
+        let mut bytes = init_bytes.clone();
+        bytes.extend_from_slice(&sidx_box(1000, &[(1000, 5000), (1200, 5000), (900, 4000)]));
+        bytes
+    };
+    let init_last = i64::try_from(init_bytes.len() - 1).expect("small");
+    let mut body = fim_with_init_range(VIDEO_ITAG, VIDEO_LAST_MODIFIED, "video/mp4", init_last);
+    body.extend_from_slice(&init_parts(VIDEO_ITAG, VIDEO_LAST_MODIFIED, 100, &push));
+    let transport = ScriptedTransport::new(vec![ScriptResponse::ump_open(vec![body]), parked()]);
+    let log = transport.requests();
+    let limits = StreamLimits {
+        request_wait: Duration::from_millis(1_000),
+        ..StreamLimits::default()
+    };
+    let stream = SabrStream::open(input, transport, limits).expect("opens");
+    wait_until("the seeded timeline", || {
+        video_desc(&stream).timeline.len() >= 3
+    })
+    .await;
+    let _ = stream.get_segment(&video_format(), 2).await;
+    let guard = log.lock().expect("test lock");
+    assert!(guard.len() >= 2, "the demand drives a second request");
+    let first = &guard[0].body;
+    let second = &guard[1].body;
+    use crate::session::session_tests::request_format_itags;
+    assert_eq!(
+        request_format_itags(first, 17),
+        vec![299, VIDEO_ITAG as i64]
+    );
+    assert_eq!(request_format_itags(second, 17), vec![VIDEO_ITAG as i64]);
+    assert!(request_format_itags(second, 2).contains(&(VIDEO_ITAG as i64)));
+    assert!(!request_format_itags(second, 2).contains(&299));
+}
+
+#[tokio::test]
+async fn a_waiter_woken_early_keeps_yielding_until_its_segment_arrives() {
+    // yt-sabr-4d live runs: after its first wake-up a waiter re-awaited
+    // a completed `Notified`, which stays ready, and spun until its
+    // deadline — on this single-threaded runtime that starves the
+    // session task, so a still-downloading response never progressed.
+    let chunks = vec![
+        {
+            let mut bytes = init_parts(VIDEO_ITAG, VIDEO_LAST_MODIFIED, 100, b"INIT-VIDEO-SEGMENT");
+            bytes.extend_from_slice(&init_parts(AUDIO_ITAG, 0, 101, b"INIT-AUDIO"));
+            bytes
+        },
+        video_seg(0),
+        audio_seg(0),
+        video_seg(1),
+        audio_seg(1),
+        video_seg(2),
+    ];
+    let transport = ScriptedTransport::new(vec![ScriptResponse::ump_paced_open(
+        chunks,
+        Duration::from_millis(80),
+    )]);
+    let limits = StreamLimits {
+        request_wait: Duration::from_secs(3),
+        ..StreamLimits::default()
+    };
+    let stream = SabrStream::open(
+        crate::session::session_tests::fake_input(),
+        transport,
+        limits,
+    )
+    .expect("opens");
+    let started = tokio::time::Instant::now();
+    let segment = stream.get_segment(&video_format(), 2).await;
+    assert!(segment.is_ok(), "segment 2 arrives: {segment:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "it arrives with the paced body (~0.4 s), not at the deadline: {:?}",
+        started.elapsed()
+    );
 }

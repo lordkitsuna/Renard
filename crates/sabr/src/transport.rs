@@ -315,9 +315,21 @@ impl Stream for IdleTimeoutStream {
                 // 3. Still nothing: arm the idle timer (registering it
                 //    wakes this task when it elapses).
                 if this.timer.is_none() {
-                    this.timer = Some(Box::pin(tokio::time::sleep(Duration::from_secs(
+                    let mut timer = Box::pin(tokio::time::sleep(Duration::from_secs(
                         READ_IDLE_TIMEOUT_SECS,
-                    ))));
+                    )));
+                    // Poll once so the timer registers this task's waker:
+                    // an unpolled `Sleep` never wakes anyone, and a truly
+                    // stalled body would then never time out.
+                    if timer.as_mut().poll(cx).is_ready() {
+                        return std::task::Poll::Ready(Some(Err(TransportError {
+                            kind: "read-timeout",
+                            message: format!(
+                                "no bytes received for {READ_IDLE_TIMEOUT_SECS} seconds"
+                            ),
+                        })));
+                    }
+                    this.timer = Some(timer);
                 }
                 std::task::Poll::Pending
             }

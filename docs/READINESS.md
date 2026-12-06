@@ -54,6 +54,16 @@ code was changed by this audit.
    low format (243) and ramps up toward the head-of-ladder state we report
    (271), so later segments of the manifest's format never arrive; next is
    pinning the active format to what the player requests (yt-sabr-4d).
+   yt-sabr-4d (12-06) closed it: format pinning, field 2 limited to
+   initialized formats, SABR context echo (parts 57/59, needed by desktop),
+   drives that wait for a delivering response to go quiet, and a fix for a
+   stream waiter that spun after its first wake-up and starved the session
+   (the cause of the earlier stalls). `net_sabr_http_end_to_end` now passes
+   live with botguard for BOTH web clients — MWEB (VP9 360p) and desktop
+   (VP9 up to 2160p), Opus audio — manifest, inits, segments, range and
+   seek. `prefer_sabr`
+   stays off by default; SABR needs botguard and an egress IP googlevideo
+   accepts.
    yt-sabr-4a (12-03) built the PO-token plumbing:
    explicit-only `rustypipe-botguard` sidecar wiring, content tokens into
    every SABR request + `pot=` on init fallbacks, configurable MWEB/desktop

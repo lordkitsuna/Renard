@@ -55,6 +55,12 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   it in the QuickJS engine rustypipe already links (rquickjs upgraded 0.9 → 0.15
   for speed); no external JS runtime, no new crate. Updating = replacing the two
   bundle files from a newer yt-dlp-ejs release (see its README).
+- SABR session follows the player (yt-sabr-4d, 2026-12-06): the format a player
+  fetches (init or segment) is pinned as the session's active track and the only
+  preferred format; before any pin the session adopts YouTube's own cold-start
+  format. Field 2 lists only formats whose init we hold. Server SABR contexts
+  (parts 57/59) are stored and echoed per the reference client. These match
+  googlevideo's client behaviour and are what made both web clients play.
 - Politeness: Cached(RateLimited(RustyPipe)); one stable client identity; outbound rate
   limit + circuit breaker with stale-if-error; persistent cache in Postgres.
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS

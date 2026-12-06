@@ -80,7 +80,8 @@ use tokio::sync::{Notify, watch};
 use crate::messages::{ByteRange, FormatId};
 use crate::segment_index::{parse_container_index, ticks_to_ms};
 use crate::session::{
-    SabrError as SabrSessionError, SabrItem, SabrSegment, SabrSession, SabrStartInput,
+    SabrError as SabrSessionError, SabrItem, SabrPinHandle, SabrSegment, SabrSession,
+    SabrStartInput,
 };
 
 #[cfg(test)]
@@ -460,6 +461,8 @@ impl std::fmt::Debug for SabrStream {
 /// (every `SabrStream` handle gone) stops the session driver; the pump
 /// may already be gone, so every send ignores errors.
 struct Controls {
+    /// Pins the session's active formats to what callers request.
+    pins: SabrPinHandle,
     close_tx: watch::Sender<()>,
     seek_tx: watch::Sender<i64>,
     drive_tx: watch::Sender<u64>,
@@ -533,6 +536,7 @@ impl SabrStream {
             last_request: tokio::time::Instant::now(),
         }));
         let protection_statuses = session.protection_status_handle();
+        let pins = session.pin_handle();
         tokio::spawn(run_pump(
             session,
             Arc::clone(&shared),
@@ -545,6 +549,7 @@ impl SabrStream {
             shared,
             protection_statuses,
             controls: Arc::new(Controls {
+                pins,
                 close_tx,
                 seek_tx,
                 drive_tx,
@@ -602,6 +607,9 @@ impl SabrStream {
     /// The format's init segment bytes, waiting for the pump to receive
     /// them (see the module docs for the `InitUnavailable` case).
     pub async fn get_init(&self, format: &FormatId) -> Result<Bytes, StreamError> {
+        // A player fetches the init of the representation it is about to
+        // play: pin it before the first playback request goes out.
+        self.controls.pins.pin(format);
         self.wait_for(|state| init_lookup(state, format)).await
     }
 
@@ -613,6 +621,9 @@ impl SabrStream {
         format: &FormatId,
         sequence: i64,
     ) -> Result<Bytes, StreamError> {
+        // The format a player asks segments of is the one it plays: pin it,
+        // so the next request asks YouTube for this format (yt-sabr-4d).
+        self.controls.pins.pin(format);
         self.wait_for(move |state| segment_lookup(state, format, sequence))
             .await
     }
@@ -703,6 +714,13 @@ impl SabrStream {
                     Lookup::Awaiting { .. } => Err(StreamError::Timeout),
                 };
             }
+            // A completed `Notified` stays ready forever: re-arm a fresh
+            // one (enabled before the next probe, so no wake-up is lost),
+            // or every later await returns at once and this loop spins
+            // until the deadline, starving the pump and session tasks on
+            // the same thread (yt-sabr-4d live runs, 2026-12-06).
+            waiter.set(self.notify.notified());
+            waiter.as_mut().enable();
         }
     }
 }

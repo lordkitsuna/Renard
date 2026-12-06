@@ -1072,3 +1072,10 @@ yt-sabr-4c (12-06): player-JS solver = vendored yt-dlp-ejs 0.9.0 in QuickJS
 (rquickjs 0.9 → 0.15), SABR-only player mapping + SABR URL `n` transform in
 rustypipe (patch 10), WebM Cues parser fixed (0xF1, truncated Segment). Live
 MWEB + PO token: first real SABR media; remaining gap is format ramp-up.
+
+yt-sabr-4d (12-06): SABR session follows the player (format pinning, adopt
+YouTube's cold-start format, preferred 16/17 narrowed), field 2 = formats
+with an init only, SABR contexts 57/59 stored and echoed, drives wait for a
+quiet response, stream waiter no longer spins after its first wake-up
+(starved the session), transport idle timer registers its waker.
+`net_sabr_http_end_to_end` passes live for MWEB and desktop.

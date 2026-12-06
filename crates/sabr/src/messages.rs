@@ -120,6 +120,15 @@ mod field {
     pub const PROTECTION_MAX_RETRIES: u32 = 2;
     // SabrRedirect
     pub const REDIRECT_URL: u32 = 1;
+    // SabrContextUpdate (googlevideo `sabr_context_update.proto`)
+    pub const CONTEXT_UPDATE_TYPE: u32 = 1;
+    pub const CONTEXT_UPDATE_VALUE: u32 = 3;
+    pub const CONTEXT_UPDATE_SEND_BY_DEFAULT: u32 = 4;
+    pub const CONTEXT_UPDATE_WRITE_POLICY: u32 = 5;
+    // SabrContextSendingPolicy
+    pub const SENDING_POLICY_START: u32 = 1;
+    pub const SENDING_POLICY_STOP: u32 = 2;
+    pub const SENDING_POLICY_DISCARD: u32 = 3;
     // SabrError
     pub const ERROR_TYPE: u32 = 1;
     pub const ERROR_CODE: u32 = 2;
@@ -898,6 +907,122 @@ impl SabrRedirect {
     }
 }
 
+/// `SabrContextUpdate.write_policy`: keep a stored context of the same
+/// type instead of replacing it.
+pub const CONTEXT_WRITE_POLICY_KEEP_EXISTING: i32 = 2;
+
+/// One decoded `SABR_CONTEXT_UPDATE` part payload: an opaque context the
+/// client stores by type and echoes in later requests'
+/// [`StreamerContext::sabr_contexts`]. The desktop web client gets one
+/// on its first response and no media until it is echoed (live
+/// 2026-12-06).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SabrContextUpdate {
+    /// Context type number.
+    pub context_type: i32,
+    /// Opaque context value (never logged).
+    pub value: Vec<u8>,
+    /// Send this context on every request from now on.
+    pub send_by_default: bool,
+    /// Write policy (0 unspecified, 1 overwrite, 2 keep existing).
+    pub write_policy: i32,
+}
+
+impl std::fmt::Debug for SabrContextUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SabrContextUpdate")
+            .field("context_type", &self.context_type)
+            .field("value_len", &self.value.len())
+            .field("send_by_default", &self.send_by_default)
+            .field("write_policy", &self.write_policy)
+            .finish()
+    }
+}
+
+impl SabrContextUpdate {
+    /// Decodes a `SABR_CONTEXT_UPDATE` payload.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ProtoError> {
+        let mut update = Self::default();
+        read_fields(bytes, |number, value| {
+            match number {
+                field::CONTEXT_UPDATE_TYPE => {
+                    update.context_type = varint_to_i64(expect_varint(number, value)?) as i32;
+                }
+                field::CONTEXT_UPDATE_VALUE => {
+                    update.value = expect_bytes(number, value)?.to_vec();
+                }
+                field::CONTEXT_UPDATE_SEND_BY_DEFAULT => {
+                    update.send_by_default = expect_varint(number, value)? != 0;
+                }
+                field::CONTEXT_UPDATE_WRITE_POLICY => {
+                    update.write_policy = varint_to_i64(expect_varint(number, value)?) as i32;
+                }
+                _ => {}
+            }
+            Ok(())
+        })?;
+        Ok(update)
+    }
+}
+
+/// One decoded `SABR_CONTEXT_SENDING_POLICY` part payload: context types
+/// to start sending, stop sending, or forget.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SabrContextSendingPolicy {
+    /// Types to start sending.
+    pub start: Vec<i32>,
+    /// Types to stop sending (kept, reported as unsent).
+    pub stop: Vec<i32>,
+    /// Types to forget.
+    pub discard: Vec<i32>,
+}
+
+impl SabrContextSendingPolicy {
+    /// Decodes a `SABR_CONTEXT_SENDING_POLICY` payload; repeated fields
+    /// may arrive packed or one varint per entry.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ProtoError> {
+        let mut policy = Self::default();
+        read_fields(bytes, |number, value| {
+            let list = match number {
+                field::SENDING_POLICY_START => &mut policy.start,
+                field::SENDING_POLICY_STOP => &mut policy.stop,
+                field::SENDING_POLICY_DISCARD => &mut policy.discard,
+                _ => return Ok(()),
+            };
+            match value {
+                Value::LengthDelimited(packed) => list.extend(packed_varints(packed)?),
+                other => list.push(varint_to_i64(expect_varint(number, other)?) as i32),
+            }
+            Ok(())
+        })?;
+        Ok(policy)
+    }
+}
+
+/// The values of a packed repeated varint field.
+fn packed_varints(packed: &[u8]) -> Result<Vec<i32>, ProtoError> {
+    let mut values = Vec::new();
+    let mut value: u64 = 0;
+    let mut shift = 0u32;
+    for &byte in packed {
+        if shift >= 64 {
+            return Err(ProtoError::VarintTooLong);
+        }
+        value |= u64::from(byte & 0x7F) << shift;
+        if byte < 0x80 {
+            values.push(varint_to_i64(value) as i32);
+            value = 0;
+            shift = 0;
+        } else {
+            shift += 7;
+        }
+    }
+    if shift != 0 {
+        return Err(ProtoError::Truncated);
+    }
+    Ok(values)
+}
+
 /// One decoded `SABR_ERROR` part payload (best effort: both fields are
 /// server-defined strings/numbers and may be absent).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1023,6 +1148,10 @@ pub enum DecodedPart {
     SabrError(SabrError),
     /// The player response must be refetched.
     ReloadPlayerResponse,
+    /// A context to store and echo in later requests.
+    SabrContextUpdate(SabrContextUpdate),
+    /// Which stored contexts to send.
+    SabrContextSendingPolicy(SabrContextSendingPolicy),
     /// Any other part type, passed through unchanged.
     Unknown {
         /// Raw UMP part type.
@@ -1065,6 +1194,12 @@ pub fn classify(part_type: u32, payload: &[u8]) -> Result<DecodedPart, ProtoErro
         )?)),
         part_type::SABR_ERROR => Ok(DecodedPart::SabrError(SabrError::from_bytes(payload)?)),
         part_type::RELOAD_PLAYER_RESPONSE => Ok(DecodedPart::ReloadPlayerResponse),
+        part_type::SABR_CONTEXT_UPDATE => Ok(DecodedPart::SabrContextUpdate(
+            SabrContextUpdate::from_bytes(payload)?,
+        )),
+        part_type::SABR_CONTEXT_SENDING_POLICY => Ok(DecodedPart::SabrContextSendingPolicy(
+            SabrContextSendingPolicy::from_bytes(payload)?,
+        )),
         other => Ok(DecodedPart::Unknown {
             part_type: other,
             payload: payload.to_vec(),

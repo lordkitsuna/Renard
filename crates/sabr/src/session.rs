@@ -25,7 +25,7 @@
 //! error, `Debug` output or log line this module produces. Types that hold
 //! them carry hand-written `Debug` impls that print lengths only.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -38,8 +38,9 @@ use tokio::sync::mpsc;
 use tokio::sync::watch;
 
 use crate::messages::{
-    self, ClientAbrState, ClientInfo, DecodedPart, FormatId, FormatInitializationMetadata,
-    ProtectionState, StreamerContext, VISIBILITY_VISIBLE, VideoPlaybackAbrRequest, classify,
+    self, CONTEXT_WRITE_POLICY_KEEP_EXISTING, ClientAbrState, ClientInfo, DecodedPart, FormatId,
+    FormatInitializationMetadata, ProtectionState, StreamerContext, VISIBILITY_VISIBLE,
+    VideoPlaybackAbrRequest, classify,
 };
 use crate::proto::ProtoError;
 use crate::transport::{
@@ -70,6 +71,13 @@ const MAX_CONSECUTIVE_EMPTY_MEDIA: u32 = 3;
 const MAX_SEGMENT_DATA_BYTES: usize = 16 * 1024 * 1024;
 /// Items buffered for the consumer before the driver feels backpressure.
 const MAX_QUEUED_ITEMS: usize = 64;
+
+/// A drive waits while the current response is still delivering: it
+/// abandons the response only after this long without a chunk. Cutting
+/// a response mid-segment makes YouTube resend that segment from its
+/// start on the next request, so an eager drive yields about one segment
+/// per request (yt-sabr-4d live runs, 2026-12-06).
+const DRIVE_QUIET: std::time::Duration = std::time::Duration::from_millis(500);
 
 // ── Content playback nonce ───────────────────────────────────────────
 
@@ -457,6 +465,21 @@ enum Control {
     Close,
 }
 
+/// What the playback ABR state reports for one format.
+struct FormatSpec {
+    width: i32,
+    height: i32,
+    bitrate_bits_per_sec: i64,
+}
+
+/// One server-issued SABR context.
+struct StoredContext {
+    /// Opaque value, echoed unchanged (never logged).
+    value: Vec<u8>,
+    /// Sent with requests (else reported as an unsent type).
+    active: bool,
+}
+
 /// A media part opened by a header and still receiving bytes.
 struct Assembling {
     format: FormatId,
@@ -511,6 +534,16 @@ struct DriverVars {
     /// Sum of the active formats' bitrates in bytes/s: the fallback
     /// bandwidth estimate (f23) until measured throughput takes over.
     estimated_bandwidth_bytes_per_sec: i64,
+    /// The consumer's pinned formats (yt-sabr-4d) and every input format's
+    /// (width, height, bits/s) by itag, to report a pinned track's state.
+    pins: SabrPinHandle,
+    format_specs: HashMap<i32, FormatSpec>,
+    /// A video / audio pin is in effect: playback requests narrow the
+    /// preferred formats (16/17) to the pinned track, and report the
+    /// pinned bitrates as the bandwidth estimate instead of the measured
+    /// (bursty, local) throughput.
+    pinned_video: bool,
+    pinned_audio: bool,
     /// Non-init media bytes delivered this session, and when the first
     /// arrived: the measured throughput reported as f23 on playback.
     media_bytes: i64,
@@ -532,6 +565,15 @@ struct DriverVars {
     response_delivered_media: bool,
     /// Count of each part type observed, for diagnostics.
     observed: BTreeMap<u32, u64>,
+    /// Server-issued SABR contexts (part 57) by type: echoed in every
+    /// request's streamer context while active, else listed as unsent
+    /// (reference-client behaviour; parts 57 and 59).
+    sabr_contexts: BTreeMap<i32, StoredContext>,
+    /// Formats whose initialization (FIM part 42 or init push) arrived,
+    /// by (itag, lastModified). Field 2 declares only these: listing a
+    /// format there tells YouTube we hold its init, so it never sends
+    /// one (desktop web, live 2026-12-06).
+    initialized: HashSet<(i32, u64)>,
 }
 
 impl DriverVars {
@@ -539,7 +581,21 @@ impl DriverVars {
         input: &SabrStartInput,
         config: Vec<u8>,
         protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+        pins: SabrPinHandle,
     ) -> Self {
+        let format_specs = input
+            .video_formats
+            .iter()
+            .chain(input.audio_formats.iter())
+            .map(|f| {
+                let spec = FormatSpec {
+                    width: f.width,
+                    height: f.height,
+                    bitrate_bits_per_sec: f.bitrate_bits_per_sec.max(0),
+                };
+                (f.itag, spec)
+            })
+            .collect();
         // The active tracks are the head of each ladder: what we serve
         // first. One video and one audio at most, never one itag as both
         // (reference-client request rule).
@@ -589,6 +645,10 @@ impl DriverVars {
             viewport_width: viewport.0,
             viewport_height: viewport.1,
             estimated_bandwidth_bytes_per_sec,
+            pins,
+            format_specs,
+            pinned_video: false,
+            pinned_audio: false,
             media_bytes: 0,
             first_media_at: None,
             protection_statuses,
@@ -602,6 +662,8 @@ impl DriverVars {
             redirects_without_media: 0,
             response_delivered_media: false,
             observed: BTreeMap::new(),
+            sabr_contexts: BTreeMap::new(),
+            initialized: HashSet::new(),
         }
     }
 
@@ -625,7 +687,55 @@ impl DriverVars {
     /// Bandwidth estimate for the playback ABR state (f23): measured
     /// throughput once a meaningful window of media has arrived, else the
     /// estimate from the active bitrates.
+    /// Adopt the consumer's pinned formats as the active tracks (yt-sabr-4d).
+    fn apply_pins(&mut self) {
+        let pins = self.pins.snapshot();
+        let find = |formats: &[FormatId], pin: &FormatId| {
+            formats
+                .iter()
+                .find(|f| f.itag == pin.itag && f.last_modified == pin.last_modified)
+                .cloned()
+        };
+        if let Some(video) = pins
+            .video
+            .as_ref()
+            .and_then(|p| find(&self.video_formats, p))
+        {
+            if let Some(spec) = self.format_specs.get(&video.itag) {
+                self.viewport_width = spec.width;
+                self.viewport_height = spec.height;
+            }
+            self.active_video = Some(video);
+            self.pinned_video = true;
+        }
+        if let Some(audio) = pins
+            .audio
+            .as_ref()
+            .and_then(|p| find(&self.audio_formats, p))
+            && self
+                .active_video
+                .as_ref()
+                .is_none_or(|v| v.itag != audio.itag)
+        {
+            self.active_audio = Some(audio);
+            self.pinned_audio = true;
+        }
+        if self.pinned_video || self.pinned_audio {
+            self.estimated_bandwidth_bytes_per_sec = self
+                .active_video
+                .iter()
+                .chain(self.active_audio.iter())
+                .filter_map(|f| self.format_specs.get(&f.itag))
+                .map(|spec| spec.bitrate_bits_per_sec)
+                .sum::<i64>()
+                / 8;
+        }
+    }
+
     fn bandwidth_estimate(&self) -> i64 {
+        if self.pinned_video || self.pinned_audio {
+            return self.estimated_bandwidth_bytes_per_sec;
+        }
         if let Some(since) = self.first_media_at {
             let micros = since.elapsed().as_micros().max(1) as i64;
             // Only trust the measurement once at least a quarter second
@@ -659,7 +769,18 @@ enum PartAction {
 
 /// Build the next request body: our ABR state plus the selected formats,
 /// the config, and the streamer context with identity, cookie and token.
+/// Preferred format ids (fields 16/17): the pinned track alone once the
+/// consumer pinned one (reference clients send only their chosen format;
+/// the full ladder lets YouTube's ABR push any rung), else every format.
+fn preferred(pinned: bool, active: &Option<FormatId>, all: &[FormatId]) -> Vec<FormatId> {
+    match active {
+        Some(format) if pinned => vec![format.clone()],
+        _ => all.to_vec(),
+    }
+}
+
 fn build_request(vars: &mut DriverVars) -> Vec<u8> {
+    vars.apply_pins();
     // A request without `media_start_time_ms` is a PREPARATION: it is the
     // only shape measured to make YouTube push FORMAT_INITIALIZATION_
     // METADATA + the init segment (live captures 2026-12-02; sending the
@@ -704,13 +825,29 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
         vars.active_audio
             .iter()
             .chain(vars.active_video.iter())
+            .filter(|f| vars.initialized.contains(&(f.itag, f.last_modified)))
             .cloned()
             .collect()
     } else {
         Vec::new()
     };
     let mut sabr_contexts = Vec::new();
-    if !vars.player_response_context.is_empty() {
+    let mut unsent_sabr_context_types = Vec::new();
+    for (&context_type, stored) in &vars.sabr_contexts {
+        if stored.active {
+            sabr_contexts.push(messages::SabrContext {
+                context_type,
+                value: stored.value.clone(),
+            });
+        } else {
+            unsent_sabr_context_types.push(context_type);
+        }
+    }
+    if !vars.player_response_context.is_empty()
+        && !vars
+            .sabr_contexts
+            .contains_key(&PLAYER_RESPONSE_CONTEXT_TYPE)
+    {
         sabr_contexts.push(messages::SabrContext {
             context_type: PLAYER_RESPONSE_CONTEXT_TYPE,
             value: vars.player_response_context.clone(),
@@ -722,14 +859,22 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
         buffered_ranges,
         media_start_time_ms,
         video_playback_ustreamer_config: vars.ustreamer_config.clone(),
-        selected_video_format_ids: vars.video_formats.clone(),
-        selected_audio_format_ids: vars.audio_formats.clone(),
+        selected_video_format_ids: preferred(
+            playback && vars.pinned_video,
+            &vars.active_video,
+            &vars.video_formats,
+        ),
+        selected_audio_format_ids: preferred(
+            playback && vars.pinned_audio,
+            &vars.active_audio,
+            &vars.audio_formats,
+        ),
         streamer_context: Some(StreamerContext {
             client_info: Some(vars.client_info.clone()),
             po_token: vars.po_token.clone(),
             playback_cookie: vars.playback_cookie.clone(),
             sabr_contexts,
-            unsent_sabr_context_types: Vec::new(),
+            unsent_sabr_context_types,
         }),
         ..Default::default()
     };
@@ -762,6 +907,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
     mut control_rx: watch::Receiver<Control>,
     terminal: Arc<std::sync::Mutex<Option<SabrError>>>,
     protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    pins: SabrPinHandle,
 ) {
     let config = match decode_ustreamer_config(&input.ustreamer_config) {
         Ok(config) => config,
@@ -770,7 +916,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
             return;
         }
     };
-    let mut vars = DriverVars::new(&input, config, protection_statuses);
+    let mut vars = DriverVars::new(&input, config, protection_statuses, pins);
     loop {
         // Consumer steering takes priority over everything else.
         match *control_rx.borrow_and_update() {
@@ -852,8 +998,14 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
     let mut body = response.body;
     let mut backoff_ms: Option<i64> = None;
     let mut redirect_seen = false;
+    let mut last_chunk_at = tokio::time::Instant::now();
+    let mut drive_pending = false;
     'response: loop {
         let chunk = tokio::select! {
+            () = tokio::time::sleep_until(last_chunk_at + DRIVE_QUIET), if drive_pending => {
+                // The response went quiet with a drive waiting: re-post.
+                return Ok(());
+            }
             changed = control_rx.changed() => {
                 if changed.is_err() {
                     // The session handle is gone; nobody to steer.
@@ -865,11 +1017,16 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
                         return Ok(());
                     }
                     Control::Drive => {
-                        // Abandon this silent response and re-post from
-                        // the frontier: buffer report and position stay,
-                        // so the next request looks like a playing
-                        // client asking for more ahead of its position.
-                        return Ok(());
+                        // Abandon this response once it is silent and
+                        // re-post from the frontier: buffer report and
+                        // position stay, so the next request looks like
+                        // a playing client asking for more ahead of its
+                        // position. While bytes still flow, wait.
+                        if last_chunk_at.elapsed() >= DRIVE_QUIET {
+                            return Ok(());
+                        }
+                        drive_pending = true;
+                        continue 'response;
                     }
                     Control::Close => return Ok(()),
                     Control::Idle => continue 'response,
@@ -878,6 +1035,7 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
             next = body.next() => next,
         };
         let Some(chunk) = chunk else { break 'response };
+        last_chunk_at = tokio::time::Instant::now();
         let bytes = chunk.map_err(|e| transport_error(&e))?;
         reader.feed(&bytes).map_err(|e| parse_error(&e))?;
         while let Some(part) = reader.next_part().map_err(|e| parse_error(&e))? {
@@ -977,12 +1135,20 @@ async fn handle_part(
                 return Ok(PartAction::Continue);
             }
             let is_init = header.is_initialization_segment;
+            let format = FormatId {
+                itag: header.itag,
+                last_modified: header.last_modified,
+                xtags: header.xtags.clone(),
+            };
+            if is_init {
+                vars.initialized.insert((format.itag, format.last_modified));
+                // Until a player pins its format, follow the one YouTube
+                // chose to start with: reporting the ladder head instead
+                // ramps the push away from it (yt-sabr-4d live runs).
+                vars.pins.adopt(&format);
+            }
             let entry = Assembling {
-                format: FormatId {
-                    itag: header.itag,
-                    last_modified: header.last_modified,
-                    xtags: header.xtags.clone(),
-                },
+                format,
                 is_initialization: is_init,
                 sequence_number: Some(header.sequence_number),
                 start_ms: header.resolved_start_ms(),
@@ -1063,6 +1229,9 @@ async fn handle_part(
             Ok(PartAction::Continue)
         }
         DecodedPart::FormatInitializationMetadata(fim) => {
+            if let Some(format) = fim.format.as_ref() {
+                vars.initialized.insert((format.itag, format.last_modified));
+            }
             if tx.send(SabrItem::FormatInitialization(fim)).await.is_err() {
                 return Ok(PartAction::End(SabrError::InvalidInput(
                     "the consumer hung up".to_string(),
@@ -1096,6 +1265,41 @@ async fn handle_part(
             code: error.code,
         })),
         DecodedPart::ReloadPlayerResponse => Ok(PartAction::End(SabrError::ReloadRequired)),
+        DecodedPart::SabrContextUpdate(update) => {
+            let keep = update.write_policy == CONTEXT_WRITE_POLICY_KEEP_EXISTING
+                && vars.sabr_contexts.contains_key(&update.context_type);
+            if !keep {
+                let active = update.send_by_default
+                    || vars
+                        .sabr_contexts
+                        .get(&update.context_type)
+                        .is_some_and(|stored| stored.active);
+                vars.sabr_contexts.insert(
+                    update.context_type,
+                    StoredContext {
+                        value: update.value,
+                        active,
+                    },
+                );
+            }
+            Ok(PartAction::Continue)
+        }
+        DecodedPart::SabrContextSendingPolicy(policy) => {
+            for context_type in policy.start {
+                if let Some(stored) = vars.sabr_contexts.get_mut(&context_type) {
+                    stored.active = true;
+                }
+            }
+            for context_type in policy.stop {
+                if let Some(stored) = vars.sabr_contexts.get_mut(&context_type) {
+                    stored.active = false;
+                }
+            }
+            for context_type in policy.discard {
+                vars.sabr_contexts.remove(&context_type);
+            }
+            Ok(PartAction::Continue)
+        }
         DecodedPart::NextRequestPolicy(_) | DecodedPart::SabrRedirect(_) => {
             // Handled by the caller before reaching here.
             Ok(PartAction::Continue)
@@ -1190,11 +1394,85 @@ fn buffered_range(track: &BufferedTrack) -> Option<messages::BufferedRange> {
 ///
 /// Drop the session (or call [`SabrSession::close`]) to stop the driver.
 pub struct SabrSession {
+    pins: SabrPinHandle,
     rx: Option<mpsc::Receiver<SabrItem>>,
     control_tx: watch::Sender<Control>,
     terminal: Arc<std::sync::Mutex<Option<SabrError>>>,
     protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
     handle: Option<tokio::task::JoinHandle<()>>,
+}
+
+/// The formats the consumer is playing, per track type (yt-sabr-4d).
+#[derive(Debug, Default, Clone)]
+struct PinnedFormats {
+    video: Option<FormatId>,
+    audio: Option<FormatId>,
+}
+
+/// Cloneable handle that pins the session's active formats to the ones a
+/// player actually requests. YouTube's SABR ABR otherwise ramps from its
+/// cold-start format toward the state we report (measured 2026-12-06:
+/// 243 → 271 while the manifest served 243), so a pinned format becomes
+/// the active track (field 2) and drives the reported viewport,
+/// resolution class and bandwidth estimate of the next playback request.
+#[derive(Debug, Clone)]
+pub struct SabrPinHandle {
+    pinned: Arc<std::sync::Mutex<PinnedFormats>>,
+    video_itags: Arc<Vec<i32>>,
+    audio_itags: Arc<Vec<i32>>,
+}
+
+impl SabrPinHandle {
+    fn new(input: &SabrStartInput) -> Self {
+        Self {
+            pinned: Arc::new(std::sync::Mutex::new(PinnedFormats::default())),
+            video_itags: Arc::new(input.video_formats.iter().map(|f| f.itag).collect()),
+            audio_itags: Arc::new(input.audio_formats.iter().map(|f| f.itag).collect()),
+        }
+    }
+
+    /// Pin `format` as the active track of its type, replacing any earlier
+    /// pin. A format the session was not started with is ignored. Takes
+    /// effect on the next request.
+    pub fn pin(&self, format: &FormatId) {
+        self.set(format, true);
+    }
+
+    /// Pin `format` only when its track type has no pin yet: the session
+    /// adopts YouTube's own cold-start choice (the first init it pushes)
+    /// until a player pins what it actually plays.
+    fn adopt(&self, format: &FormatId) {
+        self.set(format, false);
+    }
+
+    fn set(&self, format: &FormatId, overwrite: bool) {
+        let is_video = self.video_itags.contains(&format.itag);
+        let is_audio = self.audio_itags.contains(&format.itag);
+        if !is_video && !is_audio {
+            return;
+        }
+        // A poisoned lock means a pin panicked mid-write: pinning is only
+        // a steering hint, so skip it rather than trust the state.
+        let Ok(mut pinned) = self.pinned.lock() else {
+            return;
+        };
+        let slot = if is_video {
+            &mut pinned.video
+        } else {
+            &mut pinned.audio
+        };
+        if overwrite || slot.is_none() {
+            *slot = Some(format.clone());
+        }
+    }
+
+    fn snapshot(&self) -> PinnedFormats {
+        // Poisoned (see `set`): behave as unpinned.
+        self.pinned
+            .lock()
+            .map(|pinned| pinned.clone())
+            .unwrap_or_default()
+    }
 }
 
 impl SabrSession {
@@ -1211,6 +1489,7 @@ impl SabrSession {
         let (control_tx, control_rx) = watch::channel(Control::Idle);
         let terminal = Arc::new(std::sync::Mutex::new(None));
         let protection_statuses = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let pins = SabrPinHandle::new(&input);
         let handle = tokio::spawn(run_driver(
             input,
             transport,
@@ -1218,8 +1497,10 @@ impl SabrSession {
             control_rx,
             Arc::clone(&terminal),
             Arc::clone(&protection_statuses),
+            pins.clone(),
         ));
         Ok(Self {
+            pins,
             rx: Some(rx),
             control_tx,
             terminal,
@@ -1235,6 +1516,11 @@ impl SabrSession {
             Some(rx) => rx.recv().await,
             None => None,
         }
+    }
+
+    /// A handle that pins the active formats (see [`SabrPinHandle`]).
+    pub fn pin_handle(&self) -> SabrPinHandle {
+        self.pins.clone()
     }
 
     /// Ask the player to move to `milliseconds`: the driver abandons the

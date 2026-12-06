@@ -94,12 +94,13 @@ about plain `/streams` playback changes when it is off.
    `4f2ec561e8f9fadece7deadc6ce0624fbdedd852222c3eb194c22153b1323129`
    (yt-sabr-4b, 2026-12-06).
 
-   **Current limitation (yt-sabr-4c):** with botguard on, the MWEB SABR
-   session now starts and media flows, but full playback is not finished
-   (format pinning, yt-sabr-4d), so `/x/dash` may still fall back to the
-   plain manifest. Plain `/streams` keeps working (it stays on the IOS/TV
-   clients). The first web-client player request of a new YouTube player
-   version runs the bundled JS solver once (about 5 s of CPU).
+   **Status (yt-sabr-4d):** with botguard on, SABR playback through `/x/dash`
+   works end to end for both web clients (`mweb` and `desktop`), verified
+   live from a stable IP. From an egress IP googlevideo distrusts (seen from
+   a cloud container) SABR requests get HTTP 403 and `/x/dash` falls back to
+   the plain manifest. Plain `/streams` keeps working (it stays on the
+   IOS/TV clients). The first web-client player request of a new YouTube
+   player version runs the bundled JS solver once (about 5 s of CPU).
 2. Enable it in the config:
 
    ```toml

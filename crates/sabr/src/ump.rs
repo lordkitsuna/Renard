@@ -42,6 +42,8 @@ pub mod part_type {
     pub const SABR_CONTEXT_UPDATE: u32 = 57;
     /// Bot-protection state (ok / attestation pending / protected).
     pub const STREAM_PROTECTION_STATUS: u32 = 58;
+    /// Which stored SABR contexts to start / stop sending, or discard.
+    pub const SABR_CONTEXT_SENDING_POLICY: u32 = 59;
     /// Start of one media segment: carries a `SabrMediaHeader` payload.
     pub const MEDIA_HEADER: u32 = 20;
     /// Media bytes for the segment of the most recent `MEDIA_HEADER`;

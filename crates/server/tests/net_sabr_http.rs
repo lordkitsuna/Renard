@@ -245,7 +245,7 @@ fn parse_representations(mpd: &str) -> Vec<Representation> {
 }
 
 #[tokio::test]
-#[ignore = "requires network + rustypipe-botguard (RUSTPIPED_BOTGUARD_BIN, MWEB); failing at the first video segment: with the yt-sabr-4c fixes YouTube pushes inits, WebM Cues and media (live 2026-12-06, MacBook), but after the cold-start format (243) it ramps up to a higher format (271) toward the head-of-ladder state we report, so later segments of the manifest's format never arrive (504); next: pin the active format to the one the player requests (yt-sabr-4d). Without botguard (IOS) YouTube now usually returns no SABR url at all."]
+#[ignore = "requires network + rustypipe-botguard (RUSTPIPED_BOTGUARD_BIN; RUSTPIPED_SABR_PLAYER_CLIENT=mweb|desktop, default mweb) and an egress IP googlevideo accepts; passes for both web clients (live 2026-12-06, MacBook). Without botguard (IOS) YouTube now usually returns no SABR url at all."]
 async fn net_sabr_http_end_to_end() {
     let state = state();
     let router = api::router(state.clone());

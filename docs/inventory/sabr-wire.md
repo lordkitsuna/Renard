@@ -630,3 +630,50 @@ Run in a cloud session (the desktop was offline) with the pinned
   so the manifest's 243 seq 2+ never arrives → 504. Next (yt-sabr-4d):
   make the active format / reported resolution follow the format the
   player requests.
+
+## Web-client SABR end to end (yt-sabr-4d, 2026-12-06)
+`net_sabr_http_end_to_end` passes live (MacBook VM, botguard v0.1.2,
+dQw4w9WgXcQ) for BOTH web clients, three runs each, the last with the
+final build: manifest, inits, three video + three audio segments, a range
+request and a seek (to segment 33, anchored byte-exact). The session plays
+the format YouTube starts with: MWEB 243/251 (VP9 360p + Opus); desktop
+picked VP9 up to 313 (2160p) + 251. Five changes, each found live:
+- **Format pinning.** A player's `get_init` / `get_segment` pins that
+  format as the active track: field 2, viewport f18/f19, resolution class
+  f21 and bandwidth f23 (the pinned bitrates, not measured throughput)
+  follow it, and the preferred list (16/17) narrows to it on playback
+  requests (the preparation request keeps the full ladder so every init
+  still comes). Until a player pins, the session adopts YouTube's own
+  cold-start choice — the first init it pushes. Reporting the ladder head
+  instead made YouTube ramp 243 → 271 and abandon the manifest's format.
+- **Field 2 = initialized formats only.** Field 2 tells YouTube which
+  formats we already hold an init for (FIM part 42 or an init push), as
+  googlevideo's reference client does. Declaring the active formats
+  regardless made desktop push media for 313/251 and never an init (502
+  on the init route). MWEB hid this: its first response always pushes
+  the inits.
+- **SABR contexts (parts 57 / 59).** Desktop's first response carries
+  only a `SABR_CONTEXT_UPDATE` (57; 92 bytes), a part 67 (2 bytes; UI
+  snackbar, ignored) and a 4 s backoff policy; it repeats that forever
+  until the context is echoed. Contexts are stored by type (write policy
+  2 = keep existing) and sent in `streamerContext.sabr_contexts` (f5)
+  while active (`send_by_default`, or started by a
+  `SABR_CONTEXT_SENDING_POLICY` 59); stopped ones are listed as unsent
+  types (f6), discarded ones dropped. Once echoed, desktop streams.
+- **Drive deferral.** A drive no longer cuts a response that is still
+  delivering: it waits until the body has been quiet for 500 ms
+  (`DRIVE_QUIET`). Cutting mid-segment made YouTube resend that segment
+  from its start, so each request yielded about one segment.
+- **The waiter spin (the real stall).** `SabrStream::wait_for` re-awaited
+  a completed `tokio::sync::Notified`, which stays ready: after its first
+  wake-up a waiting request spun until its 15 s deadline without yielding.
+  On a current-thread runtime (the tests) that starved the session and
+  pump tasks entirely — no chunk, no timer, no drive ever ran — which is
+  what the "drive suppressed / second response stays open" symptoms of
+  earlier live runs were; in production it burns a worker thread per
+  waiting request. A fresh `Notified` is now armed after every wake-up.
+  Related: the transport's 30 s idle timer was armed without being
+  polled, so it never woke a reader on a truly stalled body; fixed.
+- Field 2 / 16 / 17 / contexts never carry credentials; context values
+  are opaque and never logged (`SabrContextUpdate`'s Debug prints the
+  length only).

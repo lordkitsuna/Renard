@@ -68,3 +68,28 @@ fn transport_response_debug_hides_everything_but_status() {
     let shown = format!("{response:?}");
     assert_eq!(shown, "TransportResponse { status: 200, .. }");
 }
+
+#[tokio::test(start_paused = true)]
+async fn idle_timeout_wakes_a_waiting_reader_by_itself() {
+    // The armed timer must register a waker: a reader parked on a
+    // stalled body gets the timeout error without any other wake-up.
+    let stalled = futures_util::stream::pending::<Result<bytes::Bytes, reqwest::Error>>();
+    let mut guarded = std::pin::pin!(stream_with_idle_timeout(stalled));
+    // The outer timeout's own wake-up would re-poll the idle timer too,
+    // so the check is WHEN the error arrives (paused clock): at the idle
+    // mark, not at the outer deadline.
+    let started = tokio::time::Instant::now();
+    let outer = std::time::Duration::from_secs(READ_IDLE_TIMEOUT_SECS * 2);
+    let first = tokio::time::timeout(outer, guarded.next())
+        .await
+        .expect("the idle timer wakes the reader before the outer timeout");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(READ_IDLE_TIMEOUT_SECS + 1),
+        "the idle timer itself woke the reader, after {:?}",
+        started.elapsed()
+    );
+    let Some(Err(error)) = first else {
+        panic!("the stalled stream must end with a read-timeout error");
+    };
+    assert_eq!(error.kind(), "read-timeout");
+}
