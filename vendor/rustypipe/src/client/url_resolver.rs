@@ -323,6 +323,17 @@ impl RustyPipeQuery {
 impl MapResponse<UrlTarget> for response::ResolvedUrl {
     fn map_response(self, _ctx: &MapRespCtx<'_>) -> Result<MapResult<UrlTarget>, ExtractionError> {
         let pt = self.endpoint.page_type();
+        // rustpiped patch 13: a clip URL (`/clip/<id>`) resolves to a
+        // watch endpoint — the clipped video.
+        if let NavigationEndpoint::Watch { watch_endpoint } = self.endpoint {
+            return Ok(MapResult {
+                c: UrlTarget::Video {
+                    id: watch_endpoint.video_id,
+                    start_time: watch_endpoint.start_time_seconds,
+                },
+                warnings: Vec::new(),
+            });
+        }
         if let NavigationEndpoint::Browse {
             browse_endpoint, ..
         } = self.endpoint

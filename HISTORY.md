@@ -1120,3 +1120,8 @@ manifest (Initialization + SegmentTimeline), steered responses counted as
 redirect loops, and the end-of-video empty answers failing the session
 (the driver now parks); 502 bodies name the failure kind. rustypipe patch
 12: one shared evaluated solver per player (rquickjs `parallel`).
+
+clips-1 (12-06): `GET /clips/{id}` → `{"videoId"}` (cached immutable;
+404 unknown, 400 malformed) via `Extractor::resolve_clip` (rustypipe patch
+13: watch endpoints from `navigation/resolve_url`); web `/clip/<id>` link
+redirects to the watch page. Last missing Piped route.

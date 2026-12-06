@@ -30,6 +30,8 @@ pub(crate) fn cache_control_for(path: &str) -> Option<&'static str> {
         p if p.starts_with("/nextpage/comments/") => HOUR,
         p if p.starts_with("/sponsors/") || p == "/dearrow" => HOUR,
         "/trending" => HOUR,
+        // A clip always points at the same video.
+        p if p.starts_with("/clips/") => "public, max-age=31536000, immutable",
         _ => return None,
     })
 }

@@ -299,4 +299,14 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
             inner.playlist_next(&id, &nextpage).await
         }))
     }
+
+    /// Resolves a clip id (one outbound request, rate limited).
+    fn resolve_clip(
+        &self,
+        clip_id: &str,
+    ) -> impl Future<Output = Result<VideoId, ExtractError>> + Send {
+        let clip_id = clip_id.to_owned();
+        let inner = self.inner.clone();
+        self.guarded(Box::pin(async move { inner.resolve_clip(&clip_id).await }))
+    }
 }

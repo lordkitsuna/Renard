@@ -1,5 +1,5 @@
 //! The YouTube-style site URL routes (`/watch`, `/shorts`, `/live`, `/embed`,
-//! `/v`, `/playlist`, `/results`, `/@handle`) redirect to the web UI pages.
+//! `/v`, `/clip`, `/playlist`, `/results`, `/@handle`) redirect to the web UI pages.
 
 mod common;
 
@@ -43,6 +43,10 @@ fn stub_channel() -> Channel {
 impl Extractor for HandleStubExtractor {
     async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
         common::StubExtractor.streams(video_id).await
+    }
+
+    async fn resolve_clip(&self, clip_id: &str) -> Result<VideoId, ExtractError> {
+        common::StubExtractor.resolve_clip(clip_id).await
     }
 
     async fn comments(&self, video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
@@ -233,6 +237,20 @@ async fn shorts_live_embed_and_v_redirect_to_watch() {
             "{path} goes to the watch page"
         );
     }
+}
+
+#[tokio::test]
+async fn clip_links_redirect_to_the_clipped_video() {
+    let response = get(&format!("/clip/{}", common::STUB_CLIP), None).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        location(response),
+        Some(format!("/ui/watch?v={}", common::STUB_CLIPPED_VIDEO))
+    );
+    let response = get("/clip/UgkxUnknownClip", None).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND, "an unknown clip");
+    let response = get("/clip/bad%20id", None).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND, "a malformed id");
 }
 
 #[tokio::test]

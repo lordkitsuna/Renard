@@ -35,6 +35,7 @@ where
         .route("/", get(root_redirect))
         .route("/watch", get(watch_redirect))
         .route("/shorts/{id}", get(id_redirect))
+        .route("/clip/{id}", get(clip_redirect))
         .route("/live/{id}", get(id_redirect))
         .route("/embed/{id}", get(id_redirect))
         .route("/v/{id}", get(id_redirect))
@@ -116,6 +117,35 @@ async fn id_redirect(Path(id): Path<String>) -> Response {
             "That video id is not valid.",
         )
         .into_response(),
+    }
+}
+
+/// `/clip/<id>` -> `/ui/watch?v=<clipped video>`: the clip id is resolved
+/// with the extractor (one upstream request, rate limited), like the
+/// `/clips/{id}` API route.
+async fn clip_redirect<E>(State(state): State<ApiState<E>>, Path(id): Path<String>) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if !api::valid_clip_id(&id) {
+        return error_page(
+            StatusCode::NOT_FOUND,
+            "Unknown clip",
+            "That clip id is not valid.",
+        );
+    }
+    match state.extractor.resolve_clip(&id).await {
+        Ok(video) => redirect(&format!("/ui/watch?v={video}")),
+        Err(ExtractError::NotFound) => error_page(
+            StatusCode::NOT_FOUND,
+            "Unknown clip",
+            "That clip does not exist.",
+        ),
+        Err(_) => error_page(
+            StatusCode::BAD_GATEWAY,
+            "Upstream error",
+            "The clip could not be looked up. Please try again in a minute.",
+        ),
     }
 }
 

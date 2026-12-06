@@ -126,4 +126,15 @@ pub trait Extractor {
         id: &str,
         nextpage: &str,
     ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send;
+
+    /// Resolves a YouTube clip id (`youtube.com/clip/<id>`) to the id of
+    /// the clipped video (`GET /clips/{id}`). The default answers
+    /// [`ExtractError::NotFound`] (test doubles need no clips).
+    fn resolve_clip(
+        &self,
+        clip_id: &str,
+    ) -> impl Future<Output = Result<VideoId, ExtractError>> + Send {
+        let _ = clip_id;
+        async { Err(ExtractError::NotFound) }
+    }
 }

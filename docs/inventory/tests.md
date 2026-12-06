@@ -534,3 +534,12 @@ headers are not attributes and are not counted).
   the parked session itself.
 - vendored rustypipe: `t_shared_deobfuscator_is_reused_per_player`.
 - `net_sabr_http.rs` reads the init URL from `<Initialization sourceURL>`.
+
+## clips-1 (12-06)
+- `crates/extractor/tests/live_clips.rs` (network): upstream's test clip
+  resolves to `9bBRJM7ZaaU`; an unknown clip is `NotFound`.
+- `crates/server/tests/clips_routes.rs`: `{"videoId"}` + `public,
+  max-age=31536000, immutable`; unknown 404 (no cache header); malformed id
+  400. `youtube_url_routes.rs`: `/clip/<id>` → 303 `/ui/watch?v=…`, unknown
+  and malformed → 404. `clips.rs` unit test: id validation. The shared
+  `StubExtractor` resolves `STUB_CLIP`.

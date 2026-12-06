@@ -148,6 +148,14 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
     ) -> impl Future<Output = Result<StreamsPage, ExtractError>> + Send {
         (**self).playlist_next(id, nextpage)
     }
+
+    /// Delegates: the trait default would answer `NotFound`.
+    fn resolve_clip(
+        &self,
+        clip_id: &str,
+    ) -> impl Future<Output = Result<VideoId, ExtractError>> + Send {
+        (**self).resolve_clip(clip_id)
+    }
 }
 
 #[cfg(test)]

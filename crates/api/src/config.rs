@@ -293,6 +293,7 @@ where
         .route("/config", get(config))
         .route("/meta", get(ltsync_meta))
         .route("/streams/{videoId}", get(streams))
+        .route("/clips/{clipId}", get(crate::clips::clips::<E>))
         .route("/search", get(search))
         .route("/nextpage/search", get(search_next))
         .route("/suggestions", get(suggestions))

@@ -23,7 +23,7 @@ Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and
 | GET /subscriptions | FeedHandlers.subscriptionsResponse() (ServerLauncher.java:353) | subscriptions (PipedAuthApi.kt:42) | P1 |
 | GET /playlists/:playlistId | PlaylistHandlers.playlistResponse() (ServerLauncher.java:173) | getPlaylist (PipedAuthApi.kt:99) | P1 |
 | GET /streams/:videoId | StreamHandlers.streamsResponse() (ServerLauncher.java:111) | — | P2 |
-| GET /clips/:clipId | StreamHandlers.resolveClipId() (ServerLauncher.java:118) | — | P2 |
+| GET /clips/:clipId | StreamHandlers.resolveClipId() (ServerLauncher.java:118) | — | P2 | [done clips-1]
 | GET /channel/:channelId | ChannelHandlers.channelResponse() (ServerLauncher.java:125) | — | P2 |
 | GET /c/:name | ChannelHandlers.channelResponse() (ServerLauncher.java:133) | — | P2 | [done 7a]
 | GET /user/:name | ChannelHandlers.channelResponse() (ServerLauncher.java:140) | — | P2 |

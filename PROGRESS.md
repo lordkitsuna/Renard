@@ -21,6 +21,7 @@ through their own SABR stream. Piped `/streams` stays anonymous.
 sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
+clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
 ## Next
 Owner live check of the signed-in path (throwaway-account cookies pasted
 on a test instance; botguard on, from the MacBook). Candidate follow-ups:

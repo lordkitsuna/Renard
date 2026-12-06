@@ -11,6 +11,7 @@ mod channel;
 mod chat_assets;
 mod chat_hub;
 pub mod client_addr;
+mod clips;
 mod comments;
 mod config;
 mod dash_manifest;
@@ -64,6 +65,7 @@ pub use crate::channel::valid_channel_id;
 pub use crate::chat_assets::{
     AssetBundle, AssetsFetch, ChatAssetsCache, ChatAssetsProvider, TwitchChatAssets,
 };
+pub use crate::clips::valid_clip_id;
 // The asset types cross the crate boundary in `AssetBundle` and the
 // provider trait, so they are part of the api surface.
 pub use crate::chat_hub::{

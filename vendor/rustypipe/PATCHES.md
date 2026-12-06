@@ -137,6 +137,13 @@ upstream bugs block the Piped API and no release fixes them yet:
    tokio's multi-thread runtime, already in the tree). Test:
    `t_shared_deobfuscator_is_reused_per_player`.
 
+13. `clip urls` (clips-1, 2026-12-06): `navigation/resolve_url` answers a
+   `/clip/<id>` URL with a WATCH endpoint (the clipped video), which the
+   resolver rejected ("No browse ID"). `ResolvedUrl::map_response` now maps
+   a watch endpoint to `UrlTarget::Video` (with its start time). Used by
+   rustpiped's `GET /clips/{id}`; live tests in
+   `crates/extractor/tests/live_clips.rs`.
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -200,3 +207,5 @@ once a release contains them.
   ID via `RustyPipeQuery::auth_datasync_id`; offline tests).
 - `src/deobfuscate.rs`, `src/client/player.rs`, `Cargo.toml` — patch 12
   (shared solver, rquickjs `parallel`).
+- `src/client/url_resolver.rs` — patch 13 (watch endpoints from
+  `navigation/resolve_url`).

@@ -77,7 +77,9 @@ code was changed by this audit.
 
 ## Should fix soon
 
-1. **`GET /clips/{clipId}` not implemented** (the only Piped route not built).
+1. **`GET /clips/{clipId}` not implemented** *(fixed in clips-1, 2026-12-06:
+   `{"videoId"}` via `navigation/resolve_url`, cached `immutable`; the web UI
+   also redirects `/clip/<id>` links to the watch page)* (the only Piped route not built).
    Upstream resolves a Shorts clip link to its video; clients get 404 on
    `youtube.com/shorts/<id>/...` clip URLs pasted into clients. Listed as a known
    gap in `PLAN.md`; upstream `StreamHandlers.java:314`.
@@ -181,12 +183,12 @@ Verified live 2026-11-30 against the smoke server unless marked *static*.
 
 | Status | Count | Routes |
 |---|---|---|
-| Implemented, compatible | 45 | `/register` `/login` `/logout` `/user/delete` `/user/playlists` `/user/playlists/{create,add,remove,rename,delete,description}` `/subscribe` `/unsubscribe` `/subscribed` `/subscriptions` `/subscriptions/unauthenticated` (GET+POST) `/feed` `/feed/rss` `/feed/unauthenticated` (GET+POST) `/feed/unauthenticated/rss` `/import` `/import/playlist` `/playlists/{id}` `/nextpage/playlists/{id}` `/streams/{id}` `/channel/{id}` `/c/{name}` `/user/{name}` `/@/{handle}` `/nextpage/channel/{id}` `/suggestions` `/opensearch/suggestions` `/nextpage/search` `/comments/{id}` `/nextpage/comments/{id}` `/registered/badge` (302) `/dearrow` `/healthcheck` `/config` `OPTIONS /*` `/` (redirect) `/trending` (`[]`, see Nice-to-have 2) `/search` (base filters) `/sponsors/{id}` (see Nice-to-have 4) |
+| Implemented, compatible | 46 | `/clips/{id}` (clips-1) `/register` `/login` `/logout` `/user/delete` `/user/playlists` `/user/playlists/{create,add,remove,rename,delete,description}` `/subscribe` `/unsubscribe` `/subscribed` `/subscriptions` `/subscriptions/unauthenticated` (GET+POST) `/feed` `/feed/rss` `/feed/unauthenticated` (GET+POST) `/feed/unauthenticated/rss` `/import` `/import/playlist` `/playlists/{id}` `/nextpage/playlists/{id}` `/streams/{id}` `/channel/{id}` `/c/{name}` `/user/{name}` `/@/{handle}` `/nextpage/channel/{id}` `/suggestions` `/opensearch/suggestions` `/nextpage/search` `/comments/{id}` `/nextpage/comments/{id}` `/registered/badge` (302) `/dearrow` `/healthcheck` `/config` `OPTIONS /*` `/` (redirect) `/trending` (`[]`, see Nice-to-have 2) `/search` (base filters) `/sponsors/{id}` (see Nice-to-have 4) |
 | Implemented, with differences | 2 | `/channels/tabs` (both JSON `data` and upstream base64 accepted since readiness-2) `/rss/playlists/{id}` (public YT playlists only — Nice-to-have 3). Plus global: error-body shape & 500-vs-404 (Should-fix 4) |
 | Not built by decision (docs/DECISIONS.md "API: Not built") | 6 | `/version`, `/webhooks/pubsub` (GET+POST), `/storage/{stat,put,get}` |
-| Missing (not decided away) | 1 | `/clips/{id}` — Should-fix 1 |
+| Missing (not decided away) | 0 | — (`/clips/{id}` built in clips-1) |
 
-(45 + 2 + 6 + 1 = 54 inventory rows; the two GET+POST pairs and the two
+(46 + 2 + 6 + 0 = 54 inventory rows; the two GET+POST pairs and the two
 webhook rows each count as two.)
 
 Non-Piped surface also verified live: `/x/*` (history, export/import incl.

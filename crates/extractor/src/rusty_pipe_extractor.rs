@@ -533,6 +533,23 @@ impl Extractor for RustyPipeExtractor {
         .map_err(map_error)?;
         Ok(playlist_convert::playlist_page(&paginator, None))
     }
+
+    /// `navigation/resolve_url` on the clip URL (rustypipe patch 13 maps
+    /// its watch endpoint), like upstream Piped's `resolveClipId`.
+    async fn resolve_clip(&self, clip_id: &str) -> Result<VideoId, ExtractError> {
+        let url = format!("https://www.youtube.com/clip/{clip_id}");
+        let target = Box::pin(self.client.query().resolve_url(&url, false))
+            .await
+            .map_err(|error| match error {
+                // No clip behind the id (no watch endpoint, bad data).
+                Error::Extraction(_) => ExtractError::NotFound,
+                other => map_error(other),
+            })?;
+        let UrlTarget::Video { id, .. } = target else {
+            return Err(ExtractError::NotFound);
+        };
+        VideoId::try_new(&id).map_err(|_| ExtractError::NotFound)
+    }
 }
 
 /// The Innertube client identity whose player response feeds a SABR

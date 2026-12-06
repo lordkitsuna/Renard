@@ -29,6 +29,10 @@ use tower::ServiceExt;
 
 pub mod accounts;
 
+/// A clip the stub resolves, and the video it resolves to.
+pub const STUB_CLIP: &str = "Ugkx71jS31nwsms_Cc65oi7yXF1mILflhhrO";
+pub const STUB_CLIPPED_VIDEO: &str = "9bBRJM7ZaaU";
+
 /// A video the stub refuses guests with an age wall (yt-auth-4 tests).
 pub const AGE_WALLED_VIDEO: &str = "ageWalled01";
 
@@ -46,6 +50,14 @@ impl Extractor for StubExtractor {
             return Err(ExtractError::Unavailable {
                 reason: "Sign in to confirm your age".to_owned(),
             });
+        }
+        Err(ExtractError::NotFound)
+    }
+
+    /// Resolves only [`STUB_CLIP`].
+    async fn resolve_clip(&self, clip_id: &str) -> Result<VideoId, ExtractError> {
+        if clip_id == STUB_CLIP {
+            return Ok(VideoId::try_new(STUB_CLIPPED_VIDEO).expect("a valid video id"));
         }
         Err(ExtractError::NotFound)
     }

@@ -352,4 +352,13 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await
         }
     }
+
+    /// Not cached here: the clip → video mapping never changes, and the
+    /// route answers it `immutable`, so HTTP caches hold it instead.
+    fn resolve_clip(
+        &self,
+        clip_id: &str,
+    ) -> impl Future<Output = Result<VideoId, ExtractError>> + Send {
+        self.inner.resolve_clip(clip_id)
+    }
 }
