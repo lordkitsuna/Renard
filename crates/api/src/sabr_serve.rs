@@ -23,6 +23,7 @@ use bytes::Bytes;
 use tokio::time::Instant;
 
 use extractor::Extractor;
+use model::credentials::Credentials;
 use model::streams::PipedStream;
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -227,6 +228,26 @@ impl SabrServe {
     where
         E: Extractor + Send + Sync + 'static,
     {
+        self.open_stream_signed_in(extractor, video_id, owner, None)
+            .await
+    }
+
+    /// [`SabrServe::open_stream`] for a signed-in viewer (yt-auth-4): when
+    /// YouTube refuses the guest fetch with a sign-in, bot or age wall and
+    /// `credentials` (the viewer's own stored cookies) are given, the
+    /// player response is fetched once more AS the viewer. The stream is
+    /// keyed by `owner` (the viewer's own bucket), so nobody else is ever
+    /// served it.
+    pub async fn open_stream_signed_in<E>(
+        &self,
+        extractor: &Arc<E>,
+        video_id: &VideoId,
+        owner: String,
+        credentials: Option<Credentials>,
+    ) -> Result<SabrOpen, SabrServeError>
+    where
+        E: Extractor + Send + Sync + 'static,
+    {
         let key = SabrKey {
             owner,
             video_id: video_id.as_str().to_string(),
@@ -235,7 +256,9 @@ impl SabrServe {
             return Ok(open);
         }
         let fallbacks = self.fallback_holder(&key);
-        let opened = self.open_table_stream(extractor, &key, &fallbacks).await?;
+        let opened = self
+            .open_table_stream(extractor, &key, &fallbacks, credentials)
+            .await?;
         let source: Arc<dyn SabrSegmentSource> =
             Arc::new(StreamSource::new(opened.clone(), fallbacks));
         let sid = self.register(&key, &source);
@@ -285,6 +308,7 @@ impl SabrServe {
         extractor: &Arc<E>,
         key: &SabrKey,
         fallbacks: &Arc<Mutex<InitFallbacks>>,
+        credentials: Option<Credentials>,
     ) -> Result<Arc<SabrStream>, SabrServeError>
     where
         E: Extractor + Send + Sync + 'static,
@@ -300,14 +324,24 @@ impl SabrServe {
                 // Fresh on purpose: the SABR inputs are `serde(skip)`
                 // fields the cache strips, so only an uncached player
                 // response can carry them.
-                let fresh = extractor
-                    .streams_fresh(&id)
-                    .await
-                    .map_err(|_| SabrServeError::Unavailable)?;
-                let input = sabr_input_from_streams(&fresh, identity_client)
-                    .ok_or(SabrServeError::Unavailable)?;
+                let (fresh, identity) = match extractor.streams_fresh(&id).await {
+                    Ok(fresh) => (fresh, identity_client),
+                    Err(error) => match credentials {
+                        Some(credentials) if error.is_login_wall() => (
+                            extractor
+                                .streams_with_credentials(&id, &credentials)
+                                .await
+                                .map_err(|_| SabrServeError::Unavailable)?,
+                            // The signed-in answer comes from this client.
+                            extractor::signed_in_player_client(identity_client),
+                        ),
+                        _ => return Err(SabrServeError::Unavailable),
+                    },
+                };
+                let input =
+                    sabr_input_from_streams(&fresh, identity).ok_or(SabrServeError::Unavailable)?;
                 let transport = HttpSabrTransport::new().with_user_agent(
-                    extractor::sabr_client_identity(identity_client)
+                    extractor::sabr_client_identity(identity)
                         .user_agent
                         .into_owned(),
                 );
@@ -740,3 +774,7 @@ impl SabrSegmentSource for StreamSource {
 #[cfg(test)]
 #[path = "sabr_serve_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sabr_serve_signed_in_tests.rs"]
+mod signed_in_tests;

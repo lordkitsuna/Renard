@@ -13,6 +13,7 @@ use axum::http::header;
 use axum::response::Response;
 
 use extractor::Extractor;
+use model::credentials::Credentials;
 use model::streams::PipedStream;
 use model::streams::Streams;
 use model::video_id::VideoId;
@@ -68,13 +69,46 @@ where
         .ok_or_else(|| ApiError::invalid_request("missing .mpd suffix"))?;
     let video_id =
         VideoId::try_new(id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
-    let streams = Box::pin(state.extractor.streams(&video_id)).await?;
+    let streams = match Box::pin(state.extractor.streams(&video_id)).await {
+        Ok(streams) => streams,
+        // A guest wall (sign-in, bot or age): a signed-in viewer with
+        // stored YouTube cookies gets one retry AS themselves, served
+        // through their own SABR stream (yt-auth-4; web UI only).
+        Err(error) if error.is_login_wall() => {
+            if let Some(credentials) =
+                crate::x_youtube_cookies::viewer_credentials(&state, &headers).await
+                && let Some(Ok(response)) = sabr_dash(
+                    &state,
+                    &headers,
+                    peer,
+                    &video_id,
+                    &Streams::default(),
+                    Some(credentials),
+                )
+                .await
+            {
+                return Ok(response);
+            }
+            // No stored cookies, or the signed-in retry failed too: the
+            // viewer sees YouTube's original refusal.
+            return Err(error.into());
+        }
+        Err(error) => return Err(error.into()),
+    };
     // SABR-only videos have no plain adaptive formats at all; with
     // `prefer_sabr` every video takes the SABR path when it can.
     let sabr_only =
         !streams.livestream && streams.video_streams.is_empty() && streams.audio_streams.is_empty();
     if (sabr_only || state.sabr.prefer_sabr())
-        && let Some(response) = sabr_dash(&state, &headers, peer, &video_id, &streams).await
+        && let Some(response) = sabr_dash(
+            &state,
+            &headers,
+            peer,
+            &video_id,
+            &streams,
+            crate::x_youtube_cookies::viewer_credentials(&state, &headers).await,
+        )
+        .await
     {
         return response;
     }
@@ -100,6 +134,7 @@ async fn sabr_dash<E>(
     peer: PeerAddr,
     video_id: &VideoId,
     streams: &Streams,
+    credentials: Option<Credentials>,
 ) -> Option<Result<Response, ApiError>>
 where
     E: Extractor + Send + Sync + 'static,
@@ -108,7 +143,7 @@ where
     let owner = crate::sabr_proxy::owner_for(state, headers, peer.0).await;
     let open = match state
         .sabr
-        .open_stream(&state.extractor, video_id, owner)
+        .open_stream_signed_in(&state.extractor, video_id, owner, credentials)
         .await
     {
         Ok(open) => open,

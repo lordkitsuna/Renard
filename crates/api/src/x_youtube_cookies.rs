@@ -223,6 +223,22 @@ pub async fn youtube_cookie_status<E>(
         .map_err(|_| CookieOpError::Storage)
 }
 
+/// The viewer's own stored cookies as request credentials, for a signed-in
+/// retry (yt-auth-4); `None` when the feature is off, the viewer is
+/// anonymous, nothing is stored, or the envelope does not open.
+pub(crate) async fn viewer_credentials<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+) -> Option<Credentials>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let (database, key) = database_and_key(state).ok()?;
+    let user = crate::sabr_proxy::viewer_id(state, headers).await?;
+    let cookie = database.youtube_cookie(&key, user).await.ok()??;
+    Credentials::from_cookie_header(cookie.expose())
+}
+
 /// Validates and stores the user's pasted cookies (a cookies.txt export or
 /// a `Cookie` header value), replacing any earlier ones.
 ///
@@ -288,7 +304,9 @@ where
         return record(&database, user, db::YouTubeCookieTest::Invalid).await;
     };
     let Ok(video) = VideoId::try_new(TEST_VIDEO_ID) else {
-        return Err(CookieOpError::Upstream(ApiError::upstream("upstream error")));
+        return Err(CookieOpError::Upstream(ApiError::upstream(
+            "upstream error",
+        )));
     };
     let outcome = state
         .extractor
@@ -414,17 +432,11 @@ pub(crate) fn classify_test(
         }
         Ok(_) => Ok(db::YouTubeCookieTest::BotCheck),
         Err(ExtractError::CredentialsRejected) => Ok(db::YouTubeCookieTest::Expired),
-        Err(ExtractError::Unavailable { reason }) => {
-            let reason = reason.to_lowercase();
-            if reason.contains("bot") || reason.contains("sign in") {
-                Ok(db::YouTubeCookieTest::BotCheck)
-            } else {
-                Err(
-                    ApiError::upstream("The test video could not be played; try again later")
-                        .user_facing(),
-                )
-            }
-        }
+        Err(error) if error.is_login_wall() => Ok(db::YouTubeCookieTest::BotCheck),
+        Err(ExtractError::Unavailable { .. }) => Err(ApiError::upstream(
+            "The test video could not be played; try again later",
+        )
+        .user_facing()),
         Err(ExtractError::Throttled) => Err(ApiError::throttled(
             "YouTube is rate limiting this server; try again later",
         )),

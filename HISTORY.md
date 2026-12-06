@@ -1107,3 +1107,9 @@ recorded); key from the Twitch secret under YouTube labels; extension
 yt-auth-3b (12-06): `/ui/settings` YouTube account section (approved
 warning, status, paste / test / remove forms) on shared api operations;
 CSS for the section.
+
+yt-auth-4 (12-06, web UI only): `/x/dash` retries a guest-walled video once
+as the signed-in viewer (stored cookies) through their own SABR stream;
+`ExtractError::is_login_wall`; signed-in fetches use the SABR web client
+(`signed_in_player_client`), resolve the cookie under botguard (cached 1 h)
+and attach a content PO token; `owner_for` recognises web session cookies.

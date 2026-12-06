@@ -499,3 +499,19 @@ headers are not attributes and are not counted).
   NOT `#[ignore]`d — run it as
   `cargo test -p server --test browser_smoke net_browser_ui_smoke`
   (AGENTS.md's `-- --ignored` form filters it out).
+
+## yt-auth-4 (12-06)
+- `crates/extractor/src/extract_error_tests.rs`: guest-wall phrases vs
+  other refusals ("page needs to be reloaded", "both", private).
+- `crates/extractor/src/resolved_cookies_tests.rs`: reuse until expiry,
+  exact-cookie matching, the size cap.
+- `rusty_pipe_extractor.rs` tests: `signed_in_fetches_use_a_browser_client`.
+- `crates/api/src/sabr_serve_signed_in_tests.rs`: the SABR open retries
+  signed in only on a guest wall, only with credentials, exactly once.
+- `crates/server/tests/web_youtube_cookie_routes.rs`
+  `a_walled_video_is_retried_as_the_signed_in_viewer`: anonymous and
+  cookie-less viewers get no retry; a web-session viewer with stored
+  cookies gets exactly one signed-in fetch. The shared `StubExtractor`
+  age-walls `ageWalled01` and counts its signed-in fetches.
+- Not covered offline: a real signed-in SABR session (needs the owner's
+  throwaway-account cookies).

@@ -57,6 +57,35 @@ pub enum ExtractError {
     Upstream(#[from] Arc<rustypipe::error::Error>),
 }
 
+impl ExtractError {
+    /// Whether YouTube refused this as a guest: a sign-in, bot-check or
+    /// age wall that the user's own login may pass (yt-auth-4). Read from
+    /// YouTube's unavailability text, the only form this error keeps.
+    #[must_use]
+    pub fn is_login_wall(&self) -> bool {
+        let Self::Unavailable { reason } = self else {
+            return false;
+        };
+        let reason = reason.to_lowercase();
+        LOGIN_WALL_MARKERS
+            .iter()
+            .any(|marker| reason.contains(marker))
+    }
+}
+
+/// Phrases of YouTube's guest refusals (whole phrases: a bare "age" would
+/// match "page", a bare "bot" would match "both").
+const LOGIN_WALL_MARKERS: [&str; 8] = [
+    "sign in",
+    "log in",
+    "login",
+    "not a bot",
+    "confirm your age",
+    "age-restricted",
+    "age restricted",
+    "inappropriate for some users",
+];
+
 /// Maps a rustypipe [`Error`] onto an [`ExtractError`].
 pub(crate) fn map_error(error: Error) -> ExtractError {
     match error {
@@ -68,3 +97,7 @@ pub(crate) fn map_error(error: Error) -> ExtractError {
         other => ExtractError::Upstream(Arc::new(other)),
     }
 }
+
+#[cfg(test)]
+#[path = "extract_error_tests.rs"]
+mod tests;

@@ -29,12 +29,24 @@ use tower::ServiceExt;
 
 pub mod accounts;
 
-/// An extractor that returns `NotFound` for every video, so the `/streams`
-/// route tests need no network and no data directory.
+/// A video the stub refuses guests with an age wall (yt-auth-4 tests).
+pub const AGE_WALLED_VIDEO: &str = "ageWalled01";
+
+/// How often the stub was asked for [`AGE_WALLED_VIDEO`] signed in.
+pub static SIGNED_IN_FETCHES_OF_WALLED: AtomicUsize = AtomicUsize::new(0);
+
+/// An extractor that returns `NotFound` for every video (an age wall for
+/// [`AGE_WALLED_VIDEO`]), so the `/streams` route tests need no network
+/// and no data directory.
 pub struct StubExtractor;
 
 impl Extractor for StubExtractor {
-    async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+    async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
+        if video_id.as_str() == AGE_WALLED_VIDEO {
+            return Err(ExtractError::Unavailable {
+                reason: "Sign in to confirm your age".to_owned(),
+            });
+        }
         Err(ExtractError::NotFound)
     }
 
@@ -42,9 +54,12 @@ impl Extractor for StubExtractor {
     /// plays, `expired` is a rejected login, anything else a bot wall.
     async fn streams_with_credentials(
         &self,
-        _video_id: &VideoId,
+        video_id: &VideoId,
         credentials: &model::credentials::Credentials,
     ) -> Result<Streams, ExtractError> {
+        if video_id.as_str() == AGE_WALLED_VIDEO {
+            SIGNED_IN_FETCHES_OF_WALLED.fetch_add(1, Ordering::SeqCst);
+        }
         let cookie = credentials.expose_cookie();
         if cookie.contains("SAPISID=good") {
             Ok(Streams {

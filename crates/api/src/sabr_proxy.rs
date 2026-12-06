@@ -265,16 +265,35 @@ pub fn verify_signed(
     Ok(())
 }
 
-/// The owner bucket for this request: `"u{id}"` for a signed-in caller,
-/// else `"anon-{network}"` — the IPv4 /24 or IPv6 /64 of the resolved
-/// client address (never the full address), or `"anon-unknown"`.
+/// The signed-in viewer of this request: a bearer session token, or the
+/// web UI's `rp_session` cookie (the browser player sends no bearer token).
+pub(crate) async fn viewer_id<E>(state: &ApiState<E>, headers: &HeaderMap) -> Option<uuid::Uuid>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if let Ok((user, _session)) = crate::accounts::authenticate_session(state, headers).await {
+        return Some(user.id);
+    }
+    let token = crate::web_session::cookie_token(headers)?;
+    let database = state.db.as_ref()?;
+    let (user, _session) = database
+        .session_user(&auth::hash_token(&token))
+        .await
+        .ok()??;
+    Some(user.id)
+}
+
+/// The owner bucket for this request: `"u{id}"` for a signed-in viewer
+/// (bearer token or web session cookie), else `"anon-{network}"` — the
+/// IPv4 /24 or IPv6 /64 of the resolved client address (never the full
+/// address), or `"anon-unknown"`.
 pub async fn owner_for<E>(state: &ApiState<E>, headers: &HeaderMap, peer: Peer) -> String
 where
     E: Extractor + Send + Sync + 'static,
 {
-    match crate::accounts::authenticate_session(state, headers).await {
-        Ok((user, _session)) => format!("u{}", user.id),
-        Err(_) => {
+    match viewer_id(state, headers).await {
+        Some(user) => format!("u{user}"),
+        None => {
             let client = resolve(peer, headers, state.limits.trust_forwarded_for()).client;
             format!("anon-{}", address_bucket(client))
         }

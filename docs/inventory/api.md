@@ -38,7 +38,12 @@ server-side, `no-store`; `GET /x/chat/twitch/vod/{id}?offset=<s>` or
 Twitch-chat is `/x/`-only and never appears in
 Piped-compatible routes or JSON), `dash-manifest` (`/x/dash/{videoId}` —
 plain byte-range MPD, or the SABR session manifest for SABR-backed videos:
-static `SegmentList` with per-segment signed proxy URLs), `sabr-segments`
+static `SegmentList` with per-segment signed proxy URLs; yt-auth-4: when
+YouTube refuses the guest fetch with a sign-in / bot / age wall and the
+viewer — bearer token or the web UI's session cookie — has stored YouTube
+cookies, the player response is fetched once more as that viewer and served
+through the viewer's own SABR stream; otherwise the original refusal),
+`sabr-segments`
 (`GET|HEAD /proxy/sabr/{sid}/{itag}-{lastModified}/init|{sequence}` —
 signed, sid-bound SABR init/media segments, Range-aware, `no-store`), `feed`
 (`/x/feed` discovery-order cursor-paged feed), `hls`

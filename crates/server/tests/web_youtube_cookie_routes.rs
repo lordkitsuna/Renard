@@ -15,8 +15,8 @@ use server::app::app_with_database;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
-use common::StubExtractor;
 use common::accounts::register;
+use common::{AGE_WALLED_VIDEO, SIGNED_IN_FETCHES_OF_WALLED, StubExtractor};
 
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
 const CROSS_SITE: &str = "Cross-site request rejected.";
@@ -280,5 +280,54 @@ async fn cookie_forms_check_origin_and_csrf() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body, INVALID_CSRF);
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_walled_video_is_retried_as_the_signed_in_viewer() {
+    use std::sync::atomic::Ordering;
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let path = format!("/x/dash/{AGE_WALLED_VIDEO}.mpd");
+
+    // Anonymous: the guest refusal, no signed-in fetch.
+    let before = SIGNED_IN_FETCHES_OF_WALLED.load(Ordering::SeqCst);
+    let (status, _, _) = send(&router, "GET", &path, None, None, "").await;
+    assert_eq!(
+        status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the original refusal"
+    );
+    assert_eq!(SIGNED_IN_FETCHES_OF_WALLED.load(Ordering::SeqCst), before);
+
+    // Signed in through the web UI but no stored cookies: still no retry.
+    let (cookie, csrf) = signed_in(&router).await;
+    let (status, _, _) = send(&router, "GET", &path, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(SIGNED_IN_FETCHES_OF_WALLED.load(Ordering::SeqCst), before);
+
+    // With stored cookies the web session's own cookies are tried once
+    // (the stub's signed-in answer has no SABR inputs, so the viewer still
+    // gets the original refusal).
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    let (status, _, body) = send(&router, "GET", &path, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert!(body.contains("Sign in to confirm your age"), "{body}");
+    assert_eq!(
+        SIGNED_IN_FETCHES_OF_WALLED.load(Ordering::SeqCst),
+        before + 1,
+        "exactly one signed-in fetch, as this viewer"
+    );
+
     test_db.drop_schema().await;
 }

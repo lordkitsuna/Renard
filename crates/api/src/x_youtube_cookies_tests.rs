@@ -21,7 +21,10 @@ fn an_empty_answer_or_a_wall_is_a_bot_check() {
         classify_test(Ok(Streams::default())).ok(),
         Some(db::YouTubeCookieTest::BotCheck)
     );
-    for reason in ["Sign in to confirm you're not a bot", "bot check"] {
+    for reason in [
+        "Sign in to confirm you're not a bot",
+        "Sign in to confirm your age",
+    ] {
         assert_eq!(
             classify_test(Err(ExtractError::Unavailable {
                 reason: reason.to_owned()

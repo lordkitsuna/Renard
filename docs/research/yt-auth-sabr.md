@@ -407,6 +407,20 @@ Files: `crates/extractor/src/{rate_limited_extractor,cached_extractor}`,
 `crates/sources/src/youtube.rs`, `crates/api/src/streams.rs` (or wherever
 `/streams` resolves the user). Deps: none. Approval: none.
 
+**yt-auth-4 done 2026-12-06 (web UI only, owner's choice).** `/x/dash`:
+a guest wall (`ExtractError::is_login_wall`: sign-in / not-a-bot / age
+phrases) on the anonymous fetch, for a signed-in viewer with stored
+cookies, retries ONCE signed in and serves the answer through the viewer's
+own SABR stream (`SabrServe::open_stream_signed_in`). The signed-in fetch
+uses `signed_in_player_client` (the configured SABR web client, MWEB when
+that is IOS) and the SABR layer presents that same client's identity; with
+botguard it resolves the cookie's session first (one youtube.com fetch,
+cached in memory per exact cookie for an hour) and attaches a content PO
+token. `owner_for` now also recognises the web session cookie, so a
+signed-in stream is keyed to its viewer (`u{id}`), never an address
+bucket. Piped `/streams` stays anonymous. Unverified live until the owner
+pastes a throwaway account's cookies.
+
 ### yt-patch-1 — vendor: per-call credentials (see 3.2)
 One PATCHES.md entry; `client/mod.rs`, `client/player.rs`. Tests: existing
 vendor tests stay green; our own yt-auth-4 exercises it. ~1 builder day.

@@ -34,6 +34,8 @@ pub struct RustyPipeExtractor {
     /// The client the SABR player response is fetched with (only
     /// meaningful with botguard; `Ios` is what plain extraction uses).
     sabr_player_client: SabrPlayerClient,
+    /// Signed-in cookies with resolved session headers (botguard only).
+    resolved_cookies: crate::resolved_cookies::ResolvedCookies<UserAuthCookie>,
 }
 
 /// The player clients of the plain `/streams` path, in order: the same
@@ -48,16 +50,19 @@ const PLAIN_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
     rustypipe::client::ClientType::Tv,
 ];
 
-/// Player clients for a signed-in fetch (yt-auth-1). Login cookies only
-/// authenticate the browser clients (rustypipe sends no credential with
-/// IOS, and the TV client would need an OAuth token), desktop first as in
-/// rustypipe's own authenticated order. Not yet verified against YouTube
-/// with a real account. These clients' responses are often SABR-only
-/// (yt-sabr-4c), so their formats may carry no plain URLs.
-const CREDENTIALED_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
-    rustypipe::client::ClientType::Desktop,
-    rustypipe::client::ClientType::Mobile,
-];
+/// The client of a signed-in fetch (yt-auth-4): the configured SABR web
+/// client, or mobile web when that is IOS. Login cookies only authenticate
+/// browser clients (rustypipe sends no credential with IOS; TV would need
+/// an OAuth token), and the SABR layer must present the identity of the
+/// client that produced the response, so both sides use this one rule.
+/// Not yet verified against YouTube with a real account.
+#[must_use]
+pub fn signed_in_player_client(configured: SabrPlayerClient) -> SabrPlayerClient {
+    match configured {
+        SabrPlayerClient::Ios => SabrPlayerClient::Mweb,
+        web => web,
+    }
+}
 
 /// Maps a signed-in fetch's error. A login rejection is the user's own
 /// credential problem: it becomes [`ExtractError::CredentialsRejected`],
@@ -134,6 +139,7 @@ impl RustyPipeExtractor {
             client,
             botguard: None,
             sabr_player_client: SabrPlayerClient::Ios,
+            resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
         })
     }
 
@@ -171,7 +177,32 @@ impl RustyPipeExtractor {
             client,
             botguard: Some(crate::botguard::BotguardClient::new(config)),
             sabr_player_client,
+            resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
         })
+    }
+
+    /// The rustypipe cookie for a signed-in fetch. With botguard, rustypipe
+    /// mints the player PO token for the cookie's own datasync id, which
+    /// only a resolved cookie carries: resolve it (one youtube.com fetch,
+    /// which also fails for a logged-out cookie) and reuse it for an hour.
+    async fn signed_in_cookie(
+        &self,
+        credentials: &Credentials,
+    ) -> Result<UserAuthCookie, ExtractError> {
+        let raw = credentials.expose_cookie();
+        let cookie = UserAuthCookie::new(raw).map_err(map_credentialed_error)?;
+        if self.botguard.is_none() {
+            return Ok(cookie);
+        }
+        let now = std::time::Instant::now();
+        if let Some(resolved) = self.resolved_cookies.get(raw, now) {
+            return Ok(resolved);
+        }
+        let resolved = Box::pin(self.client.user_auth_resolve_cookie(&cookie))
+            .await
+            .map_err(map_credentialed_error)?;
+        self.resolved_cookies.put(raw, resolved.clone(), now);
+        Ok(resolved)
     }
 
     /// The botguard sidecar client, when enabled.
@@ -210,8 +241,8 @@ impl Extractor for RustyPipeExtractor {
         video_id: &VideoId,
         credentials: &Credentials,
     ) -> Result<Streams, ExtractError> {
-        let cookie =
-            UserAuthCookie::new(credentials.expose_cookie()).map_err(map_credentialed_error)?;
+        let cookie = self.signed_in_cookie(credentials).await?;
+        let client = signed_in_player_client(self.sabr_player_client).client_type();
         let query = self
             .client
             .query()
@@ -219,7 +250,7 @@ impl Extractor for RustyPipeExtractor {
             .authenticated();
         let (player, details) = Box::pin(async {
             try_join!(
-                query.player_from_clients(video_id.as_str(), CREDENTIALED_PLAYER_CLIENTS),
+                query.player_from_client(video_id.as_str(), client),
                 query.video_details(video_id.as_str()),
             )
         })
@@ -227,6 +258,14 @@ impl Extractor for RustyPipeExtractor {
         .map_err(map_credentialed_error)?;
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
+        // The answer is SABR-ready (the SABR layer may serve it): with
+        // botguard, attach the content PO token like the anonymous path.
+        if let Some(botguard) = &self.botguard {
+            match botguard.content_po_token(video_id.as_str()).await {
+                Ok(token) => streams.po_token = Some(token),
+                Err(error) => botguard.warn_once(&error.to_string()),
+            }
+        }
         Ok(streams)
     }
 
@@ -532,17 +571,21 @@ mod tests {
         assert!(matches!(other, ExtractError::Upstream(_)), "{other:?}");
     }
 
-    /// Cookies only authenticate browser clients: the signed-in client
-    /// list must hold no app (IOS/Android) or TV client.
+    /// Cookies only authenticate browser clients: a signed-in fetch never
+    /// uses IOS, and keeps a configured web client.
     #[test]
-    fn credentialed_player_clients_are_browser_clients() {
-        use rustypipe::client::ClientType;
-        assert!(
-            CREDENTIALED_PLAYER_CLIENTS.iter().all(|client| matches!(
-                client,
-                ClientType::Desktop | ClientType::DesktopMusic | ClientType::Mobile
-            )),
-            "{CREDENTIALED_PLAYER_CLIENTS:?}"
+    fn signed_in_fetches_use_a_browser_client() {
+        assert_eq!(
+            signed_in_player_client(SabrPlayerClient::Ios),
+            SabrPlayerClient::Mweb
+        );
+        assert_eq!(
+            signed_in_player_client(SabrPlayerClient::Mweb),
+            SabrPlayerClient::Mweb
+        );
+        assert_eq!(
+            signed_in_player_client(SabrPlayerClient::Desktop),
+            SabrPlayerClient::Desktop
         );
     }
 

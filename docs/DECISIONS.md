@@ -69,6 +69,11 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
 - YouTube cookie storage (yt-auth-2, schema owner-approved 2026-12-06): table
   `youtube_accounts`, one encrypted cookie per user (AES-256-GCM envelope bound to the
   user id), plus the latest "Test my cookies" result.
+- Signed-in playback retry (yt-auth-4, owner 2026-12-06: web UI only): `/x/dash` retries
+  a guest-walled video once as the viewer when they have stored cookies, served through
+  their own SABR stream; Piped `/streams` stays anonymous (a SABR-only signed-in answer
+  has no URLs a LibreTube client could use). SABR streams of web-UI viewers are keyed
+  by user id (session cookie), not by address bucket.
 - Politeness: Cached(RateLimited(RustyPipe)); one stable client identity; outbound rate
   limit + circuit breaker with stale-if-error; persistent cache in Postgres.
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS
