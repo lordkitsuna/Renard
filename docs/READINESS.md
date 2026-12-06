@@ -149,7 +149,9 @@ code was changed by this audit.
 
 ## Nice to have
 
-1. **nginx caches all of `/proxy/` for 1 h** (`deploy/nginx.example.conf`
+1. **nginx caches all of `/proxy/` for 1 h** *(scoped 2026-12-06: the example
+   now gives `/proxy/sabr/` and `/proxy/twitch/` their own uncached,
+   unbuffered locations; the 1 h cache covers only the image paths)* (`deploy/nginx.example.conf`
    `location /proxy/`, `proxy_cache_valid 200 1h`, `proxy_cache_use_stale error
    timeout`). Currently safe: Twitch live playlists are sent `private, no-store`
    (`crates/api/src/twitch_hls.rs:29`) which nginx honours, no proxy response
@@ -159,10 +161,10 @@ code was changed by this audit.
 2. **`/trending` always returns `[]`** (YouTube discontinued the trending feed;
    verified live). Matches Piped's own deprecation, but a home page built on it
    looks empty — our `/ui/` home already prefers the feed.
-3. **`/rss/playlists/{id}` covers public YouTube playlists only** — a user's own
+3. *(documented 2026-12-06 in docs/inventory/api.md "Usage notes")* **`/rss/playlists/{id}` covers public YouTube playlists only** — a user's own
    (UUID) playlist 404s by design; no UI links to it, but the split is easy to
    trip over; worth one sentence in the API docs.
-4. **`/sponsors/{id}` needs `category=["sponsor"]`** (JSON-array parameter, the
+4. *(documented 2026-12-06 in docs/inventory/api.md "Usage notes")* **`/sponsors/{id}` needs `category=["sponsor"]`** (JSON-array parameter, the
    LibreTube form) — a bare `category=sponsor` is rejected. Fine for LibreTube,
    surprising for hand-written calls; document it.
 5. **Backup/upgrade docs are thin**: *(fixed in readiness-2: pg_dump/pg_restore + upgrade/rollback sections)* `docs/INSTALL.md` §Backups says what to back
@@ -170,9 +172,10 @@ code was changed by this audit.
    no restore procedure, and no binary-upgrade/rollback section (migrations are
    applied automatically at startup and are forward-only).
 6. **UI gaps vs the Piped frontend** (several already deferred by decision — see
-   table B): no user-playlist management UI, no history view UI, no import UI
-   (API only: `POST /x/import/subscriptions`, `/ui/subscriptions/import`), no
-   trending page, subscription groups have API + DB support but no dedicated UI.
+   table B; re-checked 2026-12-06): no user-playlist management UI (create,
+   rename, delete, add from the UI — the API exists), no trending page,
+   subscription groups have API + DB support but no dedicated UI. (History
+   and import pages exist now.)
 7. **`docs/INSTALL.md` vs `deploy/config.example.toml` disagree on listen mode**
    ("TCP default, recommended" vs "unix socket recommended"). Pick one voice.
    *(fixed in readiness-2: unix socket behind nginx is the recommended voice in both)*
@@ -216,10 +219,10 @@ download page), `/ui/playlist/{id}`, `/ui/settings`, `/ui/login`,
 | Watch: chapters, segments, resume, related | Chapters + related + resume ✓ (segments markers: verify on device) |
 | Feed tabs (all/videos/streams/shorts), hide-watched, paging | Single feed + group-by-channel; no tabs/filters — feed paging deferred by decision |
 | Playlist play UI | View + play ✓; **no create/rename/delete/add-from-UI CRUD page** (API exists) |
-| History page | **No UI** (API `/x/history` exists) |
-| Subscriptions: groups, import/export, add channel | Export page ✓; add-channel via search ✓; import is API-only; groups have no UI |
-| Preferences (~42 options) | `/ui/settings` covers the account/session basics only |
-| Import page (Piped/OPML/YouTube Takeout) | **No UI**; all three formats work via POST API (verified live) |
+| History page | ✓ `/ui/history` |
+| Subscriptions: groups, import/export, add channel | Export + import pages ✓ (`/ui/subscriptions/export`, `/ui/subscriptions/import`, `/ui/import/twitch`); add-channel via search ✓; groups have no UI |
+| Preferences (~42 options) | `/ui/settings`: API keys and the user's own YouTube cookies; no player/UI preferences |
+| Import page (Piped/OPML/YouTube Takeout) | ✓ `/ui/subscriptions/import` (all three formats; also via POST API) |
 | Login/Register | ✓ (register via settings/CLI; Piped-style register page not replicated) |
 
 ## Verified operational facts

@@ -124,3 +124,14 @@ a sealing secret (`[twitch] token_key`, else `[proxy] hash_secret`) and
 answers 503 without the secret. A new extension must add its name to this list AND to the const
 list in `crates/api/src/extensions.rs` (the single source of truth that the
 `extensions` key is built from).
+
+## Usage notes
+
+- `GET /rss/playlists/{id}` serves public YouTube playlists only; a user's
+  own playlist (UUID id) answers 404 by design — those are private to the
+  account and have no feed.
+- `GET /sponsors/{videoId}` takes `category` as a JSON array, the form
+  LibreTube sends: `?category=["sponsor","selfpromo"]` (URL-encoded). A bare
+  `?category=sponsor` is rejected (400).
+- `GET /clips/{clipId}` answers `{"videoId": "..."}` for a YouTube clip id
+  (`youtube.com/clip/<id>`), cached `immutable`; unknown clips 404.

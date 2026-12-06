@@ -24,6 +24,9 @@ player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
 ## Next
 Owner live check of the signed-in path (throwaway-account cookies pasted
-on a test instance; botguard on, from the MacBook). Candidate follow-ups:
-make `prefer_sabr` the default once it has run for a while; a SABR check
-in the regular browser smoke test (needs a SABR-capable egress).
+on a test instance; botguard on, from the MacBook). Open UI gaps vs Piped
+(need the owner's direction): playlist management in the web UI (create,
+rename, delete, add from the watch page — API exists), subscription groups
+UI, player/UI preferences. Candidate follow-ups: `prefer_sabr` default
+after a while in use; a SABR check in the regular browser smoke test (needs
+a SABR-capable egress).
