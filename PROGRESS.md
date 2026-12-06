@@ -18,8 +18,11 @@ yt-auth-3, yt-auth-4 (12-06): users can paste, test and remove their own
 YouTube cookies (`/x/youtube/cookies`, `/ui/settings`); the web UI's
 `/x/dash` retries a guest-walled video once as the signed-in viewer
 through their own SABR stream. Piped `/streams` stays anonymous.
+sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
+(headless) browser for both web clients; the solved player is shared per
+player version (rustypipe patch 12).
 ## Next
 Owner live check of the signed-in path (throwaway-account cookies pasted
-on a test instance; botguard on, from the MacBook). Then the optional
-SABR follow-ups: cache the Deobfuscator per player, a browser run of
-`/ui/watch` with `prefer_sabr` on.
+on a test instance; botguard on, from the MacBook). Candidate follow-ups:
+make `prefer_sabr` the default once it has run for a while; a SABR check
+in the regular browser smoke test (needs a SABR-capable egress).

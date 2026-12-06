@@ -107,6 +107,9 @@ version = "0.11.0"
 
 [dependencies.rquickjs]
 version = "0.15.0"
+# rustpiped patch 12: Send + Sync contexts, so one evaluated solver is
+# shared by every player request (no new crate; tokio is in the tree).
+features = ["parallel"]
 
 [dependencies.serde]
 version = "1.0"

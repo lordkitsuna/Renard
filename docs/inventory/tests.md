@@ -515,3 +515,22 @@ headers are not attributes and are not counted).
   age-walls `ageWalled01` and counts its signed-in fetches.
 - Not covered offline: a real signed-in SABR session (needs the owner's
   throwaway-account cookies).
+
+## SABR browser run + solver cache (12-06)
+- `tests/browser/sabr_watch.cjs <base> [videoId]`: plays `/ui/watch` and
+  requires `/x/dash` with `/proxy/sabr/` URLs, segments served, playback
+  past 3 s, a seek to 100 s that resumes and carries on past 115 s; prints
+  JSON lines, exit 1 on failure. Needs a server with `[proxy.sabr] prefer =
+  true` + botguard and an egress IP googlevideo accepts (the MacBook VM:
+  Playwright 1.x headless shell, plus libatk/libXdamage/libatspi unpacked
+  from Ubuntu arm64 .debs into a local LD_LIBRARY_PATH — no root there).
+  Passed for mweb and desktop, 2026-12-06.
+- `sabr_manifest_tests.rs`: golden manifest with `<Initialization>` +
+  `<SegmentTimeline>`; `segment_lists_use_standard_dash_children`;
+  `the_timeline_folds_runs_and_counts_every_segment`.
+- `session_tests.rs`: `seeks_that_abandon_silent_responses_do_not_end_the_session`
+  (fails with the old counting), `empty_answers_park_the_driver_until_the_consumer_steers`;
+  `keep_existing_does_not_overwrite_and_policy_steers_sending` now closes
+  the parked session itself.
+- vendored rustypipe: `t_shared_deobfuscator_is_reused_per_player`.
+- `net_sabr_http.rs` reads the init URL from `<Initialization sourceURL>`.

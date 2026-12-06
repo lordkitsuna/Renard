@@ -1113,3 +1113,10 @@ as the signed-in viewer (stored cookies) through their own SABR stream;
 `ExtractError::is_login_wall`; signed-in fetches use the SABR web client
 (`signed_in_player_client`), resolve the cookie under botguard (cached 1 h)
 and attach a content PO token; `owner_for` recognises web session cookies.
+
+sabr-browser-1 (12-06): first headless-browser run of `/ui/watch` with
+`prefer_sabr` (MacBook VM, `tests/browser/sabr_watch.cjs`) — fixed the SABR
+manifest (Initialization + SegmentTimeline), steered responses counted as
+redirect loops, and the end-of-video empty answers failing the session
+(the driver now parks); 502 bodies name the failure kind. rustypipe patch
+12: one shared evaluated solver per player (rquickjs `parallel`).

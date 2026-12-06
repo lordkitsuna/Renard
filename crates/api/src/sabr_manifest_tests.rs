@@ -134,10 +134,14 @@ fn golden_manifest_shape() {
         "<AdaptationSet contentType=\"video\" mimeType=\"video/mp4\">",
         "<Representation id=\"137\" codecs=\"av01.0.08M.08\" bandwidth=\"4000000\" \
          width=\"1280\" height=\"720\" frameRate=\"30\">",
+        "  <SegmentList timescale=\"1000\">",
         &format!(
-            "  <SegmentList timescale=\"1000\" duration=\"5000\" initialization=\"{}\">",
+            "    <Initialization sourceURL=\"{}\"/>",
             xml_escape(&init_video)
         ),
+        "    <SegmentTimeline>",
+        "      <S t=\"0\" d=\"5000\" r=\"1\"/>",
+        "    </SegmentTimeline>",
         &format!(
             "    <SegmentURL media=\"{}\"/>",
             xml_escape(&seg(137, 1_700, 0))
@@ -154,10 +158,15 @@ fn golden_manifest_shape() {
         "  <AudioChannelConfiguration \
          schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\" \
          value=\"2\"/>",
+        "  <SegmentList timescale=\"1000\">",
         &format!(
-            "  <SegmentList timescale=\"1000\" initialization=\"{}\">",
+            "    <Initialization sourceURL=\"{}\"/>",
             xml_escape(&init_audio)
         ),
+        "    <SegmentTimeline>",
+        "      <S t=\"0\" d=\"6000\"/>",
+        "      <S d=\"4000\"/>",
+        "    </SegmentTimeline>",
         &format!(
             "    <SegmentURL media=\"{}\"/>",
             xml_escape(&seg(140, 1_600, 0))
@@ -215,24 +224,45 @@ fn every_segment_url_verifies() {
 }
 
 #[test]
-fn non_uniform_durations_omit_the_duration_attribute() {
+fn segment_lists_use_standard_dash_children() {
+    // A browser run (2026-12-06): Shaka rejected `SegmentList@initialization`
+    // (a SegmentTemplate-only attribute) and a list without timing.
     let xml =
         build_sabr_mpd(&formats(), &streams(), SID, PROXY_BASE, None, NOW).expect("a manifest");
-    let audio_set = xml
-        .split("<AdaptationSet contentType=\"audio\"")
-        .nth(1)
-        .expect("the audio set");
     assert!(
-        !audio_set.contains(" duration="),
-        "6000+4000 are not uniform, so no duration is declared"
+        !xml.contains("initialization="),
+        "no template-only attribute"
     );
-    let video_set = xml
-        .split("<AdaptationSet contentType=\"video\"")
-        .nth(1)
-        .expect("the video set");
     assert!(
-        video_set.contains("<SegmentList timescale=\"1000\" duration=\"5000\""),
-        "uniform video durations are declared"
+        !xml.contains(" duration="),
+        "timing comes from the timeline"
+    );
+    assert_eq!(xml.matches("<Initialization sourceURL=").count(), 2);
+    assert_eq!(xml.matches("<SegmentTimeline>").count(), 2);
+    // DASH order inside a SegmentList: Initialization, SegmentTimeline,
+    // then the SegmentURLs.
+    for list in xml.split("<SegmentList").skip(1) {
+        let init = list.find("<Initialization").expect("an init");
+        let timeline = list.find("<SegmentTimeline>").expect("a timeline");
+        let first_url = list.find("<SegmentURL").expect("segments");
+        assert!(init < timeline && timeline < first_url, "{list}");
+    }
+}
+
+#[test]
+fn the_timeline_folds_runs_and_counts_every_segment() {
+    let segments: Vec<ManifestSegment> = [4000, 4000, 4000, 2000, 4000]
+        .iter()
+        .enumerate()
+        .map(|(index, &duration_ms)| ManifestSegment {
+            sequence: i64::try_from(index).expect("small"),
+            duration_ms,
+        })
+        .collect();
+    assert_eq!(
+        segment_timeline(&segments),
+        "    <SegmentTimeline>\n      <S t=\"0\" d=\"4000\" r=\"2\"/>\n      \
+         <S d=\"2000\"/>\n      <S d=\"4000\"/>\n    </SegmentTimeline>\n"
     );
 }
 

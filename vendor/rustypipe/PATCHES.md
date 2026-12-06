@@ -126,6 +126,17 @@ upstream bugs block the Piped API and no release fixes them yet:
    `user_auth_cookie_debug_and_validation`) build real requests with
    pre-seeded client versions and inspect the headers.
 
+12. `shared solver` (2026-12-06): every web-client player request built a
+   fresh QuickJS runtime and re-evaluated the 4+ MB preprocessed player
+   (0.3-0.8 s of CPU, synchronously on the async thread mapping the
+   response). `Deobfuscator::shared` keeps one evaluated solver per player
+   (keyed by js_url, sts, code lengths and a hash of the code) in a
+   process-wide slot and hands out `Arc`s; `StreamsMapper` holds an
+   `Arc<Deobfuscator>`. rquickjs gains its `parallel` feature (Send + Sync
+   contexts that lock the runtime per call; no new crate — it only enables
+   tokio's multi-thread runtime, already in the tree). Test:
+   `t_shared_deobfuscator_is_reused_per_player`.
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -187,3 +198,5 @@ once a release contains them.
   `RustyPipeQuery::user_auth_cookie`, `RustyPipe::user_auth_resolve_cookie`,
   per-query cookie in `request_builder`/`auth_enabled*`, PO-token datasync
   ID via `RustyPipeQuery::auth_datasync_id`; offline tests).
+- `src/deobfuscate.rs`, `src/client/player.rs`, `Cargo.toml` — patch 12
+  (shared solver, rquickjs `parallel`).

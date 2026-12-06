@@ -677,3 +677,26 @@ picked VP9 up to 313 (2160p) + 251. Five changes, each found live:
 - Field 2 / 16 / 17 / contexts never carry credentials; context values
   are opaque and never logged (`SabrContextUpdate`'s Debug prints the
   length only).
+
+## First browser run of the SABR path (2026-12-06)
+`tests/browser/sabr_watch.cjs` (Playwright, headless Chromium) against a
+server with `[proxy.sabr] prefer = true` and botguard, on the MacBook VM:
+`/ui/watch` now plays dQw4w9WgXcQ through `/x/dash` + `/proxy/sabr/` for
+both web clients, and keeps playing past a seek to 100 s. Three bugs, none
+visible to the Rust-side tests:
+- **Manifest.** `SegmentList` carried an `initialization` attribute (valid
+  only on `SegmentTemplate`) and no timing; Shaka rejected it and the page
+  fell back to the native player (which had nothing to play). Now:
+  `<Initialization sourceURL>` + a `<SegmentTimeline>` of the emitted
+  durations (runs folded into `r`), in DASH order.
+- **Counting steered responses.** Responses abandoned for a seek or a
+  drive counted as "redirects without media" → `RedirectLoop` after a
+  seek. Only answers that end on their own count now; `RedirectLoop` only
+  for actual redirects.
+- **The end of the video.** The driver re-posts as each window ends, so it
+  pulls the whole video early; past the end YouTube answers empty, and the
+  session then failed — every later segment (e.g. after a seek back to an
+  evicted one) answered 502. After three empty answers in a row the driver
+  now parks until the consumer steers (seek or drive).
+- The 502 body of a failed SABR segment names the failure kind (e.g.
+  `session:stalled`) — a label only, never upstream text.

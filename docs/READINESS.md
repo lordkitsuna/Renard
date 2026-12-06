@@ -61,7 +61,11 @@ code was changed by this audit.
    (the cause of the earlier stalls). `net_sabr_http_end_to_end` now passes
    live with botguard for BOTH web clients — MWEB (VP9 360p) and desktop
    (VP9 up to 2160p), Opus audio — manifest, inits, segments, range and
-   seek. `prefer_sabr`
+   seek. A headless-browser run of `/ui/watch` with `prefer = true` (same
+   day) plays and seeks for both clients after three fixes the Rust tests
+   could not see: a DASH-valid `SegmentList` (Initialization element +
+   SegmentTimeline), seeks no longer counted as redirect loops, and the
+   driver parks instead of failing once YouTube has nothing more to push. `prefer_sabr`
    stays off by default; SABR needs botguard and an egress IP googlevideo
    accepts.
    yt-sabr-4a (12-03) built the PO-token plumbing:

@@ -223,7 +223,9 @@ fn parse_representations(mpd: &str) -> Vec<Representation> {
                 .find(|n| n.has_tag_name("SegmentList"))
                 .expect("a Representation with segments has a SegmentList");
             let init_url = list
-                .attribute("initialization")
+                .children()
+                .find(|n| n.has_tag_name("Initialization"))
+                .and_then(|n| n.attribute("sourceURL"))
                 .expect("a SegmentList names its init")
                 .to_string();
             let segment_urls = list

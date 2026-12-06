@@ -72,6 +72,10 @@ const MAX_SEGMENT_DATA_BYTES: usize = 16 * 1024 * 1024;
 /// Items buffered for the consumer before the driver feels backpressure.
 const MAX_QUEUED_ITEMS: usize = 64;
 
+/// Empty answers in a row after which the driver parks until the consumer
+/// steers (see `run_driver`).
+const MAX_EMPTY_ANSWERS_BEFORE_PARKING: u32 = 3;
+
 /// A drive waits while the current response is still delivering: it
 /// abandons the response only after this long without a chunk. Cutting
 /// a response mid-segment makes YouTube resend that segment from its
@@ -472,6 +476,17 @@ struct FormatSpec {
     bitrate_bits_per_sec: i64,
 }
 
+/// How one response went (reset before each request).
+#[derive(Default)]
+struct ResponseOutcome {
+    /// It delivered media.
+    delivered_media: bool,
+    /// It ended on a SABR redirect.
+    redirected: bool,
+    /// The consumer abandoned it (a seek, or a drive once it went quiet).
+    steered: bool,
+}
+
 /// One server-issued SABR context.
 struct StoredContext {
     /// Opaque value, echoed unchanged (never logged).
@@ -559,10 +574,15 @@ struct DriverVars {
     last_media_id: Option<u64>,
     /// Consecutive empty media parts.
     consecutive_empty_media: u32,
-    /// Consecutive responses that redirected without delivering media.
+    /// Consecutive responses that ended on a redirect without delivering
+    /// media.
     redirects_without_media: u32,
-    /// Did the current response deliver any media yet.
-    response_delivered_media: bool,
+    /// How the current response went.
+    response: ResponseOutcome,
+    /// Consecutive answers that ended on their own with no media and no
+    /// redirect.
+    empty_answers: u32,
+
     /// Count of each part type observed, for diagnostics.
     observed: BTreeMap<u32, u64>,
     /// Server-issued SABR contexts (part 57) by type: echoed in every
@@ -660,7 +680,9 @@ impl DriverVars {
             last_media_id: None,
             consecutive_empty_media: 0,
             redirects_without_media: 0,
-            response_delivered_media: false,
+            response: ResponseOutcome::default(),
+            empty_answers: 0,
+
             observed: BTreeMap::new(),
             sabr_contexts: BTreeMap::new(),
             initialized: HashSet::new(),
@@ -926,20 +948,40 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
             // of the loop re-posts the request from the current frontier.
             Control::Idle | Control::Drive => {}
         }
-        vars.response_delivered_media = false;
+        vars.response = ResponseOutcome::default();
         let outcome = stream_one_response(&transport, &mut vars, &mut control_rx, &tx).await;
         if let Err(error) = outcome {
             finish(&tx, &terminal, Some(error));
             return;
         }
-        if !vars.response_delivered_media {
+        if vars.response.delivered_media {
+            vars.redirects_without_media = 0;
+            vars.empty_answers = 0;
+        } else if vars.response.steered {
+            // A response the consumer abandoned for a seek or a drive says
+            // nothing about the server (a browser seek ended sessions as
+            // "redirect loop" before, live 2026-12-06).
+        } else if vars.response.redirected {
             if vars.redirects_without_media >= MAX_CONSECUTIVE_REDIRECTS_WITHOUT_MEDIA {
                 finish(&tx, &terminal, Some(SabrError::RedirectLoop));
                 return;
             }
             vars.redirects_without_media += 1;
         } else {
-            vars.redirects_without_media = 0;
+            // An empty answer on its own: YouTube has nothing more to push
+            // from here (typically the end of the video — the driver keeps
+            // asking for the next window, so it reaches the end early).
+            // After a few in a row, park until the consumer steers (a seek
+            // back to an evicted segment, or a drive) instead of polling
+            // or failing; a failed session answered 502 for every later
+            // segment (live 2026-12-06).
+            vars.empty_answers += 1;
+            if vars.empty_answers >= MAX_EMPTY_ANSWERS_BEFORE_PARKING {
+                vars.empty_answers = 0;
+                if control_rx.changed().await.is_err() {
+                    break; // the session handle is gone
+                }
+            }
         }
         if tx.is_closed() {
             break;
@@ -1004,6 +1046,7 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
         let chunk = tokio::select! {
             () = tokio::time::sleep_until(last_chunk_at + DRIVE_QUIET), if drive_pending => {
                 // The response went quiet with a drive waiting: re-post.
+                vars.response.steered = true;
                 return Ok(());
             }
             changed = control_rx.changed() => {
@@ -1014,6 +1057,7 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
                 match *control_rx.borrow_and_update() {
                     Control::Seek(ms) => {
                         vars.apply_seek(ms);
+                        vars.response.steered = true;
                         return Ok(());
                     }
                     Control::Drive => {
@@ -1023,6 +1067,7 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
                         // a playing client asking for more ahead of its
                         // position. While bytes still flow, wait.
                         if last_chunk_at.elapsed() >= DRIVE_QUIET {
+                            vars.response.steered = true;
                             return Ok(());
                         }
                         drive_pending = true;
@@ -1071,6 +1116,7 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
                 PartAction::Rotate => {
                     // A redirect ends this response: the new URL takes over
                     // for the next request.
+                    vars.response.redirected = true;
                     break 'response;
                 }
                 PartAction::End(error) => return Err(error),
@@ -1205,7 +1251,7 @@ async fn handle_part(
                 }
                 vars.media_bytes = vars.media_bytes.saturating_add(entry.data.len() as i64);
             }
-            vars.response_delivered_media = true;
+            vars.response.delivered_media = true;
             let segment = SabrSegment {
                 format: entry.format,
                 is_initialization: entry.is_initialization,

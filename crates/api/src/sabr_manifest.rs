@@ -16,8 +16,11 @@
 //! clock estimate drifts (playback itself still works, because each URL
 //! addresses its real sequence and the stream layer seeks on demand),
 //! and a request past the real end answers 404, which players treat as
-//! end-of-stream. `SegmentList@duration` is only declared when every
-//! duration we emitted is identical. A Representation is capped at
+//! end-of-stream. Each `SegmentList` carries an `<Initialization
+//! sourceURL>` child and a `<SegmentTimeline>` of the emitted durations
+//! (a real DASH player needs both: the `initialization` attribute exists
+//! only on `SegmentTemplate`, and a list without durations has no
+//! timing — found by the first browser run, 2026-12-06). A Representation is capped at
 //! [`SABR_MAX_MANIFEST_SEGMENTS`] URLs, so very long videos get a
 //! manifest that ends early.
 
@@ -244,6 +247,30 @@ fn representation(
     })
 }
 
+/// The `<SegmentTimeline>` of `segments` (contiguous from 0; runs of one
+/// duration folded into `r`).
+fn segment_timeline(segments: &[ManifestSegment]) -> String {
+    let mut xml = String::from("    <SegmentTimeline>\n");
+    let mut index = 0;
+    while index < segments.len() {
+        let duration = segments[index].duration_ms;
+        let run = segments[index..]
+            .iter()
+            .take_while(|segment| segment.duration_ms == duration)
+            .count();
+        let start = if index == 0 { " t=\"0\"" } else { "" };
+        let repeat = if run > 1 {
+            format!(" r=\"{}\"", run - 1)
+        } else {
+            String::new()
+        };
+        xml.push_str(&format!("      <S{start} d=\"{duration}\"{repeat}/>\n"));
+        index += run;
+    }
+    xml.push_str("    </SegmentTimeline>\n");
+    xml
+}
+
 /// One `<Representation>` with its signed init URL and one signed
 /// `<SegmentURL>` per segment.
 fn representation_xml(
@@ -288,19 +315,12 @@ fn representation_xml(
              value=\"2\"/>\n",
         );
     }
-    let uniform = representation
-        .segments
-        .windows(2)
-        .all(|pair| pair[0].duration_ms == pair[1].duration_ms);
-    let duration_attr = if uniform {
-        format!(" duration=\"{}\"", representation.segments[0].duration_ms)
-    } else {
-        String::new()
-    };
+    xml.push_str("  <SegmentList timescale=\"1000\">\n");
     xml.push_str(&format!(
-        "  <SegmentList timescale=\"1000\"{duration_attr} initialization=\"{}\">\n",
+        "    <Initialization sourceURL=\"{}\"/>\n",
         xml_escape(&init_url)
     ));
+    xml.push_str(&segment_timeline(&representation.segments));
     for segment in &representation.segments {
         let url = signed_sabr_url(
             proxy_base,

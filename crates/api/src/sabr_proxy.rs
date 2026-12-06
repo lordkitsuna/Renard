@@ -427,15 +427,44 @@ fn unsatisfiable(total: usize) -> Response {
         .expect("static headers and an empty body always build")
 }
 
+/// A log label for a stream failure: the variant (and the session
+/// failure's variant) only, never upstream text, URLs or tokens.
+fn stream_error_kind(error: &StreamError) -> &'static str {
+    use sabr::SabrSessionError as Session;
+    match error {
+        StreamError::NotFound => "not_found",
+        StreamError::Timeout => "timeout",
+        StreamError::Protected { .. } => "protected",
+        StreamError::InitUnavailable => "init_unavailable",
+        StreamError::SessionFailed(session) => match session {
+            Session::InvalidInput(_) => "session:invalid_input",
+            Session::WrongContentType(_) => "session:wrong_content_type",
+            Session::Transport(_) => "session:transport",
+            Session::Parse(_) => "session:parse",
+            Session::Protection { .. } => "session:protection",
+            Session::Server { .. } => "session:server",
+            Session::RedirectLoop => "session:redirect_loop",
+            Session::Stalled => "session:stalled",
+            Session::SegmentTooLarge => "session:segment_too_large",
+            Session::ReloadRequired => "session:reload_required",
+        },
+    }
+}
+
 /// Maps one typed [`StreamError`] to a status; the message never carries
 /// session details, only the shape of the failure.
 fn stream_error_response(error: &StreamError) -> Response {
     match error {
         StreamError::NotFound => not_found(),
         StreamError::Timeout => gateway_timeout(),
+        // The kind label only (never the session error's own text, which
+        // may carry upstream detail): enough to tell failures apart.
         StreamError::SessionFailed(_) | StreamError::Protected { .. } => error_body(
             StatusCode::BAD_GATEWAY,
-            "the SABR session serving this stream failed",
+            &format!(
+                "the SABR session serving this stream failed ({})",
+                stream_error_kind(error)
+            ),
         ),
         StreamError::InitUnavailable => error_body(
             StatusCode::BAD_GATEWAY,

@@ -13,6 +13,39 @@ pub struct Deobfuscator {
     ctx: Context,
 }
 
+/// rustpiped patch 12: the evaluated solver of the current player,
+/// shared by every player request. Evaluating the 4+ MB preprocessed
+/// player costs 0.3-0.8 s of CPU on the calling (async) thread, so it is
+/// done once per player version instead of once per request.
+static SHARED: std::sync::Mutex<Option<(DeobfKey, std::sync::Arc<Deobfuscator>)>> =
+    std::sync::Mutex::new(None);
+
+/// What identifies the solver code of one [`DeobfData`].
+#[derive(PartialEq, Eq)]
+struct DeobfKey {
+    js_url: String,
+    sts: String,
+    sig_len: usize,
+    nsig_len: usize,
+    code_hash: u64,
+}
+
+impl DeobfKey {
+    fn of(data: &DeobfData) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        data.sig_fn.hash(&mut hasher);
+        data.nsig_fn.hash(&mut hasher);
+        Self {
+            js_url: data.js_url.clone(),
+            sts: data.sts.clone(),
+            sig_len: data.sig_fn.len(),
+            nsig_len: data.nsig_fn.len(),
+            code_hash: hasher.finish(),
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DeobfData {
     pub js_url: String,
@@ -86,6 +119,26 @@ impl DeobfData {
 }
 
 impl Deobfuscator {
+    /// The shared solver for `data`: reused while the player is the same,
+    /// rebuilt (and the old one dropped) when it changes (patch 12).
+    pub fn shared(data: &DeobfData) -> Result<std::sync::Arc<Self>, DeobfError> {
+        let key = DeobfKey::of(data);
+        if let Ok(slot) = SHARED.lock() {
+            if let Some((cached, deobf)) = slot.as_ref() {
+                if *cached == key {
+                    return Ok(std::sync::Arc::clone(deobf));
+                }
+            }
+        }
+        // Built outside the lock: concurrent first requests may each build
+        // one; the last stored wins, and all of them work.
+        let deobf = std::sync::Arc::new(Self::new(data)?);
+        if let Ok(mut slot) = SHARED.lock() {
+            *slot = Some((key, std::sync::Arc::clone(&deobf)));
+        }
+        Ok(deobf)
+    }
+
     /// Instantiate a new deobfuscator with the given data
     pub fn new(data: &DeobfData) -> Result<Self, DeobfError> {
         let rt = Runtime::new()?;
@@ -293,5 +346,33 @@ mod tests {
             ..data
         };
         assert!(Deobfuscator::new(&plain).is_ok());
+    }
+
+    /// Patch 12: one evaluated solver per player, shared across threads.
+    #[test]
+    fn t_shared_deobfuscator_is_reused_per_player() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Deobfuscator>();
+        let first = DeobfData {
+            js_url: "https://www.youtube.com/s/player/aaaa/base.js".to_owned(),
+            sig_fn: ejs_wrapper("_result.sig=(a)=>a+'1';_result.n=(a)=>'1'+a;"),
+            nsig_fn: String::new(),
+            sts: "1".to_owned(),
+        };
+        let a = Deobfuscator::shared(&first).unwrap();
+        let b = Deobfuscator::shared(&first).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&a, &b), "the same player reuses one solver");
+        let second = DeobfData {
+            js_url: "https://www.youtube.com/s/player/bbbb/base.js".to_owned(),
+            sig_fn: ejs_wrapper("_result.sig=(a)=>a+'2';_result.n=(a)=>'2'+a;"),
+            ..first.clone()
+        };
+        let c = Deobfuscator::shared(&second).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&a, &c), "a new player gets a new solver");
+        assert_eq!(c.deobfuscate_sig("x").unwrap(), "x2");
+        let used_elsewhere = std::thread::spawn(move || a.deobfuscate_sig("x").unwrap())
+            .join()
+            .unwrap();
+        assert_eq!(used_elsewhere, "x1", "an older solver keeps working on another thread");
     }
 }

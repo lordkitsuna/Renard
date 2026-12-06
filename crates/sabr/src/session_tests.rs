@@ -1399,7 +1399,7 @@ async fn a_sabr_context_update_is_echoed_on_the_next_request() {
 
 #[tokio::test]
 async fn keep_existing_does_not_overwrite_and_policy_steers_sending() {
-    let (mut session, log) = start(vec![
+    let (session, log) = start(vec![
         ScriptResponse::ump(vec![
             context_update_part(5, b"first", true, 0),
             context_update_part(5, b"second", true, 2), // KEEP_EXISTING
@@ -1409,7 +1409,10 @@ async fn keep_existing_does_not_overwrite_and_policy_steers_sending() {
         ScriptResponse::ump(vec![sending_policy_part(&[7], &[5], &[9])]),
         ScriptResponse::ump(vec![]),
     ]);
-    drain(&mut session).await;
+    // Three media-less answers park the driver (it waits for steering):
+    // close once all three requests went out.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    session.close().await;
     let log = requests(&log);
     assert!(
         log.len() >= 3,
@@ -1450,4 +1453,57 @@ async fn field_2_omits_active_formats_without_an_init() {
         vec![137],
         "the audio track has no init yet: not declared"
     );
+}
+
+// ── Steered responses are not empty answers (yt-sabr follow-up) ──────
+
+#[tokio::test]
+async fn seeks_that_abandon_silent_responses_do_not_end_the_session() {
+    // Live 2026-12-06: a browser seek plus drives abandoned several
+    // media-less responses in a row, and the session ended as a
+    // "redirect loop" although nothing redirected.
+    let mut script: Vec<ScriptResponse> =
+        (0..5).map(|_| ScriptResponse::ump_open(vec![])).collect();
+    script.push(ScriptResponse::ump(vec![segment_parts(
+        1, 137, b"media", 0, 5_000,
+    )]));
+    let (mut session, _log) = start(script);
+    for step in 0..5_i64 {
+        // Let the driver post and park on the silent response first.
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        session.seek(step * 10_000);
+    }
+    let items = drain(&mut session).await;
+    assert!(
+        !segments(&items).is_empty(),
+        "the session survives the seeks and delivers media"
+    );
+    assert!(
+        !matches!(session.terminal_error(), Some(SabrError::RedirectLoop)),
+        "no redirect loop without a redirect"
+    );
+}
+
+#[tokio::test]
+async fn empty_answers_park_the_driver_until_the_consumer_steers() {
+    // Live 2026-12-06: past the end of the video YouTube answers empty;
+    // the session must wait for a seek (to an evicted segment), not fail.
+    let mut script: Vec<ScriptResponse> = (0..3).map(|_| ScriptResponse::ump(vec![])).collect();
+    script.push(ScriptResponse::ump(vec![segment_parts(
+        1, 137, b"media", 0, 5_000,
+    )]));
+    let (mut session, log) = start(script);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(
+        log.lock().expect("test lock").len(),
+        3,
+        "parked after three empty answers: no fourth request on its own"
+    );
+    assert!(
+        session.terminal_error().is_none(),
+        "parking is not a failure"
+    );
+    session.seek(0);
+    let items = drain(&mut session).await;
+    assert!(!segments(&items).is_empty(), "the seek resumes delivery");
 }
