@@ -1085,3 +1085,10 @@ yt-patch-1 (12-06): rustypipe patch 11, per-call credentials —
 `RustyPipe::user_auth_resolve_cookie`; a query carrying a cookie never uses
 the client-wide cookie/OAuth token; nothing cached or stored. Offline
 vendor tests inspect the built request headers.
+
+yt-auth-1 (12-06): `model::credentials::Credentials` + new
+`Extractor::streams_with_credentials` (default refuses); cache layer
+bypasses in both directions, rate layer guards, Arc forwards;
+RustyPipeExtractor fetches as the user on [Desktop, Mobile]; login
+rejections become `CredentialsRejected` (not a throttle). Not wired into
+any route yet.

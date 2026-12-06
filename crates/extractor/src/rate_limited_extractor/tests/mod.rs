@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::credentials::Credentials;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
@@ -72,6 +73,14 @@ impl Stub {
 impl Extractor for Stub {
     async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
         Err(ExtractError::NotFound)
+    }
+
+    async fn streams_with_credentials(
+        &self,
+        _video_id: &VideoId,
+        _credentials: &Credentials,
+    ) -> Result<Streams, ExtractError> {
+        self.call().await.map(|_| Streams::default())
     }
 
     async fn comments(&self, _video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
@@ -152,6 +161,7 @@ fn stub_with_sleep(sleep: Duration) -> (Stub, Arc<AtomicUsize>, Arc<AtomicUsize>
 }
 
 mod circuit;
+mod credentials;
 mod limiter;
 mod misc;
 mod music;

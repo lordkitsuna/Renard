@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::credentials::Credentials;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
 use model::streams::Streams;
 use model::video_id::VideoId;
-use rustypipe::client::RustyPipe;
+use rustypipe::client::{RustyPipe, UserAuthCookie};
 use rustypipe::error::{Error, ExtractionError};
 use rustypipe::model::{PlaylistItem, UrlTarget, VideoItem, YouTubeItem};
 use rustypipe::param::ChannelVideoTab;
@@ -46,6 +47,29 @@ const PLAIN_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
     rustypipe::client::ClientType::Ios,
     rustypipe::client::ClientType::Tv,
 ];
+
+/// Player clients for a signed-in fetch (yt-auth-1). Login cookies only
+/// authenticate the browser clients (rustypipe sends no credential with
+/// IOS, and the TV client would need an OAuth token), desktop first as in
+/// rustypipe's own authenticated order. Not yet verified against YouTube
+/// with a real account. These clients' responses are often SABR-only
+/// (yt-sabr-4c), so their formats may carry no plain URLs.
+const CREDENTIALED_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
+    rustypipe::client::ClientType::Desktop,
+    rustypipe::client::ClientType::Mobile,
+];
+
+/// Maps a signed-in fetch's error. A login rejection is the user's own
+/// credential problem: it becomes [`ExtractError::CredentialsRejected`],
+/// which the rate limiter does NOT count as throttling (rustypipe's
+/// `NoLogin` otherwise trips the shared circuit breaker, so one user's
+/// stale cookie would block everyone).
+fn map_credentialed_error(error: Error) -> ExtractError {
+    match error {
+        Error::Auth(_) => ExtractError::CredentialsRejected,
+        other => map_error(other),
+    }
+}
 
 /// Which Innertube client produces the SABR player response (yt-sabr-4a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +198,33 @@ impl Extractor for RustyPipeExtractor {
         })
         .await
         .map_err(map_error)?;
+        let mut streams = convert::streams_from_player(&player);
+        convert::apply_details(&mut streams, &details);
+        Ok(streams)
+    }
+
+    /// Player and details fetched as the user (rustypipe patch 11: the
+    /// cookie rides on this query only and is never cached or stored).
+    async fn streams_with_credentials(
+        &self,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> Result<Streams, ExtractError> {
+        let cookie =
+            UserAuthCookie::new(credentials.expose_cookie()).map_err(map_credentialed_error)?;
+        let query = self
+            .client
+            .query()
+            .user_auth_cookie(&cookie)
+            .authenticated();
+        let (player, details) = Box::pin(async {
+            try_join!(
+                query.player_from_clients(video_id.as_str(), CREDENTIALED_PLAYER_CLIENTS),
+                query.video_details(video_id.as_str()),
+            )
+        })
+        .await
+        .map_err(map_credentialed_error)?;
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
         Ok(streams)
@@ -467,6 +518,33 @@ pub fn sabr_client_identity(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A login rejection in the signed-in path is the user's credential
+    /// problem, not a server throttle; everything else maps as usual.
+    #[test]
+    fn credentialed_errors_keep_login_rejections_apart() {
+        let rejected = map_credentialed_error(Error::Auth(rustypipe::error::AuthError::NoLogin));
+        assert!(
+            matches!(rejected, ExtractError::CredentialsRejected),
+            "{rejected:?}"
+        );
+        let other = map_credentialed_error(Error::Other("x".into()));
+        assert!(matches!(other, ExtractError::Upstream(_)), "{other:?}");
+    }
+
+    /// Cookies only authenticate browser clients: the signed-in client
+    /// list must hold no app (IOS/Android) or TV client.
+    #[test]
+    fn credentialed_player_clients_are_browser_clients() {
+        use rustypipe::client::ClientType;
+        assert!(
+            CREDENTIALED_PLAYER_CLIENTS.iter().all(|client| matches!(
+                client,
+                ClientType::Desktop | ClientType::DesktopMusic | ClientType::Mobile
+            )),
+            "{CREDENTIALED_PLAYER_CLIENTS:?}"
+        );
+    }
 
     /// The identity a SABR session must present is the identity of the
     /// client that actually produced the player response: the first

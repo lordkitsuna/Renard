@@ -441,3 +441,19 @@ headers are not attributes and are not counted).
 - The full vendor `--lib` run has 156 pre-existing failures (129 are
   missing upstream fixture files the vendored copy does not ship); the
   set is identical with and without patch 11.
+
+## yt-auth-1 (12-06)
+- `crates/model/src/credentials_tests.rs`: blank cookies rejected, value
+  kept verbatim, `Debug` never shows it.
+- `crates/extractor/src/cached_extractor/tests/credentials.rs`: signed-in
+  reads neither use nor fill the shared cache; they pass through an `Arc`;
+  an extractor without support refuses (`CredentialsUnsupported`) without
+  fetching.
+- `crates/extractor/src/rate_limited_extractor/tests/credentials.rs`: a
+  rejected cookie is not a throttle and never opens the shared breaker; an
+  open breaker fails signed-in reads fast.
+- `rusty_pipe_extractor.rs` tests: login rejections map to
+  `CredentialsRejected`; the signed-in client list holds browser clients
+  only. `api_error.rs`: both new variants map to generic bodies.
+- No live test: it would need a real account cookie (owner-provided, in
+  yt-auth-3).

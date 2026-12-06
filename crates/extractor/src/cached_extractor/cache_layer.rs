@@ -2,6 +2,7 @@ use std::future::Future;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::credentials::Credentials;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
@@ -59,6 +60,17 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
     ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
         let inner = &self.inner;
         async move { inner.streams_fresh(video_id).await }
+    }
+
+    /// Never cached, in either direction: a signed-in user's payload must
+    /// not be served to anyone else, and the shared anonymous entry is not
+    /// this user's answer (yt-auth-1).
+    fn streams_with_credentials(
+        &self,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        self.inner.streams_with_credentials(video_id, credentials)
     }
 
     /// Fetches the first comments page, cached per video id.

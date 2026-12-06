@@ -4,6 +4,7 @@ use std::future::Future;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::credentials::Credentials;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
@@ -31,6 +32,20 @@ pub trait Extractor {
         video_id: &VideoId,
     ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
         self.streams(video_id)
+    }
+
+    /// Fetches the `streams` payload for `video_id` AS the user whose
+    /// `credentials` these are (yt-auth-1). Never served from, or written
+    /// to, any cache shared between users. The default refuses with
+    /// [`ExtractError::CredentialsUnsupported`] instead of quietly fetching
+    /// anonymously, so a wrapper that forgets to forward this is caught.
+    fn streams_with_credentials(
+        &self,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        let _ = (video_id, credentials);
+        async { Err(ExtractError::CredentialsUnsupported) }
     }
 
     /// Fetches the first page of the video's comments.

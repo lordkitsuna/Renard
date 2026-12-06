@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::credentials::Credentials;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
@@ -32,6 +33,15 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
         video_id: &VideoId,
     ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
         (**self).streams_fresh(video_id)
+    }
+
+    /// Delegates: the trait default would refuse.
+    fn streams_with_credentials(
+        &self,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        (**self).streams_with_credentials(video_id, credentials)
     }
 
     /// Fetches the first page of the video's comments.

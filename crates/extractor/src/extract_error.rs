@@ -42,6 +42,16 @@ pub enum ExtractError {
         reason: String,
     },
 
+    /// This extractor cannot fetch as a signed-in user
+    /// ([`crate::Extractor::streams_with_credentials`] not implemented).
+    #[error("this extractor cannot use account credentials")]
+    CredentialsUnsupported,
+
+    /// YouTube did not accept the user's account credentials (logged out,
+    /// expired or invalid cookie). Never counted as throttling.
+    #[error("YouTube did not accept the account credentials")]
+    CredentialsRejected,
+
     /// Any other failure (network, HTTP status, deobfuscation, ...).
     #[error(transparent)]
     Upstream(#[from] Arc<rustypipe::error::Error>),

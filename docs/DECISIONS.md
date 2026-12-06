@@ -61,6 +61,11 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   format. Field 2 lists only formats whose init we hold. Server SABR contexts
   (parts 57/59) are stored and echoed per the reference client. These match
   googlevideo's client behaviour and are what made both web clients play.
+- Signed-in fetches (yt-auth-1, 2026-12-06): a user's YouTube cookie travels per call
+  (`Extractor::streams_with_credentials`, `model::credentials::Credentials`), never
+  reads or writes any cache shared between users, stays rate limited, and a rejected
+  cookie (`CredentialsRejected`) never trips the shared circuit breaker. The trait
+  default refuses rather than fetching anonymously.
 - Politeness: Cached(RateLimited(RustyPipe)); one stable client identity; outbound rate
   limit + circuit breaker with stale-if-error; persistent cache in Postgres.
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS

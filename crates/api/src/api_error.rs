@@ -163,6 +163,10 @@ impl From<ExtractError> for ApiError {
             // The botguard reason names local paths and sidecar stderr:
             // it never goes to a client (yt-sabr-4a).
             ExtractError::Botguard { .. } => ApiError::upstream("upstream error"),
+            ExtractError::CredentialsUnsupported => ApiError::upstream("upstream error"),
+            ExtractError::CredentialsRejected => {
+                ApiError::unavailable("YouTube did not accept your account cookies")
+            }
         }
     }
 }
@@ -187,5 +191,27 @@ mod tests {
             body, r#"{"error":"invalid_request","message":"video not found"}"#,
             "the legacy constructor keeps the kind in `error`"
         );
+    }
+
+    /// The signed-in errors (yt-auth-1) map without leaking anything.
+    #[tokio::test]
+    async fn credential_errors_map_to_generic_bodies() {
+        for (error, expected) in [
+            (
+                extractor::ExtractError::CredentialsUnsupported,
+                r#"{"error":"upstream","message":"upstream error"}"#,
+            ),
+            (
+                extractor::ExtractError::CredentialsRejected,
+                r#"{"error":"unavailable","message":"YouTube did not accept your account cookies"}"#,
+            ),
+        ] {
+            let response = ApiError::from(error).into_response();
+            let bytes = to_bytes(response.into_body(), 4096)
+                .await
+                .expect("the body reads");
+            let body = std::str::from_utf8(&bytes).expect("the body is UTF-8");
+            assert_eq!(body, expected);
+        }
     }
 }

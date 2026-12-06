@@ -9,6 +9,7 @@ mod serde_support;
 pub mod channel;
 pub mod chat;
 pub mod comments;
+pub mod credentials;
 pub mod music_search;
 pub mod playlist;
 pub mod search;

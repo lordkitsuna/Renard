@@ -10,6 +10,7 @@ use tokio::sync::Semaphore;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
+use model::credentials::Credentials;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
@@ -133,6 +134,23 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         self.guarded(Box::pin(
             async move { inner.streams_fresh(&video_id).await },
         ))
+    }
+
+    /// A signed-in fetch is still an outbound YouTube request: same rate
+    /// limit and circuit breaker.
+    fn streams_with_credentials(
+        &self,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> impl Future<Output = Result<Streams, ExtractError>> + Send {
+        let video_id = video_id.clone();
+        let credentials = credentials.clone();
+        let inner = self.inner.clone();
+        self.guarded(Box::pin(async move {
+            inner
+                .streams_with_credentials(&video_id, &credentials)
+                .await
+        }))
     }
 
     /// Fetches the first page of the video's comments.

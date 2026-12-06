@@ -335,6 +335,19 @@ the existing fake extractor; `streams_credential_none` behaviour identical.
 Files: `crates/extractor/src/*`, `crates/sources/src/*`, `crates/api` call
 sites. Deps: none. Approval: none (internal API).
 
+**Done 2026-12-06 (yt-auth-1).** Shape differs from the sketch: a NEW
+method `Extractor::streams_with_credentials(&VideoId, &Credentials)` instead
+of a parameter on `streams` (34 trait impls, mostly test fakes, stay
+untouched; the default refuses with `CredentialsUnsupported`). The cache
+layer forwards it uncached in both directions; the rate layer guards it;
+`RustyPipeExtractor` fetches player + details with the cookie on
+`[Desktop, Mobile]` and maps login rejections to `CredentialsRejected`
+(rustypipe's `NoLogin` would otherwise count as a throttle). `Source` is
+unchanged: no route calls `Source::playback` yet. Open for yt-auth-4:
+browser-client responses are often SABR-only (no plain URLs), so a
+signed-in fallback may have to serve through the SABR path. Not yet
+verified with a real account.
+
 ### yt-auth-2 — encrypted per-user cookie storage + migration
 Scope: migration `2026xxxx_yt_accounts.sql`:
 `yt_accounts(user_id uuid PK REFERENCES users, service text DEFAULT 'youtube', cookie_blob bytea NOT NULL, updated_at timestamptz, last_test_at timestamptz, last_test_ok bool)`;

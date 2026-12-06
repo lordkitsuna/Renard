@@ -193,6 +193,7 @@ fn cached(
 }
 
 mod coalescing;
+mod credentials;
 mod hit_miss;
 mod misc;
 mod music;
