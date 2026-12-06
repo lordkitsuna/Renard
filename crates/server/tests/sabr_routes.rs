@@ -222,6 +222,7 @@ fn state(hash_secret: Option<&str>) -> ApiState<SabrStubExtractor> {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        youtube_cookies: api::YouTubeCookies::disabled(),
         sabr: Arc::new(SabrServe::new(
             TableLimits {
                 max_streams_total: 8,

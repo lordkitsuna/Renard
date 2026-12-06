@@ -14,10 +14,10 @@ be stored encrypted (`youtube_accounts`, bound to the user) and ride on a
 single fetch (rustypipe patch 11; `Extractor::streams_with_credentials`),
 isolated from shared caches and the shared circuit breaker. Not wired
 into config or routes yet.
+yt-auth-3a (12-06): `/x/youtube/cookies` routes (store/status/remove/test).
 ## Next
-yt-auth-3: settings page + `/x/youtube/cookies` routes + "Test my cookies".
-Needs the owner's answers first: may the test make one real player
-request per click; the ban-risk wording; which secret seals the cookies
-(`[twitch] token_key` today is Twitch-named). Then yt-auth-4 (fallback).
-Optional SABR follow-ups: cache the Deobfuscator per player, a browser run
-of `/ui/watch` with `prefer_sabr` on.
+yt-auth-3b: the YouTube cookies section of `/ui/settings` (paste form,
+status, test and remove buttons, the approved ban-risk text). Then
+yt-auth-4 (signed-in fallback in the streams path). Optional SABR
+follow-ups: cache the Deobfuscator per player, a browser run of
+`/ui/watch` with `prefer_sabr` on.

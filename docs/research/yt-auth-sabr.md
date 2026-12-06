@@ -379,6 +379,16 @@ settings page + risk text (3.4). Browser smoke + route tests. Files:
 `crates/api/src/*` (new `yt_account.rs`), `crates/web/src` settings page.
 Deps: none. Approval: outbound test-request policy (decision 3), UI copy.
 
+**yt-auth-3a done 2026-12-06 (API side).** Owner answers: the test makes
+one real signed-in player request (fixed public video `jNQXAC9IVRw`), at
+most once a minute per user; the cookie key reuses the Twitch secret under
+YouTube labels; the 3.4 ban-risk text is approved as written. Verdicts:
+formats → working; login rejected → expired; bot/sign-in wall or an empty
+answer → bot_check; an unopenable stored envelope → invalid; throttling or
+an unrelated upstream failure → error, nothing recorded. Caveat: with a
+dead cookie YouTube may simply answer as for a guest (a bot wall), so
+`bot_check` can also mean "no longer signed in". 3b: the settings page.
+
 ### yt-auth-4 — fallback logic + cache isolation
 Scope: in the streams path, on `ExtractError` mapped from
 `use_login()`/bot-check/age-restrict (reuse rustypipe's classification via

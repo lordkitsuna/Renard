@@ -38,6 +38,28 @@ impl Extractor for StubExtractor {
         Err(ExtractError::NotFound)
     }
 
+    /// Signed-in fetches answer by the (fake) `SAPISID` value: `good`
+    /// plays, `expired` is a rejected login, anything else a bot wall.
+    async fn streams_with_credentials(
+        &self,
+        _video_id: &VideoId,
+        credentials: &model::credentials::Credentials,
+    ) -> Result<Streams, ExtractError> {
+        let cookie = credentials.expose_cookie();
+        if cookie.contains("SAPISID=good") {
+            Ok(Streams {
+                audio_streams: vec![model::streams::PipedStream::default()],
+                ..Streams::default()
+            })
+        } else if cookie.contains("SAPISID=expired") {
+            Err(ExtractError::CredentialsRejected)
+        } else {
+            Err(ExtractError::Unavailable {
+                reason: "Sign in to confirm you're not a bot".to_owned(),
+            })
+        }
+    }
+
     async fn comments(&self, _video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
         Ok(stub_comments())
     }

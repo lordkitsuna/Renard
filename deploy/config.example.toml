@@ -139,5 +139,7 @@ max_connections = 10
 # database URL above; changing it invalidates existing links, and users
 # must sign in again. When unset, the [proxy] hash_secret is used as a
 # fallback; with neither, Twitch account linking and chat sending stay
-# disabled.
+# disabled. The same secret (under its own derivation label) also seals
+# users' stored YouTube cookies (/x/youtube/cookies); changing it makes
+# those unreadable too, and users must paste their cookies again.
 # token_key = "replace-with-a-long-random-secret"

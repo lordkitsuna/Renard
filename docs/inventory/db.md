@@ -56,3 +56,21 @@ reading them needs the instance token key (`token_key` or the `hash_secret`
 fallback). db API: `upsert_twitch_account`, `twitch_account`,
 `twitch_credential`, `update_twitch_tokens`, `delete_twitch_account`
 (`crates/db/src/twitch_accounts.rs`).
+
+### youtube_accounts (yt-auth-2, owner-approved schema 2026-12-06)
+
+| column | type | notes |
+|---|---|---|
+| user_id | uuid PK | → users(id) ON DELETE CASCADE |
+| cookie_blob | bytea | AES-256-GCM envelope bound to user_id (GCM associated data) |
+| updated_at | timestamptz | when the cookie was stored |
+| last_test_at | timestamptz NULL | latest "Test my cookies" |
+| last_test_result | text NULL | CHECK working / bot_check / expired / invalid |
+
+One YouTube cookie jar per user. Sealed with the YouTube sub-key of the
+same instance secret as Twitch (`rustpiped:youtube-cookies:v1` from
+`token_key`, `rustpiped:youtube-cookies-from-hash-secret:v1` from the
+`hash_secret` fallback); a blob copied to another row does not open.
+Storing clears the last test. db API: `upsert_youtube_cookie`,
+`youtube_account`, `youtube_cookie`, `record_youtube_cookie_test`,
+`delete_youtube_account` (`crates/db/src/youtube_accounts.rs`).

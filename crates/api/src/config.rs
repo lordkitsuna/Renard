@@ -121,6 +121,9 @@ pub struct ApiState<E> {
     /// The SABR stream table and sid registry behind the SABR-backed
     /// DASH manifest and the `/proxy/sabr/...` routes.
     pub sabr: Arc<crate::sabr_serve::SabrServe>,
+    /// The users' own YouTube cookies (yt-auth-3): the sealing key and the
+    /// per-user test clock; disabled without a key.
+    pub youtube_cookies: crate::x_youtube_cookies::YouTubeCookies,
 }
 
 impl<E> Clone for ApiState<E> {
@@ -148,6 +151,7 @@ impl<E> Clone for ApiState<E> {
             twitch_links: self.twitch_links.clone(),
             send_limiter: Arc::clone(&self.send_limiter),
             sabr: Arc::clone(&self.sabr),
+            youtube_cookies: self.youtube_cookies.clone(),
         }
     }
 }
@@ -503,6 +507,7 @@ where
         .route("/x/chat/twitch/{login}/assets", get(twitch_chat_assets))
         .route("/x/chat/twitch/vod/{id}", get(twitch_vod_chat))
         .merge(crate::x_chat_twitch::twitch_chat_send_routes::<E>())
+        .merge(crate::x_youtube_cookies::youtube_cookie_routes::<E>())
         .route("/x/subscriptions", get(x_subscriptions))
         .route("/x/import/twitch", post(x_import_twitch))
         .route(

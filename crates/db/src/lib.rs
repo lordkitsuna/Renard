@@ -50,7 +50,7 @@ pub use token_crypto::CryptoError;
 pub use token_crypto::HASH_SECRET_DOMAIN;
 pub use token_crypto::TOKEN_KEY_DOMAIN;
 pub use token_crypto::TokenKey;
-pub use token_crypto::YOUTUBE_COOKIE_KEY_DOMAIN;
+pub use token_crypto::{YOUTUBE_COOKIE_HASH_SECRET_DOMAIN, YOUTUBE_COOKIE_KEY_DOMAIN};
 pub use token_crypto::{decrypt, decrypt_bound, encrypt, encrypt_bound};
 pub use twitch_accounts::TwitchAccount;
 pub use twitch_accounts::TwitchAccountInput;

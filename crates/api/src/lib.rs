@@ -55,6 +55,8 @@ mod x_chat_twitch;
 mod x_feed;
 mod x_live;
 mod x_twitch;
+mod x_youtube_cookies;
+mod youtube_cookie_input;
 
 pub use crate::api_error::ApiError;
 pub use crate::api_keys::{NewApiKey, new_api_key};
@@ -98,6 +100,7 @@ pub use crate::x_chat_twitch::{
     TwitchChatSend, TwitchLinkStore,
 };
 pub use crate::x_twitch::{TwitchImportResponse, import_twitch_follows};
+pub use crate::x_youtube_cookies::YouTubeCookies;
 pub use db::twitch_live_for_user;
 pub use db::{ApiKey, TwitchLiveRow};
 pub use model::source::{ChannelRef, LiveStatus, Service};

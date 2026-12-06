@@ -136,6 +136,7 @@ where
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        youtube_cookies: api::YouTubeCookies::new(youtube_cookie_key(config)),
         sabr: Arc::new(api::SabrServe::new(
             config.proxy.sabr.table_limits(),
             config.proxy.sabr.prefer,
@@ -185,6 +186,27 @@ fn twitch_token_key(config: &ServerConfig) -> Option<db::TokenKey> {
         .as_deref()
         .filter(|secret| !secret.is_empty())
         .map(|secret| db::TokenKey::derive(secret, db::HASH_SECRET_DOMAIN))
+}
+
+/// The YouTube cookie sealing key (yt-auth-3, owner-approved): derived from
+/// the same secret as the Twitch key (`[twitch] token_key`, else `[proxy]
+/// hash_secret`) under YouTube's own domain labels, so the two keys never
+/// coincide; `None` turns the cookie routes off.
+fn youtube_cookie_key(config: &ServerConfig) -> Option<db::TokenKey> {
+    if let Some(secret) = config
+        .twitch
+        .token_key
+        .as_deref()
+        .filter(|secret| !secret.is_empty())
+    {
+        return Some(db::TokenKey::derive(secret, db::YOUTUBE_COOKIE_KEY_DOMAIN));
+    }
+    config
+        .proxy
+        .hash_secret
+        .as_deref()
+        .filter(|secret| !secret.is_empty())
+        .map(|secret| db::TokenKey::derive(secret, db::YOUTUBE_COOKIE_HASH_SECRET_DOMAIN))
 }
 
 /// Periodically evicts the inbound-limiter entries of clients we have not

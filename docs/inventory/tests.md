@@ -470,3 +470,19 @@ headers are not attributes and are not counted).
   commands now and then (log shows crash recovery). Restart it before
   every database run (`pg_isready` first); the owner allows running the
   database suites on the MacBook VM instead if this gets in the way.
+
+## yt-auth-3a (12-06)
+- `crates/api/src/youtube_cookie_input_tests.rs`: header and cookies.txt
+  normalization (youtube.com rows only, expired rows skipped), missing
+  sign-in cookies named without values, expired sign-in cookies, refusals
+  (empty, too large, malformed lines).
+- `crates/api/src/x_youtube_cookies_tests.rs`: test-verdict
+  classification, the once-a-minute-per-user clock, status JSON shape.
+- `crates/server/tests/youtube_cookie_routes.rs`: no database → 404; no
+  secret → 503 and not advertised; store / status / remove (values never
+  echoed, `/config` advertises `youtubeCookies`); test verdicts recorded,
+  429 + Retry-After within the minute, per-user slots, a new cookie clears
+  the verdict; API keys refused. The shared `StubExtractor` answers
+  signed-in fetches by its fake `SAPISID` value.
+- `crates/api/src/extensions.rs`: `youtubeCookies` needs a database and a
+  key.

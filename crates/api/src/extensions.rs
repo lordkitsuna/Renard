@@ -52,6 +52,9 @@ pub const TWITCH_VODS: &str = "twitchVods";
 /// YouTube-style site URLs (`/watch`, `/shorts`, `/live`, `/embed`, `/v`,
 /// `/playlist`, `/results`, `/@handle`) that redirect to the web UI pages.
 pub const YOUTUBE_URLS: &str = "youtube-urls";
+/// `/x/youtube/cookies`: a signed-in user's own YouTube cookies (store,
+/// status, remove, test); needs a database and a configured sealing secret.
+pub const YOUTUBE_COOKIES: &str = "youtubeCookies";
 
 /// The extension names for `has_db`, `ryd_enabled` and `twitch_send_enabled`,
 /// sorted ascending and without duplicates.
@@ -99,11 +102,25 @@ pub fn extensions<E>(state: &ApiState<E>) -> Vec<&'static str>
 where
     E: Extractor + Send + Sync + 'static,
 {
-    extension_names(
-        state.db.is_some(),
-        state.ryd.enabled(),
-        state.twitch_send.is_some(),
+    with_youtube_cookies(
+        extension_names(
+            state.db.is_some(),
+            state.ryd.enabled(),
+            state.twitch_send.is_some(),
+        ),
+        state.db.is_some() && state.youtube_cookies.enabled(),
     )
+}
+
+/// Adds [`YOUTUBE_COOKIES`] to `names` when the cookie routes are on (a
+/// database and a sealing key), keeping the list sorted and unique.
+pub fn with_youtube_cookies(mut names: Vec<&'static str>, enabled: bool) -> Vec<&'static str> {
+    if enabled {
+        names.push(YOUTUBE_COOKIES);
+        names.sort_unstable();
+        names.dedup();
+    }
+    names
 }
 
 #[cfg(test)]
@@ -133,7 +150,8 @@ mod tests {
             (false, true, true),
             (false, false, false),
         ] {
-            let names = extension_names(has_db, ryd_enabled, twitch_send);
+            let names =
+                with_youtube_cookies(extension_names(has_db, ryd_enabled, twitch_send), has_db);
             assert!(
                 names.windows(2).all(|pair| pair[0] < pair[1]),
                 "names are sorted ascending: {names:?}"
@@ -153,6 +171,7 @@ mod tests {
                     || *name == API_KEYS
                     || *name == TWITCH_VODS
                     || *name == CHAT_SEND
+                    || *name == YOUTUBE_COOKIES
                 {
                     continue;
                 }
@@ -207,6 +226,18 @@ mod tests {
         assert!(
             extension_names(false, false, true).contains(&CHAT_SEND),
             "chatSend does not need a database flag"
+        );
+    }
+
+    #[test]
+    fn youtube_cookies_are_added_only_when_on() {
+        let base = extension_names(true, false, false);
+        assert!(!with_youtube_cookies(base.clone(), false).contains(&YOUTUBE_COOKIES));
+        let on = with_youtube_cookies(base, true);
+        assert!(on.contains(&YOUTUBE_COOKIES));
+        assert!(
+            on.windows(2).all(|pair| pair[0] < pair[1]),
+            "still sorted: {on:?}"
         );
     }
 }

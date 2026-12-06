@@ -100,9 +100,22 @@ without a database),
 in `/ui/subscriptions` only, never in the Piped JSON), `subscriptions-io`
 (`/x/import/subscriptions`, `/x/export/subscriptions`), `web-ui` (`/ui*`),
 `youtube-urls` (YouTube-style URLs redirect to `/ui*`; `feed-extras` was
-removed with 5j-2).
+removed with 5j-2), `youtubeCookies` (yt-auth-3; session sign-in only, API
+keys refused: `GET /x/youtube/cookies` → camelCase `{stored, updatedAt,
+lastTestAt, lastTestResult}` (ms timestamps; result `working` /
+`bot_check` / `expired` / `invalid`), never the cookie itself;
+`PUT /x/youtube/cookies` with `{"cookies": "<cookies.txt export or Cookie
+header>"}` (≤ 32 KiB; needs `SAPISID` plus `SID` / `__Secure-1PSID` /
+`__Secure-3PSID`; 400 with a reason that never quotes a value; storing
+clears the last result) → the status; `DELETE /x/youtube/cookies` → 204;
+`POST /x/youtube/cookies/test` → `{result}` after one signed-in player
+request for a fixed public video, at most once a minute per user (429 +
+`Retry-After`), 404 without stored cookies, 502/503 (nothing recorded) when
+the failure says nothing about the cookies).
 `apiKeys`, `feed`, `history`, `live`, `ltsync-v1`, `playlist-prefs`,
 `subscriptions` and `subscriptions-io` are omitted when no database is configured; `ryd` is
-omitted when its section is disabled. A new extension must add its name to this list AND to the const
+omitted when its section is disabled; `youtubeCookies` needs a database and
+a sealing secret (`[twitch] token_key`, else `[proxy] hash_secret`) and
+answers 503 without the secret. A new extension must add its name to this list AND to the const
 list in `crates/api/src/extensions.rs` (the single source of truth that the
 `extensions` key is built from).
