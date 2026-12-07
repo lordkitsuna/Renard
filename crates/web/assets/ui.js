@@ -140,8 +140,14 @@
     }
   }
 
+  /* Only a boosted swap (a page navigation) replaces the page around the
+     player; in-page fragment swaps (comments, the transcript, the save
+     form) leave the player where it is. */
   function beforeSwap(event) {
     try {
+      if (!event || !event.detail || !event.detail.boosted) {
+        return;
+      }
       var player = window.rpPlayer;
       if (!player || typeof player.teardown !== "function") {
         return;

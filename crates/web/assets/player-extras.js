@@ -8,6 +8,9 @@
    - Audio only: hides the picture and, under Shaka, caps the video track
      at the lowest height so little more than the audio is fetched. The
      choice is remembered in localStorage (`rp:audioOnly`).
+   - Storyboard: while the video seeks (dragging the scrubber), a preview
+     frame of the target time is shown over the picture, cut from the
+     payload's `previewFrames` sprite sheets (proxied URLs only).
    The script may be evaluated again on a boosted swap; it guards itself
    and re-mounts on the new markup. Never throws. */
 (function () {
@@ -124,6 +127,10 @@
 
   function mount() {
     try {
+      var slotNow = document.getElementById("player-slot");
+      if (slotNow && slotNow.rpReady) {
+        attachBoard(slotNow.rpReady);
+      }
       var box = document.querySelector("[data-player-extras]");
       if (!box || box.getAttribute("data-mounted") === "1") {
         return;
@@ -167,6 +174,127 @@
       }
     } catch (err) { /* never throw */
     }
+  }
+
+  /* ---- storyboard preview while seeking ---- */
+  var PREVIEW_MAX_WIDTH = 200;
+  var board = null;
+
+  function safeSheet(url) {
+    return typeof url === "string" &&
+      (/^\/[^/]/.test(url) || /^https?:\/\//.test(url)) &&
+      url.indexOf("\"") === -1 && url.indexOf(")") === -1 && url.indexOf("\\") === -1;
+  }
+
+  /* The frame set to preview with: the widest one up to
+     PREVIEW_MAX_WIDTH, with sane numbers and safe sheet URLs. */
+  function pickFrames(sets) {
+    if (!Array.isArray(sets)) {
+      return null;
+    }
+    var best = null;
+    for (var i = 0; i < sets.length; i++) {
+      var set = sets[i];
+      if (!set || !Array.isArray(set.urls) || !set.urls.length) {
+        continue;
+      }
+      var ok = set.frameWidth > 0 && set.frameHeight > 0 && set.durationPerFrame > 0 &&
+        set.framesPerPageX > 0 && set.framesPerPageY > 0 && set.totalCount > 0 &&
+        set.urls.every(safeSheet);
+      if (!ok || set.frameWidth > PREVIEW_MAX_WIDTH) {
+        continue;
+      }
+      if (!best || set.frameWidth > best.frameWidth) {
+        best = set;
+      }
+    }
+    return best;
+  }
+
+  function timeLabel(seconds) {
+    var s = Math.max(0, Math.floor(seconds));
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var rest = two(s % 60);
+    return h > 0 ? h + ":" + two(m) + ":" + rest : m + ":" + rest;
+  }
+
+  function showFrame(seconds) {
+    if (!board) {
+      return;
+    }
+    var set = board.set;
+    var perPage = set.framesPerPageX * set.framesPerPageY;
+    var index = Math.min(set.totalCount - 1, Math.floor((seconds * 1000) / set.durationPerFrame));
+    var page = Math.min(set.urls.length - 1, Math.floor(index / perPage));
+    var within = index % perPage;
+    var col = within % set.framesPerPageX;
+    var row = Math.floor(within / set.framesPerPageX);
+    var el = board.el;
+    el.style.width = set.frameWidth + "px";
+    el.style.height = set.frameHeight + "px";
+    el.style.backgroundImage = "url(\"" + set.urls[page] + "\")";
+    el.style.backgroundSize = set.framesPerPageX * set.frameWidth + "px " +
+      set.framesPerPageY * set.frameHeight + "px";
+    el.style.backgroundPosition = -col * set.frameWidth + "px " + -row * set.frameHeight + "px";
+    board.label.textContent = timeLabel(seconds);
+    board.box.hidden = false;
+    if (board.hide) {
+      window.clearTimeout(board.hide);
+      board.hide = 0;
+    }
+  }
+
+  function attachBoard(detail) {
+    try {
+      if (!detail || !detail.video || !detail.payload) {
+        return;
+      }
+      if (board && board.video === detail.video) {
+        return;
+      }
+      var set = pickFrames(detail.payload.previewFrames);
+      var shell = detail.video.parentNode;
+      if (!set || !shell) {
+        return;
+      }
+      var box = document.createElement("div");
+      box.className = "player-storyboard";
+      box.hidden = true;
+      var el = document.createElement("div");
+      el.className = "player-storyboard-frame";
+      var label = document.createElement("span");
+      label.className = "player-storyboard-time";
+      box.appendChild(el);
+      box.appendChild(label);
+      shell.appendChild(box);
+      board = { video: detail.video, set: set, box: box, el: el, label: label, hide: 0 };
+      var video = detail.video;
+      video.addEventListener("seeking", function () {
+        if (board && board.video === video) {
+          showFrame(video.currentTime);
+        }
+      });
+      video.addEventListener("seeked", function () {
+        if (board && board.video === video && !board.hide) {
+          board.hide = window.setTimeout(function () {
+            if (board) {
+              board.box.hidden = true;
+              board.hide = 0;
+            }
+          }, 700);
+        }
+      });
+    } catch (err) { /* no storyboard */
+    }
+  }
+
+  document.addEventListener("rp:player-ready", function (event) {
+    attachBoard(event.detail);
+  });
+  var readySlot = document.getElementById("player-slot");
+  if (readySlot && readySlot.rpReady) {
+    attachBoard(readySlot.rpReady);
   }
 
   window.rpPlayerExtras = { mount: mount };

@@ -128,7 +128,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
   PiP, sleep timer; clickable timestamps (done: rich-text-1, 12-07; sleep
-  timer + audio-only done: player-extras-1, 12-07).
+  timer + audio-only done: player-extras-1; storyboard preview while
+  seeking done: player-extras-2, 12-07). Auto-translated
+  subtitles blocked for now: YouTube answers caption requests with `tlang`
+  with 429 "Sorry" from both a cloud and a home address (12-07), while the
+  same captions untranslated load fine; likely needs a timedtext PO token.
 - Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work.
 - Admin health/metrics. Server-side SABR only if the canary test fires.
 

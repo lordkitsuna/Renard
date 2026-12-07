@@ -410,12 +410,17 @@ async function main() {
         )
       : null;
   const sameUrl = page.url() === urlBefore;
+  /* The fragment swap must leave the video in the page's player (not
+     move it to the mini-player). */
+  const inSlot = await page
+    .evaluate(() => Boolean(document.querySelector("#player-slot video")))
+    .catch(() => false);
   record(
     "transcript_seek",
-    lineCount != null && seekedTo != null && sameUrl && errors.length === 0,
+    lineCount != null && seekedTo != null && sameUrl && inSlot && errors.length === 0,
     "lines=" + String(lineCount) + "; target=" + String(target) + "s; currentTime=" +
       (seekedTo == null ? "not reached" : Math.round(seekedTo * 10) / 10 + "s") +
-      "; url unchanged=" + sameUrl + "; " + errSummary(),
+      "; url unchanged=" + sameUrl + "; video still in the slot=" + inSlot + "; " + errSummary(),
     true
   );
 
@@ -467,12 +472,45 @@ async function main() {
     },
     5000
   );
+  /* Storyboard: a seek shows the preview frame cut from a sheet. */
+  const storyboard = await page
+    .evaluate(
+      () =>
+        new Promise((resolve) => {
+          const v = document.querySelector("#player-slot video");
+          if (!v) {
+            resolve("no video");
+            return;
+          }
+          const timer = setTimeout(() => resolve("no seeking event"), 5000);
+          v.addEventListener(
+            "seeking",
+            () => {
+              setTimeout(() => {
+                clearTimeout(timer);
+                const box = document.querySelector(".player-storyboard");
+                const frame = document.querySelector(".player-storyboard-frame");
+                resolve(
+                  box && !box.hidden && frame && frame.style.backgroundImage.indexOf("url(") === 0
+                    ? "shown " + frame.style.width + "x" + frame.style.height
+                    : "not shown"
+                );
+              }, 0);
+            },
+            { once: true }
+          );
+          v.currentTime = 30;
+        })
+    )
+    .catch(() => "error");
   record(
     "player_extras",
     extrasShown != null && audioState != null && (audioState.cap === 144 || audioState.cap === null) &&
-      sleepText != null && audioOff != null && errors.length === 0,
+      sleepText != null && audioOff != null && String(storyboard).indexOf("shown ") === 0 &&
+      errors.length === 0,
     "mounted=" + String(extrasShown) + "; audio-only=" + JSON.stringify(audioState) +
-      "; sleep=" + JSON.stringify(sleepText) + "; off again=" + String(audioOff) + "; " + errSummary(),
+      "; sleep=" + JSON.stringify(sleepText) + "; off again=" + String(audioOff) +
+      "; storyboard=" + storyboard + "; " + errSummary(),
     true
   );
 

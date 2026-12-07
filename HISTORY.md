@@ -1255,3 +1255,21 @@ the script mounts): the sleep timer pauses after 15–90 minutes and says
 when; "Audio only" (remembered as `rp:audioOnly`) hides the picture
 (`.player-slot.audio-only`) and caps Shaka at 144p through the new
 `rpPlayer.currentShaka()`. Browser check `player_extras`.
+
+translated-subs probe (12-07, not shipped): a `/x/subtitles/{id}/{lang}.vtt`
+route fetching the caption baseUrl with `fmt=vtt&tlang=<lang>` got 429
+"Sorry" pages from the cloud and from the MacBook's home address (both vtt
+and json3), while the same URL without `tlang` returned WebVTT. Reverted;
+noted in PLAN.
+
+player-extras-2 (12-07): storyboard preview while seeking — player-extras.js
+listens for `rp:player-ready`, picks the widest `previewFrames` set up to
+200 px with safe (proxied) sheet URLs, and on `seeking` shows the target
+frame (CSSOM background position, no inline style markup) with its time
+over the picture, hidden 0.7 s after `seeked`. Bug fixed on the way:
+ui.js moved the playing video to the mini-player (or tore it down) on
+every htmx swap, so in-page fragments (Show transcript, Save to playlist,
+comment replies) pulled the video out of the page; it now acts on boosted
+(navigation) swaps only, like chat.js and twitch.js. Browser checks:
+`player_extras` covers the storyboard; `transcript_seek` asserts the video
+stays in `#player-slot`.

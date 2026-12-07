@@ -653,3 +653,8 @@ headers are not attributes and are not counted).
   `assets_tests.rs`: the player-extras hash.
 - Browser smoke `player_extras`: mounts, audio-only sets the slot class and
   Shaka's `maxHeight` 144, the sleep timer status, both switched off again.
+
+## player-extras-2 (12-07)
+- Browser smoke `player_extras`: a seek shows the storyboard frame (160×90
+  on the smoke video); `transcript_seek`: the video is still in
+  `#player-slot` after the fragment swap (the ui.js regression).
