@@ -321,6 +321,16 @@ fn message_runs(runs: Option<&Vec<Value>>) -> (String, Vec<ChatEmote>) {
             continue;
         };
         let id = emoji.get("emojiId").and_then(Value::as_str).unwrap_or("");
+        let custom = emoji
+            .get("isCustomEmoji")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !custom && !id.is_empty() && !id.is_ascii() {
+            // A standard emoji: its id is the glyph itself, which every
+            // browser draws without an image.
+            text.push_str(id);
+            continue;
+        }
         let placeholder = emoji
             .get("shortcuts")
             .and_then(Value::as_array)
@@ -531,21 +541,52 @@ mod tests {
         assert_eq!(message.badges.len(), 2);
         assert_eq!(message.badges[0].name, "owner");
         assert_eq!(message.badges[1].name, "member");
-        assert_eq!(message.text, "hello :musical_notes::partyparrot: world");
-        assert_eq!(message.emotes.len(), 2);
-        assert_eq!(message.emotes[0].start, 6);
-        // ":musical_notes:" is 15 characters: 6..=20 inclusive.
-        assert_eq!(message.emotes[0].end, 20);
-        assert_eq!(
-            message.emotes[0].url.as_deref(),
-            Some("https://fonts.gstatic.com/s/e/notoemoji/15.1/1f3b6/72.png")
-        );
+        // The standard emoji keeps its glyph as text (no image needed).
+        assert_eq!(message.text, "hello 🎶:partyparrot: world");
+        assert_eq!(message.emotes.len(), 1);
+        // ":partyparrot:" is 13 characters after "hello 🎶" (7): 7..=19.
+        assert_eq!(message.emotes[0].start, 7);
+        assert_eq!(message.emotes[0].end, 19);
+        assert_eq!(message.emotes[0].id, "QCt8Zabc");
         // The evil.example.com image must never reach viewers.
-        assert_eq!(message.emotes[1].url, None);
+        assert_eq!(message.emotes[0].url, None);
         let continuation = continuation.expect("continuation expected");
         assert_eq!(continuation.token, "tok-next");
         assert_eq!(continuation.timeout_ms, 10_000);
         assert_eq!(continuation.kind, ContinuationKind::Live);
+    }
+
+    #[test]
+    fn custom_emoji_keep_their_allowlisted_image() {
+        let response = json!({ "continuationContents": { "liveChatContinuation": {
+            "actions": [{ "addChatItemAction": { "item": {
+                "liveChatTextMessageRenderer": {
+                    "id": "CkB", "timestampUsec": "1795927895516900",
+                    "authorName": { "simpleText": "@fan" },
+                    "message": { "runs": [
+                        { "emoji": {
+                            "emojiId": "UCxyz/abc",
+                            "shortcuts": [":wave:"],
+                            "isCustomEmoji": true,
+                            "image": { "thumbnails": [ {
+                                "url": "https://yt3.ggpht.com/emoji=w24-h24"
+                            } ] } } },
+                        { "text": " hi 👋" }
+                    ] }
+                }
+            } } }]
+        } } });
+        let (events, _) = parse_actions(&response);
+        let ChatEvent::Message(message) = &events[0] else {
+            panic!("expected a Message, got {:?}", events[0]);
+        };
+        assert_eq!(message.text, ":wave: hi 👋");
+        assert_eq!(message.emotes.len(), 1);
+        assert_eq!((message.emotes[0].start, message.emotes[0].end), (0, 5));
+        assert_eq!(
+            message.emotes[0].url.as_deref(),
+            Some("https://yt3.ggpht.com/emoji=w24-h24")
+        );
     }
 
     #[test]

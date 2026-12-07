@@ -96,6 +96,24 @@ fn chat_src() -> String {
 fn chat_section(login: &str, emote_base: Option<&str>) -> Markup {
     let chat_url = format!("/x/chat/twitch/{}", url_encode(login));
     let assets_url = format!("{chat_url}/assets");
+    chat_panel("twitch-chat", &chat_url, Some(&assets_url), emote_base)
+}
+
+/// The live chat panel `chat.js` mounts on (`.twitch-chat[data-chat-url]`,
+/// the class every chat panel carries): `class` adds the page's own class,
+/// `assets_url` the badge/third-party emote route (Twitch only), and
+/// `emote_base` the unsigned image proxy base for Twitch emotes.
+pub(crate) fn chat_panel(
+    class: &str,
+    chat_url: &str,
+    assets_url: Option<&str>,
+    emote_base: Option<&str>,
+) -> Markup {
+    let class = if class == "twitch-chat" {
+        class.to_owned()
+    } else {
+        format!("twitch-chat {class}")
+    };
     let inner = html! {
         header class="chat-head" {
             h2 class="chat-title" { "Chat" }
@@ -110,16 +128,10 @@ fn chat_section(login: &str, emote_base: Option<&str>) -> Markup {
         script src=(chat_src()) {}
     };
     // The island hides the button on mount; without JS it stays empty.
-    match emote_base {
-        Some(base) => html! {
-            section class="twitch-chat" data-chat-url=(chat_url)
-                data-chat-assets-url=(assets_url)
-                data-chat-proxy-base=(base) { (inner) }
-        },
-        None => html! {
-            section class="twitch-chat" data-chat-url=(chat_url)
-                data-chat-assets-url=(assets_url) { (inner) }
-        },
+    html! {
+        section class=(class) data-chat-url=(chat_url)
+            data-chat-assets-url=[assets_url]
+            data-chat-proxy-base=[emote_base] { (inner) }
     }
 }
 

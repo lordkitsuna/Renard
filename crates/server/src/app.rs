@@ -128,6 +128,7 @@ where
         feed_cache: ChannelFeedCache::new(),
         twitch: Arc::clone(&twitch_source),
         chat_hub: ChatHub::new(),
+        youtube_chat_hub: ChatHub::youtube(),
         vod_chat: Arc::new(api::TwitchVodChat::new(Arc::clone(&twitch_source))),
         vod_chat_cache: api::VodChatCache::new(),
         chat_assets: api::ChatAssetsCache::new(Arc::new(api::TwitchChatAssets::new(Arc::clone(

@@ -221,3 +221,161 @@ async fn chat_is_absent_from_the_piped_routes() {
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri} stays 404");
     }
 }
+
+/// The API router with the fake connector behind the YouTube chat hub.
+fn youtube_chat_router(hub: ChatHub) -> Router {
+    let state = build_api_state(
+        &ServerConfig::default(),
+        common::StubExtractor,
+        RelayConfig::default(),
+        None,
+    )
+    .with_youtube_chat_hub(hub);
+    api::router(state)
+}
+
+fn youtube_message() -> ChatEvent {
+    let ChatEvent::Message(mut message) = message(":wave: :evil: hi") else {
+        unreachable!("message() builds a Message")
+    };
+    message.emotes = vec![
+        ChatEmote {
+            id: "UCx/wave".to_owned(),
+            start: 0,
+            end: 5,
+            url: Some("https://yt3.ggpht.com/wave=w24-h24".to_owned()),
+        },
+        ChatEmote {
+            id: "UCx/evil".to_owned(),
+            start: 7,
+            end: 12,
+            url: Some("https://evil.example.com/x.png".to_owned()),
+        },
+    ];
+    ChatEvent::Message(message)
+}
+
+#[tokio::test]
+async fn youtube_chat_streams_with_proxied_emoji() {
+    let connector = Arc::<FakeConnector>::default();
+    let shared: Arc<dyn ChatConnector> = connector.clone();
+    let hub = ChatHub::youtube_with_connector(shared);
+    let response = get(youtube_chat_router(hub), "/x/chat/youtube/dQw4w9WgXcQ").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/event-stream"
+    );
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let upstream = connector.sender().await;
+    upstream.send(youtube_message()).expect("fake stream alive");
+    let text = read_until(response.into_body(), ":wave: :evil: hi").await;
+    assert!(
+        text.contains("/wave=w24-h24?host=yt3.ggpht.com"),
+        "the emoji image is a proxy URL: {text}"
+    );
+    assert!(
+        !text.contains("https://yt3.ggpht.com"),
+        "no direct YouTube URL: {text}"
+    );
+    assert!(
+        !text.contains("evil.example.com"),
+        "unservable URL dropped: {text}"
+    );
+}
+
+#[tokio::test]
+async fn youtube_chat_keys_are_video_ids() {
+    let connector = Arc::<FakeConnector>::default();
+    let hub = ChatHub::youtube_with_connector(connector);
+    let response = get(
+        youtube_chat_router(hub.clone()),
+        "/x/chat/youtube/not-an-id",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let text = body_text(response.into_body()).await;
+    assert!(text.contains("invalid video id"), "error body: {text}");
+    // A Twitch login is not a video id, and the Twitch hub is separate.
+    let response = get(youtube_chat_router(hub), "/x/chat/youtube/some_channel").await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn config_advertises_youtube_chat() {
+    let hub = ChatHub::youtube_with_connector(Arc::<FakeConnector>::default());
+    let response = get(youtube_chat_router(hub), "/config").await;
+    let text = body_text(response.into_body()).await;
+    assert!(text.contains("\"youtube-chat\""), "config: {text}");
+}
+
+/// The ids of up to five live videos from a real search (live items carry
+/// no duration).
+async fn live_video_ids() -> Vec<String> {
+    use extractor::Extractor;
+    let storage_dir =
+        std::env::temp_dir().join(format!("rustpiped-yt-chat-{}", std::process::id()));
+    let extractor =
+        extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
+    let Ok(result) = extractor
+        .search(
+            "lofi hip hop radio live",
+            model::search::SearchFilter::Videos,
+        )
+        .await
+    else {
+        return Vec::new();
+    };
+    result
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            model::search::ContentItem::Stream(stream) if stream.duration <= 0 => stream.url,
+            _ => None,
+        })
+        .filter_map(|url| {
+            url.split("v=")
+                .nth(1)
+                .map(|id| id[..11.min(id.len())].to_owned())
+        })
+        .take(5)
+        .collect()
+}
+
+/// Live: the real YouTube hub relays a live video's chat through the route,
+/// with every emoji image proxied. Skips (passes with a note) when the
+/// search finds no live video whose chat opens.
+#[tokio::test]
+#[ignore = "network: reads a live YouTube chat"]
+async fn net_youtube_chat_route_relays_a_live_chat() {
+    let ids = live_video_ids().await;
+    for id in &ids {
+        let response = get(
+            youtube_chat_router(ChatHub::youtube()),
+            &format!("/x/chat/youtube/{id}"),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut text = String::new();
+        let stream = response.into_body().into_data_stream();
+        tokio::pin!(stream);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        while !text.contains("\"message\"") && !text.contains("\"disconnected\"") {
+            match tokio::time::timeout_at(deadline, stream.next()).await {
+                Ok(Some(Ok(chunk))) => text.push_str(&String::from_utf8_lossy(&chunk)),
+                _ => break,
+            }
+        }
+        if !text.contains("\"message\"") {
+            eprintln!("video {id}: no chat message: {text}");
+            continue;
+        }
+        assert!(text.contains("\"connected\""), "connected first: {text}");
+        assert!(
+            !text.contains("https://yt3.ggpht.com") && !text.contains("https://yt4.ggpht.com"),
+            "no direct YouTube image URL reaches the viewer: {text}"
+        );
+        return;
+    }
+    eprintln!("skipping: no live chat opened among {ids:?}");
+}

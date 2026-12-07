@@ -114,7 +114,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    `crates/sources` — public web GQL `users` query: `resolve_channel` + batched `live_status`
    (100/batch); live `playback` done (twitch-live-playback: GQL token → HLS, proxied);
    `channel_items` and VOD playback still Unavailable.)
-3. **Chat**: one relay for Twitch chat (read; send via device-code login; emotes, badges,
+3. **Chat** (YouTube live chat in the web UI done: youtube-chat-2; YouTube
+   chat replay not yet): one relay for Twitch chat (read; send via device-code login; emotes, badges,
    notices, BTTV/FFZ/7TV) and read-only YouTube live chat / chat replay.
 4. **Optional ad-free Twitch** via a pasted, encrypted per-user session token.
 5. **Audio download** and **transcripts**.

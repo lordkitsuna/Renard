@@ -22,6 +22,8 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+youtube-chat-2 (12-06): live YouTube videos show a read-only chat panel
+on the watch page (`/x/chat/youtube/{id}`, one shared poller per video).
 web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.

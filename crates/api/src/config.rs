@@ -69,6 +69,7 @@ use crate::vod_chat::twitch_vod_chat;
 use crate::web_session::ui_router;
 use crate::x_chat::twitch_chat_assets;
 use crate::x_chat::twitch_chat_sse;
+use crate::x_chat::youtube_chat_sse;
 use crate::x_feed::{x_feed, x_streams, x_subscriptions};
 use crate::x_live::x_live;
 use crate::x_twitch::{x_delete_subscription, x_import_twitch};
@@ -105,6 +106,8 @@ pub struct ApiState<E> {
     pub twitch: Arc<sources::TwitchSource>,
     /// The chat relay hub: one shared upstream chat connection per channel.
     pub chat_hub: ChatHub,
+    /// The YouTube live-chat hub: one shared poller per live video.
+    pub youtube_chat_hub: ChatHub,
     /// The per-channel cache of chat assets (badges + third-party emotes).
     pub chat_assets: ChatAssetsCache,
     /// The VOD chat source seam (`/x/chat/twitch/vod/{id}`).
@@ -144,6 +147,7 @@ impl<E> Clone for ApiState<E> {
             feed_cache: self.feed_cache.clone(),
             twitch: Arc::clone(&self.twitch),
             chat_hub: self.chat_hub.clone(),
+            youtube_chat_hub: self.youtube_chat_hub.clone(),
             chat_assets: self.chat_assets.clone(),
             vod_chat: Arc::clone(&self.vod_chat),
             vod_chat_cache: self.vod_chat_cache.clone(),
@@ -191,7 +195,14 @@ impl<E> ApiState<E> {
         self
     }
 
-    /// Replaces the chat relay hub (tests inject a hub with a fake connector).
+    /// Replaces the YouTube chat hub (tests inject a fake connector).
+    #[must_use]
+    pub fn with_youtube_chat_hub(mut self, chat_hub: ChatHub) -> Self {
+        self.youtube_chat_hub = chat_hub;
+        self
+    }
+
+    /// Replaces the Twitch chat hub (tests inject a fake connector).
     #[must_use]
     pub fn with_chat_hub(mut self, chat_hub: ChatHub) -> Self {
         self.chat_hub = chat_hub;
@@ -505,6 +516,7 @@ where
         .route("/x/streams/{service}/{video_id}", get(x_streams))
         .route("/x/live", get(x_live))
         .route("/x/chat/twitch/{login}", get(twitch_chat_sse))
+        .route("/x/chat/youtube/{videoId}", get(youtube_chat_sse))
         .route("/x/chat/twitch/{login}/assets", get(twitch_chat_assets))
         .route("/x/chat/twitch/vod/{id}", get(twitch_vod_chat))
         .merge(crate::x_chat_twitch::twitch_chat_send_routes::<E>())

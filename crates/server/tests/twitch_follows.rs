@@ -133,6 +133,7 @@ fn app_with_twitch(db: &Db, twitch_url: &str) -> Router {
         limits: api::InboundLimits::new(api::LimitsConfig::default()),
         login_limiter: Arc::new(api::LoginLimiter::default()),
         chat_hub: api::ChatHub::new(),
+        youtube_chat_hub: api::ChatHub::youtube(),
         chat_assets: api::ChatAssetsCache::empty(),
         vod_chat: Arc::new(api::TwitchVodChat::new(Arc::new(api::TwitchSource::web()))),
         vod_chat_cache: api::VodChatCache::new(),

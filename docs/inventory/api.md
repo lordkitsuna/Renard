@@ -36,7 +36,10 @@ server-side, `no-store`; `GET /x/chat/twitch/vod/{id}?offset=<s>` or
 `?cursor=<opaque>`: one page of VOD chat replay, `{"messages":
 [{offsetSeconds, camelCase ChatMessage fields}], "nextCursor"}`, `no-store`;
 Twitch-chat is `/x/`-only and never appears in
-Piped-compatible routes or JSON), `dash-manifest` (`/x/dash/{videoId}` —
+Piped-compatible routes or JSON), `youtube-chat` (`GET
+/x/chat/youtube/{videoId}`: a live YouTube video's chat, read-only, the
+same SSE shape; one shared poller per video; emoji images already proxied,
+standard emoji as glyphs; no chat replay; web UI only), `dash-manifest` (`/x/dash/{videoId}` —
 plain byte-range MPD, or the SABR session manifest for SABR-backed videos:
 static `SegmentList` with per-segment signed proxy URLs; yt-auth-4: when
 YouTube refuses the guest fetch with a sign-in / bot / age wall and the

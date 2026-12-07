@@ -328,6 +328,14 @@ pub(crate) fn watch_body_with(
                 div class="watch-actions" {
                     @if let Some(actions) = actions { (actions) }
                 }
+                @if streams.livestream {
+                    (crate::twitch::chat_panel(
+                        "youtube-chat",
+                        &format!("/x/chat/youtube/{}", crate::urlenc::url_encode(id)),
+                        None,
+                        None,
+                    ))
+                }
                 (description_block(streams.description.as_deref()))
                 (chapters_block(streams, id))
                 (comments_markup)

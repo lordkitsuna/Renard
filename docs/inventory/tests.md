@@ -554,3 +554,12 @@ headers are not attributes and are not counted).
   save from the watch page (htmx fragment, plain 303), rename, stale remove
   refused, remove, delete needs confirmation then 404; another user sees
   the playlist but cannot change it; malformed id on an owner form → 404.
+
+## youtube-chat-2 (12-06)
+- `crates/server/tests/chat_routes.rs`: YouTube SSE with a fake connector
+  (emoji URL proxied, foreign URL dropped), video-id keys (400 otherwise),
+  `/config` lists `youtube-chat`; `net_youtube_chat_route_relays_a_live_chat`
+  (finds a live video by search, self-skips when none opens).
+- `watch_tests.rs`: live videos get the chat panel, recorded ones none.
+- sources `parse.rs`: standard emoji stay glyphs; custom emoji keep their
+  allowlisted image (`custom_emoji_keep_their_allowlisted_image`).

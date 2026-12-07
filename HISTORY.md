@@ -1138,3 +1138,14 @@ POST `/ui/playlist/<uuid>/{edit,delete,remove}` (delete needs `confirm=1`);
 gets the forms); "Playlists" nav link; `form_checks_with` + `FormPolicy`
 (sign-in return page per form). Tests: `user_playlists_tests.rs` (8),
 `web_user_playlist_routes.rs` (5 DB); the shared stub answers `WATCHABLE_VIDEO`.
+
+youtube-chat-2 (12-06): YouTube live chat in the web UI. api: `ChatHub`
+takes a key rule (Twitch login / video id); `ChatHub::youtube()` shares one
+anonymous `sources::YoutubeChatClient` poller per live video;
+`GET /x/chat/youtube/{videoId}` (same SSE frames as Twitch; emoji URLs
+rewritten to proxy URLs, dropped unless on ggpht/ytimg); `youtube-chat`
+extension; `ApiState.youtube_chat_hub`. sources: standard emoji keep
+their glyph (only custom emoji are emotes). web: `twitch::chat_panel`
+shared; live watch pages get the panel; chat.js uses `emote.url`.
+Live-verified (`net_youtube_chat_route_relays_a_live_chat`). Replay of
+finished streams not built (needs time offsets in the model).

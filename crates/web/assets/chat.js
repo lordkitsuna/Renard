@@ -115,6 +115,17 @@
     );
   }
 
+  /* An emote's own image URL (YouTube emoji): the server sends it already
+     rewritten to a proxy URL, so only a same-site path or an http(s) URL
+     is taken; anything else falls back to the text. */
+  function emoteUrl(emote) {
+    const url = emote.url;
+    if (typeof url !== "string") {
+      return null;
+    }
+    return /^(https?:\/\/|\/[^/])/.test(url) ? url : null;
+  }
+
   /* The proxied emote image URL, or null when the id is not a plain
      id or the page was rendered without a proxy base (a signing secret
      is set, and only the server could sign the URL). */
@@ -164,7 +175,7 @@
       }
       appendRun(parent, chars.slice(pos, emote.start), thirdParty, state);
       const emoteText = chars.slice(emote.start, emote.end + 1).join("");
-      const src = emoteSrc(emote.id);
+      const src = emoteUrl(emote) || emoteSrc(emote.id);
       if (src) {
         const img = document.createElement("img");
         img.className = "chat-emote";

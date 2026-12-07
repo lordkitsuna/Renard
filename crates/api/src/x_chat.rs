@@ -61,11 +61,86 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let subscription = state.chat_hub.subscribe(&login).map_err(hub_error)?;
-    let events = futures_util::stream::unfold(subscription, |mut subscription| async move {
-        subscription
-            .recv()
-            .await
-            .map(|event| (Ok::<Event, Infallible>(chat_event(event)), subscription))
+    Ok(sse_response(subscription, |event| event))
+}
+
+/// `GET /x/chat/youtube/{videoId}`: a live video's YouTube chat as an event
+/// stream (youtube-chat-2), shaped like the Twitch route. Emoji image URLs
+/// are rewritten to proxy URLs (signed like every other proxied URL), and
+/// dropped when the proxy would not serve them, so the browser never
+/// loads a YouTube host. Chat replay of finished streams is not served.
+pub(crate) async fn youtube_chat_sse<E>(
+    State(state): State<ApiState<E>>,
+    Path(video_id): Path<String>,
+) -> Result<Response, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let subscription =
+        state
+            .youtube_chat_hub
+            .subscribe(&video_id)
+            .map_err(|error| match error {
+                ChatError::InvalidLogin => ApiError::invalid_request("invalid video id"),
+                other => hub_error(other),
+            })?;
+    let base = state.public_url_proxy_base.clone();
+    let secret = state.hash_secret;
+    Ok(sse_response(subscription, move |event| {
+        proxy_emotes(event, &base, secret.as_deref())
+    }))
+}
+
+/// Rewrites the emote image URLs of a message to proxy URLs; an emote
+/// whose URL cannot be proxied loses it (the viewer shows its text).
+pub(crate) fn proxy_emotes(
+    mut event: model::chat::ChatEvent,
+    proxy_base: &str,
+    secret: Option<&str>,
+) -> model::chat::ChatEvent {
+    if let model::chat::ChatEvent::Message(message) = &mut event {
+        for emote in &mut message.emotes {
+            emote.url = emote
+                .url
+                .take()
+                .filter(|url| image_proxy_serves(url))
+                .and_then(|url| proxied_url(proxy_base, &url, secret));
+        }
+    }
+    event
+}
+
+/// Whether the image proxy serves `url`: https on a YouTube image host
+/// (`ggpht.com`, `ytimg.com` or a subdomain). Standard emoji arrive as
+/// glyphs, so this only drops what would show as a broken image.
+fn image_proxy_serves(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    ["ggpht.com", "ytimg.com"]
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+/// A hub subscription as the SSE response both chat routes send: every
+/// event (after `map`) as an `event: chat` frame, keep-alive pings, no
+/// caching, no proxy buffering.
+fn sse_response<F>(subscription: crate::chat_hub::Subscription, map: F) -> Response
+where
+    F: Fn(model::chat::ChatEvent) -> model::chat::ChatEvent + Send + Sync + 'static,
+{
+    let map = std::sync::Arc::new(map);
+    let events = futures_util::stream::unfold(subscription, move |mut subscription| {
+        let map = std::sync::Arc::clone(&map);
+        async move {
+            subscription.recv().await.map(|event| {
+                (
+                    Ok::<Event, Infallible>(chat_event(map(event))),
+                    subscription,
+                )
+            })
+        }
     });
     let stream =
         Sse::new(events).keep_alive(KeepAlive::new().interval(CHAT_KEEPALIVE).text("ping"));
@@ -80,7 +155,7 @@ where
         axum::http::HeaderName::from_static("x-accel-buffering"),
         axum::http::HeaderValue::from_static("no"),
     );
-    Ok(response)
+    response
 }
 
 /// `GET /x/chat/twitch/{login}/assets`: the channel's chat assets as

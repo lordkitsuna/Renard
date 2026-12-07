@@ -22,6 +22,7 @@ const NO_DB_NAMES: &[&str] = &[
     "streamsDetail",
     "twitchVods",
     "web-ui",
+    "youtube-chat",
     "youtube-urls",
 ];
 
@@ -44,6 +45,7 @@ const WITH_DB_NAMES: &[&str] = &[
     "subscriptions-io",
     "twitchVods",
     "web-ui",
+    "youtube-chat",
     "youtube-urls",
 ];
 

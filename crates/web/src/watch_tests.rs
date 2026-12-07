@@ -131,6 +131,30 @@ fn watch_live_video_shows_badge_not_duration() {
 }
 
 #[test]
+fn live_videos_get_the_youtube_chat_panel() {
+    let mut streams = streams();
+    streams.livestream = true;
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        html.contains(r#"class="twitch-chat youtube-chat""#),
+        "{html}"
+    );
+    assert!(html.contains(r#"data-chat-url="/x/chat/youtube/dQw4w9WgXcQ""#));
+    assert!(
+        !html.contains("data-chat-assets-url"),
+        "no Twitch assets route"
+    );
+    assert!(html.contains("/ui/static/chat.js?v="));
+}
+
+#[test]
+fn recorded_videos_have_no_chat_panel() {
+    let html = watch_body(&streams(), "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(!html.contains("data-chat-url"));
+    assert!(!html.contains("chat.js"));
+}
+
+#[test]
 fn comment_item_renders_marks_and_escapes_text() {
     let html = comment_item(&comment(), "abc").into_string();
     assert!(html.contains("<div class=\"comment\">"));

@@ -71,6 +71,40 @@ impl ChatConnector for TwitchConnector {
     }
 }
 
+/// The YouTube connector: the anonymous live-chat poller of one video
+/// (youtube-chat-2). The client is built once; when it cannot be built
+/// every connect fails with that reason (and the hub backs off).
+struct YoutubeConnector {
+    client: Result<sources::YoutubeChatClient, String>,
+}
+
+impl ChatConnector for YoutubeConnector {
+    fn connect(&self, video_id: String) -> ChatConnect {
+        let client = self.client.clone();
+        Box::pin(async move {
+            let client = client?;
+            client
+                .open(&video_id)
+                .await
+                .map(|chat| Box::new(chat) as Box<dyn ChatStream>)
+                .map_err(|error| error.to_string())
+        })
+    }
+}
+
+impl ChatStream for sources::YoutubeChat {
+    fn next_event(&mut self) -> Pin<Box<dyn Future<Output = Option<ChatEvent>> + Send + '_>> {
+        Box::pin(self.next_event())
+    }
+}
+
+/// The YouTube hub key: a valid video id, unchanged.
+fn youtube_key(video_id: &str) -> Option<String> {
+    model::video_id::VideoId::try_new(video_id)
+        .ok()
+        .map(|id| id.as_str().to_owned())
+}
+
 impl ChatStream for sources::TwitchChat {
     fn next_event(&mut self) -> Pin<Box<dyn Future<Output = Option<ChatEvent>> + Send + '_>> {
         Box::pin(self.next_event())
@@ -80,7 +114,8 @@ impl ChatStream for sources::TwitchChat {
 /// Why `ChatHub::subscribe` refused a viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatError {
-    /// Not a channel login (see `twitch_hls::normalize_login`).
+    /// Not a channel key: a Twitch login (see `twitch_hls::normalize_login`)
+    /// or, on the YouTube hub, a video id.
     InvalidLogin,
     /// `CHAT_MAX_CHANNELS` channels already have a live upstream.
     TooManyChannels,
@@ -111,6 +146,9 @@ struct Channel {
 pub struct ChatHub {
     channels: Arc<Mutex<HashMap<String, Channel>>>,
     connector: Arc<dyn ChatConnector>,
+    /// Validates and normalizes a channel key (a Twitch login, a YouTube
+    /// video id); `None` refuses it as [`ChatError::InvalidLogin`].
+    key: fn(&str) -> Option<String>,
 }
 
 impl ChatHub {
@@ -121,16 +159,32 @@ impl ChatHub {
 
     /// The hub with an injected connector (tests: a fake, no network).
     pub fn with_connector(connector: Arc<dyn ChatConnector>) -> Self {
+        Self::keyed(connector, crate::twitch_hls::normalize_login)
+    }
+
+    /// The YouTube live-chat hub: one shared poller per live video.
+    pub fn youtube() -> Self {
+        let client = sources::YoutubeChatClient::new().map_err(|error| error.to_string());
+        Self::youtube_with_connector(Arc::new(YoutubeConnector { client }))
+    }
+
+    /// The YouTube hub with an injected connector (keys are video ids).
+    pub fn youtube_with_connector(connector: Arc<dyn ChatConnector>) -> Self {
+        Self::keyed(connector, youtube_key)
+    }
+
+    fn keyed(connector: Arc<dyn ChatConnector>, key: fn(&str) -> Option<String>) -> Self {
         Self {
             channels: Arc::new(Mutex::new(HashMap::new())),
             connector,
+            key,
         }
     }
 
     /// Watch the channel `login` (validated and lowercased with the existing
     /// rule). The first subscriber of a channel starts its upstream task.
     pub fn subscribe(&self, login: &str) -> Result<Subscription, ChatError> {
-        let login = crate::twitch_hls::normalize_login(login).ok_or(ChatError::InvalidLogin)?;
+        let login = (self.key)(login).ok_or(ChatError::InvalidLogin)?;
         let mut channels = self.lock_channels();
         if let Some(channel) = channels.get(&login) {
             let count = *channel.subscribers.borrow();

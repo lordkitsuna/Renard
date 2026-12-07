@@ -16,6 +16,9 @@ pub const CHAT: &str = "chat";
 /// `/x/chat/twitch/{login}/send` plus the `/x/twitch` link routes: sending
 /// Twitch chat as the signed-in viewer (only with a configured token key).
 pub const CHAT_SEND: &str = "chatSend";
+/// `/x/chat/youtube/{videoId}`: a live YouTube video's chat as Server-Sent
+/// Events, read-only (web UI only; no chat replay).
+pub const YOUTUBE_CHAT: &str = "youtube-chat";
 /// `/x/api-keys`: per-user API keys with their own rate-limit bucket (needs a database).
 pub const API_KEYS: &str = "apiKeys";
 /// The /x/feed discovery endpoint with cursor paging.
@@ -66,6 +69,7 @@ pub fn extension_names(
     let mut names = vec![
         DASH_MANIFEST,
         CHAT,
+        YOUTUBE_CHAT,
         HLS,
         MUSIC_SEARCH,
         SPONSORBLOCK_RELAY,
