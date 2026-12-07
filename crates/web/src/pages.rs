@@ -127,6 +127,26 @@ where
         .route("/ui/static/twitch.js", get(crate::assets::static_twitch))
         .route("/ui/static/chat.js", get(crate::assets::static_chat))
         .route("/ui/transcript", get(crate::transcript::transcript_page))
+        .route(
+            "/ui/subscriptions/groups",
+            get(crate::sub_groups::groups_page).post(crate::sub_groups::create_post),
+        )
+        .route(
+            "/ui/subscriptions/groups/{id}",
+            get(crate::sub_groups::group_page_get),
+        )
+        .route(
+            "/ui/subscriptions/groups/{id}/rename",
+            post(crate::sub_groups::rename_post),
+        )
+        .route(
+            "/ui/subscriptions/groups/{id}/channels",
+            post(crate::sub_groups::channels_post),
+        )
+        .route(
+            "/ui/subscriptions/groups/{id}/delete",
+            post(crate::sub_groups::delete_post),
+        )
         .route("/ui/tw/{login}", get(twitch_page))
         .route("/ui/tw/{login}/chat", post(crate::twitch_link::send_post))
         .route(

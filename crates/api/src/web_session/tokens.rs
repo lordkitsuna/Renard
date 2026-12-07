@@ -187,6 +187,16 @@ pub fn parse_form(body: &str) -> HashMap<String, String> {
     fields
 }
 
+/// Every value of the repeated field `name` in an urlencoded form body
+/// (checkbox lists), in body order.
+pub fn parse_form_values(body: &str, name: &str) -> Vec<String> {
+    body.split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(key, _)| percent_decode(key) == name)
+        .map(|(_, value)| percent_decode(value))
+        .collect()
+}
+
 /// Percent-decode one field (name or value): `+` becomes a space, a broken
 /// escape keeps its bytes, and the result is UTF-8-lossy.
 fn percent_decode(field: &str) -> String {

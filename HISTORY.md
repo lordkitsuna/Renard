@@ -1184,3 +1184,15 @@ short on any failure, `Content-Disposition` with ASCII + UTF-8 names
 extension. web: "Download audio" link (`hx-boost=false`, `download`) in
 the watch actions row for recorded videos; `.watch-actions` is a flex row.
 Live tests: resumed range (ftyp at offset 4) and a whole file byte-exact.
+
+sub-groups-1 (12-06): subscription groups in the web UI. api `group_ops.rs`
+(pub `user_groups`, `user_group`, `create_user_group` (100-group cap),
+`rename_user_group`, `delete_user_group`, `set_user_group_channels` —
+only the user's YouTube subscriptions, diffed into adds/removes;
+`GroupOpError`; title rule shared with ltsync `valid_title`),
+`parse_form_values` for checkbox lists. web `sub_groups.rs`:
+`/ui/subscriptions/groups` (list + create), `/ui/subscriptions/groups/<id>`
+(rename, channel checklist, confirmed delete), linked from the
+subscriptions page; feed `?sgroup=<id>` (carried in `FeedFilters` through
+toolbar, last-visit and load-more links; ignored when not the user's
+group; a group's feed does not mark the feed seen) + group chooser.

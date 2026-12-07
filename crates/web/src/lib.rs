@@ -17,6 +17,7 @@ mod pages;
 mod playlist;
 mod playlist_prefs;
 mod search;
+mod sub_groups;
 mod subscriptions;
 mod subscriptions_io;
 mod transcript;

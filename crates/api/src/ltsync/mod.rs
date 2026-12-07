@@ -5,7 +5,7 @@
 mod account;
 mod bookmarks;
 mod error;
-mod groups;
+pub(crate) mod groups;
 mod meta;
 mod playlists;
 mod subscriptions;

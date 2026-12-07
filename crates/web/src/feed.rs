@@ -18,7 +18,7 @@ use api::{ApiState, WebSession, WebSessionRejection};
 use crate::card::{item_card, safe_href};
 use crate::feed_filter::{
     FeedFilters, SinceRequest, apply_filters, feed_header, feed_url, hide_watched_requested,
-    load_more, since_requested,
+    load_more, since_requested, subscription_group_requested,
 };
 use crate::layout::{SessionView, layout};
 use crate::search::stream_card;
@@ -226,9 +226,16 @@ where
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect("/ui/login?next=/ui/feed");
     };
+    // The user's subscription groups: the chooser above the feed, and the
+    // requested one (if it is theirs) narrows the channels.
+    let groups = api::user_groups(&state, user.id).await.unwrap_or_default();
+    let selected = subscription_group_requested(&query)
+        .and_then(|id| groups.iter().find(|group| group.id == id))
+        .cloned();
     let mut filters = FeedFilters {
         hide_watched: hide_watched_requested(&query),
         since: None,
+        subscription_group: selected.as_ref().map(|group| group.id),
     };
     let mut no_previous_visit = false;
     match since_requested(&query) {
@@ -250,6 +257,7 @@ where
     };
     match api::subscription_ids(db, &user).await {
         Ok(ids) => {
+            let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
             let items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
             let items = apply_filters(items, &filters, &watched);
             let view = SessionView::from_session(&session);
@@ -270,6 +278,7 @@ where
                     "",
                     html! {
                         (live_strip(&live))
+                        (crate::sub_groups::feed_group_bar(&groups, group, &filters))
                         (feed_body(items, group, &filters, no_previous_visit))
                     },
                 )
@@ -307,12 +316,17 @@ where
     let Ok(ids) = api::subscription_ids(db, &user).await else {
         return fragment_error();
     };
+    let selected = match subscription_group_requested(&query) {
+        Some(id) => api::user_group(&state, user.id, id).await.ok(),
+        None => None,
+    };
     let filters = FeedFilters {
         hide_watched: hide_watched_requested(&query),
         since: match since_requested(&query) {
             Some(SinceRequest::Seconds(seconds)) => Some(seconds),
             _ => None,
         },
+        subscription_group: selected.as_ref().map(|group| group.id),
     };
     let watched = if filters.hide_watched {
         match api::watched_video_ids(db, &user).await {
@@ -322,6 +336,7 @@ where
     } else {
         HashSet::new()
     };
+    let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
     let items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
     let ordered = order_feed(apply_filters(items, &filters, &watched));
     let offset = clamp_offset(query.get("offset").map(String::as_str));
@@ -329,9 +344,10 @@ where
 }
 
 /// Whether the feed visit should be recorded as "seen now": whenever the
-/// `since` filter is absent, even when "hide watched" is active.
+/// `since` filter is absent, even when "hide watched" is active — but not
+/// for one subscription group's feed, which shows only part of it.
 pub(crate) fn should_touch_feed_seen(filters: &FeedFilters) -> bool {
-    filters.since.is_none()
+    filters.since.is_none() && filters.subscription_group.is_none()
 }
 
 #[cfg(test)]
@@ -343,6 +359,7 @@ mod tests {
         let filters = FeedFilters {
             hide_watched: true,
             since: None,
+            subscription_group: None,
         };
         assert!(should_touch_feed_seen(&filters));
     }
@@ -352,6 +369,16 @@ mod tests {
         let filters = FeedFilters {
             hide_watched: false,
             since: Some(123),
+            subscription_group: None,
+        };
+        assert!(!should_touch_feed_seen(&filters));
+    }
+
+    #[test]
+    fn no_touch_for_one_groups_feed() {
+        let filters = FeedFilters {
+            subscription_group: Some(uuid::Uuid::nil()),
+            ..FeedFilters::default()
         };
         assert!(!should_touch_feed_seen(&filters));
     }

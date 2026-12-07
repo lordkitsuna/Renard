@@ -22,6 +22,8 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+sub-groups-1 (12-06): subscription groups in the web UI (Subscriptions →
+Subscription groups) and a group chooser on the feed.
 audio-download-1 (12-06): "Download audio" on the watch page
 (`/x/download/{id}/audio`, the original track's AAC as `.m4a`).
 transcript-1 (12-06): captioned videos have a "Transcript" section on the
@@ -38,7 +40,6 @@ delete and remove videos on the playlist page.
 Owner live checks: the signed-in YouTube path (throwaway-account cookies
 on a test instance; botguard on, from the MacBook) and Twitch chat
 sending (link a throwaway Twitch account in Settings, send one message). Open UI gaps vs Piped
-(need the owner's direction): subscription groups UI, player/UI
-preferences. Candidate follow-ups: `prefer_sabr` default
+(need the owner's direction): player/UI preferences. Candidate follow-ups: `prefer_sabr` default
 after a while in use; a SABR check in the regular browser smoke test (needs
 a SABR-capable egress).

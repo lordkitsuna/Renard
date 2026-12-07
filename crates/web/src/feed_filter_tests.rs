@@ -147,6 +147,7 @@ fn apply_filters_applies_both_filters() {
     let filters = FeedFilters {
         hide_watched: true,
         since: Some(1_000),
+        subscription_group: None,
     };
     let watched: HashSet<String> = ["bbbbbbbbbcb"].iter().map(|s| s.to_string()).collect();
     let kept = apply_filters(
@@ -175,11 +176,13 @@ fn feed_query_lists_only_active_params() {
     let watched = FeedFilters {
         hide_watched: true,
         since: None,
+        subscription_group: None,
     };
     assert_eq!(feed_query(true, &watched), "?group=channel&hide_watched=1");
     let both = FeedFilters {
         hide_watched: true,
         since: Some(123),
+        subscription_group: None,
     };
     assert_eq!(
         feed_query(true, &both),
@@ -223,6 +226,7 @@ fn load_more_carries_the_active_filters() {
     let filters = FeedFilters {
         hide_watched: true,
         since: Some(42),
+        subscription_group: None,
     };
     let html = load_more(60, &filters).into_string();
     assert!(
@@ -245,6 +249,7 @@ fn filter_toolbar_links_toggle_each_filter() {
     let filters = FeedFilters {
         hide_watched: true,
         since: Some(42),
+        subscription_group: None,
     };
     let html = filter_toolbar(false, &filters).into_string();
     assert!(
@@ -267,5 +272,44 @@ fn filter_toolbar_links_toggle_each_filter() {
     assert!(
         plain.contains(r#"href="/ui/feed?since=last""#),
         "the toolbar offers the last-visit toggle: {plain}"
+    );
+}
+
+#[test]
+fn the_subscription_group_rides_along_in_every_link() {
+    let id = uuid::Uuid::parse_str("0b6f1c2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e").unwrap();
+    let mut query = HashMap::new();
+    query.insert("sgroup".to_owned(), id.to_string());
+    assert_eq!(
+        crate::feed_filter::subscription_group_requested(&query),
+        Some(id)
+    );
+    query.insert("sgroup".to_owned(), "nope".to_owned());
+    assert_eq!(
+        crate::feed_filter::subscription_group_requested(&query),
+        None
+    );
+    let filters = FeedFilters {
+        subscription_group: Some(id),
+        ..FeedFilters::default()
+    };
+    assert!(filters.is_active());
+    assert_eq!(
+        crate::feed_filter::feed_url(false, &filters),
+        format!("/ui/feed?sgroup={id}")
+    );
+    let toolbar = filter_toolbar(false, &filters).into_string();
+    assert!(
+        toolbar.contains(&format!("hide_watched=1&amp;sgroup={id}")),
+        "{toolbar}"
+    );
+    assert!(
+        toolbar.contains(&format!("sgroup={id}&amp;since=last")),
+        "{toolbar}"
+    );
+    let more = load_more(60, &filters).into_string();
+    assert!(
+        more.contains(&format!("offset=60&amp;sgroup={id}")),
+        "{more}"
     );
 }

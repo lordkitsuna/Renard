@@ -43,6 +43,7 @@ mod streams;
 mod vod_chat;
 // The routes using this module land in 4d-3b.
 mod audio_download;
+mod group_ops;
 pub mod sub_formats;
 mod subscriptions;
 mod subscriptions_io;
@@ -80,6 +81,10 @@ pub use crate::feed::ChannelFeedCache;
 pub use crate::feed::authenticated_feed_items;
 pub use crate::feed::items_from_channel;
 pub use crate::feed::subscription_ids;
+pub use crate::group_ops::{
+    GroupOpError, GroupView, MAX_GROUPS_PER_USER, create_user_group, delete_user_group,
+    rename_user_group, set_user_group_channels, user_group, user_groups,
+};
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
 pub use crate::login_limit::LoginLimiter;
 pub use crate::piped_compat::preflight;
@@ -109,8 +114,8 @@ pub use crate::twitch_chat_send::TwitchChatSender;
 pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSource};
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{
-    WebSession, WebSessionRejection, cookie_token, parse_form, request_origin_ok, sanitize_next,
-    security_headers, verify_csrf,
+    WebSession, WebSessionRejection, cookie_token, parse_form, parse_form_values,
+    request_origin_ok, sanitize_next, security_headers, verify_csrf,
 };
 pub use crate::x_chat_twitch::{
     ChatSendFuture, DeviceStart, LinkStartError, LinkStatus, SendOutcome, TwitchAccountView,

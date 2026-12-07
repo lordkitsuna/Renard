@@ -175,7 +175,7 @@ code was changed by this audit.
 6. **UI gaps vs the Piped frontend** (several already deferred by decision — see
    table B; re-checked 2026-12-06): *(playlist management built in web-playlists-1:
    create, rename, delete, add from the watch page, remove)* no trending page,
-   subscription groups have API + DB support but no dedicated UI. (History
+   subscription groups have a UI now (sub-groups-1). (History
    and import pages exist now.)
 7. **`docs/INSTALL.md` vs `deploy/config.example.toml` disagree on listen mode**
    ("TCP default, recommended" vs "unix socket recommended"). Pick one voice.
@@ -216,12 +216,12 @@ download page), `/ui/playlist/{id}`, `/ui/settings`, `/ui/login`,
 | Home/Trending grid | Feed-based home; no trending page (upstream feed dead) |
 | Search + filters + suggestions + history | Search + filters + load-more ✓; no search history |
 | Channel page (tabs, playlists, subscribe) | ✓ (subscribe via account; no channel groups/RSS button) |
-| Watch: PiP, audio-only, sleep timer, storyboard scrub, clips, subtitle translation | Not built — deferred by DECISIONS.md (storyboards, loudness, auto-translated subs, audio-only, PiP, sleep timer) |
+| Watch: PiP, audio-only, sleep timer, storyboard scrub, clips, subtitle translation | Not built — deferred by DECISIONS.md (storyboards, loudness, auto-translated subs, audio-only, PiP, sleep timer); transcript ✓ (transcript-1) and audio download ✓ (audio-download-1) |
 | Watch: chapters, segments, resume, related | Chapters + related + resume ✓ (segments markers: verify on device) |
 | Feed tabs (all/videos/streams/shorts), hide-watched, paging | Single feed + group-by-channel; no tabs/filters — feed paging deferred by decision |
-| Playlist play UI | View + play ✓; **no create/rename/delete/add-from-UI CRUD page** (API exists) |
+| Playlist play UI | View + play ✓; own playlists: create, rename, delete, save from the watch page, remove ✓ (web-playlists-1) |
 | History page | ✓ `/ui/history` |
-| Subscriptions: groups, import/export, add channel | Export + import pages ✓ (`/ui/subscriptions/export`, `/ui/subscriptions/import`, `/ui/import/twitch`); add-channel via search ✓; groups have no UI |
+| Subscriptions: groups, import/export, add channel | Groups ✓ (`/ui/subscriptions/groups`, feed chooser — sub-groups-1); export + import pages ✓ (`/ui/subscriptions/export`, `/ui/subscriptions/import`, `/ui/import/twitch`); add-channel via search ✓ |
 | Preferences (~42 options) | `/ui/settings`: API keys and the user's own YouTube cookies; no player/UI preferences |
 | Import page (Piped/OPML/YouTube Takeout) | ✓ `/ui/subscriptions/import` (all three formats; also via POST API) |
 | Login/Register | ✓ (register via settings/CLI; Piped-style register page not replicated) |

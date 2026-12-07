@@ -17,12 +17,14 @@ pub struct FeedFilters {
     pub hide_watched: bool,
     /// Keep only uploads strictly newer than this unix-seconds timestamp.
     pub since: Option<i64>,
+    /// Keep only the channels of this subscription group of the user.
+    pub subscription_group: Option<uuid::Uuid>,
 }
 
 impl FeedFilters {
     /// Whether any filter is active.
     pub fn is_active(&self) -> bool {
-        self.hide_watched || self.since.is_some()
+        self.hide_watched || self.since.is_some() || self.subscription_group.is_some()
     }
 }
 
@@ -33,6 +35,13 @@ pub enum SinceRequest {
     Last,
     /// Use this unix-seconds timestamp as the threshold.
     Seconds(i64),
+}
+
+/// The `sgroup` parameter: a subscription group id, when it parses.
+pub fn subscription_group_requested(query: &HashMap<String, String>) -> Option<uuid::Uuid> {
+    query
+        .get("sgroup")
+        .and_then(|value| uuid::Uuid::parse_str(value).ok())
 }
 
 /// The `hide_watched` flag: on for `hide_watched=1` only.
@@ -120,6 +129,9 @@ pub fn feed_query(group: bool, filters: &FeedFilters) -> String {
     if let Some(since) = filters.since {
         parts.push(format!("since={since}"));
     }
+    if let Some(group) = filters.subscription_group {
+        parts.push(format!("sgroup={group}"));
+    }
     if parts.is_empty() {
         return String::new();
     }
@@ -133,12 +145,23 @@ pub fn feed_url(group: bool, filters: &FeedFilters) -> String {
 
 /// The feed page url that switches on the "new since last visit" filter and
 /// keeps the other view options.
+#[cfg(test)]
 pub fn feed_url_last_visit(group: bool, hide_watched: bool) -> String {
+    feed_url_last_visit_in(group, hide_watched, None)
+}
+
+/// [`feed_url_last_visit`] within a subscription group.
+pub fn feed_url_last_visit_in(
+    group: bool,
+    hide_watched: bool,
+    subscription_group: Option<uuid::Uuid>,
+) -> String {
     let base = feed_query(
         group,
         &FeedFilters {
             hide_watched,
             since: None,
+            subscription_group,
         },
     );
     if base.is_empty() {
@@ -208,24 +231,25 @@ pub fn filter_toolbar(group: bool, filters: &FeedFilters) -> Markup {
         group,
         &FeedFilters {
             hide_watched: false,
-            since: filters.since,
+            ..*filters
         },
     );
     let hide_watched_url = feed_url(
         group,
         &FeedFilters {
             hide_watched: true,
-            since: filters.since,
+            ..*filters
         },
     );
     let all_videos = feed_url(
         group,
         &FeedFilters {
-            hide_watched: filters.hide_watched,
             since: None,
+            ..*filters
         },
     );
-    let since_last = feed_url_last_visit(group, filters.hide_watched);
+    let since_last =
+        feed_url_last_visit_in(group, filters.hide_watched, filters.subscription_group);
     html! {
         div class="feed-toolbar" {
             div class="feed-toggle" {

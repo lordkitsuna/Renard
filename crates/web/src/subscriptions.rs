@@ -109,6 +109,7 @@ pub fn subscriptions_body(rows: Vec<SubscriptionRow>, csrf: &str) -> Markup {
     let rows: Vec<Markup> = rows.iter().map(|row| subscription_row(row, csrf)).collect();
     html! {
         h1 { "Subscriptions (" (count) ")" }
+        p class="sub-groups-link" { a href="/ui/subscriptions/groups" { "Subscription groups" } }
         ul class="sub-list" {
             @for row in rows { (row) }
         }

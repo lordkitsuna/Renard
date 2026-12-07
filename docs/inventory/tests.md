@@ -592,3 +592,13 @@ headers are not attributes and are not counted).
   (unknown video, no audio); `net_audio_download_resumes_a_range`,
   `net_audio_download_sends_the_whole_file`.
 - `watch_tests.rs`: the link only for recorded videos with audio streams.
+
+## sub-groups-1 (12-06)
+- web `sub_groups_tests.rs`: id narrowing, chooser (none without groups,
+  active mark, other options kept), groups page, group page checklist
+  (checked members, YouTube only, sorted); `feed_filter_tests.rs`: `sgroup`
+  parsing and every feed link keeps it; `feed.rs`: no "seen" for a group.
+- `crates/server/tests/web_sub_groups_routes.rs` (DB): sign-in redirect;
+  create (empty title refused), checklist save ignoring unfollowed ids, the
+  `/v1` rows match, feed chooser and `?sgroup=`, rename, confirmed delete;
+  other users' groups 404 and ignored in the feed; CSRF.

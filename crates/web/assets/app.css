@@ -1313,3 +1313,53 @@ button:hover {
   align-self: center;
   font-size: 0.9rem;
 }
+
+/* Subscription groups: the feed's group chooser and the groups pages. */
+.feed-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0 1rem;
+  font-size: 0.95rem;
+}
+
+.feed-groups a.active {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.feed-groups-manage {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.sub-groups-hint,
+.sub-groups-empty,
+.sub-groups-count {
+  color: var(--text-muted);
+}
+
+.sub-groups-create,
+.sub-group-rename,
+.sub-group-delete {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.sub-group-channels ul {
+  padding: 0;
+  list-style: none;
+  columns: 16rem;
+}
+
+.sub-group-channels li {
+  padding: 0.15rem 0;
+  break-inside: avoid;
+}
+
+.sub-group-delete button.danger {
+  color: var(--live);
+}

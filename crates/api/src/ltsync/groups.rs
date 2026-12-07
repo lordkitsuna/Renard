@@ -176,7 +176,7 @@ fn parse_title(body: &Bytes) -> Result<String, LtError> {
 }
 
 /// The trimmed title when it is 1 to 100 characters.
-fn valid_title(title: Option<&str>) -> Option<String> {
+pub(crate) fn valid_title(title: Option<&str>) -> Option<String> {
     let trimmed = title?.trim();
     (1..=100)
         .contains(&trimmed.chars().count())
