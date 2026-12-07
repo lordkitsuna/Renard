@@ -19,6 +19,9 @@ pub const CHAT_SEND: &str = "chatSend";
 /// `/x/chat/youtube/{videoId}`: a live YouTube video's chat as Server-Sent
 /// Events, read-only (web UI only; no chat replay).
 pub const YOUTUBE_CHAT: &str = "youtube-chat";
+/// `/x/transcript/{videoId}`: a video's transcript (one caption track as
+/// timed lines, JSON).
+pub const TRANSCRIPT: &str = "transcript";
 /// `/x/api-keys`: per-user API keys with their own rate-limit bucket (needs a database).
 pub const API_KEYS: &str = "apiKeys";
 /// The /x/feed discovery endpoint with cursor paging.
@@ -74,6 +77,7 @@ pub fn extension_names(
         MUSIC_SEARCH,
         SPONSORBLOCK_RELAY,
         STREAMS_DETAIL,
+        TRANSCRIPT,
         TWITCH_VODS,
         WEB_UI,
         YOUTUBE_URLS,

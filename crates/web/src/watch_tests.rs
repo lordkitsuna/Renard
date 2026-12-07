@@ -155,6 +155,31 @@ fn recorded_videos_have_no_chat_panel() {
 }
 
 #[test]
+fn captioned_videos_offer_the_transcript() {
+    let mut streams = streams();
+    streams.subtitles = vec![model::streams::Subtitle {
+        url: Some("https://www.youtube.com/api/timedtext?v=x".to_owned()),
+        mime_type: Some("text/vtt".to_owned()),
+        name: Some("English".to_owned()),
+        code: Some("en".to_owned()),
+        auto_generated: false,
+    }];
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        html.contains(r#"hx-get="/ui/transcript?v=dQw4w9WgXcQ""#),
+        "{html}"
+    );
+    streams.livestream = true;
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(!html.contains("/ui/transcript"), "no transcript while live");
+    let html = watch_body(&self::streams(), "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        !html.contains("/ui/transcript"),
+        "no captions, no transcript"
+    );
+}
+
+#[test]
 fn comment_item_renders_marks_and_escapes_text() {
     let html = comment_item(&comment(), "abc").into_string();
     assert!(html.contains("<div class=\"comment\">"));

@@ -358,6 +358,67 @@ async function main() {
     true
   );
 
+  /* ---- d2. transcript_seek ---------------------------------------------- */
+  /* "Show transcript" swaps the lines in through htmx; clicking a line's
+     timestamp seeks the playing video in place (player.js data-seek), so
+     the address does not change and the video jumps to that time. */
+  errors.length = 0;
+  const urlBefore = page.url();
+  await page.click("a.transcript-open", { timeout: 5000 }).catch(() => {});
+  const lineCount = await poll(
+    page,
+    () => {
+      const n = document.querySelectorAll(".transcript-lines a.transcript-time").length;
+      return n > 5 ? n : null;
+    },
+    20000
+  );
+  const target = lineCount
+    ? await page
+        .evaluate(() => {
+          const links = Array.from(
+            document.querySelectorAll(".transcript-lines a.transcript-time")
+          );
+          const link = links.find((a) => {
+            const s = parseFloat(a.getAttribute("data-seek"));
+            return s >= 20 && s <= 150;
+          });
+          if (!link) {
+            return null;
+          }
+          link.setAttribute("data-smoke-target", "1");
+          return parseFloat(link.getAttribute("data-seek"));
+        })
+        .catch(() => null)
+    : null;
+  if (target != null) {
+    await page.click("a[data-smoke-target]", { timeout: 5000 }).catch(() => {});
+  }
+  const seekedTo =
+    target != null
+      ? await poll(
+          page,
+          (want) => {
+            const v = document.querySelector("video");
+            return v && v.currentTime >= want - 1 && v.currentTime <= want + 8
+              ? v.currentTime
+              : null;
+          },
+          15000,
+          null,
+          target
+        )
+      : null;
+  const sameUrl = page.url() === urlBefore;
+  record(
+    "transcript_seek",
+    lineCount != null && seekedTo != null && sameUrl && errors.length === 0,
+    "lines=" + String(lineCount) + "; target=" + String(target) + "s; currentTime=" +
+      (seekedTo == null ? "not reached" : Math.round(seekedTo * 10) / 10 + "s") +
+      "; url unchanged=" + sameUrl + "; " + errSummary(),
+    true
+  );
+
   /* ---- e. keyboard_toggle ----------------------------------------------- */
   errors.length = 0;
   const pauseBefore = await page

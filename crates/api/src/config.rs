@@ -517,6 +517,10 @@ where
         .route("/x/live", get(x_live))
         .route("/x/chat/twitch/{login}", get(twitch_chat_sse))
         .route("/x/chat/youtube/{videoId}", get(youtube_chat_sse))
+        .route(
+            "/x/transcript/{videoId}",
+            get(crate::transcript::transcript_route),
+        )
         .route("/x/chat/twitch/{login}/assets", get(twitch_chat_assets))
         .route("/x/chat/twitch/vod/{id}", get(twitch_vod_chat))
         .merge(crate::x_chat_twitch::twitch_chat_send_routes::<E>())

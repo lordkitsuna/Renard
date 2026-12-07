@@ -22,6 +22,8 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+transcript-1 (12-06): captioned videos have a "Transcript" section on the
+watch page (click a line to jump there); `/x/transcript/{id}` for clients.
 twitch-send-2 (12-06): viewers can link their Twitch account in Settings
 and write in Twitch chats from the channel page (needs `[twitch]
 token_key`; not yet tried against real Twitch).

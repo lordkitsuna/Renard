@@ -244,7 +244,8 @@ fn chapters_block(streams: &Streams, id: &str) -> Markup {
             let href = format!("/ui/watch?v={id}&t={}", chapter.start);
             html! {
                 li {
-                    a class="chapter-time" href=(href) { (time) }
+                    a class="chapter-time" href=(href)
+                        data-seek=(chapter.start.max(0)) data-seek-video=(id) { (time) }
                     span class="chapter-title" { (title) }
                 }
             }
@@ -338,6 +339,9 @@ pub(crate) fn watch_body_with(
                 }
                 (description_block(streams.description.as_deref()))
                 (chapters_block(streams, id))
+                @if !streams.subtitles.is_empty() && !streams.livestream {
+                    (crate::transcript::transcript_slot(id))
+                }
                 (comments_markup)
             }
             (related_section)

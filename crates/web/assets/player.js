@@ -849,9 +849,35 @@
     }
     event.preventDefault();
   }
-  /* Registered once at load: the keydown and pagehide handlers act on the
-     current `video` and are no-ops while no player is mounted. */
+  /* Timestamp links (transcript lines, chapters) carry data-seek seconds
+     and data-seek-video: on the page of the video that is playing, a
+     plain click seeks in place instead of loading the page again. The
+     capture-phase listener runs before htmx's boosted-link handler, and
+     stopping the event there keeps htmx from navigating. */
+  function onSeekClick(event) {
+    var target = event.target;
+    var link = target && target.closest ? target.closest("a[data-seek]") : null;
+    if (!link || !video || event.button !== 0 || event.ctrlKey ||
+        event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    if (link.getAttribute("data-seek-video") !== videoId) {
+      return;
+    }
+    var seconds = parseFloat(link.getAttribute("data-seek"));
+    if (!isFinite(seconds) || seconds < 0) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    video.currentTime = seconds;
+    video.play().catch(function () { /* autoplay may be blocked */ });
+  }
+
+  /* Registered once at load: the keydown, click and pagehide handlers act
+     on the current `video` and are no-ops while no player is mounted. */
   document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("click", onSeekClick, true);
   window.addEventListener("pagehide", function () {
     if (video && !video.ended) {
       savePosition();

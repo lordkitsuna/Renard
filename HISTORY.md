@@ -1162,3 +1162,14 @@ for linked viewers (htmx swap, plain 303 fallback) via
 `POST /ui/tw/{login}/chat`; unlinked viewers get a settings link.
 `chat_panel` takes the send box. Not verified against real Twitch
 (needs an owner account, like the YouTube sign-in check).
+
+transcript-1 (12-06): transcripts. api `transcript.rs`: `video_transcript`
+(extractor streams → `choose_track` → caption baseUrl with `fmt=json3`,
+https://www.youtube.com only, 15 s / 4 MiB caps → `parse_json3`, one line
+per event, whitespace collapsed), `GET /x/transcript/{videoId}?lang=`,
+`transcript` extension. web `transcript.rs`: closed "Transcript" section on
+captioned non-live watch pages, loaded in place through htmx
+(`/ui/transcript?v=&lang=`, also a plain page), language links, lines with
+`data-seek`; player.js seeks in place on `a[data-seek]` clicks for the
+playing video (capture phase, before htmx boost); chapter links get it too.
+Browser check `transcript_seek`; live test `net_transcript_reads_a_real_caption_track`.

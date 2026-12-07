@@ -45,6 +45,7 @@ mod vod_chat;
 pub mod sub_formats;
 mod subscriptions;
 mod subscriptions_io;
+mod transcript;
 mod trending;
 mod twitch_chat_ops;
 mod twitch_chat_send;
@@ -96,6 +97,9 @@ pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,
 };
 pub use crate::subscriptions_io::export_parts;
+pub use crate::transcript::{
+    Transcript, TranscriptCue, TranscriptError, TranscriptTrack, video_transcript,
+};
 pub use crate::twitch_chat_ops::{
     TwitchLinkPoll, TwitchLinkStarted, TwitchOpError, twitch_chat_send_enabled, twitch_link_poll,
     twitch_link_start, twitch_linked_account, twitch_send_chat, twitch_unlink_account,

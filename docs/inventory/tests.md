@@ -573,3 +573,13 @@ headers are not attributes and are not counted).
   pending → linked → link used up; another user's link refused; unlink;
   send box only for signed-in linked viewers; htmx/plain sends, empty text
   and missing CSRF refused before Twitch; relink outcome explained.
+
+## transcript-1 (12-06)
+- api `transcript_tests.rs`: json3 parsing (collapsed whitespace, empty
+  events dropped, sorted), `fmt` replacement, track choice rules.
+- `crates/server/tests/transcript_routes.rs`: 400/404/404 with the stub;
+  `net_transcript_reads_a_real_caption_track` (live, English track).
+- web `transcript_tests.rs` + `watch_tests.rs`: slot, seek links, language
+  links, message; slot only on captioned non-live videos.
+- Browser smoke `transcript_seek`: lines load in place, a click seeks the
+  playing video without changing the URL.

@@ -19,6 +19,7 @@ mod playlist_prefs;
 mod search;
 mod subscriptions;
 mod subscriptions_io;
+mod transcript;
 mod twitch;
 mod twitch_link;
 mod urlenc;

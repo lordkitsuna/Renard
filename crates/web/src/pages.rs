@@ -126,6 +126,7 @@ where
         .route("/ui/static/ui.js", get(crate::assets::static_ui))
         .route("/ui/static/twitch.js", get(crate::assets::static_twitch))
         .route("/ui/static/chat.js", get(crate::assets::static_chat))
+        .route("/ui/transcript", get(crate::transcript::transcript_page))
         .route("/ui/tw/{login}", get(twitch_page))
         .route("/ui/tw/{login}/chat", post(crate::twitch_link::send_post))
         .route(
