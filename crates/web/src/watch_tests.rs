@@ -148,6 +148,26 @@ fn live_videos_get_the_youtube_chat_panel() {
 }
 
 #[test]
+fn finished_streams_get_the_chat_replay_panel() {
+    let mut streams = streams();
+    streams.was_live = true;
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        html.contains(r#"data-chat-replay-url="/x/chat/youtube/replay/dQw4w9WgXcQ""#),
+        "{html}"
+    );
+    assert!(html.contains("Chat replay"));
+    assert!(!html.contains("data-chat-url="), "no live chat");
+    streams.livestream = true;
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        !html.contains("data-chat-replay-url"),
+        "live: the live panel instead"
+    );
+    assert!(html.contains("data-chat-url="));
+}
+
+#[test]
 fn recorded_videos_have_no_chat_panel() {
     let html = watch_body(&streams(), "dQw4w9WgXcQ", None, None, None, false).into_string();
     assert!(!html.contains("data-chat-url"));

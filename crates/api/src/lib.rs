@@ -63,6 +63,7 @@ mod x_live;
 mod x_twitch;
 mod x_youtube_cookies;
 mod youtube_cookie_input;
+mod youtube_replay;
 
 pub use crate::api_error::ApiError;
 pub use crate::api_keys::{NewApiKey, new_api_key};

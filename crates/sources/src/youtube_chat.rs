@@ -18,13 +18,14 @@ mod parse;
 mod stream;
 mod transport;
 
-pub use client::YoutubeChatClient;
+pub use client::{ReplayAt, ReplayPage, ReplayStart, YoutubeChatClient};
 pub use parse::Continuation;
 pub use parse::ContinuationKind;
 pub use parse::MAX_ACTIONS_PER_POLL;
 pub use parse::MAX_POLL_MS;
 pub use parse::MIN_POLL_MS;
 pub use parse::parse_actions;
+pub use parse::parse_replay_actions;
 pub use stream::YoutubeChat;
 
 use crate::error::SourceError;

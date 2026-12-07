@@ -85,6 +85,25 @@ impl Continuation {
 /// The response JSON is trusted nowhere: missing or oddly shaped fields
 /// yield empty events or no continuation, never a panic.
 pub fn parse_actions(response: &Value) -> (Vec<ChatEvent>, Option<Continuation>) {
+    let (timed, next) = parse_timed(response);
+    (timed.into_iter().map(|(_, event)| event).collect(), next)
+}
+
+/// [`parse_actions`] for a chat replay page: every event with its offset
+/// into the video in milliseconds (`videoOffsetTimeMsec` of its replay
+/// envelope); events without an offset are dropped.
+pub fn parse_replay_actions(response: &Value) -> (Vec<(u64, ChatEvent)>, Option<Continuation>) {
+    let (timed, next) = parse_timed(response);
+    let events = timed
+        .into_iter()
+        .filter_map(|(offset, event)| offset.map(|offset| (offset, event)))
+        .collect();
+    (events, next)
+}
+
+/// The events of a response with their replay offsets (`None` outside a
+/// replay envelope), and the next continuation.
+fn parse_timed(response: &Value) -> (Vec<(Option<u64>, ChatEvent)>, Option<Continuation>) {
     let Some(container) = chat_container(response) else {
         return (Vec::new(), None);
     };
@@ -93,8 +112,14 @@ pub fn parse_actions(response: &Value) -> (Vec<ChatEvent>, Option<Continuation>)
     if let Some(actions) = container.get("actions").and_then(Value::as_array) {
         for action in actions {
             // Replay pages wrap each item in a timed envelope.
-            let inner = action
-                .get("replayChatItemAction")
+            let envelope = action.get("replayChatItemAction");
+            let offset = envelope
+                .and_then(|wrap| wrap.get("videoOffsetTimeMsec"))
+                .and_then(|value| match value {
+                    Value::String(text) => text.parse::<u64>().ok(),
+                    other => other.as_u64(),
+                });
+            let inner = envelope
                 .and_then(|wrap| wrap.get("actions"))
                 .and_then(Value::as_array);
             let batch: &[Value] = match inner {
@@ -107,7 +132,7 @@ pub fn parse_actions(response: &Value) -> (Vec<ChatEvent>, Option<Continuation>)
                 }
                 budget -= 1;
                 if let Some(event) = action_event(item) {
-                    events.push(event);
+                    events.push((offset, event));
                 }
             }
             if budget == 0 {
@@ -116,6 +141,19 @@ pub fn parse_actions(response: &Value) -> (Vec<ChatEvent>, Option<Continuation>)
         }
     }
     (events, find_continuation(container))
+}
+
+/// The seek token of a chat replay page (`playerSeekContinuationData`): with
+/// a `playerOffsetMs` it reads the replay from any point of the video.
+pub fn replay_seek_token(response: &Value) -> Option<String> {
+    chat_container(response)?
+        .get("continuations")?
+        .as_array()?
+        .iter()
+        .find_map(|entry| entry.pointer("/playerSeekContinuationData/continuation"))
+        .and_then(Value::as_str)
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
 }
 
 /// The object holding `actions` and `continuations`: the poll responses
@@ -677,6 +715,44 @@ mod tests {
         assert_eq!(continuation.token, "replay-tok");
         assert_eq!(continuation.timeout_ms, 5_000);
         assert_eq!(continuation.kind, ContinuationKind::Replay);
+    }
+
+    #[test]
+    fn replay_pages_keep_each_items_offset() {
+        let item = |id: &str, text: &str| {
+            json!({ "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+                "id": id, "timestampUsec": "1700000000000000",
+                "authorName": { "simpleText": "@a" },
+                "message": { "runs": [ { "text": text } ] } } } } })
+        };
+        let response = json!({ "continuationContents": { "liveChatContinuation": {
+            "actions": [
+                { "replayChatItemAction": { "videoOffsetTimeMsec": "61500",
+                    "actions": [ item("r1", "first") ] } },
+                { "replayChatItemAction": { "videoOffsetTimeMsec": 90000,
+                    "actions": [ item("r2", "second") ] } },
+                item("loose", "no envelope")
+            ],
+            "continuations": [ { "liveChatReplayContinuationData": {
+                "continuation": "next-tok", "timeUntilLastMessageMsec": 5000 } } ]
+        } } });
+        let (events, continuation) = parse_replay_actions(&response);
+        let offsets: Vec<u64> = events.iter().map(|(offset, _)| *offset).collect();
+        assert_eq!(
+            offsets,
+            [61_500, 90_000],
+            "an item without an envelope has no offset"
+        );
+        let ChatEvent::Message(first) = &events[0].1 else {
+            panic!("a message")
+        };
+        assert_eq!(first.text, "first");
+        assert_eq!(continuation.expect("next").token, "next-tok");
+        assert_eq!(
+            parse_actions(&response).0.len(),
+            3,
+            "the live parser keeps all"
+        );
     }
 
     #[test]

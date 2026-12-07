@@ -28,6 +28,7 @@ pub use twitch::vod_chat::{VodChatComment, VodChatPage};
 pub use twitch::{SESSION_REJECTED, TwitchSource};
 pub use youtube::YouTubeSource;
 pub use youtube_chat::{
-    Continuation, ContinuationKind, MAX_ACTIONS_PER_POLL, MAX_POLL_MS, MIN_POLL_MS, YoutubeChat,
-    YoutubeChatClient, YoutubeChatError, parse_actions,
+    Continuation, ContinuationKind, MAX_ACTIONS_PER_POLL, MAX_POLL_MS, MIN_POLL_MS, ReplayAt,
+    ReplayPage, ReplayStart, YoutubeChat, YoutubeChatClient, YoutubeChatError, parse_actions,
+    parse_replay_actions,
 };

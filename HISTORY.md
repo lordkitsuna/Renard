@@ -1230,3 +1230,20 @@ become text; bare `m:ss`/`h:mm:ss` in text become seek links (within the
 duration). `youtube_urls::parse_time_spec` is shared. The comment test's
 "escaped tags" assertion now asserts the fixed behaviour (tags dropped,
 never rendered). Live check `net_watch_description_renders_breaks_and_links`.
+
+youtube-chat-3 (12-07): YouTube chat replay on finished streams. model:
+`Streams.was_live` (serde skip; from the player's `isLiveContent`).
+sources: `parse_replay_actions` (each event with its envelope's
+`videoOffsetTimeMsec`), `replay_seek_token`; `YoutubeChatClient::
+replay_start` bootstraps through the innertube `next` answer (the `/watch`
+page is bot-checked from cloud addresses): a renderer with `isReplay`
+gives its `reloadContinuationData` token, and the first replay page gives
+the `playerSeekContinuationData` token that `replay_page(Offset)` uses with
+`playerOffsetMs`; `replay_page(Cursor)` continues. Pages are windows that
+may start before the offset. api `youtube_replay.rs`:
+`GET /x/chat/youtube/replay/{id}?offset|cursor` in the Twitch VOD chat
+shape (messages only, emoji proxied, starts cached 20 min/256 videos).
+web: `twitch::chat_replay_panel` shared; finished streams get a "Chat
+replay" panel on the watch page, read by chat.js's existing replay mode.
+Live tests: `net_youtube_chat_replay_pages_seek_and_continue`,
+`net_youtube_chat_replay_route_pages`.

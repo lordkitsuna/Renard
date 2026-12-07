@@ -150,6 +150,15 @@ pub(crate) fn chat_panel(
 /// switches to replay mode on the `data-chat-replay-url` attribute.
 fn chat_replay_section(vod: &TwitchVodView) -> Markup {
     let replay_url = format!("/x/chat/twitch/vod/{}", url_encode(&vod.id));
+    let assets_url = (!vod.channel_login.is_empty())
+        .then(|| format!("/x/chat/twitch/{}/assets", url_encode(&vod.channel_login)));
+    chat_replay_panel("twitch-chat-replay", &replay_url, assets_url.as_deref())
+}
+
+/// A chat replay panel (`chat.js` replay mode, synced to the page's
+/// `#player-slot video`): `class` adds the page's own class, `assets_url`
+/// the Twitch badge/emote route when there is one.
+pub(crate) fn chat_replay_panel(class: &str, replay_url: &str, assets_url: Option<&str>) -> Markup {
     let inner = html! {
         header class="chat-head" {
             h2 class="chat-title" { "Chat replay" }
@@ -163,18 +172,10 @@ fn chat_replay_section(vod: &TwitchVodView) -> Markup {
         }
         script src=(chat_src()) {}
     };
-    if vod.channel_login.is_empty() {
-        html! {
-            section class="twitch-chat twitch-chat-replay"
-                data-chat-replay-url=(replay_url) { (inner) }
-        }
-    } else {
-        let assets_url = format!("/x/chat/twitch/{}/assets", url_encode(&vod.channel_login));
-        html! {
-            section class="twitch-chat twitch-chat-replay"
-                data-chat-replay-url=(replay_url)
-                data-chat-assets-url=(assets_url) { (inner) }
-        }
+    html! {
+        section class=(format!("twitch-chat {class}"))
+            data-chat-replay-url=(replay_url)
+            data-chat-assets-url=[assets_url] { (inner) }
     }
 }
 

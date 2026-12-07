@@ -32,6 +32,36 @@ const LIVE_SEARCH_PARAMS: &str = "EgJAAQ%3D%3D";
 #[cfg(test)]
 const REPLAY_SEARCH_PARAMS: &str = "EgJIBAE%3D";
 
+/// Where a chat replay starts reading: the watch page token and the
+/// visitor data its requests echo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayStart {
+    /// The replay token of the watch page.
+    pub token: String,
+    /// The seek token of the first replay page (reads from any offset).
+    pub seek_token: Option<String>,
+    /// The page's visitor data.
+    pub visitor_data: Option<String>,
+}
+
+/// Where to read a replay page from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplayAt<'a> {
+    /// This many milliseconds into the video.
+    Offset(u64),
+    /// Right after the page whose cursor this is.
+    Cursor(&'a str),
+}
+
+/// One page of a chat replay.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayPage {
+    /// The events with their offsets into the video, in milliseconds.
+    pub items: Vec<(u64, model::chat::ChatEvent)>,
+    /// The cursor of the next page; `None` at the end of the replay.
+    pub next: Option<String>,
+}
+
 /// Opens anonymous YouTube live chats and chat replays.
 #[derive(Debug, Clone)]
 pub struct YoutubeChatClient {
@@ -87,6 +117,79 @@ impl YoutubeChatClient {
             }
             _ => Err(classify(&renderer, YoutubeChatError::NoReplay)),
         }
+    }
+
+    /// The start of the chat replay of a finished stream: the watch page's
+    /// replay token (and visitor data), from which [`Self::replay_page`]
+    /// reads at any offset. Errors like [`Self::open_replay`].
+    pub async fn replay_start(&self, video_id: &str) -> Result<ReplayStart, YoutubeChatError> {
+        use super::transport::{ChatTransport, context};
+        validate_video_id(video_id)?;
+        // The innertube `next` answer carries the same chat renderer as the
+        // watch page, without the page fetch that cloud addresses get
+        // bot-checked on.
+        let mut body = context(None);
+        body["videoId"] = Value::String(video_id.to_owned());
+        let page = self.transport.post_json("next", &body).await?;
+        let visitor_data = page
+            .pointer("/responseContext/visitorData")
+            .and_then(Value::as_str)
+            .filter(|data| !data.is_empty())
+            .map(str::to_owned);
+        let renderer = find_renderer(&page, "liveChatRenderer")
+            .cloned()
+            .unwrap_or_else(|| page.clone());
+        let Some(token) = replay_token(&renderer) else {
+            return Err(classify(&renderer, YoutubeChatError::NoReplay));
+        };
+        // The first page carries the seek token that reads from any offset.
+        let mut body = context(visitor_data.as_deref());
+        body["continuation"] = Value::String(token.clone());
+        body["currentPlayerState"] = serde_json::json!({ "playerOffsetMs": "0" });
+        let first = self
+            .transport
+            .post_json("live_chat/get_live_chat_replay", &body)
+            .await?;
+        Ok(ReplayStart {
+            seek_token: super::parse::replay_seek_token(&first),
+            token,
+            visitor_data,
+        })
+    }
+
+    /// One page of a chat replay: from `at` (an offset into the video, or
+    /// the cursor of the previous page), every event with its offset in
+    /// milliseconds, and the cursor of the page after it (`None` at the
+    /// end).
+    pub async fn replay_page(
+        &self,
+        start: &ReplayStart,
+        at: ReplayAt<'_>,
+    ) -> Result<ReplayPage, YoutubeChatError> {
+        use super::transport::{ChatTransport, context};
+        let mut body = context(start.visitor_data.as_deref());
+        match at {
+            ReplayAt::Offset(ms) => {
+                let token = start.seek_token.as_ref().unwrap_or(&start.token);
+                body["continuation"] = Value::String(token.clone());
+                body["currentPlayerState"] =
+                    serde_json::json!({ "playerOffsetMs": ms.to_string() });
+            }
+            ReplayAt::Cursor(cursor) => {
+                body["continuation"] = Value::String(cursor.to_owned());
+            }
+        }
+        let response = self
+            .transport
+            .post_json("live_chat/get_live_chat_replay", &body)
+            .await?;
+        let (items, next) = super::parse::parse_replay_actions(&response);
+        Ok(ReplayPage {
+            items,
+            next: next
+                .filter(|next| next.kind == ContinuationKind::Replay)
+                .map(|next| next.token),
+        })
     }
 
     /// Fetches the bootstrap page and extracts the chat renderer plus the
@@ -163,6 +266,28 @@ fn find_renderer<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
         }
     }
     None
+}
+
+/// The replay start token of a chat renderer: a replay continuation, or —
+/// the form of the innertube `next` answer — the `reloadContinuationData`
+/// token of a renderer marked `isReplay`.
+fn replay_token(renderer: &Value) -> Option<String> {
+    if let (_, Some(continuation)) = parse_actions(renderer)
+        && continuation.kind == ContinuationKind::Replay
+    {
+        return Some(continuation.token);
+    }
+    if renderer.get("isReplay").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    renderer
+        .get("continuations")?
+        .as_array()?
+        .iter()
+        .find_map(|entry| entry.pointer("/reloadContinuationData/continuation"))
+        .and_then(Value::as_str)
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
 }
 
 /// Turns the page's own human-readable messages into the precise error;
@@ -341,6 +466,79 @@ mod tests {
             }
             Ok(Some(_)) => {}
             other => panic!("a joined live chat should deliver content, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn replay_tokens_come_from_replay_renderers_only() {
+        let replay = serde_json::json!({ "isReplay": true, "continuations": [
+            { "reloadContinuationData": { "continuation": "start-tok" } } ] });
+        assert_eq!(replay_token(&replay).as_deref(), Some("start-tok"));
+        let live = serde_json::json!({ "continuations": [
+            { "reloadContinuationData": { "continuation": "live-tok" } } ] });
+        assert_eq!(replay_token(&live), None, "a live chat is not a replay");
+        let watch_page = serde_json::json!({ "continuations": [
+            { "liveChatReplayContinuationData": { "continuation": "old-tok" } } ] });
+        assert_eq!(replay_token(&watch_page).as_deref(), Some("old-tok"));
+        assert_eq!(replay_token(&serde_json::json!({})), None);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires network access to YouTube"]
+    async fn net_youtube_chat_replay_pages_seek_and_continue() {
+        let client = YoutubeChatClient::new().expect("client builds");
+        let ids = match client
+            .search_video_ids("live stream", REPLAY_SEARCH_PARAMS)
+            .await
+        {
+            Ok(ids) if !ids.is_empty() => ids,
+            other => {
+                println!("skipping: search returned nothing ({other:?})");
+                return;
+            }
+        };
+        let mut start = None;
+        for id in ids.iter().take(12) {
+            match client.replay_start(id).await {
+                Ok(found) => {
+                    start = Some(found);
+                    break;
+                }
+                Err(err) => println!("video {id} has no replay: {err}"),
+            }
+        }
+        let Some(start) = start else {
+            println!("skipping: no recent video had a chat replay");
+            return;
+        };
+        let first = client
+            .replay_page(&start, ReplayAt::Offset(0))
+            .await
+            .expect("the first page");
+        assert!(!first.items.is_empty(), "the replay has messages");
+        let later = client
+            .replay_page(&start, ReplayAt::Offset(300_000))
+            .await
+            .expect("a page five minutes in");
+        // Pages are windows that may start before the asked offset; one
+        // read at five minutes reaches at least that far (when the chat
+        // goes on that long).
+        let chat_reaches = first.items.last().map_or(0, |(offset, _)| *offset) >= 300_000
+            || later.items.last().map_or(0, |(offset, _)| *offset) >= 300_000;
+        if chat_reaches {
+            assert!(
+                later.items.iter().any(|(offset, _)| *offset >= 300_000),
+                "the seek page covers five minutes"
+            );
+        }
+        let cursor = first.next.expect("a next page");
+        let next = client
+            .replay_page(&start, ReplayAt::Cursor(&cursor))
+            .await
+            .expect("the next page");
+        let last_first = first.items.last().map_or(0, |(offset, _)| *offset);
+        if let Some((offset, _)) = next.items.last() {
+            assert!(*offset >= last_first, "the cursor continues forward");
         }
     }
 

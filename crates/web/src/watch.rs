@@ -336,6 +336,13 @@ pub(crate) fn watch_body_with(
                         }
                     }
                 }
+                @if streams.was_live && !streams.livestream {
+                    (crate::twitch::chat_replay_panel(
+                        "youtube-chat-replay",
+                        &format!("/x/chat/youtube/replay/{}", crate::urlenc::url_encode(id)),
+                        None,
+                    ))
+                }
                 @if streams.livestream {
                     (crate::twitch::chat_panel(
                         "youtube-chat",

@@ -76,6 +76,7 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
         // The PO token never comes from the player response itself: it is
         // minted separately (botguard) by the SABR path when configured.
         po_token: None,
+        was_live: details.is_live_content,
     }
 }
 

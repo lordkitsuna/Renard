@@ -51,7 +51,12 @@ else any human track; 400 bad id, 404 no captions, 502 caption file
 unreadable; `public, max-age=3600`), `youtube-chat` (`GET
 /x/chat/youtube/{videoId}`: a live YouTube video's chat, read-only, the
 same SSE shape; one shared poller per video; emoji images already proxied,
-standard emoji as glyphs; no chat replay; web UI only), `dash-manifest` (`/x/dash/{videoId}` —
+standard emoji as glyphs; web UI only; plus `GET
+/x/chat/youtube/replay/{videoId}?offset=<s>|cursor=<c>`: a finished
+stream's chat replay as `{"messages": [{offsetSeconds, ...camelCase
+ChatMessage}], "nextCursor"}` like the Twitch VOD chat route, pages are
+windows of the replay (may start before the offset), 404 without a
+replay, `private, max-age=60`), `dash-manifest` (`/x/dash/{videoId}` —
 plain byte-range MPD, or the SABR session manifest for SABR-backed videos:
 static `SegmentList` with per-segment signed proxy URLs; yt-auth-4: when
 YouTube refuses the guest fetch with a sign-in / bot / age wall and the

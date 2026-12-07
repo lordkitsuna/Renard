@@ -94,6 +94,10 @@ pub struct Streams {
     /// never printed: [`PoToken`]'s `Debug` redacts it.
     #[serde(skip)]
     pub po_token: Option<PoToken>,
+    /// Whether the video is or was a live stream (a finished stream may
+    /// have a chat replay). Not part of the Piped JSON.
+    #[serde(skip)]
+    pub was_live: bool,
 }
 
 /// A proof-of-origin token for SABR requests (yt-sabr-4a).

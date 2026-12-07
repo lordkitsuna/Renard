@@ -379,3 +379,86 @@ async fn net_youtube_chat_route_relays_a_live_chat() {
     }
     eprintln!("skipping: no live chat opened among {ids:?}");
 }
+
+/// Live: `/x/chat/youtube/replay/{id}` reads a finished stream's chat in
+/// the Twitch-VOD-chat shape (messages with `offsetSeconds`, a cursor that
+/// continues). Skips when the search finds no stream with a replay.
+#[tokio::test]
+#[ignore = "network: reads a YouTube chat replay"]
+async fn net_youtube_chat_replay_route_pages() {
+    use extractor::Extractor;
+    let storage_dir =
+        std::env::temp_dir().join(format!("rustpiped-yt-replay-{}", std::process::id()));
+    let extractor =
+        extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
+    let ids: Vec<String> = match extractor
+        .search("live stream replay", model::search::SearchFilter::Videos)
+        .await
+    {
+        Ok(result) => result
+            .items
+            .into_iter()
+            .filter_map(|item| match item {
+                model::search::ContentItem::Stream(stream) => stream.url,
+                _ => None,
+            })
+            .filter_map(|url| {
+                url.split("v=")
+                    .nth(1)
+                    .map(|id| id[..11.min(id.len())].to_owned())
+            })
+            .take(12)
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    let router = youtube_chat_router(ChatHub::youtube());
+    for id in &ids {
+        let response = get(
+            router.clone(),
+            &format!("/x/chat/youtube/replay/{id}?offset=0"),
+        )
+        .await;
+        if response.status() != StatusCode::OK {
+            continue;
+        }
+        let text = body_text(response.into_body()).await;
+        let value: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        let messages = value["messages"].as_array().expect("messages");
+        if messages.is_empty() {
+            continue;
+        }
+        assert!(messages[0]["offsetSeconds"].is_u64(), "{text}");
+        assert!(messages[0]["text"].is_string());
+        assert!(
+            !text.contains("https://yt3.ggpht.com"),
+            "no direct image URLs"
+        );
+        if let Some(cursor) = value["nextCursor"].as_str() {
+            let response = get(
+                router.clone(),
+                &format!("/x/chat/youtube/replay/{id}?cursor={cursor}"),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK, "the cursor continues");
+        }
+        return;
+    }
+    eprintln!("skipping: no chat replay among {ids:?}");
+}
+
+#[tokio::test]
+async fn youtube_replay_refuses_bad_input() {
+    let router = youtube_chat_router(ChatHub::youtube_with_connector(
+        Arc::<FakeConnector>::default(),
+    ));
+    let response = get(router.clone(), "/x/chat/youtube/replay/bad").await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = get(
+        router.clone(),
+        "/x/chat/youtube/replay/dQw4w9WgXcQ?offset=x",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = get(router, "/x/chat/youtube/replay/dQw4w9WgXcQ?cursor=a%2Fb").await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}

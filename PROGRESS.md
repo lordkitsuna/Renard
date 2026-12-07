@@ -22,6 +22,8 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+youtube-chat-3 (12-07): finished live streams show a "Chat replay" panel on
+the watch page that follows the video.
 rich-text-1 (12-07): descriptions and comments now render their line breaks
 and links (they showed raw HTML tags before); timestamps jump in place.
 twitch-adfree-1 (12-07): optional ad-free Twitch viewing — a user can store

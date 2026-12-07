@@ -637,3 +637,13 @@ headers are not attributes and are not counted).
   expects the comment HTML read (styling dropped) and escaped entities.
 - `crates/server/tests/live_watch_rich_text.rs`
   (`net_watch_description_renders_breaks_and_links`).
+
+## youtube-chat-3 (12-07)
+- sources `parse.rs`: replay offsets kept, items outside an envelope
+  dropped, seek token; `client.rs`: replay tokens only from replay
+  renderers; `net_youtube_chat_replay_pages_seek_and_continue` (live).
+- api `youtube_replay_tests.rs`: `offsetSeconds`, messages only, cursor
+  shape. `chat_routes.rs`: bad id/offset/cursor 400;
+  `net_youtube_chat_replay_route_pages` (live, self-skipping).
+- `watch_tests.rs`: finished streams get the replay panel, live ones the
+  live panel.

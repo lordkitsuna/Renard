@@ -531,6 +531,10 @@ where
         .route("/x/chat/twitch/{login}", get(twitch_chat_sse))
         .route("/x/chat/youtube/{videoId}", get(youtube_chat_sse))
         .route(
+            "/x/chat/youtube/replay/{videoId}",
+            get(crate::youtube_replay::youtube_replay),
+        )
+        .route(
             "/x/transcript/{videoId}",
             get(crate::transcript::transcript_route),
         )
