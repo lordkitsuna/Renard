@@ -21,6 +21,7 @@ mod testing;
 mod token_crypto;
 mod twitch_accounts;
 
+mod instance_counts;
 mod twitch_live;
 mod twitch_sessions;
 mod users;
@@ -47,6 +48,7 @@ pub use sessions::Session;
 pub use subscriptions::Subscription;
 pub use testing::TestDb;
 
+pub use instance_counts::InstanceCounts;
 pub use token_crypto::CryptoError;
 pub use token_crypto::HASH_SECRET_DOMAIN;
 pub use token_crypto::TOKEN_KEY_DOMAIN;

@@ -179,6 +179,13 @@ impl Default for SabrServe {
 }
 
 impl SabrServe {
+    /// SABR stream sessions handed out right now (admin overview).
+    pub fn session_count(&self) -> usize {
+        self.sids.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+impl SabrServe {
     /// The serving state for the configured limits, preference and SABR
     /// player client (the extractor must fetch its SABR player response
     /// with the same client, or the session identity will not match).

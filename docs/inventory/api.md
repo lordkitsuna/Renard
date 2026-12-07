@@ -147,6 +147,15 @@ list in `crates/api/src/extensions.rs` (the single source of truth that the
 
 ## Usage notes
 
+- `GET /x/admin/overview` (admin-metrics-1, not an extension): the
+  instance figures as camelCase JSON — `version`, `uptimeSecs`, `rssBytes`,
+  `counts` (`users`, `sessions`, `youtubeSubscriptions`, `twitchFollows`,
+  `trackedChannels`, `feedItems`, `playlists`, `playlistVideos`,
+  `watchHistory`, `apiKeys`, `databaseBytes`; null without a database),
+  `twitchChatChannels`, `youtubeChatVideos`, `sabrSessions`,
+  `pendingTwitchLinks`. Bearer token, API key or web session of an admin;
+  404 for everyone else; `no-store`.
+
 - `GET /rss/playlists/{id}` serves public YouTube playlists only; a user's
   own playlist (UUID id) answers 404 by design — those are private to the
   account and have no feed.

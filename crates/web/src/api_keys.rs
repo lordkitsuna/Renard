@@ -98,10 +98,14 @@ pub(crate) async fn settings_sections<E>(
     let youtube = crate::youtube_cookies::section(state, user, csrf, notices.youtube).await;
     let twitch = crate::twitch_link::section(state, user, csrf, &notices.twitch).await;
     let adfree = crate::twitch_adfree::section(state, user, csrf, notices.adfree.as_ref()).await;
+    let admin = api::user_is_admin(state, user).await;
     html! {
         @if let Some(youtube) = youtube { (youtube) }
         @if let Some(twitch) = twitch { (twitch) }
         @if let Some(adfree) = adfree { (adfree) }
+        @if admin {
+            p class="admin-link" { a href="/ui/admin" { "Instance overview (admin)" } }
+        }
     }
 }
 

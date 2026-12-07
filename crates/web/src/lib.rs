@@ -3,6 +3,7 @@
 //! 5b adds the layout shell, the sign-in and home pages, the embedded
 //! stylesheet, and the source-agnostic item card.
 
+mod admin;
 mod api_keys;
 mod assets;
 mod card;

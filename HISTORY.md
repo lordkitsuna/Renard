@@ -1283,3 +1283,13 @@ MSE) video through a Web Audio gain of 10^(-dB/20), built only after a
 user gesture so a suspended context never silences autoplay; remembered
 as `rp:normalize`. Browser check `player_extras` covers on/off gain and
 continued playback (0.99 dB → 0.892 on the smoke video).
+
+admin-metrics-1 (12-07): instance overview for admins. db
+`instance_counts` (one query: accounts, live sessions, YouTube
+subscriptions, Twitch follows, tracked channels, feed items, playlists and
+their videos, history, API keys, `pg_database_size`), `user_by_id`. api
+`admin.rs`: `mark_started` (called when the app is built), `admin_overview`
+(+ RSS from /proc/self/status, chat hub channel counts, SABR sessions,
+pending Twitch links), `user_is_admin`, `GET /x/admin/overview` (bearer,
+key or cookie session of an admin, else 404). web `/ui/admin` (visitors →
+sign-in, non-admins 404) and an admin-only link in Settings.

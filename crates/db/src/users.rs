@@ -51,6 +51,15 @@ impl Db {
         Ok(user)
     }
 
+    /// Look up an account by id.
+    pub async fn user_by_id(&self, id: Uuid) -> Result<Option<User>, DbError> {
+        let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(user)
+    }
+
     /// The number of registered accounts.
     pub async fn user_count(&self) -> Result<i64, DbError> {
         let row: (i64,) = sqlx::query_as("SELECT count(*) FROM users")

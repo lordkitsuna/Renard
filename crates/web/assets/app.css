@@ -1431,3 +1431,25 @@ button:hover {
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* The admin overview (admin-metrics-1). */
+.admin-table {
+  border-collapse: collapse;
+  margin: 0.5rem 0 1.5rem;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 0.3rem 1.25rem 0.3rem 0;
+  text-align: left;
+  border-bottom: 1px solid var(--bg-hover);
+}
+
+.admin-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-hint,
+.admin-link {
+  color: var(--text-muted);
+}

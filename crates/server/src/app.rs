@@ -55,6 +55,7 @@ where
     // The client is built here, where the allowlist is known, so the
     // redirect policy can check it.
     let client = proxy::client(&proxy_config.allowed_domains);
+    api::mark_started();
     let state = build_api_state(config, extractor, relay_config, database);
     // The SABR stream table's idle sweep (yt-sabr-3b): like the cache
     // sweep, the task lives as long as the server process.

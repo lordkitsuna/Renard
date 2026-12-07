@@ -538,6 +538,7 @@ where
             "/x/transcript/{videoId}",
             get(crate::transcript::transcript_route),
         )
+        .route("/x/admin/overview", get(crate::admin::admin_overview_route))
         .route(
             "/x/download/{videoId}/audio",
             get(crate::audio_download::audio_download),

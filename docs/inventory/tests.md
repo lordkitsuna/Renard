@@ -664,3 +664,10 @@ headers are not attributes and are not counted).
   quiet ones and unknown loudness do not.
 - Browser smoke `player_extras`: normalisation on sets the gain to
   10^(-dB/20), off restores 1, playback continues.
+
+## admin-metrics-1 (12-07)
+- db `instance_counts_tests.rs`; api `admin_tests.rs` (JSON names, RSS on
+  Linux); web `admin_tests.rs` (sizes, uptimes, page with/without counts).
+- `crates/server/tests/admin_routes.rs` (DB): visitors redirected / 404,
+  plain accounts 404 (cookie and bearer) and no Settings link, admins get
+  the page, the JSON (bearer and cookie, `counts.users`) and the link.

@@ -131,6 +131,7 @@ where
             get(crate::assets::static_player_extras),
         )
         .route("/ui/transcript", get(crate::transcript::transcript_page))
+        .route("/ui/admin", get(crate::admin::admin_page))
         .route(
             "/ui/subscriptions/groups",
             get(crate::sub_groups::groups_page).post(crate::sub_groups::create_post),

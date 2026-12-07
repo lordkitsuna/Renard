@@ -135,7 +135,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   with 429 "Sorry" from both a cloud and a home address (12-07), while the
   same captions untranslated load fine; likely needs a timedtext PO token.
 - Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work.
-- Admin health/metrics. Server-side SABR only if the canary test fires.
+- Admin health/metrics (done: admin-metrics-1, 12-07 — `/ui/admin` +
+  `/x/admin/overview`). Server-side SABR only if the canary test fires.
 
 ## Known gaps
 - The feed-contract routes (`/x/feed`, `/x/streams/{service}/{id}`) report

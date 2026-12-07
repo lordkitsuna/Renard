@@ -42,6 +42,7 @@ mod stream_urls;
 mod streams;
 mod vod_chat;
 // The routes using this module land in 4d-3b.
+mod admin;
 mod audio_download;
 mod group_ops;
 pub mod sub_formats;
@@ -74,6 +75,7 @@ pub use crate::chat_assets::{
 pub use crate::clips::valid_clip_id;
 // The asset types cross the crate boundary in `AssetBundle` and the
 // provider trait, so they are part of the api surface.
+pub use crate::admin::{AdminOverview, admin_overview, mark_started, user_is_admin};
 pub use crate::chat_hub::{
     ChatConnect, ChatConnector, ChatError, ChatHub, ChatStream, Subscription,
 };

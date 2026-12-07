@@ -181,6 +181,12 @@ impl ChatHub {
         }
     }
 
+    /// Channels (or videos) with a live or grace-period upstream right now
+    /// (admin overview; test introspection).
+    pub fn channel_count(&self) -> usize {
+        self.lock_channels().len()
+    }
+
     /// Watch the channel `login` (validated and lowercased with the existing
     /// rule). The first subscriber of a channel starts its upstream task.
     pub fn subscribe(&self, login: &str) -> Result<Subscription, ChatError> {
@@ -235,13 +241,6 @@ impl ChatHub {
             receiver,
             replay: VecDeque::new(),
         })
-    }
-
-    /// Channels with a live or grace-period upstream right now (test
-    /// introspection).
-    #[cfg(test)]
-    fn channel_count(&self) -> usize {
-        self.lock_channels().len()
     }
 
     fn lock_channels(&self) -> std::sync::MutexGuard<'_, HashMap<String, Channel>> {

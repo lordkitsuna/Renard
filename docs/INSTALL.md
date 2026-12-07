@@ -141,6 +141,11 @@ The password is read from stdin (one line); pipe it in, e.g.
 `echo 'secret' | ...`. Registration stays disabled until you set
 `[accounts] registration_enabled = true` in the config and restart.
 
+Admin accounts also see an instance overview at `/ui/admin` (linked from
+Settings): version, uptime, memory, open chat relays and SABR sessions,
+stored rows and the database size. The same figures are JSON at
+`GET /x/admin/overview` (admin credentials; 404 for anyone else).
+
 ## Reverse proxy (nginx)
 
 Copy `deploy/nginx.example.conf`, point `server_name`, the certificate
