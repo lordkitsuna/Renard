@@ -42,6 +42,7 @@ mod stream_urls;
 mod streams;
 mod vod_chat;
 // The routes using this module land in 4d-3b.
+mod audio_download;
 pub mod sub_formats;
 mod subscriptions;
 mod subscriptions_io;

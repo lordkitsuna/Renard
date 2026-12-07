@@ -583,3 +583,12 @@ headers are not attributes and are not counted).
   links, message; slot only on captioned non-live videos.
 - Browser smoke `transcript_seek`: lines load in place, a click seeks the
   playing video without changing the URL.
+
+## audio-download-1 (12-06)
+- api `audio_download_tests.rs`: stream choice (AAC first, original over
+  dubbed, itag exact, unusable skipped), extensions, safe file names,
+  disposition names, range parsing, piece cover, googlevideo-only hosts.
+- `crates/server/tests/audio_download_routes.rs`: 400 (id, itag), 404
+  (unknown video, no audio); `net_audio_download_resumes_a_range`,
+  `net_audio_download_sends_the_whole_file`.
+- `watch_tests.rs`: the link only for recorded videos with audio streams.

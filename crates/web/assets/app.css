@@ -520,7 +520,13 @@ button:hover {
 .chapter-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .watch-related { min-width: 0; }
 .related-list { display: flex; flex-direction: column; gap: 12px; }
-.watch-actions { min-height: 0; }
+.watch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  min-height: 0;
+}
 .comments { margin-top: 24px; }
 .comment { padding: 12px 0; border-bottom: 1px solid #eee; }
 .comment-header {
@@ -1300,4 +1306,10 @@ button:hover {
 .transcript-time {
   flex: 0 0 4.5rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* Audio download link in the watch page's actions row (Phase 7.5). */
+.download-audio {
+  align-self: center;
+  font-size: 0.9rem;
 }

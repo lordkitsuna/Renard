@@ -180,6 +180,26 @@ fn captioned_videos_offer_the_transcript() {
 }
 
 #[test]
+fn recorded_videos_offer_an_audio_download() {
+    let mut streams = streams();
+    streams.audio_streams = vec![model::streams::PipedStream {
+        itag: 140,
+        ..model::streams::PipedStream::default()
+    }];
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        html.contains(r#"href="/x/download/dQw4w9WgXcQ/audio""#),
+        "{html}"
+    );
+    assert!(html.contains(r#"hx-boost="false""#));
+    streams.livestream = true;
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(!html.contains("/x/download/"), "no download while live");
+    let html = watch_body(&self::streams(), "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(!html.contains("/x/download/"), "no audio, no download");
+}
+
+#[test]
 fn comment_item_renders_marks_and_escapes_text() {
     let html = comment_item(&comment(), "abc").into_string();
     assert!(html.contains("<div class=\"comment\">"));

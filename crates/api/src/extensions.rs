@@ -19,6 +19,9 @@ pub const CHAT_SEND: &str = "chatSend";
 /// `/x/chat/youtube/{videoId}`: a live YouTube video's chat as Server-Sent
 /// Events, read-only (web UI only; no chat replay).
 pub const YOUTUBE_CHAT: &str = "youtube-chat";
+/// `/x/download/{videoId}/audio`: one audio stream of a video as a file
+/// download (no muxing).
+pub const AUDIO_DOWNLOAD: &str = "audio-download";
 /// `/x/transcript/{videoId}`: a video's transcript (one caption track as
 /// timed lines, JSON).
 pub const TRANSCRIPT: &str = "transcript";
@@ -70,6 +73,7 @@ pub fn extension_names(
     twitch_send_enabled: bool,
 ) -> Vec<&'static str> {
     let mut names = vec![
+        AUDIO_DOWNLOAD,
         DASH_MANIFEST,
         CHAT,
         YOUTUBE_CHAT,

@@ -328,6 +328,12 @@ pub(crate) fn watch_body_with(
                 (stats_row(streams))
                 div class="watch-actions" {
                     @if let Some(actions) = actions { (actions) }
+                    @if !streams.livestream && !streams.audio_streams.is_empty() {
+                        a class="download-audio" hx-boost="false" download
+                            href=(format!("/x/download/{}/audio", crate::urlenc::url_encode(id))) {
+                            "Download audio"
+                        }
+                    }
                 }
                 @if streams.livestream {
                     (crate::twitch::chat_panel(

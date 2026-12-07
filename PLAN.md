@@ -119,8 +119,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    chat replay not yet): one relay for Twitch chat (read; send via device-code login; emotes, badges,
    notices, BTTV/FFZ/7TV) and read-only YouTube live chat / chat replay.
 4. **Optional ad-free Twitch** via a pasted, encrypted per-user session token.
-5. **Audio download** and **transcripts** (transcripts done: transcript-1,
-   12-06 — `/x/transcript/{id}` + watch-page section with in-place seeking).
+5. **Audio download** and **transcripts** — done (12-06): transcript-1
+   (`/x/transcript/{id}` + watch-page section with in-place seeking) and
+   audio-download-1 (`/x/download/{id}/audio` + "Download audio" link).
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

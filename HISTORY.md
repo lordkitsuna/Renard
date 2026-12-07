@@ -1173,3 +1173,14 @@ captioned non-live watch pages, loaded in place through htmx
 `data-seek`; player.js seeks in place on `a[data-seek]` clicks for the
 playing video (capture phase, before htmx boost); chapter links get it too.
 Browser check `transcript_seek`; live test `net_transcript_reads_a_real_caption_track`.
+
+audio-download-1 (12-06): audio download. api `audio_download.rs`:
+`GET /x/download/{videoId}/audio?itag=` — `choose_audio` (itag, else the
+original track's best `audio/mp4`, else best), upstream googlevideo URL
+read in 10 MiB `range=` pieces (60 s each) as a streamed body that ends
+short on any failure, `Content-Disposition` with ASCII + UTF-8 names
+(`file_stem` from the title), `Range: bytes=N-[M]` → 206, 416 otherwise,
+4 concurrent downloads (static semaphore, 503 beyond), `audio-download`
+extension. web: "Download audio" link (`hx-boost=false`, `download`) in
+the watch actions row for recorded videos; `.watch-actions` is a flex row.
+Live tests: resumed range (ftyp at offset 4) and a whole file byte-exact.
