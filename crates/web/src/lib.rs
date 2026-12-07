@@ -16,6 +16,7 @@ mod layout;
 mod pages;
 mod playlist;
 mod playlist_prefs;
+mod rich_text;
 mod search;
 mod sub_groups;
 mod subscriptions;

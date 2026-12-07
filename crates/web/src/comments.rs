@@ -31,7 +31,8 @@ fn author_url(commentor_url: &str) -> Option<String> {
 }
 
 /// One comment: the author (linked when known) with the pinned, creator-heart
-/// and verified marks, the publish text, the text (newlines preserved by CSS),
+/// and verified marks, the publish text, the text (the extractor's comment
+/// HTML rebuilt by [`crate::rich_text`]: breaks, links, seekable timestamps),
 /// the like count, the reply count and — only when a replies token exists — a
 /// "Show replies" button loading into the comment's own replies container.
 pub fn comment_item(comment: &Comment, video_id: &str) -> Markup {
@@ -75,7 +76,7 @@ pub fn comment_item(comment: &Comment, video_id: &str) -> Markup {
                 span class="comment-time" { (comment.commented_time.clone()) }
             }
             @if let Some(text) = &comment.comment_text {
-                div class="comment-text" { (text) }
+                div class="comment-text" { (crate::rich_text::rich_markup(text, video_id, None)) }
             }
             div class="comment-meta" {
                 @if comment.like_count >= 0 {

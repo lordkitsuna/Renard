@@ -243,7 +243,7 @@ where
 
 /// Parse a YouTube start-time spec (`90`, `90s`, `1m30s`, `1h2m3s`) into
 /// seconds, capped at `MAX_T_SECS`. Returns `None` when unparsable.
-fn parse_time_spec(spec: &str) -> Option<u64> {
+pub(crate) fn parse_time_spec(spec: &str) -> Option<u64> {
     let spec = spec.trim();
     if spec.is_empty() {
         return None;

@@ -1216,3 +1216,17 @@ own token and falls back to anonymous when Twitch refuses it (no-store,
 nothing shared). web: settings "Twitch ad-free viewing" section (draft
 warning, password field, saved login/date, remove); the settings page is
 assembled once (`api_keys::settings_sections` + `SectionNotices`).
+
+rich-text-1 (12-07): descriptions and comments render properly, with
+clickable timestamps and links. Bug found on the way: both are the
+extractor's HTML (rustypipe `to_html`: `<br>`, `<a href>`, `<b>`), which the
+watch page escaped, so users saw literal tags. web `rich_text.rs` reads that
+small HTML token by token and rebuilds it with maud (text, `<br>`, links
+only; everything escaped again): YouTube links → this site's YouTube-style
+paths (`/watch?v=…&t=…`, `/@handle`, `/playlist?list=…`), a timestamp of
+the page's own video also gets `data-seek` (in-place seek), other http(s)
+links open in a new tab with `noopener noreferrer nofollow`, other schemes
+become text; bare `m:ss`/`h:mm:ss` in text become seek links (within the
+duration). `youtube_urls::parse_time_spec` is shared. The comment test's
+"escaped tags" assertion now asserts the fixed behaviour (tags dropped,
+never rendered). Live check `net_watch_description_renders_breaks_and_links`.

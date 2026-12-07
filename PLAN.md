@@ -127,7 +127,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
-  PiP, sleep timer; clickable timestamps.
+  PiP, sleep timer; clickable timestamps (done: rich-text-1, 12-07).
 - Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work.
 - Admin health/metrics. Server-side SABR only if the canary test fires.
 

@@ -209,9 +209,15 @@ fn comment_item_renders_marks_and_escapes_text() {
     assert!(html.contains("Pinned"));
     assert!(html.contains("Creator's heart"));
     assert!(html.contains("1 day ago"));
-    // The text is escaped, newlines kept for the CSS.
-    assert!(html.contains("A &lt;b&gt;nice&lt;/b&gt; comment\nsecond line"));
+    // The text is the extractor's comment HTML read safely (12-07): its
+    // styling tags are dropped, never rendered, and newlines are kept.
+    assert!(html.contains("A nice comment\nsecond line"), "{html}");
     assert!(!html.contains("<b>"));
+    let mut hostile = comment();
+    hostile.comment_text = Some("&lt;script&gt;x&lt;/script&gt;<script>y</script>".to_string());
+    let html = comment_item(&hostile, "abc").into_string();
+    assert!(html.contains("&lt;script&gt;x&lt;/script&gt;y"), "{html}");
+    assert!(!html.contains("<script>"));
     assert!(html.contains("42 likes"));
     assert!(html.contains("7 replies"));
     assert!(html.contains("Show replies (7)"));

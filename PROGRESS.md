@@ -22,6 +22,8 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+rich-text-1 (12-07): descriptions and comments now render their line breaks
+and links (they showed raw HTML tags before); timestamps jump in place.
 twitch-adfree-1 (12-07): optional ad-free Twitch viewing — a user can store
 their Twitch session token in Settings (checked with Twitch, sealed); live
 playback they start is requested as their account. Warning text is a

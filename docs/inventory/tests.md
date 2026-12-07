@@ -627,3 +627,13 @@ headers are not attributes and are not counted).
   are not stored, the token is never echoed; playback with the viewer's
   own token only (anonymous for visitors and other users), anonymous
   fallback after a refusal, removal.
+
+## rich-text-1 (12-07)
+- web `rich_text_tests.rs`: breaks and entities, styling dropped, own-video
+  timestamp seeks in place, YouTube links stay on the site, external links
+  safe in a new tab, javascript:/data: links become text, hostile markup
+  inert, bare timestamps (bounds, invalid forms, past the end), plain text.
+- `watch_tests.rs` `comment_item_renders_marks_and_escapes_text`: now
+  expects the comment HTML read (styling dropped) and escaped entities.
+- `crates/server/tests/live_watch_rich_text.rs`
+  (`net_watch_description_renders_breaks_and_links`).

@@ -203,21 +203,22 @@ fn stats_row(streams: &Streams) -> Markup {
     }
 }
 
-/// The description block: the plain, escaped text with newlines preserved by
-/// CSS (links are never auto-linked), truncated to
-/// [`MAX_DESCRIPTION_CHARS`] with a `<details>` expand of the full text.
-fn description_block(description: Option<&str>) -> Markup {
+/// The description block: the extractor's description HTML rebuilt as
+/// safe markup ([`crate::rich_text`]: line breaks, working links, seekable
+/// timestamps), truncated to [`MAX_DESCRIPTION_CHARS`] of plain text with
+/// a `<details>` expand of the full description.
+fn description_block(description: Option<&str>, id: &str, duration: Option<u64>) -> Markup {
     let Some(description) = description.filter(|description| !description.is_empty()) else {
         return html! {};
     };
-    if description.chars().count() <= MAX_DESCRIPTION_CHARS {
-        let text = description.to_string();
+    let full = crate::rich_text::rich_markup(description, id, duration);
+    let plain = crate::rich_text::plain_text(description);
+    if plain.chars().count() <= MAX_DESCRIPTION_CHARS {
         return html! {
-            div class="watch-desc" { (text) }
+            div class="watch-desc" { (full) }
         };
     }
-    let short: String = description.chars().take(MAX_DESCRIPTION_CHARS).collect();
-    let full = description.to_string();
+    let short: String = plain.chars().take(MAX_DESCRIPTION_CHARS).collect();
     html! {
         div class="watch-desc" {
             (short)
@@ -343,7 +344,11 @@ pub(crate) fn watch_body_with(
                         None,
                     ))
                 }
-                (description_block(streams.description.as_deref()))
+                (description_block(
+                    streams.description.as_deref(),
+                    id,
+                    u64::try_from(streams.duration).ok().filter(|seconds| *seconds > 0),
+                ))
                 (chapters_block(streams, id))
                 @if !streams.subtitles.is_empty() && !streams.livestream {
                     (crate::transcript::transcript_slot(id))
