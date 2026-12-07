@@ -195,6 +195,37 @@ pub(crate) async fn form_checks_up_to<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
+    let policy = FormPolicy {
+        max_body,
+        next: "/ui/settings",
+    };
+    form_checks_with(state, session, peer, headers, body, fields, policy).await
+}
+
+/// The per-form part of the form-post checks.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FormPolicy<'a> {
+    /// The largest accepted body, in bytes.
+    pub max_body: usize,
+    /// The fixed same-site page an unsigned visitor returns to after
+    /// signing in.
+    pub next: &'a str,
+}
+
+/// [`form_checks_up_to`] with the sign-in return page of `policy`.
+pub(crate) async fn form_checks_with<E>(
+    state: &ApiState<E>,
+    session: Result<WebSession, WebSessionRejection>,
+    peer: PeerAddr,
+    headers: &HeaderMap,
+    body: &Bytes,
+    fields: &HashMap<String, String>,
+    policy: FormPolicy<'_>,
+) -> Result<(WebSession, Uuid), Box<Response>>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let FormPolicy { max_body, next } = policy;
     if body.len() > max_body {
         return Err(Box::new(crate::subscriptions::text(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -214,9 +245,9 @@ where
             return Err(Box::new(crate::pages::not_enabled_page()));
         }
         Err(WebSessionRejection::Unauthorized) => {
-            return Err(Box::new(crate::pages::redirect(
-                "/ui/login?next=/ui/settings",
-            )));
+            return Err(Box::new(crate::pages::redirect(&format!(
+                "/ui/login?next={next}"
+            ))));
         }
     };
     let Some(csrf) = fields.get("csrf") else {
@@ -232,16 +263,16 @@ where
         )));
     }
     let Some(user) = session_user_id(state, &session).await else {
-        return Err(Box::new(crate::pages::redirect(
-            "/ui/login?next=/ui/settings",
-        )));
+        return Err(Box::new(crate::pages::redirect(&format!(
+            "/ui/login?next={next}"
+        ))));
     };
     Ok((session, user))
 }
 
 /// The id of the user behind the cookie session; `None` when the session
 /// or its user is gone.
-async fn session_user_id<E>(state: &ApiState<E>, session: &WebSession) -> Option<Uuid> {
+pub(crate) async fn session_user_id<E>(state: &ApiState<E>, session: &WebSession) -> Option<Uuid> {
     let db = state.db.as_ref()?;
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return None;

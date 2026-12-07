@@ -263,9 +263,10 @@ fn chapters_block(streams: &Streams, id: &str) -> Markup {
 }
 
 /// The body of the full watch page: the player slot, the title, the uploader
-/// and stats rows, the empty watch-actions slot, the description and
+/// and stats rows, the watch-actions slot (empty here), the description and
 /// chapters, the first comments page (or its placeholder), and the related
 /// cards in the sidebar.
+#[cfg(test)]
 pub fn watch_body(
     streams: &Streams,
     id: &str,
@@ -273,6 +274,19 @@ pub fn watch_body(
     comments: Option<&CommentsPage>,
     history: Option<&str>,
     no_history: bool,
+) -> Markup {
+    watch_body_with(streams, id, start, comments, (history, no_history), None)
+}
+
+/// [`watch_body`] with the content of the actions row (the signed-in
+/// user's "Save to playlist" form).
+pub(crate) fn watch_body_with(
+    streams: &Streams,
+    id: &str,
+    start: Option<u64>,
+    comments: Option<&CommentsPage>,
+    (history, no_history): (Option<&str>, bool),
+    actions: Option<&Markup>,
 ) -> Markup {
     let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
     let related: Vec<Markup> = streams
@@ -311,7 +325,9 @@ pub fn watch_body(
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))
                 (stats_row(streams))
-                div class="watch-actions" { }
+                div class="watch-actions" {
+                    @if let Some(actions) = actions { (actions) }
+                }
                 (description_block(streams.description.as_deref()))
                 (chapters_block(streams, id))
                 (comments_markup)
@@ -390,13 +406,19 @@ where
     match Box::pin(state.0.extractor.streams(&video_id)).await {
         Ok(streams) => {
             let page = Box::pin(state.0.extractor.comments(&video_id)).await.ok();
-            let body = watch_body(
+            let actions = match session.as_ref() {
+                Ok(session) => {
+                    crate::user_playlists::watch_save_form(&state, session, video_id.as_str()).await
+                }
+                Err(_) => None,
+            };
+            let body = watch_body_with(
                 &streams,
                 video_id.as_str(),
                 start,
                 page.as_ref(),
-                history,
-                no_history,
+                (history, no_history),
+                actions.as_ref(),
             );
             let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
             Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()

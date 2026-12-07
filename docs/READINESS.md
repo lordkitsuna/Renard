@@ -162,7 +162,8 @@ code was changed by this audit.
    verified live). Matches Piped's own deprecation, but a home page built on it
    looks empty — our `/ui/` home already prefers the feed.
 3. *(documented 2026-12-06 in docs/inventory/api.md "Usage notes")* **`/rss/playlists/{id}` covers public YouTube playlists only** — a user's own
-   (UUID) playlist 404s by design; no UI links to it, but the split is easy to
+   (UUID) playlist 404s by design; the web UI shows own playlists at
+   `/ui/playlist/<uuid>` but links no RSS for them, but the split is easy to
    trip over; worth one sentence in the API docs.
 4. *(documented 2026-12-06 in docs/inventory/api.md "Usage notes")* **`/sponsors/{id}` needs `category=["sponsor"]`** (JSON-array parameter, the
    LibreTube form) — a bare `category=sponsor` is rejected. Fine for LibreTube,
@@ -172,8 +173,8 @@ code was changed by this audit.
    no restore procedure, and no binary-upgrade/rollback section (migrations are
    applied automatically at startup and are forward-only).
 6. **UI gaps vs the Piped frontend** (several already deferred by decision — see
-   table B; re-checked 2026-12-06): no user-playlist management UI (create,
-   rename, delete, add from the UI — the API exists), no trending page,
+   table B; re-checked 2026-12-06): *(playlist management built in web-playlists-1:
+   create, rename, delete, add from the watch page, remove)* no trending page,
    subscription groups have API + DB support but no dedicated UI. (History
    and import pages exist now.)
 7. **`docs/INSTALL.md` vs `deploy/config.example.toml` disagree on listen mode**

@@ -80,6 +80,23 @@ where
         )
         .route("/ui/playlist/{id}", get(crate::playlist::playlist_page))
         .route(
+            "/ui/playlists",
+            get(crate::user_playlists::playlists_page).post(crate::user_playlists::create_post),
+        )
+        .route("/ui/playlists/add", post(crate::user_playlists::add_post))
+        .route(
+            "/ui/playlist/{id}/edit",
+            post(crate::user_playlists::edit_post),
+        )
+        .route(
+            "/ui/playlist/{id}/delete",
+            post(crate::user_playlists::delete_post),
+        )
+        .route(
+            "/ui/playlist/{id}/remove",
+            post(crate::user_playlists::remove_post),
+        )
+        .route(
             "/ui/playlist/{id}/more",
             get(crate::playlist::playlist_more),
         )

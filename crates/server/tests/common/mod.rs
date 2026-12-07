@@ -33,6 +33,11 @@ pub mod accounts;
 pub const STUB_CLIP: &str = "Ugkx71jS31nwsms_Cc65oi7yXF1mILflhhrO";
 pub const STUB_CLIPPED_VIDEO: &str = "9bBRJM7ZaaU";
 
+/// A video the stub answers with a title (web playlist tests).
+pub const WATCHABLE_VIDEO: &str = "watchable01";
+/// The title of [`WATCHABLE_VIDEO`].
+pub const WATCHABLE_TITLE: &str = "A watchable stub video";
+
 /// A video the stub refuses guests with an age wall (yt-auth-4 tests).
 pub const AGE_WALLED_VIDEO: &str = "ageWalled01";
 
@@ -49,6 +54,13 @@ impl Extractor for StubExtractor {
         if video_id.as_str() == AGE_WALLED_VIDEO {
             return Err(ExtractError::Unavailable {
                 reason: "Sign in to confirm your age".to_owned(),
+            });
+        }
+        if video_id.as_str() == WATCHABLE_VIDEO {
+            return Ok(Streams {
+                title: Some(WATCHABLE_TITLE.to_owned()),
+                uploader: Some("Stub uploader".to_owned()),
+                ..Streams::default()
             });
         }
         Err(ExtractError::NotFound)

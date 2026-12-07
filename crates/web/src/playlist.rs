@@ -259,6 +259,18 @@ where
             view.as_ref(),
         );
     }
+    // A local playlist (a hyphenated UUID) comes from the account database.
+    if state.db.is_some()
+        && let Some(local) = crate::user_playlists::local_playlist_id(&id)
+    {
+        return crate::user_playlists::local_playlist_page(
+            &state,
+            session.as_ref().ok(),
+            local,
+            None,
+        )
+        .await;
+    }
     // The remember-positions form under the header: only for a signed-in
     // user with an account database, hidden when the lookup fails.
     let prefs: Option<Markup> = match (session.as_ref().ok(), state.db.as_ref()) {

@@ -80,6 +80,11 @@ pub use crate::feed::subscription_ids;
 pub use crate::inbound_limit::{InboundLimits, LimitsConfig};
 pub use crate::login_limit::LoginLimiter;
 pub use crate::piped_compat::preflight;
+pub use crate::playlists::{
+    PlaylistOpError, public_user_playlist, user_owns_playlist, user_playlist_add_video,
+    user_playlist_create, user_playlist_delete, user_playlist_edit, user_playlist_list,
+    user_playlist_remove_video,
+};
 pub use crate::sabr_manifest::build_sabr_mpd;
 pub use crate::sabr_proxy::SABR_URL_TTL_SECS;
 pub use crate::sabr_proxy::signed_sabr_url;
@@ -108,7 +113,10 @@ pub use crate::x_youtube_cookies::{
 };
 pub use crate::youtube_cookie_input::MAX_COOKIE_INPUT_BYTES;
 pub use db::twitch_live_for_user;
-pub use db::{ApiKey, TwitchLiveRow, YouTubeAccount, YouTubeCookieTest};
+pub use db::{
+    ApiKey, Playlist as UserPlaylist, PlaylistVideo as UserPlaylistVideo,
+    PublicPlaylist as PublicUserPlaylist, TwitchLiveRow, YouTubeAccount, YouTubeCookieTest,
+};
 pub use model::source::{ChannelRef, LiveStatus, Service};
 pub use model::streams::StreamItem;
 pub use sources::Source;

@@ -21,6 +21,7 @@ mod subscriptions;
 mod subscriptions_io;
 mod twitch;
 mod urlenc;
+mod user_playlists;
 mod watch;
 mod youtube_cookies;
 mod youtube_urls;

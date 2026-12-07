@@ -1125,3 +1125,16 @@ clips-1 (12-06): `GET /clips/{id}` → `{"videoId"}` (cached immutable;
 404 unknown, 400 malformed) via `Extractor::resolve_clip` (rustypipe patch
 13: watch endpoints from `navigation/resolve_url`); web `/clip/<id>` link
 redirects to the watch page. Last missing Piped route.
+
+web-playlists-1 (12-06): own playlists in the web UI. api: `playlists/ops.rs`
+(pub `user_playlist_{list,create,edit,delete,add_video,remove_video}`,
+`public_user_playlist`, `user_owns_playlist`, `PlaylistOpError` with
+user-facing messages; same limits and snapshots as the Piped routes; remove
+checks the video id at the position so a stale page cannot remove another).
+web: `user_playlists.rs` — GET/POST `/ui/playlists`, POST `/ui/playlists/add`
+(htmx → the form fragment with the outcome; plain → 303 to the video),
+POST `/ui/playlist/<uuid>/{edit,delete,remove}` (delete needs `confirm=1`);
+`/ui/playlist/<id>` renders a hyphenated-UUID id from the database (owner
+gets the forms); "Playlists" nav link; `form_checks_with` + `FormPolicy`
+(sign-in return page per form). Tests: `user_playlists_tests.rs` (8),
+`web_user_playlist_routes.rs` (5 DB); the shared stub answers `WATCHABLE_VIDEO`.

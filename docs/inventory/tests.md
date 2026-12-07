@@ -543,3 +543,14 @@ headers are not attributes and are not counted).
   400. `youtube_url_routes.rs`: `/clip/<id>` → 303 `/ui/watch?v=…`, unknown
   and malformed → 404. `clips.rs` unit test: id validation. The shared
   `StubExtractor` resolves `STUB_CLIP`.
+
+## web-playlists-1 (12-06)
+- `crates/web/src/user_playlists_tests.rs`: local-id shape (hyphenated UUID
+  only), list page empty/with playlists + notice, save form without/with
+  playlists (escaped names), local page for visitors (no owner forms) and
+  owners (edit/delete/remove forms), empty-playlist hint.
+- `crates/server/tests/web_user_playlist_routes.rs` (DB): signed-out
+  redirect and no save form; create/list/empty-name; origin + CSRF refusals;
+  save from the watch page (htmx fragment, plain 303), rename, stale remove
+  refused, remove, delete needs confirmation then 404; another user sees
+  the playlist but cannot change it; malformed id on an owner form → 404.

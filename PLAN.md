@@ -33,6 +33,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   `public, s-maxage=600`, feed link `{public_url_proxy_base}/playlists/{id}`, blank id →
   400, not found → 404 JSON like the other routes. (`/clips/{id}`: built in clips-1,
   2026-12-06, via rustypipe patch 13.)
+- web-playlists-1 (12-06) — own playlists in the web UI: `/ui/playlists` (list + create),
+  "Save to playlist" on the watch page (htmx, swapped in place), the local playlist page
+  `/ui/playlist/<uuid>` (public by link) with the owner's rename/describe, delete and
+  remove-video forms. Same rules as the Piped `/user/playlists/*` routes.
 - dead-channels — deleted/terminated channels and playlists classify as NotFound (deleted
   playlist → 404), the refresher backs them off (`gone_count`/`gone_since`, 24 h at 3+
   strikes), the subscriptions page shows an "Unavailable" badge, and playlist RSS links

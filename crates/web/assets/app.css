@@ -1169,3 +1169,52 @@ button:hover {
   display: inline-block;
   margin-right: 0.75rem;
 }
+
+/* User playlists: the list page, the local playlist page, and the watch
+   page's "Save to playlist" form. */
+.user-playlists-empty {
+  color: var(--text-muted);
+}
+
+.user-playlists-create,
+.save-to-playlist,
+.user-playlist-manage form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.user-playlist-manage summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.user-playlist-manage textarea {
+  display: block;
+  width: min(36rem, 100%);
+}
+
+.save-to-playlist p {
+  margin: 0;
+}
+
+.save-to-playlist-manage {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.user-playlist-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.user-playlist-remove {
+  align-self: flex-start;
+}
+
+.user-playlist-manage button.danger {
+  color: var(--live);
+}
