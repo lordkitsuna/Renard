@@ -71,23 +71,38 @@ where
         Ok(keys) => settings_body(&keys, &session.csrf, None),
         Err(_) => settings_body(&[], &session.csrf, Some(SETTINGS_UNAVAILABLE)),
     };
-    let youtube = crate::youtube_cookies::section(&state, user, &session.csrf, None).await;
-    let twitch = crate::twitch_link::section(
-        &state,
-        user,
-        &session.csrf,
-        &crate::twitch_link::TwitchPanel::Plain,
-    )
-    .await;
-    render(
-        &session,
-        "Settings",
-        html! {
-            (keys)
-            @if let Some(youtube) = youtube { (youtube) }
-            @if let Some(twitch) = twitch { (twitch) }
-        },
-    )
+    let sections = settings_sections(&state, user, &session.csrf, SectionNotices::default()).await;
+    render(&session, "Settings", html! { (keys) (sections) })
+}
+
+/// The outcome lines of the account sections below the API keys, for the
+/// page answering that section's form.
+#[derive(Default)]
+pub(crate) struct SectionNotices {
+    /// The YouTube account section.
+    pub youtube: Option<crate::youtube_cookies::Notice>,
+    /// The Twitch chat section.
+    pub twitch: crate::twitch_link::TwitchPanel,
+    /// The Twitch ad-free section.
+    pub adfree: Option<crate::youtube_cookies::Notice>,
+}
+
+/// The account sections below the API keys, each shown only when this
+/// instance offers it: YouTube account, Twitch chat, Twitch ad-free.
+pub(crate) async fn settings_sections<E>(
+    state: &ApiState<E>,
+    user: Uuid,
+    csrf: &str,
+    notices: SectionNotices,
+) -> Markup {
+    let youtube = crate::youtube_cookies::section(state, user, csrf, notices.youtube).await;
+    let twitch = crate::twitch_link::section(state, user, csrf, &notices.twitch).await;
+    let adfree = crate::twitch_adfree::section(state, user, csrf, notices.adfree.as_ref()).await;
+    html! {
+        @if let Some(youtube) = youtube { (youtube) }
+        @if let Some(twitch) = twitch { (twitch) }
+        @if let Some(adfree) = adfree { (adfree) }
+    }
 }
 
 /// `POST /ui/settings/api-keys`: create a key and show it once on the

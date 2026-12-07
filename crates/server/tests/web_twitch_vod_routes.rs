@@ -194,6 +194,7 @@ fn twitch_state(
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
         youtube_cookies: api::YouTubeCookies::disabled(),
+        twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(api::SabrServe::default()),
         db: None,
         accounts: AccountsSettings {
@@ -437,6 +438,7 @@ async fn net_twitch_vod_page() {
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
         youtube_cookies: api::YouTubeCookies::disabled(),
+        twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(api::SabrServe::default()),
         db: None,
         accounts: AccountsSettings {

@@ -74,3 +74,18 @@ same instance secret as Twitch (`rustpiped:youtube-cookies:v1` from
 Storing clears the last test. db API: `upsert_youtube_cookie`,
 `youtube_account`, `youtube_cookie`, `record_youtube_cookie_test`,
 `delete_youtube_account` (`crates/db/src/youtube_accounts.rs`).
+
+### twitch_sessions (twitch-adfree-1, 2026-12-07; mirrors youtube_accounts)
+
+| column | type | notes |
+|---|---|---|
+| user_id | uuid PK | → users(id) ON DELETE CASCADE |
+| token_blob | bytea | AES-256-GCM envelope of the Twitch `auth-token`, bound to user_id |
+| login | text | the Twitch account the token belonged to when stored |
+| updated_at | timestamptz | when the token was stored |
+
+One Twitch session token per user (ad-free viewing). Sealed with its own
+sub-key (`rustpiped:twitch-session:v1` from `token_key`,
+`rustpiped:twitch-session-from-hash-secret:v1` from `hash_secret`). db API:
+`upsert_twitch_session`, `twitch_session`, `twitch_session_token`,
+`delete_twitch_session` (`crates/db/src/twitch_sessions.rs`).

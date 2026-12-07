@@ -211,6 +211,7 @@ fn app_with_twitch(stub_gql: &str, stub_usher: &str) -> Router {
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
         youtube_cookies: api::YouTubeCookies::disabled(),
+        twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(api::SabrServe::default()),
     };
     api::router(state)
@@ -420,6 +421,7 @@ async fn twitch_stays_out_of_the_piped_endpoints() {
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
         youtube_cookies: api::YouTubeCookies::disabled(),
+        twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(api::SabrServe::default()),
     };
     let app = api::router(state);

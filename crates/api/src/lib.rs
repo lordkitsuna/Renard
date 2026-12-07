@@ -52,6 +52,7 @@ mod trending;
 mod twitch_chat_ops;
 mod twitch_chat_send;
 mod twitch_hls;
+mod twitch_sessions;
 mod twitch_vod;
 mod web_feed;
 mod web_session;
@@ -111,6 +112,10 @@ pub use crate::twitch_chat_ops::{
     twitch_link_start, twitch_linked_account, twitch_send_chat, twitch_unlink_account,
 };
 pub use crate::twitch_chat_send::TwitchChatSender;
+pub use crate::twitch_sessions::{
+    TwitchSessionError, TwitchSessions, normalize_twitch_token, remove_twitch_session,
+    store_twitch_session, twitch_session_status,
+};
 pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSource};
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{
@@ -130,7 +135,8 @@ pub use crate::youtube_cookie_input::MAX_COOKIE_INPUT_BYTES;
 pub use db::twitch_live_for_user;
 pub use db::{
     ApiKey, Playlist as UserPlaylist, PlaylistVideo as UserPlaylistVideo,
-    PublicPlaylist as PublicUserPlaylist, TwitchLiveRow, YouTubeAccount, YouTubeCookieTest,
+    PublicPlaylist as PublicUserPlaylist, TwitchLiveRow, TwitchSession, YouTubeAccount,
+    YouTubeCookieTest,
 };
 pub use model::source::{ChannelRef, LiveStatus, Service};
 pub use model::streams::StreamItem;

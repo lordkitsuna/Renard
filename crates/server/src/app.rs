@@ -138,6 +138,7 @@ where
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
         youtube_cookies: api::YouTubeCookies::new(youtube_cookie_key(config)),
+        twitch_sessions: api::TwitchSessions::new(twitch_session_key(config)),
         sabr: Arc::new(api::SabrServe::new(
             config.proxy.sabr.table_limits(),
             config.proxy.sabr.prefer,
@@ -208,6 +209,26 @@ fn youtube_cookie_key(config: &ServerConfig) -> Option<db::TokenKey> {
         .as_deref()
         .filter(|secret| !secret.is_empty())
         .map(|secret| db::TokenKey::derive(secret, db::YOUTUBE_COOKIE_HASH_SECRET_DOMAIN))
+}
+
+/// The sealing key of the stored Twitch session tokens (ad-free viewing):
+/// derived from `[twitch] token_key`, else from `[proxy] hash_secret`
+/// (each with its own domain); `None` keeps the feature off.
+fn twitch_session_key(config: &ServerConfig) -> Option<db::TokenKey> {
+    if let Some(secret) = config
+        .twitch
+        .token_key
+        .as_deref()
+        .filter(|secret| !secret.is_empty())
+    {
+        return Some(db::TokenKey::derive(secret, db::TWITCH_SESSION_KEY_DOMAIN));
+    }
+    config
+        .proxy
+        .hash_secret
+        .as_deref()
+        .filter(|secret| !secret.is_empty())
+        .map(|secret| db::TokenKey::derive(secret, db::TWITCH_SESSION_HASH_SECRET_DOMAIN))
 }
 
 /// Periodically evicts the inbound-limiter entries of clients we have not

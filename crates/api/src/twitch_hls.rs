@@ -52,6 +52,7 @@ pub fn is_twitch_host(host: &str) -> bool {
 pub async fn twitch_master<E>(
     State(state): State<ApiState<E>>,
     Path(login): Path<String>,
+    headers: axum::http::HeaderMap,
 ) -> Result<Response, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
@@ -62,9 +63,7 @@ where
         .strip_suffix(".m3u8")
         .and_then(normalize_login)
         .ok_or_else(|| ApiError::invalid_request("invalid login"))?;
-    let playback = state
-        .twitch
-        .playback(&login)
+    let playback = viewer_playback(&state, &headers, &login)
         .await
         .map_err(upstream_error)?;
     Ok(playlist_response(rewrite_master(
@@ -116,6 +115,30 @@ where
         state.hash_secret.as_deref(),
     )?;
     Ok(playlist_response(rewritten))
+}
+
+/// The live playback of `login` for this request: as the viewer's own
+/// Twitch account when they stored a session token (ad-free viewing),
+/// else anonymous — also when Twitch refuses their token.
+async fn viewer_playback<E>(
+    state: &ApiState<E>,
+    headers: &axum::http::HeaderMap,
+    login: &str,
+) -> Result<LivePlayback, sources::SourceError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if state.twitch_sessions.enabled()
+        && let Some(user) = crate::sabr_proxy::viewer_id(state, headers).await
+        && let Some(token) = crate::twitch_sessions::viewer_twitch_token(state, user).await
+    {
+        match state.twitch.playback_as(login, Some(token.expose())).await {
+            Err(sources::SourceError::Unavailable { reason })
+                if reason == sources::SESSION_REJECTED => {}
+            other => return other,
+        }
+    }
+    state.twitch.playback(login).await
 }
 
 /// Lower-cases and validates a Twitch login from a path segment.

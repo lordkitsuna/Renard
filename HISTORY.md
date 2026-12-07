@@ -1201,3 +1201,18 @@ browser-signed-in-1 (12-07): a signed-in browser check that needs no
 YouTube traffic: the app served in-process with the test database and the
 stub extractor, driven through sign-in, "Save to playlist" (htmx swap),
 the playlist pages and a subscription group (`net_browser_signed_in_flows`).
+
+twitch-adfree-1 (12-07): optional ad-free Twitch viewing. db: migration
+`twitch_sessions` (user_id PK, token_blob, login, updated_at; envelope
+bound to the user; own key domains). sources: `gql_as` (OAuth header; 401/403
+→ Unavailable `SESSION_REJECTED`), `playback_as`, `session_login`
+(`currentUser { login }`); the twitch test stub records request heads.
+api `twitch_sessions.rs`: `TwitchSessions` (key from `[twitch] token_key`,
+else `hash_secret`), `normalize_twitch_token` (bare, `OAuth …`, or a
+cookie line with `auth-token=`; 20–64 alnum), `store_twitch_session`
+(checked with Twitch first), `twitch_session_status`, `remove_twitch_session`;
+`/x/hls/twitch/{login}.m3u8` requests playback with the signed-in viewer's
+own token and falls back to anonymous when Twitch refuses it (no-store,
+nothing shared). web: settings "Twitch ad-free viewing" section (draft
+warning, password field, saved login/date, remove); the settings page is
+assembled once (`api_keys::settings_sections` + `SectionNotices`).

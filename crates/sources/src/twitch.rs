@@ -24,6 +24,10 @@ use crate::twitch::gql::{
 
 use crate::twitch::status::{parse_utc_z, status_of};
 use crate::twitch::usher::{USHER_USER_AGENT, parse_master};
+/// The [`SourceError::Unavailable`] reason when Twitch refuses a session
+/// token (expired, revoked or not a token).
+pub const SESSION_REJECTED: &str = "twitch session rejected";
+
 pub mod assets;
 pub mod chat;
 mod gql;
@@ -70,6 +74,45 @@ impl TwitchSource {
         }
     }
 
+    /// The Twitch login of the session token `token` (the web `auth-token`
+    /// cookie), or `None` when Twitch refuses it.
+    ///
+    /// # Errors
+    /// [`SourceError::Throttled`] on 429, [`SourceError::Other`] when
+    /// Twitch cannot be reached or answers something unreadable.
+    pub async fn session_login(&self, token: &str) -> Result<Option<String>, SourceError> {
+        let body = serde_json::json!({ "query": "query { currentUser { login } }" }).to_string();
+        let response = self
+            .http
+            .post(self.base_url.as_str())
+            .header("Client-ID", WEB_CLIENT_ID)
+            .header("Content-Type", "application/json")
+            .header("Authorization", format!("OAuth {token}"))
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| SourceError::Other("twitch gql request failed".into()))?;
+        let status = response.status().as_u16();
+        if status == 429 {
+            return Err(SourceError::Throttled);
+        }
+        if matches!(status, 401 | 403) {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(SourceError::Other(format!("twitch gql http {status}")));
+        }
+        let value: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| SourceError::Other("bad twitch gql json".into()))?;
+        Ok(value
+            .pointer("/data/currentUser/login")
+            .and_then(serde_json::Value::as_str)
+            .filter(|login| !login.is_empty())
+            .map(str::to_owned))
+    }
+
     /// Points the usher master-playlist fetch at another base (tests point
     /// this at a local stub).
     #[must_use]
@@ -90,6 +133,21 @@ impl TwitchSource {
         query: Option<&str>,
         extensions: Option<serde_json::Value>,
     ) -> Result<GqlResponse, SourceError> {
+        self.gql_as(operation_name, variables, (query, extensions), None)
+            .await
+    }
+
+    /// [`Self::gql`] made as the Twitch account of the session token
+    /// `auth` (`Authorization: OAuth <token>`), when given. A refused token
+    /// (HTTP 401/403) is [`SourceError::Unavailable`] with the reason
+    /// [`SESSION_REJECTED`].
+    async fn gql_as(
+        &self,
+        operation_name: &str,
+        variables: serde_json::Value,
+        (query, extensions): (Option<&str>, Option<serde_json::Value>),
+        auth: Option<&str>,
+    ) -> Result<GqlResponse, SourceError> {
         let body = GqlRequest {
             operation_name,
             variables,
@@ -97,21 +155,26 @@ impl TwitchSource {
             extensions,
         };
         let body = serde_json::to_string(&body).expect("the gql request serializes");
-        let response = match self
+        let mut request = self
             .http
             .post(self.base_url.as_str())
             .header("Client-ID", WEB_CLIENT_ID)
-            .header("Content-Type", "application/json")
-            .body(body)
-            .send()
-            .await
-        {
+            .header("Content-Type", "application/json");
+        if let Some(token) = auth {
+            request = request.header("Authorization", format!("OAuth {token}"));
+        }
+        let response = match request.body(body).send().await {
             Ok(response) => response,
             Err(_) => return Err(SourceError::Other("twitch gql request failed".into())),
         };
         let status = response.status();
         if status.as_u16() == 429 {
             return Err(SourceError::Throttled);
+        }
+        if auth.is_some() && matches!(status.as_u16(), 401 | 403) {
+            return Err(SourceError::Unavailable {
+                reason: SESSION_REJECTED.to_owned(),
+            });
         }
         if !status.is_success() {
             return Err(SourceError::Other(format!("twitch gql http {status}")));
@@ -149,12 +212,27 @@ impl TwitchSource {
     /// but does not currently stream gives
     /// [`SourceError::Unavailable`] with reason "channel is offline".
     pub async fn playback(&self, login: &str) -> Result<LivePlayback, SourceError> {
+        self.playback_as(login, None).await
+    }
+
+    /// [`Self::playback`] requested as the Twitch account of the session
+    /// token `auth` (ad-free for its Turbo or channel subscriptions). The
+    /// playlists are bound to that account: never share them.
+    ///
+    /// # Errors
+    /// Like [`Self::playback`]; a refused token is
+    /// [`SourceError::Unavailable`] with the reason [`SESSION_REJECTED`].
+    pub async fn playback_as(
+        &self,
+        login: &str,
+        auth: Option<&str>,
+    ) -> Result<LivePlayback, SourceError> {
         let parsed = self
-            .gql(
+            .gql_as(
                 "PlaybackAccessToken",
                 serde_json::json!({ "name": login }),
-                Some(PLAYBACK_QUERY),
-                None,
+                (Some(PLAYBACK_QUERY), None),
+                auth,
             )
             .await?;
         let data = parsed

@@ -193,6 +193,7 @@ fn app_with_stub(stub: &StubTwitch) -> Router {
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
         youtube_cookies: api::YouTubeCookies::disabled(),
+        twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(api::SabrServe::default()),
         db: None,
         accounts: AccountsSettings {
@@ -478,6 +479,7 @@ async fn net_twitch_vod_playback() {
             twitch_links: api::TwitchLinkStore::new(),
             send_limiter: Arc::new(api::SendLimiter::new()),
             youtube_cookies: api::YouTubeCookies::disabled(),
+            twitch_sessions: api::TwitchSessions::disabled(),
             sabr: Arc::new(api::SabrServe::default()),
             db: None,
             accounts: AccountsSettings {

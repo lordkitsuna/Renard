@@ -612,3 +612,18 @@ headers are not attributes and are not counted).
   with the video and the owner's remove form), `subscription_group` (create
   → group page). Run it with
   `cargo test -p server --test browser_signed_in -- --ignored`.
+
+## twitch-adfree-1 (12-07)
+- db `twitch_sessions_tests.rs`: store/read/replace/remove, no plaintext in
+  the row, no opening under another key or in another row, user cascade;
+  `token_crypto_tests.rs`: the session sub-key is separate.
+- sources `twitch/tests.rs`: `playback_as` sends `Authorization: OAuth` on
+  the token request only (not to usher, not anonymously), a refused token
+  is `SESSION_REJECTED`, `session_login` (login / null / 401 / 429).
+- api `twitch_sessions_tests.rs`: token found in the usual pastes, other
+  text refused. web `twitch_adfree_tests.rs`: section states.
+- `crates/server/tests/web_twitch_adfree_routes.rs` (DB, Twitch stub):
+  section only with a key; bad input never reaches Twitch, refused tokens
+  are not stored, the token is never echoed; playback with the viewer's
+  own token only (anonymous for visitors and other users), anonymous
+  fallback after a refusal, removal.

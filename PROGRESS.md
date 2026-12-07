@@ -22,6 +22,10 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+twitch-adfree-1 (12-07): optional ad-free Twitch viewing — a user can store
+their Twitch session token in Settings (checked with Twitch, sealed); live
+playback they start is requested as their account. Warning text is a
+draft; not yet tried with a real account.
 sub-groups-1 (12-06): subscription groups in the web UI (Subscriptions →
 Subscription groups) and a group chooser on the feed.
 audio-download-1 (12-06): "Download audio" on the watch page
@@ -39,7 +43,9 @@ delete and remove videos on the playlist page.
 ## Next
 Owner live checks: the signed-in YouTube path (throwaway-account cookies
 on a test instance; botguard on, from the MacBook) and Twitch chat
-sending (link a throwaway Twitch account in Settings, send one message). Open UI gaps vs Piped
+sending (link a throwaway Twitch account in Settings, send one message)
+and ad-free viewing (paste that account's session token, watch a channel
+it subscribes to); confirm or change the ad-free warning wording. Open UI gaps vs Piped
 (need the owner's direction): player/UI preferences. Candidate follow-ups: `prefer_sabr` default
 after a while in use; a SABR check in the regular browser smoke test (needs
 a SABR-capable egress).

@@ -156,22 +156,15 @@ where
         Some(db) => db.list_api_keys(user).await.unwrap_or_default(),
         None => Vec::new(),
     };
-    let youtube = section(state, user, &session.csrf, Some(notice)).await;
-    let twitch = crate::twitch_link::section(
-        state,
-        user,
-        &session.csrf,
-        &crate::twitch_link::TwitchPanel::Plain,
-    )
-    .await;
+    let notices = crate::api_keys::SectionNotices {
+        youtube: Some(notice),
+        ..crate::api_keys::SectionNotices::default()
+    };
+    let sections = crate::api_keys::settings_sections(state, user, &session.csrf, notices).await;
     render(
         session,
         "Settings",
-        html! {
-            (settings_body(&keys, &session.csrf, None))
-            @if let Some(youtube) = youtube { (youtube) }
-            @if let Some(twitch) = twitch { (twitch) }
-        },
+        html! { (settings_body(&keys, &session.csrf, None)) (sections) },
     )
 }
 

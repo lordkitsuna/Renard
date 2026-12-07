@@ -155,22 +155,21 @@ async fn settings_with<E>(
     state: &ApiState<E>,
     session: &WebSession,
     user: Uuid,
-    panel: &TwitchPanel,
+    panel: TwitchPanel,
 ) -> Response {
     let keys = match &state.db {
         Some(db) => db.list_api_keys(user).await.unwrap_or_default(),
         None => Vec::new(),
     };
-    let youtube = crate::youtube_cookies::section(state, user, &session.csrf, None).await;
-    let twitch = section(state, user, &session.csrf, panel).await;
+    let notices = crate::api_keys::SectionNotices {
+        twitch: panel,
+        ..crate::api_keys::SectionNotices::default()
+    };
+    let sections = crate::api_keys::settings_sections(state, user, &session.csrf, notices).await;
     render(
         session,
         "Settings",
-        html! {
-            (crate::api_keys::settings_body(&keys, &session.csrf, None))
-            @if let Some(youtube) = youtube { (youtube) }
-            @if let Some(twitch) = twitch { (twitch) }
-        },
+        html! { (crate::api_keys::settings_body(&keys, &session.csrf, None)) (sections) },
     )
 }
 
@@ -207,7 +206,7 @@ where
         },
         Err(error) => TwitchPanel::Notice(failure(&error)),
     };
-    settings_with(&state, &session, user, &panel).await
+    settings_with(&state, &session, user, panel).await
 }
 
 /// `POST /ui/settings/twitch/check`: advance the sign-in once.
@@ -253,7 +252,7 @@ where
         }),
         Err(error) => TwitchPanel::Notice(failure(&error)),
     };
-    settings_with(&state, &session, user, &panel).await
+    settings_with(&state, &session, user, panel).await
 }
 
 /// `POST /ui/settings/twitch/unlink`: revoke and remove the link.
@@ -283,7 +282,7 @@ where
         },
         Err(error) => failure(&error),
     };
-    settings_with(&state, &session, user, &TwitchPanel::Notice(notice)).await
+    settings_with(&state, &session, user, TwitchPanel::Notice(notice)).await
 }
 
 /// The send box of a Twitch chat panel: a message field for a linked

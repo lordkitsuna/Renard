@@ -108,6 +108,8 @@ pub struct ApiState<E> {
     pub chat_hub: ChatHub,
     /// The YouTube live-chat hub: one shared poller per live video.
     pub youtube_chat_hub: ChatHub,
+    /// Stored Twitch session tokens for ad-free viewing (off without a key).
+    pub twitch_sessions: crate::twitch_sessions::TwitchSessions,
     /// The per-channel cache of chat assets (badges + third-party emotes).
     pub chat_assets: ChatAssetsCache,
     /// The VOD chat source seam (`/x/chat/twitch/vod/{id}`).
@@ -148,6 +150,7 @@ impl<E> Clone for ApiState<E> {
             twitch: Arc::clone(&self.twitch),
             chat_hub: self.chat_hub.clone(),
             youtube_chat_hub: self.youtube_chat_hub.clone(),
+            twitch_sessions: self.twitch_sessions.clone(),
             chat_assets: self.chat_assets.clone(),
             vod_chat: Arc::clone(&self.vod_chat),
             vod_chat_cache: self.vod_chat_cache.clone(),
@@ -192,6 +195,16 @@ impl<E> ApiState<E> {
     #[must_use]
     pub fn with_accounts(mut self, accounts: AccountsSettings) -> Self {
         self.accounts = accounts;
+        self
+    }
+
+    /// Replaces the Twitch session-token settings (tests turn them on).
+    #[must_use]
+    pub fn with_twitch_sessions(
+        mut self,
+        twitch_sessions: crate::twitch_sessions::TwitchSessions,
+    ) -> Self {
+        self.twitch_sessions = twitch_sessions;
         self
     }
 

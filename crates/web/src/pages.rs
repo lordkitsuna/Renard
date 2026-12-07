@@ -161,6 +161,14 @@ where
             "/ui/settings/twitch/unlink",
             post(crate::twitch_link::unlink_post),
         )
+        .route(
+            "/ui/settings/twitch-session",
+            post(crate::twitch_adfree::store_post),
+        )
+        .route(
+            "/ui/settings/twitch-session/remove",
+            post(crate::twitch_adfree::remove_post),
+        )
         .route("/ui/tw/v/{id}", get(twitch_vod_page))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())

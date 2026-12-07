@@ -39,6 +39,14 @@ pub const YOUTUBE_COOKIE_KEY_DOMAIN: &str = "rustpiped:youtube-cookies:v1";
 /// `hash_secret` (when no `token_key` is set).
 pub const YOUTUBE_COOKIE_HASH_SECRET_DOMAIN: &str = "rustpiped:youtube-cookies-from-hash-secret:v1";
 
+/// The domain label for the Twitch session-token sub-key (ad-free viewing),
+/// derived from `[twitch] token_key`.
+pub const TWITCH_SESSION_KEY_DOMAIN: &str = "rustpiped:twitch-session:v1";
+
+/// The domain label for the Twitch session-token sub-key derived from the
+/// legacy `hash_secret` (when no `token_key` is set).
+pub const TWITCH_SESSION_HASH_SECRET_DOMAIN: &str = "rustpiped:twitch-session-from-hash-secret:v1";
+
 /// A failure of envelope encryption or decryption.
 #[derive(Debug, thiserror::Error)]
 pub enum CryptoError {

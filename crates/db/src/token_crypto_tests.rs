@@ -110,3 +110,17 @@ fn the_youtube_and_twitch_sub_keys_differ() {
     let blob = encrypt(&twitch, b"x").expect("encrypts");
     assert!(decrypt(&youtube, &blob).is_err(), "domain-separated keys");
 }
+
+#[test]
+fn the_twitch_session_sub_key_differs_from_the_others() {
+    let session = TokenKey::derive("instance-secret", TWITCH_SESSION_KEY_DOMAIN);
+    let blob = encrypt(&session, b"x").expect("encrypts");
+    for domain in [
+        TOKEN_KEY_DOMAIN,
+        YOUTUBE_COOKIE_KEY_DOMAIN,
+        TWITCH_SESSION_HASH_SECRET_DOMAIN,
+    ] {
+        let other = TokenKey::derive("instance-secret", domain);
+        assert!(decrypt(&other, &blob).is_err(), "{domain} is separate");
+    }
+}

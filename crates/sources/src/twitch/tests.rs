@@ -14,6 +14,7 @@ pub(super) struct Stub {
     addr: SocketAddr,
     requests: Arc<AtomicUsize>,
     canned: Arc<Mutex<VecDeque<(u16, String, String)>>>,
+    heads: Arc<Mutex<Vec<String>>>,
 }
 
 impl Stub {
@@ -22,16 +23,24 @@ impl Stub {
         let addr = listener.local_addr().unwrap();
         let requests = Arc::new(AtomicUsize::new(0));
         let canned = Arc::new(Mutex::new(VecDeque::new()));
+        let heads = Arc::new(Mutex::new(Vec::new()));
         tokio::spawn(serve_loop(
             listener,
             Arc::clone(&requests),
             Arc::clone(&canned),
+            Arc::clone(&heads),
         ));
         Self {
             addr,
             requests,
             canned,
+            heads,
         }
+    }
+
+    /// The request heads received so far (request line and headers).
+    pub(super) fn heads(&self) -> Vec<String> {
+        self.heads.lock().unwrap().clone()
     }
 
     pub(super) fn push(&self, status: u16, body: &str) {
@@ -70,6 +79,7 @@ async fn serve_loop(
     listener: tokio::net::TcpListener,
     requests: Arc<AtomicUsize>,
     canned: Arc<Mutex<VecDeque<(u16, String, String)>>>,
+    heads: Arc<Mutex<Vec<String>>>,
 ) {
     loop {
         let Ok((socket, _)) = listener.accept().await else {
@@ -77,8 +87,9 @@ async fn serve_loop(
         };
         let requests = Arc::clone(&requests);
         let canned = Arc::clone(&canned);
+        let heads = Arc::clone(&heads);
         tokio::spawn(async move {
-            let _ = serve_one(socket, &requests, &canned).await;
+            let _ = serve_one(socket, &requests, &canned, &heads).await;
         });
     }
 }
@@ -87,11 +98,13 @@ async fn serve_one(
     socket: tokio::net::TcpStream,
     requests: &AtomicUsize,
     canned: &Mutex<VecDeque<(u16, String, String)>>,
+    heads: &Mutex<Vec<String>>,
 ) -> std::io::Result<()> {
     use tokio::io::AsyncWriteExt;
     let mut socket = socket;
     requests.fetch_add(1, Ordering::SeqCst);
-    drain_request(&mut socket).await?;
+    let head = drain_request(&mut socket).await?;
+    heads.lock().unwrap().push(head);
     let (status, body, content_type) = canned.lock().unwrap().pop_front().unwrap_or((
         500,
         json!({ "errors": [] }).to_string(),
@@ -99,6 +112,7 @@ async fn serve_one(
     ));
     let reason = match status {
         200 => "OK",
+        401 => "Unauthorized",
         429 => "Too Many Requests",
         _ => "Internal Server Error",
     };
@@ -111,9 +125,9 @@ async fn serve_one(
     socket.shutdown().await
 }
 
-/// Reads and discards one HTTP request (head plus the Content-Length
-/// body) so the client's request is fully consumed.
-async fn drain_request(socket: &mut tokio::net::TcpStream) -> std::io::Result<()> {
+/// Reads one HTTP request (head plus the Content-Length body) so the
+/// client's request is fully consumed; returns the head.
+async fn drain_request(socket: &mut tokio::net::TcpStream) -> std::io::Result<String> {
     use tokio::io::AsyncReadExt;
     let mut buf: Vec<u8> = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -121,14 +135,14 @@ async fn drain_request(socket: &mut tokio::net::TcpStream) -> std::io::Result<()
         if let Some(head_end) = head_end(&buf) {
             let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
             if buf.len() >= head_end + content_length(&head) {
-                return Ok(());
+                return Ok(head);
             }
         } else if buf.len() > 100_000 {
-            return Ok(());
+            return Ok(String::from_utf8_lossy(&buf).into_owned());
         }
         let n = socket.read(&mut tmp).await?;
         if n == 0 {
-            return Ok(());
+            return Ok(String::from_utf8_lossy(&buf).into_owned());
         }
         buf.extend_from_slice(&tmp[..n]);
     }
@@ -581,4 +595,93 @@ fn master_variant_survives_quoted_commas() {
     assert_eq!(variant.bandwidth, 6000);
     assert_eq!((variant.width, variant.height), (1920, 1080));
     assert!(!variant.audio_only, "a real resolution is video");
+}
+
+#[tokio::test]
+async fn playback_as_sends_the_session_and_anonymous_does_not() {
+    let stub = Stub::start().await;
+    stub.push(
+        200,
+        &playback_body(
+            playback_user(live_stream_with_game()),
+            Some(playback_token()),
+        ),
+    );
+    stub.push_ct(200, USHER_MASTER, "application/vnd.apple.mpegurl");
+    stub.playback_source()
+        .playback_as("coolchan", Some("faketoken123"))
+        .await
+        .expect("live playback");
+    let heads = stub.heads();
+    assert!(
+        heads[0]
+            .to_ascii_lowercase()
+            .contains("authorization: oauth faketoken123"),
+        "the token request carries the session"
+    );
+    assert!(
+        !heads[1].to_ascii_lowercase().contains("authorization"),
+        "the usher fetch carries no session"
+    );
+
+    let anonymous = Stub::start().await;
+    anonymous.push(
+        200,
+        &playback_body(
+            playback_user(live_stream_with_game()),
+            Some(playback_token()),
+        ),
+    );
+    anonymous.push_ct(200, USHER_MASTER, "application/vnd.apple.mpegurl");
+    anonymous
+        .playback_source()
+        .playback("coolchan")
+        .await
+        .expect("live playback");
+    assert!(
+        !anonymous.heads()[0]
+            .to_ascii_lowercase()
+            .contains("authorization")
+    );
+}
+
+#[tokio::test]
+async fn a_refused_session_is_reported_as_such() {
+    let stub = Stub::start().await;
+    stub.push(401, r#"{"error":"Unauthorized","status":401}"#);
+    let error = stub
+        .playback_source()
+        .playback_as("coolchan", Some("expiredtoken"))
+        .await
+        .expect_err("refused");
+    assert!(
+        matches!(&error, SourceError::Unavailable { reason } if reason == SESSION_REJECTED),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn session_login_reads_the_account_or_none() {
+    let stub = Stub::start().await;
+    stub.push(200, r#"{"data":{"currentUser":{"login":"viewer_one"}}}"#);
+    stub.push(200, r#"{"data":{"currentUser":null}}"#);
+    stub.push(401, r#"{"error":"Unauthorized"}"#);
+    stub.push(429, "{}");
+    let source = stub.source();
+    assert_eq!(
+        source.session_login("good").await.expect("ok"),
+        Some("viewer_one".to_owned())
+    );
+    assert_eq!(source.session_login("anonymous").await.expect("ok"), None);
+    assert_eq!(source.session_login("bad").await.expect("ok"), None);
+    assert!(matches!(
+        source.session_login("busy").await,
+        Err(SourceError::Throttled)
+    ));
+    assert!(
+        stub.heads()[0]
+            .to_ascii_lowercase()
+            .contains("authorization: oauth good"),
+        "the check sends the token"
+    );
 }

@@ -22,6 +22,7 @@ mod subscriptions;
 mod subscriptions_io;
 mod transcript;
 mod twitch;
+mod twitch_adfree;
 mod twitch_link;
 mod urlenc;
 mod user_playlists;
