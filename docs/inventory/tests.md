@@ -602,3 +602,13 @@ headers are not attributes and are not counted).
   create (empty title refused), checklist save ignoring unfollowed ids, the
   `/v1` rows match, feed chooser and `?sgroup=`, rename, confirmed delete;
   other users' groups 404 and ignored in the feed; CSRF.
+
+## browser-signed-in-1 (12-07)
+- `crates/server/tests/browser_signed_in.rs` → `tests/browser/signed_in_check.cjs`
+  (`net_browser_signed_in_flows`, needs the test DB + the browser runner):
+  serves the app in-process (test DB, stub extractor), signs in through the
+  form, then `save_to_playlist` (create-and-save on the watch page, swapped
+  in place under the real CSP, URL unchanged), `playlist_page` (list → page
+  with the video and the owner's remove form), `subscription_group` (create
+  → group page). Run it with
+  `cargo test -p server --test browser_signed_in -- --ignored`.

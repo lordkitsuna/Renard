@@ -1196,3 +1196,8 @@ only the user's YouTube subscriptions, diffed into adds/removes;
 subscriptions page; feed `?sgroup=<id>` (carried in `FeedFilters` through
 toolbar, last-visit and load-more links; ignored when not the user's
 group; a group's feed does not mark the feed seen) + group chooser.
+
+browser-signed-in-1 (12-07): a signed-in browser check that needs no
+YouTube traffic: the app served in-process with the test database and the
+stub extractor, driven through sign-in, "Save to playlist" (htmx swap),
+the playlist pages and a subscription group (`net_browser_signed_in_flows`).
