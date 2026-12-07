@@ -563,3 +563,13 @@ headers are not attributes and are not counted).
 - `watch_tests.rs`: live videos get the chat panel, recorded ones none.
 - sources `parse.rs`: standard emoji stay glyphs; custom emoji keep their
   allowlisted image (`custom_emoji_keep_their_allowlisted_image`).
+
+## twitch-send-2 (12-06)
+- `crates/web/src/twitch_link_tests.rs`: activation links stay on Twitch,
+  section states (unlinked, linked, pending, unreadable), send box for
+  linked/unlinked viewers.
+- `crates/server/tests/web_twitch_link_routes.rs` (DB, fake sender): no
+  section without a sender; link → code (device code never shown) → check
+  pending → linked → link used up; another user's link refused; unlink;
+  send box only for signed-in linked viewers; htmx/plain sends, empty text
+  and missing CSRF refused before Twitch; relink outcome explained.

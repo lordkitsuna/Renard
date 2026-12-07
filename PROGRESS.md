@@ -22,14 +22,18 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+twitch-send-2 (12-06): viewers can link their Twitch account in Settings
+and write in Twitch chats from the channel page (needs `[twitch]
+token_key`; not yet tried against real Twitch).
 youtube-chat-2 (12-06): live YouTube videos show a read-only chat panel
 on the watch page (`/x/chat/youtube/{id}`, one shared poller per video).
 web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-Owner live check of the signed-in path (throwaway-account cookies pasted
-on a test instance; botguard on, from the MacBook). Open UI gaps vs Piped
+Owner live checks: the signed-in YouTube path (throwaway-account cookies
+on a test instance; botguard on, from the MacBook) and Twitch chat
+sending (link a throwaway Twitch account in Settings, send one message). Open UI gaps vs Piped
 (need the owner's direction): subscription groups UI, player/UI
 preferences. Candidate follow-ups: `prefer_sabr` default
 after a while in use; a SABR check in the regular browser smoke test (needs

@@ -332,7 +332,7 @@ pub(crate) fn watch_body_with(
                     (crate::twitch::chat_panel(
                         "youtube-chat",
                         &format!("/x/chat/youtube/{}", crate::urlenc::url_encode(id)),
-                        None,
+                        (None, None),
                         None,
                     ))
                 }

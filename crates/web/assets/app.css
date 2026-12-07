@@ -1218,3 +1218,49 @@ button:hover {
 .user-playlist-manage button.danger {
   color: var(--live);
 }
+
+/* Twitch chat sending: the settings section and the send box under a
+   Twitch chat panel. */
+.twitch-link {
+  margin-top: 2rem;
+}
+
+.twitch-link-hint {
+  color: var(--text-muted);
+}
+
+.twitch-link-code strong {
+  font-size: 1.6rem;
+  letter-spacing: 0.15em;
+}
+
+.twitch-link form {
+  display: inline-block;
+  margin: 0.25rem 0.75rem 0.25rem 0;
+}
+
+.chat-send {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  border-top: 1px solid var(--bg-hover);
+}
+
+.chat-send input[type="text"] {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.chat-send p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.chat-send-hint {
+  margin: 0;
+  padding: 0.5rem;
+  border-top: 1px solid var(--bg-hover);
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}

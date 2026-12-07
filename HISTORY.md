@@ -1149,3 +1149,16 @@ their glyph (only custom emoji are emotes). web: `twitch::chat_panel`
 shared; live watch pages get the panel; chat.js uses `emote.url`.
 Live-verified (`net_youtube_chat_route_relays_a_live_chat`). Replay of
 finished streams not built (needs time offsets in the model).
+
+twitch-send-2 (12-06): Twitch chat sending in the web UI. api:
+`twitch_chat_ops.rs` (pub `twitch_link_start/poll`, `twitch_linked_account`,
+`twitch_unlink_account`, `twitch_send_chat`, `twitch_chat_send_enabled`,
+`TwitchOpError` with viewer-facing text); `POST /x/twitch/link/start` now
+calls `twitch_link_start`. web: `twitch_link.rs` — settings section
+(`#twitch`: link → code + Twitch activation link (only twitch.tv/id.twitch.tv
+URIs are linked) → "I entered the code" check → linked; unlink),
+`POST /ui/settings/twitch/{link,check,unlink}`, send box in the chat panel
+for linked viewers (htmx swap, plain 303 fallback) via
+`POST /ui/tw/{login}/chat`; unlinked viewers get a settings link.
+`chat_panel` takes the send box. Not verified against real Twitch
+(needs an owner account, like the YouTube sign-in check).

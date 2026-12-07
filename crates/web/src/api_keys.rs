@@ -72,10 +72,21 @@ where
         Err(_) => settings_body(&[], &session.csrf, Some(SETTINGS_UNAVAILABLE)),
     };
     let youtube = crate::youtube_cookies::section(&state, user, &session.csrf, None).await;
+    let twitch = crate::twitch_link::section(
+        &state,
+        user,
+        &session.csrf,
+        &crate::twitch_link::TwitchPanel::Plain,
+    )
+    .await;
     render(
         &session,
         "Settings",
-        html! { (keys) @if let Some(youtube) = youtube { (youtube) } },
+        html! {
+            (keys)
+            @if let Some(youtube) = youtube { (youtube) }
+            @if let Some(twitch) = twitch { (twitch) }
+        },
     )
 }
 
@@ -168,7 +179,7 @@ where
 /// session, the constant-time CSRF match, and a still-existing user.
 // The response error is boxed: only the error path builds one, and the
 // boxed variant keeps the success return small (clippy::result_large_err).
-async fn form_checks<E>(
+pub(crate) async fn form_checks<E>(
     state: &ApiState<E>,
     session: Result<WebSession, WebSessionRejection>,
     peer: PeerAddr,

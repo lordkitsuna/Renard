@@ -127,6 +127,19 @@ where
         .route("/ui/static/twitch.js", get(crate::assets::static_twitch))
         .route("/ui/static/chat.js", get(crate::assets::static_chat))
         .route("/ui/tw/{login}", get(twitch_page))
+        .route("/ui/tw/{login}/chat", post(crate::twitch_link::send_post))
+        .route(
+            "/ui/settings/twitch/link",
+            post(crate::twitch_link::link_post),
+        )
+        .route(
+            "/ui/settings/twitch/check",
+            post(crate::twitch_link::check_post),
+        )
+        .route(
+            "/ui/settings/twitch/unlink",
+            post(crate::twitch_link::unlink_post),
+        )
         .route("/ui/tw/v/{id}", get(twitch_vod_page))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())
@@ -161,11 +174,25 @@ where
         .hash_secret
         .is_none()
         .then(|| state.public_url_proxy_base.as_str());
+    let send = match signed_in {
+        Some(session) => crate::twitch_link::page_send_box(&state, session, &login).await,
+        None => None,
+    };
     let page = match live {
-        Some(live) => crate::twitch::render(&live, vods.as_ref(), view.as_ref(), emote_base),
-        None => {
-            crate::twitch::render_offline_page(&login, vods.as_ref(), view.as_ref(), emote_base)
-        }
+        Some(live) => crate::twitch::render_with_send(
+            &live,
+            vods.as_ref(),
+            view.as_ref(),
+            emote_base,
+            send.as_ref(),
+        ),
+        None => crate::twitch::render_offline_with_send(
+            &login,
+            vods.as_ref(),
+            view.as_ref(),
+            emote_base,
+            send.as_ref(),
+        ),
     };
     html_page(StatusCode::OK, page)
 }

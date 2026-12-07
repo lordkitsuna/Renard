@@ -157,10 +157,21 @@ where
         None => Vec::new(),
     };
     let youtube = section(state, user, &session.csrf, Some(notice)).await;
+    let twitch = crate::twitch_link::section(
+        state,
+        user,
+        &session.csrf,
+        &crate::twitch_link::TwitchPanel::Plain,
+    )
+    .await;
     render(
         session,
         "Settings",
-        html! { (settings_body(&keys, &session.csrf, None)) @if let Some(youtube) = youtube { (youtube) } },
+        html! {
+            (settings_body(&keys, &session.csrf, None))
+            @if let Some(youtube) = youtube { (youtube) }
+            @if let Some(twitch) = twitch { (twitch) }
+        },
     )
 }
 

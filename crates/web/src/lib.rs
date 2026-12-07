@@ -20,6 +20,7 @@ mod search;
 mod subscriptions;
 mod subscriptions_io;
 mod twitch;
+mod twitch_link;
 mod urlenc;
 mod user_playlists;
 mod watch;

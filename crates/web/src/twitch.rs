@@ -93,21 +93,27 @@ fn chat_src() -> String {
 /// chat island renders emotes as their text. The panel is identical for
 /// live and offline pages: a channel's chat exists even when the stream
 /// does not.
-fn chat_section(login: &str, emote_base: Option<&str>) -> Markup {
+fn chat_section(login: &str, emote_base: Option<&str>, send: Option<&Markup>) -> Markup {
     let chat_url = format!("/x/chat/twitch/{}", url_encode(login));
     let assets_url = format!("{chat_url}/assets");
-    chat_panel("twitch-chat", &chat_url, Some(&assets_url), emote_base)
+    chat_panel(
+        "twitch-chat",
+        &chat_url,
+        (Some(&assets_url), emote_base),
+        send,
+    )
 }
 
 /// The live chat panel `chat.js` mounts on (`.twitch-chat[data-chat-url]`,
 /// the class every chat panel carries): `class` adds the page's own class,
 /// `assets_url` the badge/third-party emote route (Twitch only), and
-/// `emote_base` the unsigned image proxy base for Twitch emotes.
+/// `emote_base` the unsigned image proxy base for Twitch emotes, and
+/// `send` the send box under the messages (Twitch, linked viewers).
 pub(crate) fn chat_panel(
     class: &str,
     chat_url: &str,
-    assets_url: Option<&str>,
-    emote_base: Option<&str>,
+    (assets_url, emote_base): (Option<&str>, Option<&str>),
+    send: Option<&Markup>,
 ) -> Markup {
     let class = if class == "twitch-chat" {
         class.to_owned()
@@ -124,6 +130,7 @@ pub(crate) fn chat_panel(
         div class="chat-body" {
             div class="chat-list" data-chat-list role="log" aria-live="polite" {}
             button class="chat-new" type="button" data-chat-new {}
+            @if let Some(send) = send { (send) }
         }
         script src=(chat_src()) {}
     };
@@ -247,6 +254,7 @@ fn render_body(
     live: &TwitchLiveView,
     vods: Option<&TwitchVodsView>,
     emote_base: Option<&str>,
+    send: Option<&Markup>,
 ) -> Markup {
     html! {
         div class="twitch-watch" {
@@ -262,14 +270,19 @@ fn render_body(
             div class="twitch-live-row" {
                 div id="player-slot" class="player-slot"
                     data-player-src=(player_src()) data-twitch-login=(live.login) {}
-                (chat_section(&live.login, emote_base))
+                (chat_section(&live.login, emote_base, send))
             }
             (vods_section(&live.login, vods))
         }
     }
 }
 
-fn render_offline(login: &str, vods: Option<&TwitchVodsView>, emote_base: Option<&str>) -> Markup {
+fn render_offline(
+    login: &str,
+    vods: Option<&TwitchVodsView>,
+    emote_base: Option<&str>,
+    send: Option<&Markup>,
+) -> Markup {
     html! {
         div class="twitch-watch" {
             h1 { (login) }
@@ -280,7 +293,7 @@ fn render_offline(login: &str, vods: Option<&TwitchVodsView>, emote_base: Option
                 }
             }
             div class="twitch-live-row" {
-                (chat_section(login, emote_base))
+                (chat_section(login, emote_base, send))
             }
             (vods_section(login, vods))
         }
@@ -338,34 +351,58 @@ fn render_vod_body(vod: &TwitchVodView) -> Markup {
 /// Render the watch page for a live channel. `emote_base` is the image
 /// proxy base for chat emotes, `None` when proxied URLs need a signature
 /// the browser cannot produce.
+#[cfg(test)]
 pub(crate) fn render(
     live: &TwitchLiveView,
     vods: Option<&TwitchVodsView>,
     session: Option<&SessionView>,
     emote_base: Option<&str>,
 ) -> String {
+    render_with_send(live, vods, session, emote_base, None)
+}
+
+/// [`render`] with the chat send box (`send`) under the messages.
+pub(crate) fn render_with_send(
+    live: &TwitchLiveView,
+    vods: Option<&TwitchVodsView>,
+    session: Option<&SessionView>,
+    emote_base: Option<&str>,
+    send: Option<&Markup>,
+) -> String {
     layout(
         &format!("{} — live", live.name),
         session,
         "",
-        render_body(live, vods, emote_base),
+        render_body(live, vods, emote_base, send),
     )
     .into_string()
 }
 
 /// Render the short page for a login the live table does not know. The
 /// chat panel is on it too: chat is live even when the stream is not.
+#[cfg(test)]
 pub(crate) fn render_offline_page(
     login: &str,
     vods: Option<&TwitchVodsView>,
     session: Option<&SessionView>,
     emote_base: Option<&str>,
 ) -> String {
+    render_offline_with_send(login, vods, session, emote_base, None)
+}
+
+/// [`render_offline_page`] with the chat send box (`send`).
+pub(crate) fn render_offline_with_send(
+    login: &str,
+    vods: Option<&TwitchVodsView>,
+    session: Option<&SessionView>,
+    emote_base: Option<&str>,
+    send: Option<&Markup>,
+) -> String {
     layout(
         &format!("{login} — Twitch"),
         session,
         "",
-        render_offline(login, vods, emote_base),
+        render_offline(login, vods, emote_base, send),
     )
     .into_string()
 }

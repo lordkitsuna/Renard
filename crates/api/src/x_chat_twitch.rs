@@ -407,38 +407,21 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let user = caller(&state, &headers).await?;
-    let Some(send) = state.twitch_send.as_ref() else {
-        return Err(disabled());
-    };
-    let start = send
-        .start_device()
+    let start = crate::twitch_chat_ops::twitch_link_start(&state, user.id)
         .await
-        .map_err(|_| ApiError::upstream("Twitch could not start the sign-in"))?;
-    // The store is keyed by a token we draw ourselves: the page never sees
-    // the device code, only this opaque id.
-    let link = auth::new_token().map_err(|_| ApiError::unavailable("link generation failed"))?;
-    let ttl = start
-        .expires_in
-        .min(Duration::from_secs(PENDING_LINK_TTL_SECS));
-    let registered = state.twitch_links.insert(
-        link.token.clone(),
-        user.id,
-        start.device_code,
-        start.interval,
-        ttl,
-        Instant::now(),
-    );
-    if !registered {
-        return Err(ApiError::throttled(
-            "too many sign-ins are in flight right now",
-        ));
-    }
+        .map_err(|error| match error {
+            crate::twitch_chat_ops::TwitchOpError::Busy => {
+                ApiError::throttled("too many sign-ins are in flight right now")
+            }
+            crate::twitch_chat_ops::TwitchOpError::Disabled => disabled(),
+            _ => ApiError::upstream("Twitch could not start the sign-in"),
+        })?;
     let body = serde_json::json!({
-        "linkId": link.token,
+        "linkId": start.link_id,
         "userCode": start.user_code,
         "verificationUri": start.verification_uri,
         // The page sees the server-side TTL, not Twitch's longer one.
-        "expiresIn": ttl.as_secs(),
+        "expiresIn": start.expires_in.as_secs(),
         "interval": start.interval.as_secs(),
     });
     Ok((StatusCode::OK, Json(body)).into_response())

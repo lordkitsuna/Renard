@@ -95,8 +95,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
    sending backend done (twitch-send-1): device-code linking + Helix send
    behind the `TwitchChatSend` seam, encrypted `twitch_accounts` rows,
    `/x/twitch/*` + `/x/chat/twitch/{login}/send`, `chatSend` extension,
-   `[twitch] token_key`.) Next: the web UI (link flow + send box,
-   twitch-send-2), VOD chat replay panel.
+   `[twitch] token_key`.) Web UI done (twitch-send-2, 12-06): settings
+   "Twitch chat" section (device-code link, check, unlink) + send box
+   under the Twitch chat panel. VOD chat replay panel done (twitch-vod-chat).
 4. **cleanup (part 3)** — done (cleanup-3): `subscriptions.rs` → `subscriptions/{types,resolve,handlers,html}.rs`,
    `sources/src/twitch.rs` → parent + `twitch/{usher,status}.rs` + `twitch/tests.rs` (inline tests moved out);
    `player.js` mini split already shipped in 5f-1 (`player-mini.js`), `player.js`/`chat.js` are single stateful
