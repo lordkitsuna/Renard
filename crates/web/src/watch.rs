@@ -161,6 +161,34 @@ fn uploader_row(streams: &Streams) -> Markup {
     }
 }
 
+/// The player extras under the player (player-extras-1): the sleep timer
+/// and the audio-only switch, wired by `player-extras.js`; hidden until
+/// the script mounts (they do nothing without it).
+fn player_extras() -> Markup {
+    let src = format!(
+        "/ui/static/player-extras.js?v={}",
+        crate::assets::player_extras_hash()
+    );
+    html! {
+        div class="player-extras" data-player-extras hidden {
+            label {
+                "Sleep timer "
+                select data-sleep aria-label="Sleep timer" {
+                    option value="0" { "Off" }
+                    option value="15" { "15 min" }
+                    option value="30" { "30 min" }
+                    option value="45" { "45 min" }
+                    option value="60" { "1 hour" }
+                    option value="90" { "1.5 hours" }
+                }
+            }
+            button type="button" data-audio-only aria-pressed="false" { "Audio only" }
+            span class="player-extras-status" data-sleep-status role="status" {}
+            script src=(src) {}
+        }
+    }
+}
+
 /// The stats row: the live badge when the model marks the video live (and no
 /// duration then), the view and like counts when known, and the publish text.
 fn stats_row(streams: &Streams) -> Markup {
@@ -324,6 +352,7 @@ pub(crate) fn watch_body_with(
                     history,
                     no_history,
                 ))
+                (player_extras())
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))
                 (stats_row(streams))

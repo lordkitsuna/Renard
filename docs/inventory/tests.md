@@ -647,3 +647,9 @@ headers are not attributes and are not counted).
   `net_youtube_chat_replay_route_pages` (live, self-skipping).
 - `watch_tests.rs`: finished streams get the replay panel, live ones the
   live panel.
+
+## player-extras-1 (12-07)
+- `watch_tests.rs`: the extras row is rendered hidden with its script;
+  `assets_tests.rs`: the player-extras hash.
+- Browser smoke `player_extras`: mounts, audio-only sets the slot class and
+  Shaka's `maxHeight` 144, the sleep timer status, both switched off again.

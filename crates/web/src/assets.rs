@@ -25,6 +25,10 @@ pub const TWITCH: &str = include_str!("../assets/twitch.js");
 /// The read-only Twitch live-chat island, served at `/ui/static/chat.js`.
 pub const CHAT: &str = include_str!("../assets/chat.js");
 
+/// The sleep timer + audio-only island, served at
+/// `/ui/static/player-extras.js`.
+pub const PLAYER_EXTRAS: &str = include_str!("../assets/player-extras.js");
+
 /// The SponsorBlock + chapters island, served at `/ui/static/player-sb.js`.
 pub const PLAYER_SB: &str = include_str!("../assets/player-sb.js");
 
@@ -68,6 +72,13 @@ pub fn player_hash() -> &'static str {
 pub fn player_sb_hash() -> &'static str {
     static HASH: OnceLock<String> = OnceLock::new();
     HASH.get_or_init(|| first16(PLAYER_SB))
+}
+
+/// The player-extras version hash for the `?v=` query parameter: the same
+/// first-16-hex sha256 scheme as [`css_hash`], of [`PLAYER_EXTRAS`].
+pub fn player_extras_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| first16(PLAYER_EXTRAS))
 }
 
 /// The player-mini version hash for the `?v=` query parameter: the same
@@ -215,6 +226,26 @@ pub async fn static_player_sb(query: Query<HashMap<String, String>>) -> Response
             (header::CACHE_CONTROL, cache),
         ],
         PLAYER_SB,
+    )
+        .into_response()
+}
+
+/// `GET /ui/static/player-extras.js`: the sleep timer + audio-only
+/// island; `Cache-Control` is immutable only when the `?v=` parameter
+/// matches [`player_extras_hash`].
+pub async fn static_player_extras(query: Query<HashMap<String, String>>) -> Response {
+    let cache = if query.get("v").is_some_and(|v| v == player_extras_hash()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
+        ],
+        PLAYER_EXTRAS,
     )
         .into_response()
 }

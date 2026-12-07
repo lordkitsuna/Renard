@@ -1363,3 +1363,37 @@ button:hover {
 .sub-group-delete button.danger {
   color: var(--live);
 }
+
+/* Player extras (player-extras-1): the sleep timer / audio-only row, and
+   the audio-only player (the picture hidden, the controls kept). */
+.player-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+}
+
+.player-extras[hidden] {
+  display: none;
+}
+
+.player-extras button[aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.player-extras-status {
+  color: var(--text-muted);
+}
+
+.player-slot.audio-only {
+  aspect-ratio: auto;
+  min-height: 0;
+}
+
+.player-slot.audio-only video {
+  height: 3.5rem;
+  background: var(--bg-raised);
+}

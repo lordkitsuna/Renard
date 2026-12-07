@@ -431,3 +431,11 @@ fn player_accepts_function_shaka_polyfill() {
         "the vendored Shaka exposes polyfill as a factory function, and the ready check must accept it"
     );
 }
+
+#[test]
+fn player_extras_asset_hash_is_stable_and_16_hex() {
+    let first = crate::assets::player_extras_hash();
+    assert_eq!(first, crate::assets::player_extras_hash());
+    assert_eq!(first.len(), 16);
+    assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+}

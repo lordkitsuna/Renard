@@ -220,6 +220,21 @@ fn recorded_videos_offer_an_audio_download() {
 }
 
 #[test]
+fn the_player_extras_wait_for_their_script() {
+    let html = watch_body(&streams(), "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        html.contains(r#"class="player-extras" data-player-extras hidden"#),
+        "{html}"
+    );
+    assert!(html.contains(r#"select data-sleep"#));
+    assert!(html.contains(r#"data-audio-only aria-pressed="false""#));
+    assert!(html.contains(&format!(
+        "/ui/static/player-extras.js?v={}",
+        crate::assets::player_extras_hash()
+    )));
+}
+
+#[test]
 fn comment_item_renders_marks_and_escapes_text() {
     let html = comment_item(&comment(), "abc").into_string();
     assert!(html.contains("<div class=\"comment\">"));

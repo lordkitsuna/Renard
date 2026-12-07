@@ -946,6 +946,9 @@
     currentVideo: function () {
       return video;
     },
+    currentShaka: function () {
+      return shakaPlayer;
+    },
     videoId: function () {
       return videoId;
     }

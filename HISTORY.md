@@ -1247,3 +1247,11 @@ web: `twitch::chat_replay_panel` shared; finished streams get a "Chat
 replay" panel on the watch page, read by chat.js's existing replay mode.
 Live tests: `net_youtube_chat_replay_pages_seek_and_continue`,
 `net_youtube_chat_replay_route_pages`.
+
+player-extras-1 (12-07): sleep timer and audio-only mode on the watch page.
+New island `player-extras.js` (+ hashed static route) mounted on a
+server-rendered `[data-player-extras]` row under the player (hidden until
+the script mounts): the sleep timer pauses after 15–90 minutes and says
+when; "Audio only" (remembered as `rp:audioOnly`) hides the picture
+(`.player-slot.audio-only`) and caps Shaka at 144p through the new
+`rpPlayer.currentShaka()`. Browser check `player_extras`.

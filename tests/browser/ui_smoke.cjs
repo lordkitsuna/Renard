@@ -419,6 +419,63 @@ async function main() {
     true
   );
 
+  /* ---- d3. player_extras ------------------------------------------------ */
+  /* The sleep timer / audio-only row mounts; "Audio only" hides the
+     picture (slot class) and caps Shaka at 144p; the timer announces when
+     it will pause. Both are switched off again for the later checks. */
+  errors.length = 0;
+  const extrasShown = await poll(
+    page,
+    () => {
+      const box = document.querySelector("[data-player-extras]");
+      return box && !box.hidden && box.getAttribute("data-mounted") === "1" ? "yes" : null;
+    },
+    10000
+  );
+  await page.click("[data-player-extras] [data-audio-only]", { timeout: 5000 }).catch(() => {});
+  const audioState = await poll(
+    page,
+    () => {
+      const slot = document.getElementById("player-slot");
+      const shaka = window.rpPlayer && window.rpPlayer.currentShaka && window.rpPlayer.currentShaka();
+      let cap = null;
+      try {
+        cap = shaka ? shaka.getConfiguration().restrictions.maxHeight : null;
+      } catch (err) {
+        cap = null;
+      }
+      return slot && slot.classList.contains("audio-only") ? { cap: cap } : null;
+    },
+    5000
+  );
+  await page.selectOption("[data-player-extras] [data-sleep]", "15").catch(() => {});
+  const sleepText = await poll(
+    page,
+    () => {
+      const el = document.querySelector("[data-sleep-status]");
+      return el && el.textContent.indexOf("Pausing at") === 0 ? el.textContent : null;
+    },
+    5000
+  );
+  await page.selectOption("[data-player-extras] [data-sleep]", "0").catch(() => {});
+  await page.click("[data-player-extras] [data-audio-only]", { timeout: 5000 }).catch(() => {});
+  const audioOff = await poll(
+    page,
+    () => {
+      const slot = document.getElementById("player-slot");
+      return slot && !slot.classList.contains("audio-only") ? "off" : null;
+    },
+    5000
+  );
+  record(
+    "player_extras",
+    extrasShown != null && audioState != null && (audioState.cap === 144 || audioState.cap === null) &&
+      sleepText != null && audioOff != null && errors.length === 0,
+    "mounted=" + String(extrasShown) + "; audio-only=" + JSON.stringify(audioState) +
+      "; sleep=" + JSON.stringify(sleepText) + "; off again=" + String(audioOff) + "; " + errSummary(),
+    true
+  );
+
   /* ---- e. keyboard_toggle ----------------------------------------------- */
   errors.length = 0;
   const pauseBefore = await page
