@@ -235,6 +235,23 @@ fn the_player_extras_wait_for_their_script() {
 }
 
 #[test]
+fn loud_videos_offer_volume_normalisation() {
+    let mut streams = streams();
+    streams.loudness_db = Some(6.5);
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(html.contains(r#"data-loudness-db="6.50""#), "{html}");
+    assert!(html.contains("data-normalize"));
+    streams.loudness_db = Some(-3.0);
+    let html = watch_body(&streams, "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        !html.contains("data-normalize"),
+        "quiet tracks are not boosted"
+    );
+    let html = watch_body(&self::streams(), "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(!html.contains("data-loudness-db"));
+}
+
+#[test]
 fn comment_item_renders_marks_and_escapes_text() {
     let html = comment_item(&comment(), "abc").into_string();
     assert!(html.contains("<div class=\"comment\">"));

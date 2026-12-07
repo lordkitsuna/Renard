@@ -1273,3 +1273,13 @@ comment replies) pulled the video out of the page; it now acts on boosted
 (navigation) swaps only, like chat.js and twitch.js. Browser checks:
 `player_extras` covers the storyboard; `transcript_seek` asserts the video
 stays in `#player-slot`.
+
+player-extras-3 (12-07): loudness normalisation. model `Streams.loudness_db`
+(serde skip; extractor `main_loudness`: the default/original track's first
+`loudness_db`). The watch page's extras row carries `data-loudness-db` and
+a "Normalize volume" toggle on loud videos (> 0.1 dB; quiet ones are not
+boosted, like YouTube). player-extras.js routes the Shaka (same-origin
+MSE) video through a Web Audio gain of 10^(-dB/20), built only after a
+user gesture so a suspended context never silences autoplay; remembered
+as `rp:normalize`. Browser check `player_extras` covers on/off gain and
+continued playback (0.99 dB → 0.892 on the smoke video).

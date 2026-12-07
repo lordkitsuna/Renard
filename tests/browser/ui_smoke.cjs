@@ -472,6 +472,43 @@ async function main() {
     },
     5000
   );
+  /* Volume normalisation (only on loud videos): on sets the gain to
+     10^(-dB/20), off restores 1. */
+  const normalize = await page
+    .evaluate(() => {
+      const button = document.querySelector("[data-player-extras] [data-normalize]");
+      const box = document.querySelector("[data-player-extras]");
+      return button ? box.getAttribute("data-loudness-db") : null;
+    })
+    .catch(() => null);
+  let normalizeNote = "no loudness data";
+  let normalizeOk = true;
+  if (normalize !== null) {
+    await page.click("[data-player-extras] [data-normalize]", { timeout: 5000 }).catch(() => {});
+    const expected = Math.pow(10, -parseFloat(normalize) / 20);
+    const gainOn = await poll(
+      page,
+      (want) => {
+        const g = window.rpPlayerExtras && window.rpPlayerExtras.gain();
+        return typeof g === "number" && Math.abs(g - want) < 0.01 ? g : null;
+      },
+      5000,
+      null,
+      expected
+    );
+    await page.click("[data-player-extras] [data-normalize]", { timeout: 5000 }).catch(() => {});
+    const gainOff = await poll(
+      page,
+      () => (window.rpPlayerExtras && window.rpPlayerExtras.gain() === 1 ? 1 : null),
+      5000
+    );
+    const advancing = await advanceBy(0.3, 8000);
+    normalizeOk = gainOn != null && gainOff != null && advancing !== null;
+    normalizeNote =
+      "loudness " + normalize + " dB: gain on=" + String(gainOn) + " off=" + String(gainOff) +
+      " still playing=" + (advancing !== null);
+  }
+
   /* Storyboard: a seek shows the preview frame cut from a sheet. */
   const storyboard = await page
     .evaluate(
@@ -507,10 +544,10 @@ async function main() {
     "player_extras",
     extrasShown != null && audioState != null && (audioState.cap === 144 || audioState.cap === null) &&
       sleepText != null && audioOff != null && String(storyboard).indexOf("shown ") === 0 &&
-      errors.length === 0,
+      normalizeOk && errors.length === 0,
     "mounted=" + String(extrasShown) + "; audio-only=" + JSON.stringify(audioState) +
       "; sleep=" + JSON.stringify(sleepText) + "; off again=" + String(audioOff) +
-      "; storyboard=" + storyboard + "; " + errSummary(),
+      "; storyboard=" + storyboard + "; normalize: " + normalizeNote + "; " + errSummary(),
     true
   );
 

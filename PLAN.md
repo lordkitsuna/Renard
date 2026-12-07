@@ -129,7 +129,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
   PiP, sleep timer; clickable timestamps (done: rich-text-1, 12-07; sleep
   timer + audio-only done: player-extras-1; storyboard preview while
-  seeking done: player-extras-2, 12-07). Auto-translated
+  seeking done: player-extras-2; loudness normalisation done:
+  player-extras-3, 12-07). Auto-translated
   subtitles blocked for now: YouTube answers caption requests with `tlang`
   with 429 "Sorry" from both a cloud and a home address (12-07), while the
   same captions untranslated load fine; likely needs a timedtext PO token.

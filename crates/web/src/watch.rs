@@ -164,13 +164,17 @@ fn uploader_row(streams: &Streams) -> Markup {
 /// The player extras under the player (player-extras-1): the sleep timer
 /// and the audio-only switch, wired by `player-extras.js`; hidden until
 /// the script mounts (they do nothing without it).
-fn player_extras() -> Markup {
+fn player_extras(loudness_db: Option<f32>) -> Markup {
+    // YouTube only turns loud tracks down; quieter ones get no toggle.
+    let loudness = loudness_db
+        .filter(|db| db.is_finite() && *db > 0.1)
+        .map(|db| format!("{db:.2}"));
     let src = format!(
         "/ui/static/player-extras.js?v={}",
         crate::assets::player_extras_hash()
     );
     html! {
-        div class="player-extras" data-player-extras hidden {
+        div class="player-extras" data-player-extras hidden data-loudness-db=[loudness.clone()] {
             label {
                 "Sleep timer "
                 select data-sleep aria-label="Sleep timer" {
@@ -183,6 +187,9 @@ fn player_extras() -> Markup {
                 }
             }
             button type="button" data-audio-only aria-pressed="false" { "Audio only" }
+            @if loudness.is_some() {
+                button type="button" data-normalize aria-pressed="false" { "Normalize volume" }
+            }
             span class="player-extras-status" data-sleep-status role="status" {}
             script src=(src) {}
         }
@@ -352,7 +359,7 @@ pub(crate) fn watch_body_with(
                     history,
                     no_history,
                 ))
-                (player_extras())
+                (player_extras(streams.loudness_db))
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))
                 (stats_row(streams))

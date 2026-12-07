@@ -77,7 +77,28 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
         // minted separately (botguard) by the SABR path when configured.
         po_token: None,
         was_live: details.is_live_content,
+        loudness_db: main_loudness(&player.audio_streams),
     }
+}
+
+/// The loudness of the main audio: the first stream of the default or
+/// original track that reports one, else of any stream.
+fn main_loudness(streams: &[rustypipe::model::AudioStream]) -> Option<f32> {
+    let main = |stream: &&rustypipe::model::AudioStream| {
+        stream.track.as_ref().is_none_or(|track| {
+            track.is_default
+                || matches!(
+                    track.track_type,
+                    Some(rustypipe::model::AudioTrackType::Original)
+                )
+        })
+    };
+    streams
+        .iter()
+        .filter(main)
+        .find_map(|stream| stream.loudness_db)
+        .or_else(|| streams.iter().find_map(|stream| stream.loudness_db))
+        .filter(|db| db.is_finite())
 }
 
 /// Applies rustypipe [`VideoDetails`] onto the [`Streams`] built by

@@ -22,6 +22,8 @@ sabr-browser-1 (12-06): the web player plays and seeks SABR in a real
 (headless) browser for both web clients; the solved player is shared per
 player version (rustypipe patch 12).
 clips-1 (12-06): `GET /clips/{id}` built — no Piped route is missing now.
+player-extras-3 (12-07): "Normalize volume" on loud videos (YouTube's
+loudness value, applied through Web Audio).
 player-extras-2 (12-07): storyboard frames while seeking; in-page updates
 (transcript, save form, comment replies) no longer pull the video into
 the mini-player.

@@ -8,6 +8,12 @@
    - Audio only: hides the picture and, under Shaka, caps the video track
      at the lowest height so little more than the audio is fetched. The
      choice is remembered in localStorage (`rp:audioOnly`).
+   - Normalize volume: on loud videos (the row carries YouTube's
+     `data-loudness-db`), turns the audio down by 10^(-dB/20) through a
+     Web Audio gain node, like YouTube does. Only on the Shaka (MSE)
+     player, whose media is same-origin; the Web Audio graph is only
+     built after a user gesture, so a suspended context never silences
+     autoplay. Remembered as `rp:normalize`.
    - Storyboard: while the video seeks (dragging the scrubber), a preview
      frame of the target time is shown over the picture, cut from the
      payload's `previewFrames` sprite sheets (proxied URLs only).
@@ -147,6 +153,31 @@
           startSleep(parseInt(select.value, 10), status);
         });
       }
+      var normalize = box.querySelector("[data-normalize]");
+      if (normalize) {
+        var wanted = readNormalize();
+        normalize.setAttribute("aria-pressed", wanted ? "true" : "false");
+        normalize.addEventListener("click", function () {
+          gestureSeen = true;
+          var next = normalize.getAttribute("aria-pressed") !== "true";
+          normalize.setAttribute("aria-pressed", next ? "true" : "false");
+          try {
+            if (next) {
+              window.localStorage.setItem(NORMALIZE_KEY, "1");
+            } else {
+              window.localStorage.removeItem(NORMALIZE_KEY);
+            }
+          } catch (err) { /* the choice lasts this page */
+          }
+          applyNormalize(next);
+        });
+        if (wanted) {
+          applyNormalize(true);
+        }
+      } else if (gainNode) {
+        /* A quiet video in the same element: full volume. */
+        gainNode.gain.value = 1;
+      }
       if (audio) {
         var on = readAudioOnly();
         audio.setAttribute("aria-pressed", on ? "true" : "false");
@@ -175,6 +206,79 @@
     } catch (err) { /* never throw */
     }
   }
+
+  /* ---- volume normalisation ---- */
+  var NORMALIZE_KEY = "rp:normalize";
+  var audioCtx = null;
+  var gainNode = null;
+  var graphVideo = null;
+  var gestureSeen = false;
+
+  function loudnessFactor() {
+    var box = document.querySelector("[data-player-extras]");
+    var db = box ? parseFloat(box.getAttribute("data-loudness-db")) : NaN;
+    return isFinite(db) && db > 0 ? Math.pow(10, -db / 20) : 1;
+  }
+
+  /* Routes the current Shaka video through a gain node (once per video
+     element). Needs a user gesture first: a context made before one
+     starts suspended and would silence the video. */
+  function ensureGraph() {
+    var video = currentVideo();
+    if (!video || !currentShaka() || !gestureSeen) {
+      return false;
+    }
+    if (graphVideo === video && gainNode) {
+      return true;
+    }
+    var Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) {
+      return false;
+    }
+    try {
+      if (!audioCtx) {
+        audioCtx = new Context();
+      }
+      if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+        audioCtx.resume().catch(function () { /* stays suspended */ });
+      }
+      var source = audioCtx.createMediaElementSource(video);
+      gainNode = audioCtx.createGain();
+      source.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      graphVideo = video;
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function applyNormalize(on) {
+    if (!on && !gainNode) {
+      return;
+    }
+    if (ensureGraph()) {
+      gainNode.gain.value = on ? loudnessFactor() : 1;
+    }
+  }
+
+  function readNormalize() {
+    try {
+      return window.localStorage.getItem(NORMALIZE_KEY) === "1";
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function onGesture() {
+    gestureSeen = true;
+    var button = document.querySelector("[data-player-extras] [data-normalize]");
+    if (button && button.getAttribute("aria-pressed") === "true") {
+      applyNormalize(true);
+    }
+  }
+  document.addEventListener("pointerdown", onGesture, true);
+  document.addEventListener("keydown", onGesture, true);
 
   /* ---- storyboard preview while seeking ---- */
   var PREVIEW_MAX_WIDTH = 200;
@@ -297,6 +401,12 @@
     attachBoard(readySlot.rpReady);
   }
 
-  window.rpPlayerExtras = { mount: mount };
+  window.rpPlayerExtras = {
+    mount: mount,
+    /* For checks: the gain in force (1 without normalisation). */
+    gain: function () {
+      return gainNode ? gainNode.gain.value : 1;
+    }
+  };
   mount();
 }());

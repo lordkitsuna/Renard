@@ -98,6 +98,11 @@ pub struct Streams {
     /// have a chat replay). Not part of the Piped JSON.
     #[serde(skip)]
     pub was_live: bool,
+    /// YouTube's loudness of the main audio track in dB above its target
+    /// (the volume factor is `10^(-db/20)`); for the web player's volume
+    /// normalisation. Not part of the Piped JSON.
+    #[serde(skip)]
+    pub loudness_db: Option<f32>,
 }
 
 /// A proof-of-origin token for SABR requests (yt-sabr-4a).

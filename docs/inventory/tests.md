@@ -658,3 +658,9 @@ headers are not attributes and are not counted).
 - Browser smoke `player_extras`: a seek shows the storyboard frame (160×90
   on the smoke video); `transcript_seek`: the video is still in
   `#player-slot` after the fragment swap (the ui.js regression).
+
+## player-extras-3 (12-07)
+- `watch_tests.rs`: loud videos get `data-loudness-db` and the toggle,
+  quiet ones and unknown loudness do not.
+- Browser smoke `player_extras`: normalisation on sets the gain to
+  10^(-dB/20), off restores 1, playback continues.
