@@ -134,7 +134,7 @@ pub use crate::x_youtube_cookies::{
     CookieOpError, TEST_INTERVAL as YOUTUBE_COOKIE_TEST_INTERVAL, YouTubeCookies,
     remove_youtube_cookie, store_youtube_cookie, test_youtube_cookie, youtube_cookie_status,
 };
-pub use crate::youtube_cookie_input::MAX_COOKIE_INPUT_BYTES;
+pub use crate::youtube_cookie_input::{MAX_COOKIE_INPUT_BYTES, normalize_cookie_input};
 pub use db::twitch_live_for_user;
 pub use db::{
     ApiKey, Playlist as UserPlaylist, PlaylistVideo as UserPlaylistVideo,
@@ -144,10 +144,10 @@ pub use db::{
 pub use model::source::{ChannelRef, LiveStatus, Service};
 pub use model::streams::StreamItem;
 pub use sources::Source;
-pub use sources::SourceError;
 pub use sources::TwitchOAuthClient;
 pub use sources::TwitchSource;
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
+pub use sources::{SESSION_REJECTED, SourceError};
 pub use sources::{VodChatComment, VodChatPage};
 
 mod web_history;
