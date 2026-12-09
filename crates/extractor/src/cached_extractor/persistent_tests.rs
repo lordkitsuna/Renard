@@ -377,6 +377,27 @@ async fn l2_fresh_row_is_served_and_upstream_is_not_called() {
     assert_eq!(handles.streams_calls(), 0);
 }
 
+/// A row written in the cache form serves the display-only fields (chat
+/// replay, volume normalisation) that the Piped JSON form drops.
+#[tokio::test]
+async fn l2_rows_keep_the_internal_display_fields() {
+    let original = Streams {
+        was_live: true,
+        loudness_db: Some(2.0),
+        ..Default::default()
+    };
+    let fake = FakePersistent::new();
+    fake.insert(
+        KIND_STREAM,
+        VIDEO_ID,
+        model::in_cache_form(|| serde_json::to_value(&original)).expect("serializes"),
+        0,
+    );
+    let (cached, _handles) = wired(streams_config(), fake);
+    let streams = cached.streams(&video_id()).await.expect("served from L2");
+    assert_eq!(streams, original);
+}
+
 #[tokio::test]
 async fn l2_row_older_than_ttl_is_ignored_and_upstream_is_called() {
     let fake = FakePersistent::new();

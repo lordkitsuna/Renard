@@ -1,6 +1,19 @@
 # PROGRESS
 
 ## State
+live-badge-1 (12-08): YouTube cards in search, channel pages and related
+videos show LIVE for streams that are live now; the chat replay panel and
+the volume toggle no longer vanish when a video comes from the database
+cache.
+watch-signed-in-1 (12-08): a viewer with stored YouTube cookies can open a
+video YouTube bot-checks (the watch page now retries as them).
+age-message-1 (12-08): age-restricted videos say plainly that they cannot
+play here (with a "Watch on YouTube" link) instead of "try again"; private
+or removed videos show YouTube's reason.
+live-signin-1/2 (12-08): sign-in checks run on the helper from a private
+secrets folder (`server/tests/live_signin.rs`); YouTube sign-in verified
+with a throwaway account. Signed-in fetches now use the desktop web client
+(the mobile one kept the age wall).
 yt-sabr-4d (12-06, cloud session; live runs on the MacBook VM): web-client
 SABR plays end to end with botguard — `net_sabr_http_end_to_end` passes for
 MWEB (VP9 360p) and desktop (VP9 up to 2160p), Opus audio: manifest,
@@ -54,11 +67,11 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-Owner live checks: the signed-in YouTube path (throwaway-account cookies
-on a test instance; botguard on, from the MacBook) and Twitch chat
-sending (link a throwaway Twitch account in Settings, send one message)
-and ad-free viewing (paste that account's session token, watch a channel
-it subscribes to); confirm or change the ad-free warning wording. Open UI gaps vs Piped
-(need the owner's direction): player/UI preferences. Candidate follow-ups: `prefer_sabr` default
-after a while in use; a SABR check in the regular browser smoke test (needs
-a SABR-capable egress).
+Owner live checks still open: Twitch chat sending (link a throwaway Twitch
+account in Settings, send one message) and ad-free viewing (put that
+account's `auth-token` in the helper's secrets folder as
+`twitch-auth-token.txt`, or paste it in Settings); confirm or change the
+ad-free warning wording. Open UI gaps vs Piped (need the owner's
+direction): player/UI preferences. Candidate follow-ups: `prefer_sabr`
+default after a while in use; LIVE badges for YouTube items in the
+subscription feed.

@@ -128,6 +128,7 @@ fn to_stream_item(video: &PlaylistVideo) -> ContentItem {
         uploaded: -1,
         uploader_verified: false,
         is_short: false,
+        is_live: false,
     })
 }
 

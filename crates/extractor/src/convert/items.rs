@@ -21,6 +21,7 @@ pub fn stream_item_from_video_item(item: &VideoItem) -> StreamItem {
         uploaded: item.publish_date.map_or(-1, dates::date_to_millis),
         uploader_verified: channel.is_some_and(|c| c.verification.verified()),
         is_short: item.is_short,
+        is_live: item.is_live,
     }
 }
 

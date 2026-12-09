@@ -6,6 +6,8 @@
 
 mod serde_support;
 
+pub use serde_support::in_cache_form;
+
 pub mod channel;
 pub mod chat;
 pub mod comments;

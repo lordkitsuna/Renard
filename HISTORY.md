@@ -1329,3 +1329,85 @@ with stored cookies (`api::viewer_credentials`, now public); age walls go
 straight to the age page (no retry; YouTube refuses those streams). Stub:
 `BOT_WALLED_VIDEO`; test `the_watch_page_retries_a_bot_wall_signed_in`.
 
+live-badge-1 (12-08): LIVE badges on YouTube cards, and a cache fix.
+`StreamItem.is_live` (from rustypipe's `VideoItem.is_live`) drives
+`stream_card` (search, channel, related videos). Internal display fields
+(`Streams.was_live`, `Streams.loudness_db`, `StreamItem.is_live`) were
+`serde(skip)`, so the persistent metadata cache (JSON rows) dropped them:
+after a restart or an in-memory eviction the chat replay panel and the
+volume toggle vanished. `model::in_cache_form` (thread-local switch used by
+the persistent writer) now writes them while every API response skips
+them, so the Piped JSON is unchanged; signed SABR values and PO tokens stay
+`serde(skip)` in both forms.
+
+## PLAN.md sections moved here (12-08, all done)
+
+## Now (in order; owner-approved 11-20, see docs/DECISIONS.md "jellyfin-rs backend extensions")
+1. **sources-2b** — `/x/feed` (discovery-time order, opaque cursor),
+   `/x/streams/{service}/{id}`, `/x/subscriptions` done (2b1); Twitch follows done
+   (2b2a: paste import, unfollow, service-correct feed matching); Twitch live poller +
+   `/x/live` + live items in `/x/feed` + web live strip done (2b2b).
+2. **api-keys** — per-user keys (`Authorization: Key …`), per-key rate-limit bucket.
+   Done (11-23: hashed keys in `api_keys`, `Authorization: Key` accepted wherever
+   tokens are, session-only for key management/logout/account delete, `/x/api-keys*`
+   + `/ui/settings` section, per-key inbound bucket, `apiKeys` extension).
+3. **Twitch VODs** (`expiresAt`, muted segments), then chat. (Live playback done:
+   `TwitchSource::playback` + `/x/streams/twitch/{login}` + `/ui/tw/{login}`. Source
+   layer done (twitch-vod-1a): `TwitchSource::list_vods` (plain `videos` connection +
+   offset cursor — the persisted tower query's cursor is integrity-challenged off-
+   browser) and `vod_playback` (persisted VOD token → usher `/vod/{id}.m3u8`; expiry =
+   publish + 60 days; muted segments not exposed to the public web client id).
+   Routes done (twitch-vod-1b): `/x/streams/twitch/vod/{id}`,
+   `/x/hls/twitch/vod/{id}.m3u8` + variant playlists via `/proxy/twitchvod/`
+   (qhash-signed, `*.cloudfront.net`, media-suffix allow-list, no redirects),
+   `/x/channels/twitch/{login}/videos`, `twitchVods` capability.
+   Web pages done (twitch-vod-2): `/ui/tw/v/{id}` VOD page (metadata +
+   "expected to be available until" + muted note + Shaka VOD island with
+   resume under `rp:pos:tw:<id>` and k/space/arrow keys), "Past broadcasts"
+   with a plain `?cursor=` link under `/ui/tw/{login}`. Chat hub + SSE route
+   done (twitch-chat-2a): `api::ChatHub` (one shared upstream per channel,
+   caps, backoff, idle grace; fake connector in tests) +
+   `GET /x/chat/twitch/{login}` SSE + `chat` capability. Read-only chat panel
+   done (twitch-chat-2b): `chat_section` on the live + offline twitch pages +
+   `chat.js` island (EventSource, textContent-only rendering, code-point
+   emotes via proxy, 200-node cap). Badges + BTTV/FFZ/7TV done (3). Chat
+   sending backend done (twitch-send-1): device-code linking + Helix send
+   behind the `TwitchChatSend` seam, encrypted `twitch_accounts` rows,
+   `/x/twitch/*` + `/x/chat/twitch/{login}/send`, `chatSend` extension,
+   `[twitch] token_key`.) Web UI done (twitch-send-2, 12-06): settings
+   "Twitch chat" section (device-code link, check, unlink) + send box
+   under the Twitch chat panel. VOD chat replay panel done (twitch-vod-chat).
+4. **cleanup (part 3)** — done (cleanup-3): `subscriptions.rs` → `subscriptions/{types,resolve,handlers,html}.rs`,
+   `sources/src/twitch.rs` → parent + `twitch/{usher,status}.rs` + `twitch/tests.rs` (inline tests moved out);
+   `player.js` mini split already shipped in 5f-1 (`player-mini.js`), `player.js`/`chat.js` are single stateful
+   IIFEs — not splittable as pure moves.
+   (Parts 1–2 done: absolute RSS/Atom links, deleted playlist 404, `/c` cache header,
+   session sweep + cap; no `#[allow]`, `mod.rs` → named modules, splits.)
+
+## Phase 7 — Twitch and the rest (owner order, 11-17)
+1. **Sources design** (with the owner, before code): a source layer for items
+   (video | live | vod), live status, channel uploads and chat, shared by YouTube and Twitch.
+   Scaffolding built (`crates/sources`: `Source` trait + `YouTubeSource`, shared types in
+   `model::source`); nothing calls it yet.
+2. **Twitch**: playback (GQL token → HLS, proxied), live status in the combined feed (live
+   pinned first), VODs, clips, low latency, theater mode. (2a done: `TwitchSource` in
+   `crates/sources` — public web GQL `users` query: `resolve_channel` + batched `live_status`
+   (100/batch); live `playback` done (twitch-live-playback: GQL token → HLS, proxied);
+   `channel_items` and VOD playback still Unavailable.)
+3. **Chat** (YouTube live chat in the web UI done: youtube-chat-2; YouTube
+   chat replay done: youtube-chat-3, 12-07): one relay for Twitch chat (read; send via device-code login; emotes, badges,
+   notices, BTTV/FFZ/7TV) and read-only YouTube live chat / chat replay.
+4. **Optional ad-free Twitch** via a pasted, encrypted per-user session token.
+   Built (twitch-adfree-1, 12-07; warning wording is a draft for the owner;
+   not yet tried with a real Twitch account).
+5. **Audio download** and **transcripts** — done (12-06): transcript-1
+   (`/x/transcript/{id}` + watch-page section with in-place seeking) and
+   audio-download-1 (`/x/download/{id}/audio` + "Download audio" link).
+
+age reference run (12-08, recorded from PLAN.md): headless Chromium on the
+helper with the same account behaves like rustpiped — status 2 with about
+10 MB of media (the grace allowance), then status 3 — even after upgrading
+from a 10-byte cold-start token to a full 97-byte BotGuard token; ordinary
+videos get status 1. Making an automated browser look non-automated was
+ruled out (bot-detection evasion). Not pursued: minting the token in the
+viewer's own browser; using the grace allowance.

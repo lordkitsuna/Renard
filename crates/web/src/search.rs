@@ -81,11 +81,10 @@ fn playlist_url(playlist_url: &str) -> Option<String> {
 }
 
 /// The feed card of a stream search item: a live stream only on positive
-/// live evidence from the source, a regular video otherwise; the model
-/// carries no live flag, so an unknown duration alone never marks the card
-/// as live.
+/// live evidence from the source (`is_live`), a regular video otherwise;
+/// an unknown duration alone never marks the card as live.
 pub fn stream_card(item: &StreamItem) -> CardItem {
-    let kind = stream_kind(false, item.duration);
+    let kind = stream_kind(item.is_live, item.duration);
     CardItem {
         kind,
         title: item.title.clone().unwrap_or_default(),

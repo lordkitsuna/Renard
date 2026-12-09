@@ -3,7 +3,8 @@
 use maud::Markup;
 use model::{ChannelItem, ContentItem, PlaylistItem, SearchFilter, StreamItem};
 
-use crate::search::{card_for, fragment_body, parse_filter, search_body, truncate_q};
+use crate::card::ItemKind;
+use crate::search::{card_for, fragment_body, parse_filter, search_body, stream_card, truncate_q};
 
 fn stream_item() -> StreamItem {
     StreamItem {
@@ -160,4 +161,22 @@ fn search_results_escape_html() {
         "escaped channel name: {page}"
     );
     assert!(!page.contains("<img src=x"), "no live img tag: {page}");
+}
+
+/// A live stream item gets the LIVE badge; an unknown duration alone does
+/// not make an item live.
+#[test]
+fn live_stream_items_get_the_live_kind() {
+    let live = StreamItem {
+        is_live: true,
+        duration: -1,
+        ..stream_item()
+    };
+    assert_eq!(stream_card(&live).kind, ItemKind::Live);
+    let unknown = StreamItem {
+        duration: -1,
+        ..stream_item()
+    };
+    assert_eq!(stream_card(&unknown).kind, ItemKind::Video);
+    assert_eq!(stream_card(&stream_item()).kind, ItemKind::Video);
 }

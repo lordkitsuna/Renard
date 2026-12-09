@@ -336,6 +336,29 @@ fn maps_video_item() {
     assert!(item.uploaded > 1_700_000_000_000, "uploaded is epoch ms");
     assert!(item.uploader_verified);
     assert!(!item.is_short);
+    assert!(!item.is_live);
+}
+
+#[test]
+fn maps_the_live_flag_of_a_video_item() {
+    let json = serde_json::json!({
+        "id": "abc123def45",
+        "name": "A live stream",
+        "duration": null,
+        "thumbnail": [],
+        "channel": null,
+        "publish_date": null,
+        "publish_date_txt": null,
+        "view_count": null,
+        "is_live": true,
+        "is_short": false,
+        "is_upcoming": false,
+        "short_description": null
+    });
+    let item: VideoItem = serde_json::from_value(json).expect("valid video item JSON");
+    let item = stream_item_from_video_item(&item);
+    assert!(item.is_live);
+    assert_eq!(item.duration, -1);
 }
 
 #[test]

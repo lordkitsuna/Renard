@@ -95,13 +95,21 @@ pub struct Streams {
     #[serde(skip)]
     pub po_token: Option<PoToken>,
     /// Whether the video is or was a live stream (a finished stream may
-    /// have a chat replay). Not part of the Piped JSON.
-    #[serde(skip)]
+    /// have a chat replay). Not part of the Piped JSON; kept in the
+    /// metadata cache ([`crate::in_cache_form`]).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::serde_support::outside_cache_form"
+    )]
     pub was_live: bool,
     /// YouTube's loudness of the main audio track in dB above its target
     /// (the volume factor is `10^(-db/20)`); for the web player's volume
-    /// normalisation. Not part of the Piped JSON.
-    #[serde(skip)]
+    /// normalisation. Not part of the Piped JSON; kept in the metadata
+    /// cache ([`crate::in_cache_form`]).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::serde_support::outside_cache_form"
+    )]
     pub loudness_db: Option<f32>,
 }
 
@@ -235,6 +243,14 @@ pub struct StreamItem {
     pub uploader_verified: bool,
     /// Whether the video is a short.
     pub is_short: bool,
+    /// Whether the video is live right now (the web UI's LIVE badge). Not
+    /// part of the Piped JSON (Piped marks live items by `duration: -1`);
+    /// kept in the metadata cache ([`crate::in_cache_form`]).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::serde_support::outside_cache_form"
+    )]
+    pub is_live: bool,
 }
 
 /// One chapter of a video.
@@ -289,6 +305,51 @@ pub struct MetaInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The display-only fields stay out of the Piped JSON but survive the
+    /// metadata cache form; the secret SABR values stay out of both.
+    #[test]
+    fn internal_fields_live_only_in_the_cache_form() {
+        let streams = Streams {
+            was_live: true,
+            loudness_db: Some(1.5),
+            po_token: Some(PoToken::new("SECRET-PO-TOKEN")),
+            server_abr_streaming_url: Some("https://signed.example/sabr".to_owned()),
+            related_streams: vec![StreamItem {
+                is_live: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let piped = serde_json::to_string(&streams).expect("serializes");
+        for field in ["wasLive", "loudnessDb", "isLive"] {
+            assert!(
+                !piped.contains(field),
+                "Piped JSON carries {field}: {piped}"
+            );
+        }
+
+        let cached = crate::in_cache_form(|| serde_json::to_string(&streams)).expect("serializes");
+        for field in ["\"wasLive\":true", "\"loudnessDb\":1.5", "\"isLive\":true"] {
+            assert!(cached.contains(field), "cache form lacks {field}: {cached}");
+        }
+        assert!(!cached.contains("SECRET-PO-TOKEN") && !cached.contains("signed.example"));
+        let back: Streams = serde_json::from_str(&cached).expect("parses");
+        assert!(back.was_live && back.related_streams[0].is_live);
+        assert_eq!(back.loudness_db, Some(1.5));
+
+        // The switch is scoped: the next plain serialization skips again.
+        let again = serde_json::to_string(&streams).expect("serializes");
+        assert_eq!(again, piped);
+        // Defaults are not written even in the cache form.
+        let plain = crate::in_cache_form(|| serde_json::to_string(&Streams::default()))
+            .expect("serializes");
+        assert_eq!(
+            plain,
+            serde_json::to_string(&Streams::default()).expect("serializes")
+        );
+    }
 
     /// A PO token never leaves the process: it is not serialized into the
     /// `/streams` JSON (neither direction) and never printed.

@@ -155,7 +155,8 @@ async fn load_stale_fallback<V: DeserializeOwned>(
 /// Serializes `value` and stores it in a spawned task bounded by
 /// [`L2_WRITE_TIMEOUT`]; failures are swallowed silently.
 fn persist<V: Serialize>(persistent: &Arc<dyn PersistentCache>, kind: &str, key: &str, value: &V) {
-    let Ok(payload) = serde_json::to_value(value) else {
+    // The cache form keeps the display-only fields the Piped JSON skips.
+    let Ok(payload) = model::in_cache_form(|| serde_json::to_value(value)) else {
         return;
     };
     let persistent = persistent.clone();
