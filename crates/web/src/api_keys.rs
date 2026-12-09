@@ -79,6 +79,8 @@ where
 /// page answering that section's form.
 #[derive(Default)]
 pub(crate) struct SectionNotices {
+    /// The preferences section.
+    pub prefs: Option<crate::youtube_cookies::Notice>,
     /// The YouTube account section.
     pub youtube: Option<crate::youtube_cookies::Notice>,
     /// The Twitch chat section.
@@ -88,18 +90,21 @@ pub(crate) struct SectionNotices {
 }
 
 /// The account sections below the API keys, each shown only when this
-/// instance offers it: YouTube account, Twitch chat, Twitch ad-free.
+/// instance offers it: preferences, YouTube account, Twitch chat, Twitch
+/// ad-free.
 pub(crate) async fn settings_sections<E>(
     state: &ApiState<E>,
     user: Uuid,
     csrf: &str,
     notices: SectionNotices,
 ) -> Markup {
+    let prefs = crate::preferences::section(state, user, csrf, notices.prefs.as_ref()).await;
     let youtube = crate::youtube_cookies::section(state, user, csrf, notices.youtube).await;
     let twitch = crate::twitch_link::section(state, user, csrf, &notices.twitch).await;
     let adfree = crate::twitch_adfree::section(state, user, csrf, notices.adfree.as_ref()).await;
     let admin = api::user_is_admin(state, user).await;
     html! {
+        @if let Some(prefs) = prefs { (prefs) }
         @if let Some(youtube) = youtube { (youtube) }
         @if let Some(twitch) = twitch { (twitch) }
         @if let Some(adfree) = adfree { (adfree) }

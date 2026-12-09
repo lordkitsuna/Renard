@@ -540,6 +540,11 @@ where
         )
         .route("/x/admin/overview", get(crate::admin::admin_overview_route))
         .route(
+            "/x/preferences",
+            get(crate::preferences::x_get_preferences)
+                .patch(crate::preferences::x_patch_preferences),
+        )
+        .route(
             "/x/download/{videoId}/audio",
             get(crate::audio_download::audio_download),
         )

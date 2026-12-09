@@ -12,6 +12,7 @@ axum = { workspace = true, features = ["multipart"] }
 extractor = { path = "../extractor" }
 maud.workspace = true
 model = { path = "../model" }
+serde_json.workspace = true
 time = { workspace = true, features = ["macros"] }
 uuid.workspace = true
 

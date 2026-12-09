@@ -24,6 +24,7 @@ mod twitch_accounts;
 mod instance_counts;
 mod twitch_live;
 mod twitch_sessions;
+mod user_preferences;
 mod users;
 mod x_feed;
 mod youtube_accounts;

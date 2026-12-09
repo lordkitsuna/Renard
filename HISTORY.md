@@ -1411,3 +1411,15 @@ from a 10-byte cold-start token to a full 97-byte BotGuard token; ordinary
 videos get status 1. Making an automated browser look non-automated was
 ruled out (bot-detection evasion). Not pursued: minting the token in the
 viewer's own browser; using the grace allowance.
+
+prefs-1 (12-09): stored web UI preferences (owner decisions 12-09: per
+account; quality, autoplay next, subtitles, theme, codec, feed defaults,
+collapse defaults, buffer size; set in Settings and sticky from the
+player). Migration `user_preferences` (one jsonb object per user,
+cascade). `api::UiPrefs` validates every key of a partial update
+(all-or-nothing) and reads stored rows leniently; `GET`/`PATCH
+/x/preferences`. Web: "Preferences" section first on `/ui/settings`
+(`POST /ui/settings/preferences`, full form, unchecked = off) and
+`POST /ui/prefs` (player-only keys: quality, subtitles, autoplayNext; 204).
+Nothing applies the preferences yet (prefs-2..4).
+

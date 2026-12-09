@@ -147,6 +147,15 @@ list in `crates/api/src/extensions.rs` (the single source of truth that the
 
 ## Usage notes
 
+- `GET /x/preferences`, `PATCH /x/preferences` (prefs-1): the caller's web UI
+  preferences as one camelCase object — `quality` (null = automatic, or 144,
+  240, 360, 480, 720, 1080, 1440, 2160), `codec` (auto/av1/vp9/h264),
+  `bufferSeconds` (10–120), `subtitles` (null or a language tag),
+  `autoplayNext`, `theme` (system/dark/light), `feedHideWatched`, `feedView`
+  (newest/channel), `collapseComments`, `collapseDescription`,
+  `collapseRelated`. PATCH takes any subset and answers the whole object; an
+  unknown key or bad value is a 400 and changes nothing. Stored rows are read
+  leniently (bad keys fall back to defaults).
 - `GET /x/admin/overview` (admin-metrics-1, not an extension): the
   instance figures as camelCase JSON — `version`, `uptimeSecs`, `rssBytes`,
   `counts` (`users`, `sessions`, `youtubeSubscriptions`, `twitchFollows`,

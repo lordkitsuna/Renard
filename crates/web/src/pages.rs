@@ -174,6 +174,11 @@ where
             "/ui/settings/twitch-session/remove",
             post(crate::twitch_adfree::remove_post),
         )
+        .route(
+            "/ui/settings/preferences",
+            post(crate::preferences::save_post),
+        )
+        .route("/ui/prefs", post(crate::preferences::player_post))
         .route("/ui/tw/v/{id}", get(twitch_vod_page))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())

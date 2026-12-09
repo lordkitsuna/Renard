@@ -3424,6 +3424,7 @@ dependencies = [
  "extractor",
  "maud",
  "model",
+ "serde_json",
  "time",
  "uuid",
 ]

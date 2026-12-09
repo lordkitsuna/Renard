@@ -31,6 +31,7 @@ mod playlist_prefs;
 mod playlist_rss;
 mod playlists;
 mod playlists_public;
+mod preferences;
 pub mod proxy_images;
 mod sabr_manifest;
 mod sabr_proxy;
@@ -73,6 +74,10 @@ pub use crate::chat_assets::{
     AssetBundle, AssetsFetch, ChatAssetsCache, ChatAssetsProvider, TwitchChatAssets,
 };
 pub use crate::clips::valid_clip_id;
+pub use crate::preferences::{
+    BUFFER_SECONDS, Codec, Collapse, FeedView, PrefsError, QUALITIES, Theme, UiPrefs, load_prefs,
+    update_prefs,
+};
 // The asset types cross the crate boundary in `AssetBundle` and the
 // provider trait, so they are part of the api surface.
 pub use crate::admin::{AdminOverview, admin_overview, mark_started, user_is_admin};
