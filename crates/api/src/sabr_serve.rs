@@ -340,7 +340,7 @@ impl SabrServe {
                                 .await
                                 .map_err(|_| SabrServeError::Unavailable)?,
                             // The signed-in answer comes from this client.
-                            extractor::signed_in_player_client(identity_client),
+                            extractor::signed_in_player_client(),
                         ),
                         _ => return Err(SabrServeError::Unavailable),
                     },
@@ -514,7 +514,7 @@ fn adaptive_streams(streams: &[PipedStream]) -> Vec<&PipedStream> {
 /// highest bitrate first, video-only ahead of muxed, and capped — the
 /// session is fed the ladder down to the lowest bitrate, because
 /// YouTube's initialization pushes go to the formats it picks itself.
-fn sabr_input_from_streams(
+pub fn sabr_input_from_streams(
     streams: &Streams,
     client: extractor::SabrPlayerClient,
 ) -> Option<SabrStartInput> {

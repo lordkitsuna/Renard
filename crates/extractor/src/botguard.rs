@@ -175,6 +175,14 @@ impl BotguardClient {
         Ok(token)
     }
 
+    /// The session PO token of a signed-in viewer: minted for the login's
+    /// datasync ID (as rustypipe does for its own signed-in requests),
+    /// cached like a content token. SABR sessions opened from a signed-in
+    /// answer present this token.
+    pub async fn session_po_token(&self, datasync_id: &str) -> Result<PoToken, ExtractError> {
+        self.content_po_token(datasync_id).await
+    }
+
     /// Writes `message` to stderr at warn level, at most once per client
     /// (a permanently broken sidecar must not spam the journal). Never
     /// includes token material or binary output beyond the error text.

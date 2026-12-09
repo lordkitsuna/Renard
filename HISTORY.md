@@ -1293,3 +1293,21 @@ their videos, history, API keys, `pg_database_size`), `user_by_id`. api
 pending Twitch links), `user_is_admin`, `GET /x/admin/overview` (bearer,
 key or cookie session of an admin, else 404). web `/ui/admin` (visitors →
 sign-in, non-admins 404) and an admin-only link in Settings.
+
+live-signin-1 (12-08): automated sign-in checks on the helper.
+`server/tests/live_signin.rs` reads throwaway secrets from
+`RUSTPIPED_SIGNIN_DIR` (`youtube-cookies.txt`, `twitch-auth-token.txt`),
+skips without them, and prints only `SIGNIN {check, ok, detail}` lines. On
+the helper a run script keeps the secrets in an owner-only folder, runs
+the cross-built binary and saves the lines only after checking no secret
+value appears in the output. First run with a real account: the session
+resolves and the cookies unlock age-restricted videos, but only through
+WEB; MWEB (the old signed-in client) kept "Sign in to confirm your age".
+`signed_in_player_client()` now always returns Desktop (no parameter; the
+SABR identity follows it). Signed-in answers carry a session PO token
+minted for the account's full datasync ID (rustypipe patch 11 gains
+`UserAuthCookie::datasync_id`; `BotguardClient::session_po_token`).
+SABR results (report-only lines): ordinary video, anonymous and signed in,
+protection status 1; age-restricted signed in, status 2 with either token
+binding, and the answer has no direct URLs — recorded as a known gap.
+

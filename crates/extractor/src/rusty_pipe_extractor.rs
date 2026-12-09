@@ -50,18 +50,16 @@ const PLAIN_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
     rustypipe::client::ClientType::Tv,
 ];
 
-/// The client of a signed-in fetch (yt-auth-4): the configured SABR web
-/// client, or mobile web when that is IOS. Login cookies only authenticate
-/// browser clients (rustypipe sends no credential with IOS; TV would need
-/// an OAuth token), and the SABR layer must present the identity of the
-/// client that produced the response, so both sides use this one rule.
-/// Not yet verified against YouTube with a real account.
-#[must_use]
-pub fn signed_in_player_client(configured: SabrPlayerClient) -> SabrPlayerClient {
-    match configured {
-        SabrPlayerClient::Ios => SabrPlayerClient::Mweb,
-        web => web,
-    }
+/// The client of a signed-in fetch (yt-auth-4): always the desktop web
+/// client. Login cookies only authenticate browser clients (rustypipe sends
+/// no credential with IOS; TV would need an OAuth token), and the live
+/// sign-in check (2026-12-08, `server/tests/live_signin.rs`) showed that
+/// YouTube keeps the age wall for a signed-in MWEB request while the same
+/// cookies unlock the video through WEB. The SABR layer presents the
+/// identity of the client that produced the response, so both sides use
+/// this one rule, whatever client anonymous fetches are configured with.
+pub const fn signed_in_player_client() -> SabrPlayerClient {
+    SabrPlayerClient::Desktop
 }
 
 /// Maps a signed-in fetch's error. A login rejection is the user's own
@@ -242,7 +240,7 @@ impl Extractor for RustyPipeExtractor {
         credentials: &Credentials,
     ) -> Result<Streams, ExtractError> {
         let cookie = self.signed_in_cookie(credentials).await?;
-        let client = signed_in_player_client(self.sabr_player_client).client_type();
+        let client = signed_in_player_client().client_type();
         let query = self
             .client
             .query()
@@ -259,9 +257,15 @@ impl Extractor for RustyPipeExtractor {
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
         // The answer is SABR-ready (the SABR layer may serve it): with
-        // botguard, attach the content PO token like the anonymous path.
+        // botguard, attach the signed-in session's PO token (bound to the
+        // login's datasync ID; a video-bound token leaves the signed-in
+        // SABR session "attestation pending").
         if let Some(botguard) = &self.botguard {
-            match botguard.content_po_token(video_id.as_str()).await {
+            let minted = match cookie.datasync_id() {
+                Some(datasync_id) => botguard.session_po_token(&datasync_id).await,
+                None => botguard.content_po_token(video_id.as_str()).await,
+            };
+            match minted {
                 Ok(token) => streams.po_token = Some(token),
                 Err(error) => botguard.warn_once(&error.to_string()),
             }
@@ -588,22 +592,11 @@ mod tests {
         assert!(matches!(other, ExtractError::Upstream(_)), "{other:?}");
     }
 
-    /// Cookies only authenticate browser clients: a signed-in fetch never
-    /// uses IOS, and keeps a configured web client.
+    /// Signed-in fetches always use the desktop web client: cookies only
+    /// authenticate browser clients, and MWEB keeps the age wall.
     #[test]
-    fn signed_in_fetches_use_a_browser_client() {
-        assert_eq!(
-            signed_in_player_client(SabrPlayerClient::Ios),
-            SabrPlayerClient::Mweb
-        );
-        assert_eq!(
-            signed_in_player_client(SabrPlayerClient::Mweb),
-            SabrPlayerClient::Mweb
-        );
-        assert_eq!(
-            signed_in_player_client(SabrPlayerClient::Desktop),
-            SabrPlayerClient::Desktop
-        );
+    fn signed_in_fetches_use_the_desktop_client() {
+        assert_eq!(signed_in_player_client(), SabrPlayerClient::Desktop);
     }
 
     /// The identity a SABR session must present is the identity of the

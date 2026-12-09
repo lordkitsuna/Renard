@@ -20,6 +20,8 @@ use model::video_id::VideoId;
 /// Age-restricted videos (signed-out viewers get a login wall); the first
 /// one that is walled anonymously is the test subject.
 const AGE_WALLED: [&str; 4] = ["HtVdAasjOgU", "6SJNVb0GnPI", "Tq92D6wQ1mg", "07FYdnEawAQ"];
+/// An ordinary public video (the SABR control).
+const ORDINARY_VIDEO: &str = "dQw4w9WgXcQ";
 /// Twitch channels that are usually live.
 const USUALLY_LIVE: [&str; 6] = [
     "lofigirl",
@@ -73,12 +75,17 @@ async fn net_signin_youtube_cookies_unlock_age_walled_videos() {
             panic!("the cookie file was refused: {error}");
         }
     };
-    let credentials = Credentials::from_cookie_header(header).expect("a cookie header");
+    let credentials = Credentials::from_cookie_header(header.clone()).expect("a cookie header");
     let bin = std::env::var_os("RUSTPIPED_BOTGUARD_BIN")
         .map(PathBuf::from)
         .expect("RUSTPIPED_BOTGUARD_BIN points at rustypipe-botguard");
     let storage = std::env::temp_dir().join(format!("rustpiped-signin-{}", std::process::id()));
     std::fs::create_dir_all(&storage).expect("storage dir");
+
+    youtube_session_check(&storage, &header).await;
+
+    // The production default: anonymous fetches through MWEB; signed-in
+    // retries use `signed_in_player_client` whatever this is.
     let config = extractor::BotguardConfig {
         bin,
         snapshot_file: storage.join("bg_snapshot.bin"),
@@ -87,14 +94,11 @@ async fn net_signin_youtube_cookies_unlock_age_walled_videos() {
         RustyPipeExtractor::with_botguard(&storage, config, extractor::SabrPlayerClient::Mweb)
             .expect("the botguard extractor starts");
 
-    let mut subject = None;
+    let mut walled = Vec::new();
     for id in AGE_WALLED {
         let video = VideoId::try_new(id).expect("a video id");
         match extractor.streams(&video).await {
-            Err(error) if error.is_login_wall() => {
-                subject = Some(video);
-                break;
-            }
+            Err(error) if error.is_login_wall() => walled.push(video),
             Err(error) => report(
                 "youtube_anonymous",
                 true,
@@ -107,36 +111,212 @@ async fn net_signin_youtube_cookies_unlock_age_walled_videos() {
             ),
         }
     }
-    let Some(video) = subject else {
+    if walled.is_empty() {
         report(
             "youtube_cookies",
             true,
             "skipped: no candidate video is login-walled right now",
         );
         return;
+    }
+    let mut unlocked = Vec::new();
+    for video in &walled {
+        match extractor
+            .streams_with_credentials(video, &credentials)
+            .await
+        {
+            Ok(streams) => {
+                let formats = streams.video_streams.len() + streams.audio_streams.len();
+                let direct = streams
+                    .video_streams
+                    .iter()
+                    .chain(&streams.audio_streams)
+                    .filter(|stream| stream.url.as_deref().is_some_and(|url| !url.is_empty()))
+                    .count();
+                report(
+                    "youtube_signed_in_video",
+                    formats > 0,
+                    &format!(
+                        "{}: {formats} formats, {direct} with a direct URL",
+                        video.as_str()
+                    ),
+                );
+                if formats > 0 {
+                    unlocked.push((video.clone(), streams));
+                }
+            }
+            Err(error) => report(
+                "youtube_signed_in_video",
+                false,
+                &format!("{}: {error}", video.as_str()),
+            ),
+        }
+    }
+    report(
+        "youtube_cookies",
+        !unlocked.is_empty(),
+        &format!(
+            "{} of {} age-walled videos unlocked signed in",
+            unlocked.len(),
+            walled.len()
+        ),
+    );
+    assert!(
+        !unlocked.is_empty(),
+        "no age-walled video unlocked signed in"
+    );
+
+    // Control: the same SABR fetch, anonymous, on an ordinary video
+    // through the signed-in client. Tells "signed-in sessions are refused"
+    // apart from "SABR is broken for everyone right now".
+    let control_config = extractor::BotguardConfig {
+        bin: std::env::var_os("RUSTPIPED_BOTGUARD_BIN")
+            .map(PathBuf::from)
+            .expect("botguard bin"),
+        snapshot_file: storage.join("bg_snapshot_control.bin"),
     };
+    let control = RustyPipeExtractor::with_botguard(
+        &storage,
+        control_config,
+        extractor::signed_in_player_client(),
+    )
+    .expect("the control extractor starts");
+    let ordinary = VideoId::try_new(ORDINARY_VIDEO).expect("a video id");
+    match control.streams_fresh(&ordinary).await {
+        Ok(streams) => {
+            sabr_serves("youtube_anonymous_sabr", &ordinary, &streams).await;
+        }
+        Err(error) => report(
+            "youtube_anonymous_sabr",
+            false,
+            &format!("{ORDINARY_VIDEO}: fetch failed: {error}"),
+        ),
+    }
+
     match extractor
-        .streams_with_credentials(&video, &credentials)
+        .streams_with_credentials(&ordinary, &credentials)
         .await
     {
         Ok(streams) => {
-            let formats = streams.video_streams.len() + streams.audio_streams.len();
-            let ok = formats > 0;
+            sabr_serves("youtube_signed_in_ordinary_sabr", &ordinary, &streams).await;
+        }
+        Err(error) => report(
+            "youtube_signed_in_ordinary_sabr",
+            false,
+            &format!("{ORDINARY_VIDEO}: fetch failed: {error}"),
+        ),
+    }
+
+    // Report-only (2026-12-08): an age-restricted signed-in SABR session
+    // gets protection status 2 (attestation pending) with either a
+    // datasync- or a video-bound token, while the same account's session
+    // on an ordinary video gets status 1. Open item in PLAN.md.
+    let (video, streams) = &unlocked[0];
+    sabr_serves("youtube_signed_in_sabr", video, streams).await;
+}
+
+/// Opens a SABR session from an answer fetched with the signed-in client,
+/// exactly like `/x/dash` does, and fetches the first segment of the first
+/// format. Reports only sizes, errors and protection-status values.
+async fn sabr_serves(check: &str, video: &VideoId, streams: &model::Streams) -> bool {
+    let client = extractor::signed_in_player_client();
+    let Some(input) = api::sabr_input_from_streams(streams, client) else {
+        report(
+            check,
+            false,
+            &format!(
+                "{}: the signed-in answer has no SABR inputs",
+                video.as_str()
+            ),
+        );
+        return false;
+    };
+    let transport = sabr::HttpSabrTransport::new().with_user_agent(
+        extractor::sabr_client_identity(client)
+            .user_agent
+            .into_owned(),
+    );
+    let stream = match sabr::SabrStream::open(input, transport, sabr::StreamLimits::default()) {
+        Ok(stream) => stream,
+        Err(error) => {
             report(
-                "youtube_cookies",
-                ok,
-                &format!("{}: signed in, {formats} formats", video.as_str()),
+                check,
+                false,
+                &format!("{}: open rejected: {error}", video.as_str()),
             );
-            assert!(ok, "the signed-in answer has formats");
+            return false;
+        }
+    };
+    let Some(key) = stream.formats().first().map(|format| format.key.clone()) else {
+        report(
+            check,
+            false,
+            &format!("{}: no format described", video.as_str()),
+        );
+        stream.close();
+        return false;
+    };
+    let itag = key.itag;
+    let result = stream.get_segment(&sabr::FormatId::from(key), 0).await;
+    let statuses = stream.protection_status_values();
+    stream.close();
+    match result {
+        Ok(bytes) => {
+            report(
+                check,
+                true,
+                &format!(
+                    "{}: itag {itag} segment 0 served ({} bytes)",
+                    video.as_str(),
+                    bytes.len()
+                ),
+            );
+            true
         }
         Err(error) => {
             report(
-                "youtube_cookies",
+                check,
                 false,
-                &format!("{}: still refused signed in: {error}", video.as_str()),
+                &format!(
+                    "{}: itag {itag} segment 0 failed: {error}; token attached: {}; \
+                     protection-status values {:?}",
+                    video.as_str(),
+                    streams.po_token.is_some(),
+                    statuses
+                ),
             );
-            panic!("the signed-in fetch failed: {error}");
+            false
         }
+    }
+}
+
+/// Whether YouTube sees a signed-in account at all, apart from the age
+/// wall: resolving the session fails when YouTube sees no login.
+async fn youtube_session_check(storage: &std::path::Path, header: &str) {
+    let client = match rustypipe::client::RustyPipe::builder()
+        .storage_dir(storage)
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            report("youtube_session", false, &format!("client: {error}"));
+            return;
+        }
+    };
+    let cookie = match rustypipe::client::UserAuthCookie::new(header) {
+        Ok(cookie) => cookie,
+        Err(error) => {
+            report("youtube_session", false, &format!("cookie: {error}"));
+            return;
+        }
+    };
+    match Box::pin(client.user_auth_resolve_cookie(&cookie)).await {
+        Ok(_) => report(
+            "youtube_session",
+            true,
+            "signed in (YouTube resolved the session)",
+        ),
+        Err(error) => report("youtube_session", false, &format!("not signed in: {error}")),
     }
 }
 

@@ -101,7 +101,9 @@ pub use crate::sabr_manifest::build_sabr_mpd;
 pub use crate::sabr_proxy::SABR_URL_TTL_SECS;
 pub use crate::sabr_proxy::signed_sabr_url;
 pub use crate::sabr_proxy::verify_signed;
-pub use crate::sabr_serve::{SabrOpen, SabrSegmentSource, SabrServe, SabrServeError};
+pub use crate::sabr_serve::{
+    SabrOpen, SabrSegmentSource, SabrServe, SabrServeError, sabr_input_from_streams,
+};
 pub use crate::send_limit::{SEND_LIMIT, SendLimiter};
 pub use crate::subscriptions::{
     SubscriptionRow, is_subscribed, list_user_subscriptions, subscribe_user, unsubscribe_user,

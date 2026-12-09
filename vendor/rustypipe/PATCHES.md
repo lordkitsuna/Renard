@@ -125,6 +125,9 @@ upstream bugs block the Piped API and no release fixes them yet:
    in `client::tests` (`per_call_*`, `client_wide_cookie_*`,
    `user_auth_cookie_debug_and_validation`) build real requests with
    pre-seeded client versions and inspect the headers.
+   (12-08) `UserAuthCookie::datasync_id()` returns the resolved login's
+   full datasync ID (`user||` or `channel||user`) so rustpiped can mint the
+   signed-in session's PO token for SABR.
 
 12. `shared solver` (2026-12-06): every web-client player request built a
    fresh QuickJS runtime and re-evaluated the 4+ MB preprocessed player

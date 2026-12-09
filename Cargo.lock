@@ -2473,6 +2473,7 @@ dependencies = [
  "relay",
  "reqwest",
  "roxmltree",
+ "rustypipe",
  "sabr",
  "serde",
  "serde_json",

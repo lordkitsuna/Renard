@@ -139,6 +139,15 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   `/x/admin/overview`). Server-side SABR only if the canary test fires.
 
 ## Known gaps
+- Signed-in YouTube (live-signin-1, 12-08, throwaway account on the
+  helper): the cookies sign in and unlock age-restricted videos, but only
+  through the desktop web client (signed-in fetches now always use it;
+  MWEB kept the age wall). Playing them is still blocked: the answer is
+  SABR-only, and YouTube answers the age-restricted SABR session with
+  protection status 2 (attestation pending) whether the token is bound to
+  the account's datasync ID or to the video, while the same account's SABR
+  session on an ordinary video gets status 1. Likely needs a real web
+  player attestation; not pursued further.
 - The feed-contract routes (`/x/feed`, `/x/streams/{service}/{id}`) report
   `membersOnly` and `ageRestricted` as `null` (YouTube carries no such flags in the
   data we store; fill in when a source exposes them).

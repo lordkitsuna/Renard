@@ -34,6 +34,7 @@ web = { path = "../web" }
 bytes.workspace = true
 futures-util.workspace = true
 model = { path = "../model" }
+rustypipe.workspace = true
 serde_json.workspace = true
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { workspace = true, features = ["util"] }

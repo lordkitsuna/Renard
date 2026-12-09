@@ -463,6 +463,17 @@ impl UserAuthCookie {
     pub fn has_session_headers(&self) -> bool {
         self.0.session_index.is_some()
     }
+
+    /// The login's full datasync ID as YouTube's page states it
+    /// (`user_syncid||` for a primary channel, `channel_syncid||user_syncid`
+    /// otherwise), known once [`RustyPipe::user_auth_resolve_cookie`] ran.
+    pub fn datasync_id(&self) -> Option<String> {
+        let user = self.0.user_syncid.as_deref()?;
+        Some(match self.0.channel_syncid.as_deref() {
+            Some(channel) => format!("{channel}||{user}"),
+            None => format!("{user}||"),
+        })
+    }
 }
 
 impl std::fmt::Debug for UserAuthCookie {
@@ -3099,6 +3110,16 @@ mod tests {
         let txt = ".youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tx\n";
         let from_txt = UserAuthCookie::from_cookie_txt(txt).unwrap();
         assert_eq!(from_txt.0.cookie, "SAPISID=x");
+    }
+
+    #[test]
+    fn user_auth_cookie_datasync_id_has_the_page_form() {
+        let mut cookie = UserAuthCookie::new(USER_COOKIE).unwrap();
+        assert_eq!(cookie.datasync_id(), None, "unknown before resolving");
+        cookie.0.user_syncid = Some("user".to_owned());
+        assert_eq!(cookie.datasync_id().as_deref(), Some("user||"));
+        cookie.0.channel_syncid = Some("channel".to_owned());
+        assert_eq!(cookie.datasync_id().as_deref(), Some("channel||user"));
     }
 
     // 1.20240506.01.00-canary_control_1.20240508.01.01

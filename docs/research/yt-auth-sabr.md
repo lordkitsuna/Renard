@@ -412,14 +412,15 @@ a guest wall (`ExtractError::is_login_wall`: sign-in / not-a-bot / age
 phrases) on the anonymous fetch, for a signed-in viewer with stored
 cookies, retries ONCE signed in and serves the answer through the viewer's
 own SABR stream (`SabrServe::open_stream_signed_in`). The signed-in fetch
-uses `signed_in_player_client` (the configured SABR web client, MWEB when
-that is IOS) and the SABR layer presents that same client's identity; with
+uses `signed_in_player_client` (always desktop WEB since 12-08: a live
+run showed MWEB keeps the age wall signed in) and the SABR layer presents that same client's identity; with
 botguard it resolves the cookie's session first (one youtube.com fetch,
 cached in memory per exact cookie for an hour) and attaches a content PO
 token. `owner_for` now also recognises the web session cookie, so a
 signed-in stream is keyed to its viewer (`u{id}`), never an address
-bucket. Piped `/streams` stays anonymous. Unverified live until the owner
-pastes a throwaway account's cookies.
+bucket. Piped `/streams` stays anonymous. Live (12-08, live-signin-1):
+sign-in and unlocking verified; age-restricted SABR still gets protection
+status 2 (see PLAN.md, Known gaps).
 
 ### yt-patch-1 — vendor: per-call credentials (see 3.2)
 One PATCHES.md entry; `client/mod.rs`, `client/player.rs`. Tests: existing
