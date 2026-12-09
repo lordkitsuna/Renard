@@ -1423,3 +1423,15 @@ cascade). `api::UiPrefs` validates every key of a partial update
 `POST /ui/prefs` (player-only keys: quality, subtitles, autoplayNext; 204).
 Nothing applies the preferences yet (prefs-2..4).
 
+prefs-2 (12-09): pages apply the preferences. `WebSession` carries
+`user_id` + `prefs` (one more small query per signed-in page);
+`SessionView.theme` puts `data-theme` on `<html>` and the matching
+`color-scheme` meta for a fixed theme (app.css: light vars for
+`[data-theme=light]`, and the system light block skips `[data-theme=dark]`).
+Watch page: `watch_body_with(.., prefs)` wraps description, comments and
+related in a closed `<details class="watch-collapsed">` when chosen (no
+empty block without a description); default markup unchanged. Feed: a bare
+`/ui/feed` 303s to the preferred view; `FeedFilters.pin_view` makes links
+to the plain view say `group=newest` (only for users with non-default feed
+prefs, so everyone else's URLs are unchanged).
+

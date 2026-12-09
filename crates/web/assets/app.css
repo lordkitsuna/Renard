@@ -1,5 +1,6 @@
 /* rustpiped web UI — embedded stylesheet.
-   Dark-first via custom properties; light theme via prefers-color-scheme. */
+   Dark-first via custom properties; light theme via prefers-color-scheme,
+   or fixed by the user's theme preference (data-theme on <html>). */
 
 :root {
   color-scheme: dark light;
@@ -15,8 +16,10 @@
   --radius: 8px;
 }
 
+/* Light: the system's choice unless the user fixed a theme (prefs-2 puts
+   data-theme on <html> for a fixed choice). */
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --bg: #f6f8fa;
     --bg-raised: #ffffff;
     --bg-hover: #eaeef2;
@@ -27,6 +30,23 @@
     --live: #b3261e;
     --outline: #0f4d8c;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f8fa;
+  --bg-raised: #ffffff;
+  --bg-hover: #eaeef2;
+  --text: #1c232b;
+  --text-muted: #55616d;
+  --accent: #0f62b0;
+  --accent-text: #ffffff;
+  --live: #b3261e;
+  --outline: #0f4d8c;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -1452,4 +1472,12 @@ button:hover {
 .admin-hint,
 .admin-link {
   color: var(--text-muted);
+}
+
+/* Watch-page sections the user's preferences start collapsed (prefs-2). */
+.watch-collapsed > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-weight: 600;
+  padding: 0.5rem 0;
 }

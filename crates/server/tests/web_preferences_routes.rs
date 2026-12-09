@@ -15,8 +15,8 @@ use server::app::app_with_database;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
-use common::StubExtractor;
 use common::accounts::register;
+use common::{StubExtractor, WATCHABLE_VIDEO};
 
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
 const INVALID_CSRF: &str = "Invalid CSRF token.";
@@ -271,5 +271,86 @@ async fn preference_posts_need_csrf_and_a_session() {
     assert_eq!(prefs["quality"], Value::Null, "nothing was saved");
     let (status, _) = api(&router, "GET", "not-a-token", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    test_db.drop_schema().await;
+}
+
+/// The stored preferences shape the pages (prefs-2): the theme on every
+/// page, a bare feed visit going to the preferred view with the plain view
+/// still reachable, and collapsed watch-page sections.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn pages_apply_the_stored_preferences() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db);
+    let (api_token, cookie, _csrf) = signed_in(&router).await;
+
+    let (status, _, body) = send(&router, "GET", "/ui/feed", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "no redirect on the defaults");
+    assert!(body.contains(r#"<html lang="en">"#), "no fixed theme yet");
+    assert!(
+        body.contains(r#"href="/ui/feed""#),
+        "plain links unchanged: {body}"
+    );
+
+    let (status, _) = api(
+        &router,
+        "PATCH",
+        &api_token,
+        Some(json!({
+            "theme": "dark", "feedView": "channel", "feedHideWatched": true,
+            "collapseComments": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, headers, _) = send(&router, "GET", "/ui/feed", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers
+            .get(header::LOCATION)
+            .and_then(|value| value.to_str().ok()),
+        Some("/ui/feed?group=channel&hide_watched=1")
+    );
+    let (status, _, body) = send(
+        &router,
+        "GET",
+        "/ui/feed?group=channel&hide_watched=1",
+        None,
+        Some(&cookie),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains(r#"<html lang="en" data-theme="dark">"#),
+        "{body}"
+    );
+    let (status, _, body) = send(
+        &router,
+        "GET",
+        "/ui/feed?group=newest",
+        None,
+        Some(&cookie),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the plain view stays reachable");
+    assert!(body.contains(r#"class="feed""#), "{body}");
+
+    let (status, _, body) = send(
+        &router,
+        "GET",
+        &format!("/ui/watch?v={WATCHABLE_VIDEO}"),
+        None,
+        Some(&cookie),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains(r#"<details class="watch-collapsed"><summary>Comments</summary>"#),
+        "{body}"
+    );
     test_db.drop_schema().await;
 }

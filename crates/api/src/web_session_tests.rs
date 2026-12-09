@@ -138,6 +138,8 @@ fn csrf_token_is_stable_and_constant_time_compared() {
         username: "alice".to_string(),
         csrf: csrf.clone(),
         token_hash: auth::hash_token(&token),
+        user_id: uuid::Uuid::nil(),
+        prefs: crate::preferences::UiPrefs::default(),
     };
     assert!(verify_csrf(&session, &csrf));
     assert!(!verify_csrf(&session, ""));

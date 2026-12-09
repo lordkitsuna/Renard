@@ -88,6 +88,10 @@ pub struct WebSession {
     pub csrf: String,
     /// The stored session-token hash, for deleting the session later.
     pub token_hash: Vec<u8>,
+    /// The signed-in user.
+    pub user_id: uuid::Uuid,
+    /// The user's web UI preferences (prefs-2: every page applies them).
+    pub prefs: crate::preferences::UiPrefs,
 }
 
 /// The rejection of [`WebSession`]: the 404 of an instance without an
@@ -137,10 +141,13 @@ where
             .await
             .map_err(|_| WebSessionRejection::Unauthorized)?
             .ok_or(WebSessionRejection::Unauthorized)?;
+        let prefs = crate::preferences::load_prefs(state, user.id).await;
         Ok(Self {
             csrf: csrf_token(&token),
             token_hash: hash,
+            user_id: user.id,
             username: user.username,
+            prefs,
         })
     }
 }

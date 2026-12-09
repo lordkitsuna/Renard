@@ -19,6 +19,11 @@ pub struct FeedFilters {
     pub since: Option<i64>,
     /// Keep only the channels of this subscription group of the user.
     pub subscription_group: Option<uuid::Uuid>,
+    /// The user's feed preferences differ from the plain defaults (prefs-2),
+    /// so a bare `/ui/feed` redirects to their preferred view: a link to the
+    /// plain newest-first view must then say `group=newest` explicitly. Not
+    /// a filter; off for everyone on the defaults, whose URLs are unchanged.
+    pub pin_view: bool,
 }
 
 impl FeedFilters {
@@ -132,6 +137,9 @@ pub fn feed_query(group: bool, filters: &FeedFilters) -> String {
     if let Some(group) = filters.subscription_group {
         parts.push(format!("sgroup={group}"));
     }
+    if parts.is_empty() && filters.pin_view {
+        parts.push("group=newest".to_string());
+    }
     if parts.is_empty() {
         return String::new();
     }
@@ -162,6 +170,7 @@ pub fn feed_url_last_visit_in(
             hide_watched,
             since: None,
             subscription_group,
+            pin_view: false,
         },
     );
     if base.is_empty() {
@@ -188,14 +197,15 @@ pub fn load_more(offset: usize, filters: &FeedFilters) -> Markup {
 
 /// The toggle pair between the flat and the grouped view, for the unfiltered
 /// feed where no filter toolbar is shown.
-fn toggle_pair(group: bool) -> Markup {
+fn toggle_pair(group: bool, filters: &FeedFilters) -> Markup {
+    let newest = feed_url(false, filters);
     html! {
         div class="feed-toggle" {
             @if group {
-                a href="/ui/feed" { "Newest first" }
+                a href=(newest) { "Newest first" }
                 a class="active" href="/ui/feed?group=channel" { "Group by channel" }
             } @else {
-                a class="active" href="/ui/feed" { "Newest first" }
+                a class="active" href=(newest) { "Newest first" }
                 a href="/ui/feed?group=channel" { "Group by channel" }
             }
         }
@@ -210,7 +220,7 @@ pub fn feed_header(group: bool, filters: &FeedFilters, no_previous_visit: bool) 
         @if filters.is_active() {
             (filter_toolbar(group, filters))
         } @else {
-            (toggle_pair(group))
+            (toggle_pair(group, filters))
         }
         @if filters.since.is_some() {
             (since_notice(filters.since.expect("the guard above is_some")))

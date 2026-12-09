@@ -56,7 +56,7 @@ pub fn feed_body(
                 div class="feed" {
                     (feed_header(group, filters, no_previous_visit))
                     p class="feed-empty" { "Nothing to show with these filters."
-                        a href=(feed_url(group, &FeedFilters::default())) { "Show all videos" }
+                        a href=(feed_url(group, &FeedFilters { pin_view: filters.pin_view, ..FeedFilters::default() })) { "Show all videos" }
                     }
                 }
             };
@@ -223,6 +223,21 @@ where
     let Some(db) = &state.db else {
         return crate::pages::not_enabled_page();
     };
+    // The user's feed defaults (prefs-2): a bare `/ui/feed` goes to the
+    // preferred view; every other request says what it wants.
+    let prefs = &session.prefs;
+    let pin_view = prefs.feed_hide_watched || prefs.feed_view == api::FeedView::Channel;
+    if pin_view && query.is_empty() {
+        let preferred = FeedFilters {
+            hide_watched: prefs.feed_hide_watched,
+            pin_view,
+            ..FeedFilters::default()
+        };
+        return crate::pages::redirect(&feed_url(
+            prefs.feed_view == api::FeedView::Channel,
+            &preferred,
+        ));
+    }
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect("/ui/login?next=/ui/feed");
     };
@@ -236,6 +251,7 @@ where
         hide_watched: hide_watched_requested(&query),
         since: None,
         subscription_group: selected.as_ref().map(|group| group.id),
+        pin_view,
     };
     let mut no_previous_visit = false;
     match since_requested(&query) {
@@ -327,6 +343,7 @@ where
             _ => None,
         },
         subscription_group: selected.as_ref().map(|group| group.id),
+        pin_view: false,
     };
     let watched = if filters.hide_watched {
         match api::watched_video_ids(db, &user).await {
@@ -360,6 +377,7 @@ mod tests {
             hide_watched: true,
             since: None,
             subscription_group: None,
+            pin_view: false,
         };
         assert!(should_touch_feed_seen(&filters));
     }
@@ -370,6 +388,7 @@ mod tests {
             hide_watched: false,
             since: Some(123),
             subscription_group: None,
+            pin_view: false,
         };
         assert!(!should_touch_feed_seen(&filters));
     }

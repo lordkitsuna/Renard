@@ -2,7 +2,7 @@
 
 use maud::{DOCTYPE, Markup, html};
 
-use api::WebSession;
+use api::{Theme, WebSession};
 
 /// The signed-in user's data as shown in the site header.
 #[derive(Debug, Clone)]
@@ -11,6 +11,8 @@ pub struct SessionView {
     pub username: String,
     /// The CSRF token of the logout form.
     pub csrf: String,
+    /// The user's colour theme (prefs-2).
+    pub theme: Theme,
 }
 
 impl SessionView {
@@ -19,8 +21,24 @@ impl SessionView {
         SessionView {
             username: session.username.clone(),
             csrf: session.csrf.clone(),
+            theme: session.prefs.theme,
         }
     }
+}
+
+/// The `data-theme` of the page: set only when the signed-in user chose a
+/// fixed theme (the stylesheet follows the system otherwise).
+fn theme_attr(session: Option<&SessionView>) -> Option<&'static str> {
+    match session.map(|view| view.theme) {
+        Some(Theme::Dark) => Some("dark"),
+        Some(Theme::Light) => Some("light"),
+        Some(Theme::System) | None => None,
+    }
+}
+
+/// The `color-scheme` meta value matching [`theme_attr`].
+fn color_scheme(session: Option<&SessionView>) -> &'static str {
+    theme_attr(session).unwrap_or("dark light")
 }
 
 /// The full page shell: the doctype, the head with the embedded stylesheet
@@ -51,11 +69,11 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
     };
     html! {
         (DOCTYPE)
-        html lang="en" {
+        html lang="en" data-theme=[theme_attr(session)] {
             head {
                 meta charset="utf-8" ;
                 meta name="viewport" content="width=device-width, initial-scale=1" ;
-                meta name="color-scheme" content="dark light" ;
+                meta name="color-scheme" content=(color_scheme(session)) ;
                 link rel="stylesheet"
                     href=(format!(
                         "/ui/static/app.css?v={}",

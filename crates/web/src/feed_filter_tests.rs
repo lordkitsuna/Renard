@@ -148,6 +148,7 @@ fn apply_filters_applies_both_filters() {
         hide_watched: true,
         since: Some(1_000),
         subscription_group: None,
+        pin_view: false,
     };
     let watched: HashSet<String> = ["bbbbbbbbbcb"].iter().map(|s| s.to_string()).collect();
     let kept = apply_filters(
@@ -177,12 +178,14 @@ fn feed_query_lists_only_active_params() {
         hide_watched: true,
         since: None,
         subscription_group: None,
+        pin_view: false,
     };
     assert_eq!(feed_query(true, &watched), "?group=channel&hide_watched=1");
     let both = FeedFilters {
         hide_watched: true,
         since: Some(123),
         subscription_group: None,
+        pin_view: false,
     };
     assert_eq!(
         feed_query(true, &both),
@@ -227,6 +230,7 @@ fn load_more_carries_the_active_filters() {
         hide_watched: true,
         since: Some(42),
         subscription_group: None,
+        pin_view: false,
     };
     let html = load_more(60, &filters).into_string();
     assert!(
@@ -250,6 +254,7 @@ fn filter_toolbar_links_toggle_each_filter() {
         hide_watched: true,
         since: Some(42),
         subscription_group: None,
+        pin_view: false,
     };
     let html = filter_toolbar(false, &filters).into_string();
     assert!(
@@ -312,4 +317,23 @@ fn the_subscription_group_rides_along_in_every_link() {
         more.contains(&format!("offset=60&amp;sgroup={id}")),
         "{more}"
     );
+}
+
+/// With pinned feed preferences the plain view is spelled out (a bare
+/// `/ui/feed` would redirect to the preferred view); otherwise nothing
+/// changes, and a pinned query with other params adds nothing.
+#[test]
+fn a_pinned_view_names_the_plain_feed_explicitly() {
+    let pinned = FeedFilters {
+        pin_view: true,
+        ..FeedFilters::default()
+    };
+    assert_eq!(feed_query(false, &pinned), "?group=newest");
+    assert_eq!(feed_query(true, &pinned), "?group=channel");
+    let hide = FeedFilters {
+        hide_watched: true,
+        ..pinned
+    };
+    assert_eq!(feed_query(false, &hide), "?hide_watched=1");
+    assert_eq!(feed_query(false, &FeedFilters::default()), "");
 }

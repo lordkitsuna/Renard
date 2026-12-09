@@ -14,6 +14,7 @@ fn view() -> SessionView {
     SessionView {
         username: "alice".to_string(),
         csrf: "tok123".to_string(),
+        theme: api::Theme::System,
     }
 }
 
@@ -151,4 +152,28 @@ fn layout_renders_hidden_preserved_mini_player() {
     assert!(at > main, "the mini-player comes after main: {page}");
     let body_end = page.find("</body>").expect("the body end tag: {page}");
     assert!(at < body_end, "the mini-player is inside the body: {page}");
+}
+
+/// A fixed theme lands on `<html>` and in the colour-scheme meta; the
+/// system theme and guests get neither.
+#[test]
+fn the_chosen_theme_is_on_the_page() {
+    let light = SessionView {
+        theme: api::Theme::Light,
+        ..view()
+    };
+    let page = layout("Title", Some(&light), "", body()).into_string();
+    assert!(
+        page.contains(r#"<html lang="en" data-theme="light">"#),
+        "{page}"
+    );
+    assert!(
+        page.contains(r#"<meta name="color-scheme" content="light">"#),
+        "{page}"
+    );
+    for session in [None, Some(&view())] {
+        let page = layout("Title", session, "", body()).into_string();
+        assert!(page.contains(r#"<html lang="en">"#), "{page}");
+        assert!(page.contains(r#"content="dark light""#), "{page}");
+    }
 }

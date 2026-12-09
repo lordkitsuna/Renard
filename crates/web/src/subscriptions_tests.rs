@@ -35,6 +35,7 @@ fn view(username: &str, csrf: &str) -> SessionView {
     SessionView {
         username: username.to_string(),
         csrf: csrf.to_string(),
+        theme: api::Theme::System,
     }
 }
 

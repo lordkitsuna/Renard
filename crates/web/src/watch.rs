@@ -13,7 +13,7 @@ use model::VideoId;
 use model::comments::CommentsPage;
 use model::streams::Streams;
 
-use api::{ApiState, WebSession, WebSessionRejection, playlist_remember};
+use api::{ApiState, UiPrefs, WebSession, WebSessionRejection, playlist_remember};
 
 use crate::card::{item_card, safe_href};
 use crate::comments::{
@@ -312,11 +312,33 @@ pub fn watch_body(
     history: Option<&str>,
     no_history: bool,
 ) -> Markup {
-    watch_body_with(streams, id, start, comments, (history, no_history), None)
+    watch_body_with(
+        streams,
+        id,
+        start,
+        comments,
+        (history, no_history),
+        None,
+        &UiPrefs::default(),
+    )
+}
+
+/// `content` as is, or inside a closed `<details>` labelled `label` when
+/// the user's preferences start that section collapsed (prefs-2).
+fn collapsible(collapsed: bool, label: &str, content: Markup) -> Markup {
+    if !collapsed {
+        return content;
+    }
+    html! {
+        details class="watch-collapsed" {
+            summary { (label) }
+            (content)
+        }
+    }
 }
 
 /// [`watch_body`] with the content of the actions row (the signed-in
-/// user's "Save to playlist" form).
+/// user's "Save to playlist" form) and the user's preferences.
 pub(crate) fn watch_body_with(
     streams: &Streams,
     id: &str,
@@ -324,6 +346,7 @@ pub(crate) fn watch_body_with(
     comments: Option<&CommentsPage>,
     (history, no_history): (Option<&str>, bool),
     actions: Option<&Markup>,
+    prefs: &UiPrefs,
 ) -> Markup {
     let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
     let related: Vec<Markup> = streams
@@ -349,6 +372,28 @@ pub(crate) fn watch_body_with(
         Some(page) => comments_section(id, page),
         None => comments_section_unavailable(),
     };
+    let comments_markup = collapsible(prefs.collapse.comments, "Comments", comments_markup);
+    let related_section = collapsible(
+        prefs.collapse.related && !streams.related_streams.is_empty(),
+        "Up next",
+        related_section,
+    );
+    let has_description = streams
+        .description
+        .as_deref()
+        .is_some_and(|description| !description.is_empty());
+    let description = description_block(
+        streams.description.as_deref(),
+        id,
+        u64::try_from(streams.duration)
+            .ok()
+            .filter(|seconds| *seconds > 0),
+    );
+    let description = collapsible(
+        prefs.collapse.description && has_description,
+        "Description",
+        description,
+    );
     html! {
         div class="watch-grid" {
             div class="watch-main" {
@@ -387,11 +432,7 @@ pub(crate) fn watch_body_with(
                         None,
                     ))
                 }
-                (description_block(
-                    streams.description.as_deref(),
-                    id,
-                    u64::try_from(streams.duration).ok().filter(|seconds| *seconds > 0),
-                ))
+                (description)
                 (chapters_block(streams, id))
                 @if !streams.subtitles.is_empty() && !streams.livestream {
                     (crate::transcript::transcript_slot(id))
@@ -539,6 +580,10 @@ where
                 page.as_ref(),
                 (history, no_history),
                 actions.as_ref(),
+                &session
+                    .as_ref()
+                    .map(|session| session.prefs.clone())
+                    .unwrap_or_default(),
             );
             let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
             Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()

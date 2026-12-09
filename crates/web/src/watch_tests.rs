@@ -6,7 +6,7 @@ use model::streams::{ChapterSegment, StreamItem, Streams};
 use crate::comments::{
     comment_item, comments_fragment_body, comments_section, replies_fragment_body,
 };
-use crate::watch::watch_body;
+use crate::watch::{watch_body, watch_body_with};
 
 /// A fully-populated stream used by the watch page tests.
 fn streams() -> Streams {
@@ -396,4 +396,41 @@ fn watch_page_has_no_direct_player_script_tags() {
             "the watch page must not embed the {url} script tag directly: the ui.js loader fetches it on demand"
         );
     }
+}
+
+/// The collapse preferences wrap the description, comments and related
+/// videos in closed `<details>`; the defaults leave the markup unchanged.
+#[test]
+fn collapse_preferences_wrap_sections() {
+    let mut video = streams();
+    video.related_streams = vec![StreamItem {
+        url: Some("/watch?v=dQw4w9WgXcQ".to_string()),
+        title: Some("Next".to_string()),
+        ..StreamItem::default()
+    }];
+    let plain = watch_body(&video, "abc", None, None, None, false).into_string();
+    assert!(!plain.contains("watch-collapsed"), "{plain}");
+    let prefs = api::UiPrefs {
+        collapse: api::Collapse {
+            comments: true,
+            description: true,
+            related: true,
+        },
+        ..api::UiPrefs::default()
+    };
+    let page =
+        watch_body_with(&video, "abc", None, None, (None, false), None, &prefs).into_string();
+    for label in ["Description", "Comments", "Up next"] {
+        assert!(
+            page.contains(&format!(
+                r#"<details class="watch-collapsed"><summary>{label}</summary>"#
+            )),
+            "{label}: {page}"
+        );
+    }
+    // No empty collapsed block for a missing description.
+    video.description = None;
+    let page =
+        watch_body_with(&video, "abc", None, None, (None, false), None, &prefs).into_string();
+    assert!(!page.contains("<summary>Description</summary>"), "{page}");
 }
