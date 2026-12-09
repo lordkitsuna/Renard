@@ -146,8 +146,18 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   SABR-only, and YouTube answers the age-restricted SABR session with
   protection status 2 (attestation pending) whether the token is bound to
   the account's datasync ID or to the video, while the same account's SABR
-  session on an ordinary video gets status 1. Likely needs a real web
-  player attestation; not pursued further.
+  session on an ordinary video gets status 1.
+  Reference run (12-08, headless Chromium on the helper, same account):
+  the real web player behaves the same — status 2 with media for about
+  10 MB (the grace allowance), then status 3 and no more media — even
+  after it upgraded from a 10-byte cold-start token to a full 97-byte
+  BotGuard token. So the token is graded on the environment: tokens from
+  automated environments pass for ordinary videos, not for age-restricted
+  ones. Making an automated browser look non-automated was ruled out
+  (bot-detection evasion). Open options need an owner decision: mint the
+  token in the viewer's own real browser (the web UI page), or accept the
+  gap. Separately, our session ends on the first status 2 while the real
+  player keeps going through the grace allowance.
 - The feed-contract routes (`/x/feed`, `/x/streams/{service}/{id}`) report
   `membersOnly` and `ageRestricted` as `null` (YouTube carries no such flags in the
   data we store; fill in when a source exposes them).
