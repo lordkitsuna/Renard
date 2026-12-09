@@ -1321,3 +1321,11 @@ lasting refusal (private, removed) → 404 "Video unavailable" with
 YouTube's reason (it said "temporarily unavailable, try again" before);
 guest walls like the bot check keep the 502 "temporarily unavailable".
 
+watch-signed-in-1 (12-08): the yt-auth-4 signed-in retry was unreachable
+from the web UI — the watch page fetched the video anonymously and a
+guest wall ended in the error page before the player could reach
+`/x/dash`. `watch_streams` now retries a bot-check wall once as the viewer
+with stored cookies (`api::viewer_credentials`, now public); age walls go
+straight to the age page (no retry; YouTube refuses those streams). Stub:
+`BOT_WALLED_VIDEO`; test `the_watch_page_retries_a_bot_wall_signed_in`.
+

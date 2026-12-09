@@ -16,7 +16,10 @@ use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
 use common::accounts::register;
-use common::{AGE_WALLED_VIDEO, SIGNED_IN_FETCHES_OF_WALLED, StubExtractor};
+use common::{
+    AGE_WALLED_VIDEO, BOT_WALLED_TITLE, BOT_WALLED_VIDEO, SIGNED_IN_FETCHES_OF_WALLED,
+    StubExtractor,
+};
 
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
 const CROSS_SITE: &str = "Cross-site request rejected.";
@@ -328,6 +331,57 @@ async fn a_walled_video_is_retried_as_the_signed_in_viewer() {
         before + 1,
         "exactly one signed-in fetch, as this viewer"
     );
+
+    test_db.drop_schema().await;
+}
+
+/// The watch page retries a bot-walled video once as the viewer with stored
+/// cookies (so the player can reach `/x/dash`), never for guests or viewers
+/// without cookies, and never for an age wall (the clear age page instead).
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_watch_page_retries_a_bot_wall_signed_in() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let bot = format!("/ui/watch?v={BOT_WALLED_VIDEO}");
+
+    let (status, _, body) = send(&router, "GET", &bot, None, None, "").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "guests: the refusal");
+    assert!(body.contains("Video is temporarily unavailable"), "{body}");
+
+    let (cookie, csrf) = signed_in(&router).await;
+    let (status, _, _) = send(&router, "GET", &bot, None, Some(&cookie), "").await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_GATEWAY,
+        "no stored cookies: no retry"
+    );
+
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    let (status, _, body) = send(&router, "GET", &bot, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains(BOT_WALLED_TITLE),
+        "the signed-in answer renders: {body}"
+    );
+
+    let age = format!("/ui/watch?v={AGE_WALLED_VIDEO}");
+    let (status, _, body) = send(&router, "GET", &age, None, Some(&cookie), "").await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "the age page, not a retry: {body}"
+    );
+    assert!(body.contains("Age-restricted video"), "{body}");
 
     test_db.drop_schema().await;
 }

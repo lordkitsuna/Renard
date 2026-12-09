@@ -41,6 +41,12 @@ pub const WATCHABLE_TITLE: &str = "A watchable stub video";
 /// A video the stub refuses guests with an age wall (yt-auth-4 tests).
 pub const AGE_WALLED_VIDEO: &str = "ageWalled01";
 
+/// A video the stub refuses guests with the bot check; signed in with good
+/// cookies it answers [`BOT_WALLED_TITLE`] (watch-signed-in tests).
+pub const BOT_WALLED_VIDEO: &str = "botWalled01";
+/// The signed-in title of [`BOT_WALLED_VIDEO`].
+pub const BOT_WALLED_TITLE: &str = "A bot-walled stub video";
+
 /// How often the stub was asked for [`AGE_WALLED_VIDEO`] signed in.
 pub static SIGNED_IN_FETCHES_OF_WALLED: AtomicUsize = AtomicUsize::new(0);
 
@@ -54,6 +60,11 @@ impl Extractor for StubExtractor {
         if video_id.as_str() == AGE_WALLED_VIDEO {
             return Err(ExtractError::Unavailable {
                 reason: "Sign in to confirm your age".to_owned(),
+            });
+        }
+        if video_id.as_str() == BOT_WALLED_VIDEO {
+            return Err(ExtractError::Unavailable {
+                reason: "Sign in to confirm you're not a bot".to_owned(),
             });
         }
         if video_id.as_str() == WATCHABLE_VIDEO {
@@ -85,7 +96,12 @@ impl Extractor for StubExtractor {
             SIGNED_IN_FETCHES_OF_WALLED.fetch_add(1, Ordering::SeqCst);
         }
         let cookie = credentials.expose_cookie();
-        if cookie.contains("SAPISID=good") {
+        if cookie.contains("SAPISID=good") && video_id.as_str() == BOT_WALLED_VIDEO {
+            Ok(Streams {
+                title: Some(BOT_WALLED_TITLE.to_owned()),
+                ..Streams::default()
+            })
+        } else if cookie.contains("SAPISID=good") {
             Ok(Streams {
                 audio_streams: vec![model::streams::PipedStream::default()],
                 ..Streams::default()

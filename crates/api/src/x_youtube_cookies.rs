@@ -226,10 +226,7 @@ pub async fn youtube_cookie_status<E>(
 /// The viewer's own stored cookies as request credentials, for a signed-in
 /// retry (yt-auth-4); `None` when the feature is off, the viewer is
 /// anonymous, nothing is stored, or the envelope does not open.
-pub(crate) async fn viewer_credentials<E>(
-    state: &ApiState<E>,
-    headers: &HeaderMap,
-) -> Option<Credentials>
+pub async fn viewer_credentials<E>(state: &ApiState<E>, headers: &HeaderMap) -> Option<Credentials>
 where
     E: Extractor + Send + Sync + 'static,
 {

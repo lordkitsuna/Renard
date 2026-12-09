@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use extractor::{ExtractError, Extractor};
 use maud::{Markup, html};
@@ -441,6 +441,37 @@ fn age_restricted_page(video_id: &str, session: Option<&SessionView>) -> Respons
         .into_response()
 }
 
+/// The watch page's metadata fetch. A guest wall that signing in can pass
+/// (the bot check; not an age wall, which YouTube refuses to stream here
+/// anyway) is retried once as the viewer with their stored YouTube cookies,
+/// so the page renders and the player reaches `/x/dash`, which takes the
+/// same signed-in path for the media (yt-auth-4). Any failure of the retry
+/// answers the original refusal.
+async fn watch_streams<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    video_id: &VideoId,
+) -> Result<Streams, ExtractError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    match Box::pin(state.extractor.streams(video_id)).await {
+        Err(error) if error.is_login_wall() && !error.is_age_restricted() => {
+            let Some(credentials) = api::viewer_credentials(state, headers).await else {
+                return Err(error);
+            };
+            Box::pin(
+                state
+                    .extractor
+                    .streams_with_credentials(video_id, &credentials),
+            )
+            .await
+            .map_err(|_| error)
+        }
+        other => other,
+    }
+}
+
 /// `GET /ui/watch?v=<id>`: the full watch page. A missing or invalid ID is a
 /// friendly 400, a missing video a friendly 404, an age-restricted one a 403
 /// that says rustpiped cannot play it, another lasting refusal a 404 with
@@ -449,6 +480,7 @@ fn age_restricted_page(video_id: &str, session: Option<&SessionView>) -> Respons
 /// swaps the comments section for a placeholder.
 pub async fn watch_page<E>(
     state: State<ApiState<E>>,
+    headers: HeaderMap,
     session: Result<WebSession, WebSessionRejection>,
     query: Query<HashMap<String, String>>,
 ) -> Response
@@ -491,7 +523,7 @@ where
         }
         _ => false,
     };
-    match Box::pin(state.0.extractor.streams(&video_id)).await {
+    match Box::pin(watch_streams(&state.0, &headers, &video_id)).await {
         Ok(streams) => {
             let page = Box::pin(state.0.extractor.comments(&video_id)).await.ok();
             let actions = match session.as_ref() {
