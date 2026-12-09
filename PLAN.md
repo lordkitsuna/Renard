@@ -154,10 +154,12 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   BotGuard token. So the token is graded on the environment: tokens from
   automated environments pass for ordinary videos, not for age-restricted
   ones. Making an automated browser look non-automated was ruled out
-  (bot-detection evasion). Open options need an owner decision: mint the
-  token in the viewer's own real browser (the web UI page), or accept the
-  gap. Separately, our session ends on the first status 2 while the real
-  player keeps going through the grace allowance.
+  (bot-detection evasion). Owner decision (12-08): accept the gap and
+  say so clearly (age-message-1): the watch page answers an
+  age-restricted video with a 403 "Age-restricted video" page and a
+  "Watch on YouTube" link, and the API answers `AGE_RESTRICTED_MESSAGE`
+  instead of YouTube's "Sign in to confirm your age". Not pursued:
+  minting the token in the viewer's browser; using the grace allowance.
 - The feed-contract routes (`/x/feed`, `/x/streams/{service}/{id}`) report
   `membersOnly` and `ageRestricted` as `null` (YouTube carries no such flags in the
   data we store; fill in when a source exposes them).

@@ -421,9 +421,31 @@ fn error_page(
         .into_response()
 }
 
+/// The page for an age-restricted video: rustpiped cannot play these (YouTube
+/// refuses the stream even with the viewer's account cookies), so it says
+/// so and links to the video on YouTube.
+fn age_restricted_page(video_id: &str, session: Option<&SessionView>) -> Response {
+    let body = html! {
+        h1 { "Age-restricted video" }
+        p { (api::AGE_RESTRICTED_MESSAGE) }
+        p {
+            a href=(format!("https://www.youtube.com/watch?v={video_id}")) rel="noreferrer" {
+                "Watch on YouTube"
+            }
+        }
+    };
+    (
+        StatusCode::FORBIDDEN,
+        Html(layout("Watch", session, "", body).into_string()),
+    )
+        .into_response()
+}
+
 /// `GET /ui/watch?v=<id>`: the full watch page. A missing or invalid ID is a
-/// friendly 400, a missing video a friendly 404 and any other extractor
-/// failure a friendly 502, none with internals; a failed comments fetch only
+/// friendly 400, a missing video a friendly 404, an age-restricted one a 403
+/// that says rustpiped cannot play it, another lasting refusal a 404 with
+/// YouTube's reason, and any other extractor failure a friendly 502, none
+/// with internals; a failed comments fetch only
 /// swaps the comments section for a placeholder.
 pub async fn watch_page<E>(
     state: State<ApiState<E>>,
@@ -495,12 +517,25 @@ where
             "The video does not exist or is unavailable.",
             view.as_ref(),
         ),
-        Err(_) => error_page(
-            StatusCode::BAD_GATEWAY,
-            "Video is temporarily unavailable",
-            "The extractor could not answer. Please try again in a minute.",
-            view.as_ref(),
-        ),
+        Err(error) if error.is_age_restricted() => {
+            age_restricted_page(video_id.as_str(), view.as_ref())
+        }
+        Err(error) => match &error {
+            // YouTube's own reason for a lasting refusal (private, removed,
+            // region-locked); guest walls like the bot check stay "temporary".
+            ExtractError::Unavailable { reason } if !error.is_login_wall() => error_page(
+                StatusCode::NOT_FOUND,
+                "Video unavailable",
+                reason,
+                view.as_ref(),
+            ),
+            _ => error_page(
+                StatusCode::BAD_GATEWAY,
+                "Video is temporarily unavailable",
+                "The extractor could not answer. Please try again in a minute.",
+                view.as_ref(),
+            ),
+        },
     }
 }
 

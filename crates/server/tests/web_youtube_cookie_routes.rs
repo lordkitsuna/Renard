@@ -309,7 +309,7 @@ async fn a_walled_video_is_retried_as_the_signed_in_viewer() {
 
     // With stored cookies the web session's own cookies are tried once
     // (the stub's signed-in answer has no SABR inputs, so the viewer still
-    // gets the original refusal).
+    // gets the refusal, as the clear age message since age-message-1).
     let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
     send(
         &router,
@@ -322,7 +322,7 @@ async fn a_walled_video_is_retried_as_the_signed_in_viewer() {
     .await;
     let (status, _, body) = send(&router, "GET", &path, None, Some(&cookie), "").await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
-    assert!(body.contains("Sign in to confirm your age"), "{body}");
+    assert!(body.contains(api::AGE_RESTRICTED_MESSAGE), "{body}");
     assert_eq!(
         SIGNED_IN_FETCHES_OF_WALLED.load(Ordering::SeqCst),
         before + 1,

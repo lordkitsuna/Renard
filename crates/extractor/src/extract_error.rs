@@ -71,6 +71,19 @@ impl ExtractError {
             .iter()
             .any(|marker| reason.contains(marker))
     }
+
+    /// Whether YouTube refused this as age-restricted. rustpiped cannot
+    /// play these even signed in (YouTube refuses the SABR stream; see
+    /// PLAN.md, Known gaps), so callers show a clear message instead of a
+    /// generic failure.
+    #[must_use]
+    pub fn is_age_restricted(&self) -> bool {
+        let Self::Unavailable { reason } = self else {
+            return false;
+        };
+        let reason = reason.to_lowercase();
+        AGE_MARKERS.iter().any(|marker| reason.contains(marker))
+    }
 }
 
 /// Phrases of YouTube's guest refusals (whole phrases: a bare "age" would
@@ -80,6 +93,14 @@ const LOGIN_WALL_MARKERS: [&str; 8] = [
     "log in",
     "login",
     "not a bot",
+    "confirm your age",
+    "age-restricted",
+    "age restricted",
+    "inappropriate for some users",
+];
+
+/// Phrases of YouTube's age refusals (a subset of the login-wall phrases).
+const AGE_MARKERS: [&str; 4] = [
     "confirm your age",
     "age-restricted",
     "age restricted",

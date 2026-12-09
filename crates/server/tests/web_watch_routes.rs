@@ -24,6 +24,9 @@ const ID_NOT_FOUND: &str = "bbbbbbbbbbb";
 const ID_BOOM: &str = "ccccccccccc";
 const ID_COMMENT_FAIL: &str = "ddddddddddd";
 const ID_LONG: &str = "eeeeeeeeeee";
+const ID_AGE: &str = "fffffffffff";
+const ID_PRIVATE: &str = "ggggggggggg";
+const ID_BOT: &str = "hhhhhhhhhhh";
 
 const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
                     media-src 'self' blob: https:; frame-ancestors 'none'; \
@@ -32,8 +35,16 @@ const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
 /// The watch double for these tests: `[ID]` succeeds for both streams and
 /// comments, `[ID_COMMENT_FAIL]` has streams but failing comments,
 /// `[ID_LONG]` has a long description, `[ID_NOT_FOUND]` is missing,
-/// `[ID_BOOM]` fails with an upstream error, and the rest are missing.
+/// `[ID_BOOM]` fails with an upstream error, `[ID_AGE]`, `[ID_PRIVATE]`
+/// and `[ID_BOT]` are refused with YouTube's age, private and bot-check
+/// texts, and the rest are missing.
 struct WatchTestExtractor;
+
+fn unavailable(reason: &str) -> ExtractError {
+    ExtractError::Unavailable {
+        reason: reason.to_owned(),
+    }
+}
 
 impl Extractor for WatchTestExtractor {
     async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
@@ -44,6 +55,9 @@ impl Extractor for WatchTestExtractor {
                 ..streams()
             }),
             ID_BOOM => Err(ExtractError::Throttled),
+            ID_AGE => Err(unavailable("Sign in to confirm your age")),
+            ID_PRIVATE => Err(unavailable("This video is private")),
+            ID_BOT => Err(unavailable("Sign in to confirm you're not a bot")),
             _ => Err(ExtractError::NotFound),
         }
     }
@@ -312,6 +326,42 @@ async fn watch_extractor_error_is_502() {
         "the friendly message: {body}"
     );
     assert!(!body.contains("ExtractError"), "no internals leak: {body}");
+}
+
+/// An age-restricted video says plainly that it cannot play here and links
+/// to YouTube, instead of "temporarily unavailable" or "Sign in".
+#[tokio::test]
+async fn watch_age_restricted_is_403_with_a_clear_message() {
+    let (status, _headers, body) =
+        send(router(WatchTestExtractor), &format!("/ui/watch?v={ID_AGE}")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body.contains("Age-restricted video"), "{body}");
+    assert!(body.contains(api::AGE_RESTRICTED_MESSAGE), "{body}");
+    assert!(
+        body.contains(&format!(
+            "href=\"https://www.youtube.com/watch?v={ID_AGE}\""
+        )),
+        "links to the video on YouTube: {body}"
+    );
+    assert!(!body.contains("temporarily"), "not a retry message: {body}");
+}
+
+/// A lasting refusal shows YouTube's reason; a bot check stays temporary.
+#[tokio::test]
+async fn watch_lasting_refusals_show_the_reason() {
+    let (status, _headers, body) = send(
+        router(WatchTestExtractor),
+        &format!("/ui/watch?v={ID_PRIVATE}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body.contains("Video unavailable"), "{body}");
+    assert!(body.contains("This video is private"), "{body}");
+
+    let (status, _headers, body) =
+        send(router(WatchTestExtractor), &format!("/ui/watch?v={ID_BOT}")).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(body.contains("Video is temporarily unavailable"), "{body}");
 }
 
 #[tokio::test]

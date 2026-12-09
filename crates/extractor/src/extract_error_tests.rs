@@ -30,3 +30,22 @@ fn other_refusals_are_not() {
     assert!(!ExtractError::NotFound.is_login_wall());
     assert!(!ExtractError::CredentialsRejected.is_login_wall());
 }
+
+#[test]
+fn age_refusals_are_recognised() {
+    for reason in [
+        "Sign in to confirm your age",
+        "This video may be inappropriate for some users.",
+        "This video is age-restricted",
+    ] {
+        assert!(unavailable(reason).is_age_restricted(), "{reason}");
+    }
+    for reason in [
+        "Sign in to confirm you're not a bot",
+        "This video is private",
+        "The page needs to be reloaded.",
+    ] {
+        assert!(!unavailable(reason).is_age_restricted(), "{reason}");
+    }
+    assert!(!ExtractError::NotFound.is_age_restricted());
+}

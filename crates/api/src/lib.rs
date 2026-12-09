@@ -66,7 +66,7 @@ mod x_youtube_cookies;
 mod youtube_cookie_input;
 mod youtube_replay;
 
-pub use crate::api_error::ApiError;
+pub use crate::api_error::{AGE_RESTRICTED_MESSAGE, ApiError};
 pub use crate::api_keys::{NewApiKey, new_api_key};
 pub use crate::channel::valid_channel_id;
 pub use crate::chat_assets::{

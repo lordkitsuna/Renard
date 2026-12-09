@@ -149,10 +149,18 @@ impl From<RelayError> for ApiError {
     }
 }
 
+/// What API clients (and the web UI) are told about an age-restricted
+/// video: YouTube refuses to stream these to rustpiped even signed in.
+pub const AGE_RESTRICTED_MESSAGE: &str = "This video is age-restricted. YouTube does not allow \
+     age-restricted videos to be played through this server.";
+
 impl From<ExtractError> for ApiError {
     fn from(error: ExtractError) -> Self {
         match error {
             ExtractError::NotFound => ApiError::not_found("video not found"),
+            error @ ExtractError::Unavailable { .. } if error.is_age_restricted() => {
+                ApiError::unavailable(AGE_RESTRICTED_MESSAGE)
+            }
             ExtractError::Unavailable { reason } => ApiError::unavailable(reason),
             ExtractError::Upstream(_) => ApiError::upstream("upstream error"),
             ExtractError::BadNextPage => ApiError::invalid_request("invalid nextpage"),
@@ -190,6 +198,24 @@ mod tests {
         assert_eq!(
             body, r#"{"error":"invalid_request","message":"video not found"}"#,
             "the legacy constructor keeps the kind in `error`"
+        );
+    }
+
+    /// An age refusal gets the plain explanation, not YouTube's "Sign in
+    /// to confirm your age" (signing in does not help here).
+    #[tokio::test]
+    async fn age_restricted_videos_get_a_clear_message() {
+        let error = extractor::ExtractError::Unavailable {
+            reason: "Sign in to confirm your age".to_owned(),
+        };
+        let response = ApiError::from(error).into_response();
+        let bytes = to_bytes(response.into_body(), 4096)
+            .await
+            .expect("the body reads");
+        let body = std::str::from_utf8(&bytes).expect("the body is UTF-8");
+        assert!(
+            body.contains("This video is age-restricted.") && !body.contains("Sign in"),
+            "{body}"
         );
     }
 

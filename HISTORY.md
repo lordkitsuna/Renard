@@ -1311,3 +1311,13 @@ SABR results (report-only lines): ordinary video, anonymous and signed in,
 protection status 1; age-restricted signed in, status 2 with either token
 binding, and the answer has no direct URLs — recorded as a known gap.
 
+age-message-1 (12-08): clear message for age-restricted videos (owner's
+decision after the reference run; see PLAN.md Known gaps). extractor
+`ExtractError::is_age_restricted` (age phrases, a subset of the login-wall
+phrases). api `AGE_RESTRICTED_MESSAGE`: `From<ExtractError> for ApiError`
+answers it for age refusals (Piped `/streams`, `/x/dash`). Watch page: age
+refusal → 403 "Age-restricted video" + "Watch on YouTube" link; another
+lasting refusal (private, removed) → 404 "Video unavailable" with
+YouTube's reason (it said "temporarily unavailable, try again" before);
+guest walls like the bot check keep the 502 "temporarily unavailable".
+
