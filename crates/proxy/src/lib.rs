@@ -4,6 +4,7 @@
 //! range/host query params and rewrites DASH/HLS manifests to local URLs.
 
 mod byte_range;
+mod captions_proxy;
 mod cors;
 mod expiry;
 mod host_match;

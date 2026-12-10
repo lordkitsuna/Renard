@@ -63,6 +63,11 @@ pub fn router(state: ProxyState) -> Router {
             "/api/manifest/{*rest}",
             get(manifest_proxy).options(preflight),
         )
+        // YouTube captions (subtitle URLs of /streams).
+        .route(
+            crate::captions_proxy::CAPTIONS_PATH,
+            get(crate::captions_proxy::captions_proxy).options(preflight),
+        )
         // Twitch media (segments, init maps, parts) with the upstream path
         // carried after the /twitch prefix.
         .route("/twitch/{*rest}", get(twitch_media).options(preflight))

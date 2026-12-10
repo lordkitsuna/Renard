@@ -464,7 +464,16 @@ button:hover {
   object-fit: contain;
   display: block;
 }
-.player-quality {
+.player-controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.player-controls:empty {
+  display: none;
+}
+.player-quality,
+.player-subtitles {
   margin: 6px;
   align-self: flex-end;
   background: var(--bg-raised);

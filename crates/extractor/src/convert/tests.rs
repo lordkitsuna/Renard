@@ -162,6 +162,24 @@ fn maps_subtitle() {
     assert!(subtitle.auto_generated);
 }
 
+/// YouTube caption URLs ask for WebVTT (any `fmt` replaced); other URLs
+/// are kept as they are.
+#[test]
+fn caption_urls_ask_for_webvtt() {
+    assert_eq!(
+        piped_streams::webvtt_url("https://www.youtube.com/api/timedtext?v=abc&lang=en"),
+        "https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=vtt"
+    );
+    assert_eq!(
+        piped_streams::webvtt_url("https://www.youtube.com/api/timedtext?v=abc&fmt=srv3&lang=en"),
+        "https://www.youtube.com/api/timedtext?v=abc&lang=en&fmt=vtt"
+    );
+    assert_eq!(
+        piped_streams::webvtt_url("https://example.com/subs.vtt"),
+        "https://example.com/subs.vtt"
+    );
+}
+
 #[test]
 fn maps_preview_frames() {
     let frames = piped_streams::preview_frames_from(&frameset());

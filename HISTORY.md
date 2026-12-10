@@ -1435,3 +1435,24 @@ empty block without a description); default markup unchanged. Feed: a bare
 to the plain view say `group=newest` (only for users with non-default feed
 prefs, so everyone else's URLs are unchanged).
 
+prefs-3 (12-09): the player applies the preferences. The watch page puts the
+signed-in user's player keys in `data-prefs` (+ `data-prefs-csrf`); guests
+keep theirs in localStorage `rp:uiPrefs`. player.js: quality cap (native
+default index; Shaka picks the largest offered height at or below it, ABR
+off), Shaka `streaming.bufferingGoal` and `preferredVideo` codec (`av01`,
+`vp09`, `avc1`; the browser check saw VP9 play), and a pick in the quality
+or subtitles picker saves the new default (`POST /ui/prefs` or
+localStorage). New Shaka subtitles picker (Shaka exposes no per-language
+tracks to the native menu): lists the video's tracks, fetches one only
+when shown (preferred language on load, manual before auto), marks a
+failing one unavailable; subtitles render in Shaka's overlay
+(`setVideoContainer` before attach; the native display needs a `data:`
+track the CSP blocks). Bugs found on the way, all pre-existing:
+subtitles never loaded through the proxy for any client (`/proxy/api/timedtext`
+fell into the image catch-all, which refuses YouTube's host: new
+`captions_proxy` route, exactly www.youtube.com/youtube.com); caption URLs
+labelled `text/vtt` never asked for it (`webvtt_url` adds `fmt=vtt` on
+`/api/timedtext`); `safeMediaUrl` dropped this instance's own absolute http
+URLs and accepted protocol-relative `//host` paths (now same-origin or
+https only). Browser check `player_prefs` (14 checks).
+

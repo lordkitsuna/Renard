@@ -48,8 +48,8 @@ fn player_slot(
     id: &str,
     thumbnail: Option<&str>,
     start: Option<u64>,
-    history: Option<&str>,
-    no_history: bool,
+    (history, no_history): (Option<&str>, bool),
+    player_prefs: Option<(&UiPrefs, &str)>,
 ) -> Markup {
     let poster = thumbnail
         .and_then(safe_href)
@@ -74,36 +74,44 @@ fn player_slot(
         "/ui/static/player-history.js?v={}",
         crate::assets::player_history_hash()
     );
-    match start {
-        Some(start) => html! {
-            div id="player-slot" class="player-slot"
-                data-video-id=(id) data-poster=(poster) data-start=(start)
-                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
-                data-player-mini-src=(player_mini)
-                data-player-history-src=(player_history)
-                data-no-history=[no_history.then(|| "1".to_string())]
-                data-history-csrf=[history.filter(|_| !no_history).map(|h| h.to_string())]
-                data-history-url=[history.filter(|_| !no_history).map(|_| "/ui/history".to_string())] {
-                @if let Some(img) = img {
-                    (img)
-                }
+    // The signed-in user's player preferences and the CSRF token the player
+    // saves changes with (prefs-3); guests keep theirs in the browser.
+    let prefs_json = player_prefs.map(|(prefs, _)| player_prefs_json(prefs));
+    let prefs_csrf = player_prefs.map(|(_, csrf)| csrf.to_string());
+    html! {
+        div id="player-slot" class="player-slot"
+            data-video-id=(id) data-poster=(poster) data-start=[start]
+            data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
+            data-player-mini-src=(player_mini)
+            data-player-history-src=(player_history)
+            data-no-history=[no_history.then(|| "1".to_string())]
+            data-history-csrf=[history.filter(|_| !no_history).map(|h| h.to_string())]
+            data-history-url=[history.filter(|_| !no_history).map(|_| "/ui/history".to_string())]
+            data-prefs=[prefs_json]
+            data-prefs-csrf=[prefs_csrf] {
+            @if let Some(img) = img {
+                (img)
             }
-        },
-        None => html! {
-            div id="player-slot" class="player-slot"
-                data-video-id=(id) data-poster=(poster)
-                data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
-                data-player-mini-src=(player_mini)
-                data-player-history-src=(player_history)
-                data-no-history=[no_history.then(|| "1".to_string())]
-                data-history-csrf=[history.filter(|_| !no_history).map(|h| h.to_string())]
-                data-history-url=[history.filter(|_| !no_history).map(|_| "/ui/history".to_string())] {
-                @if let Some(img) = img {
-                    (img)
-                }
-            }
-        },
+        }
     }
+}
+
+/// The player's part of the preferences as the JSON of `data-prefs`.
+fn player_prefs_json(prefs: &UiPrefs) -> String {
+    let all = prefs.to_value();
+    let mut player = serde_json::Map::new();
+    for key in [
+        "quality",
+        "codec",
+        "bufferSeconds",
+        "subtitles",
+        "autoplayNext",
+    ] {
+        if let Some(value) = all.get(key) {
+            player.insert(key.to_owned(), value.clone());
+        }
+    }
+    serde_json::Value::Object(player).to_string()
 }
 
 /// The uploader row: the avatar (only when [`safe_href`] accepts it), the
@@ -401,8 +409,8 @@ pub(crate) fn watch_body_with(
                     id,
                     streams.thumbnail_url.as_deref(),
                     start,
-                    history,
-                    no_history,
+                    (history, no_history),
+                    history.map(|csrf| (prefs, csrf)),
                 ))
                 (player_extras(streams.loudness_db))
                 h1 class="watch-title" { (title) }

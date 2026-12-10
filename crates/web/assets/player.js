@@ -33,6 +33,8 @@
   var qualities = [];
   var autoRetries = 0;
   var lastSavedAt = -Infinity;
+  var uiPrefs = null;
+  var prefsCsrf = null;
 
   /* Storage may throw (private mode, blocked storage); the player must work
      without it, so every access is wrapped. */
@@ -114,11 +116,111 @@
     }));
   }
 
-  /* Media URLs: same-origin paths through our proxy, or https, and only
-     those are ever handed to a media element or its poster. */
+  /* The user's player preferences (prefs-3): the signed-in user's from the
+     slot's data-prefs (saved to their account through POST /ui/prefs with
+     data-prefs-csrf), a guest's from localStorage. Every value is
+     validated; anything else keeps its default. */
+  var UI_PREFS_KEY = "rp:uiPrefs";
+  var QUALITY_CAPS = [144, 240, 360, 480, 720, 1080, 1440, 2160];
+  var CODEC_STRINGS = { av1: "av01", vp9: "vp09", h264: "avc1" };
+  var LANGUAGE_TAG = /^[A-Za-z][A-Za-z0-9-]{1,11}$/;
+  function cleanUiPrefs(raw) {
+    var prefs = {
+      quality: null,
+      codec: "auto",
+      bufferSeconds: 10,
+      subtitles: null,
+      autoplayNext: false,
+    };
+    if (!raw || typeof raw !== "object") {
+      return prefs;
+    }
+    if (QUALITY_CAPS.indexOf(raw.quality) >= 0) {
+      prefs.quality = raw.quality;
+    }
+    if (raw.codec === "auto" || Object.prototype.hasOwnProperty.call(CODEC_STRINGS, raw.codec)) {
+      prefs.codec = raw.codec;
+    }
+    if (typeof raw.bufferSeconds === "number" && raw.bufferSeconds >= 10 &&
+        raw.bufferSeconds <= 120) {
+      prefs.bufferSeconds = Math.floor(raw.bufferSeconds);
+    }
+    if (typeof raw.subtitles === "string" && LANGUAGE_TAG.test(raw.subtitles)) {
+      prefs.subtitles = raw.subtitles;
+    }
+    if (typeof raw.autoplayNext === "boolean") {
+      prefs.autoplayNext = raw.autoplayNext;
+    }
+    return prefs;
+  }
+  function loadUiPrefs(target) {
+    var raw = target.getAttribute("data-prefs");
+    prefsCsrf = raw ? target.getAttribute("data-prefs-csrf") : null;
+    if (!raw) {
+      raw = storageGet(UI_PREFS_KEY);
+    }
+    try {
+      return cleanUiPrefs(raw ? JSON.parse(raw) : null);
+    } catch (err) {
+      return cleanUiPrefs(null);
+    }
+  }
+  /* A change the user made in the player becomes the new default. */
+  function saveUiPref(key, value) {
+    if (!uiPrefs || uiPrefs[key] === value) {
+      return;
+    }
+    uiPrefs[key] = value;
+    if (prefsCsrf) {
+      var wire = value === null ? (key === "quality" ? "auto" : "off") : String(value);
+      fetch("/ui/prefs", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "csrf=" + encodeURIComponent(prefsCsrf) + "&" + encodeURIComponent(key) +
+          "=" + encodeURIComponent(wire),
+      }).catch(function () { /* the default stays as it was */ });
+      return;
+    }
+    storageSet(UI_PREFS_KEY, JSON.stringify(uiPrefs));
+  }
+  /* The offered quality cap for a stream height: the largest at or below
+     it (the smallest cap for anything lower). */
+  function capFor(height) {
+    var cap = QUALITY_CAPS[0];
+    for (var i = 0; i < QUALITY_CAPS.length; i++) {
+      if (QUALITY_CAPS[i] <= height) {
+        cap = QUALITY_CAPS[i];
+      }
+    }
+    return cap;
+  }
+  /* Whether a subtitle language matches the preferred one ("en" matches
+     "en-US" and the reverse). */
+  function languageMatches(language, preferred) {
+    if (typeof language !== "string" || !language || !preferred) {
+      return false;
+    }
+    var a = language.toLowerCase();
+    var b = preferred.toLowerCase();
+    return a === b || a.split("-")[0] === b.split("-")[0];
+  }
+
+  /* Media URLs: same-origin paths through our proxy, or https, or this
+     instance's own origin (an http instance gives absolute http URLs to
+     its own proxy, e.g. subtitles); only those are ever handed to a media
+     element or its poster. */
+  function sameOrigin(url) {
+    try {
+      return url.indexOf(window.location.origin + "/") === 0;
+    } catch (err) {
+      return false;
+    }
+  }
   function safeMediaUrl(url) {
     return typeof url === "string" &&
-      (url.indexOf("/") === 0 || url.indexOf("https://") === 0);
+      ((url.indexOf("/") === 0 && url.indexOf("//") !== 0) ||
+        url.indexOf("https://") === 0 || sameOrigin(url));
   }
 
   function clearSlot() {
@@ -186,16 +288,26 @@
     });
     return candidates;
   }
-  /* Default quality: the highest height at or below 720, else the highest. */
+  /* Default quality: the highest height at or below the preferred cap
+     (720 when automatic). With a chosen cap below every stream, the
+     smallest stream; automatic keeps the old rule (none above 720). */
   function defaultIndex(candidates) {
-    var best = -1;
+    var cap = (uiPrefs && uiPrefs.quality) || 720;
     for (var i = 0; i < candidates.length; i++) {
-      if (candidates[i].height <= 720) {
-        best = i;
-        break;
+      if (candidates[i].height <= cap) {
+        return i;
       }
     }
-    return best;
+    if (!uiPrefs || !uiPrefs.quality || !candidates.length) {
+      return -1;
+    }
+    var smallest = 0;
+    for (var j = 1; j < candidates.length; j++) {
+      if (candidates[j].height < candidates[smallest].height) {
+        smallest = j;
+      }
+    }
+    return smallest;
   }
 
   function noStreamsMessage() {
@@ -244,6 +356,9 @@
         return;
       }
       selectQuality(index);
+      if (qualities[index] && qualities[index].height > 0) {
+        saveUiPref("quality", capFor(qualities[index].height));
+      }
     });
     return select;
   }
@@ -356,6 +471,7 @@
     slot.appendChild(box);
 
     addSubtitleTracks(subtitles);
+    applyNativeSubtitles(video);
     beginPlayback(video);
     return true;
   }
@@ -534,6 +650,8 @@
     }
     select.addEventListener("change", function () {
       shakaSelectQuality(player, select);
+      var height = parseInt(select.value, 10);
+      saveUiPref("quality", isNaN(height) ? null : capFor(height));
     });
     return select;
   }
@@ -583,32 +701,155 @@
     }
   }
 
-  /* Subtitles on the Shaka player: one text track per safe entry (capped);
-     a rejected track is ignored and the rest are added. */
-  function addShakaSubtitles(player, subtitles) {
-    if (!subtitles || typeof player.addTextTrackAsync !== "function") {
-      return;
-    }
-    var added = 0;
-    for (var i = 0; i < subtitles.length && added < MAX_TRACKS; i++) {
+  /* Subtitles on the Shaka player: the safe entries (capped), offered in
+     a picker (Off plus one entry per track; Shaka exposes no per-language
+     tracks to the browser's own menu). A track is fetched only when it is
+     shown: the preferred language on load (a manual track before an
+     auto-generated one), or the user's pick, which becomes the default. A
+     track that fails to load is marked unavailable. */
+  function safeSubtitles(subtitles) {
+    var safe = [];
+    for (var i = 0; subtitles && i < subtitles.length && safe.length < MAX_TRACKS; i++) {
       var entry = subtitles[i];
       if (!entry || !safeMediaUrl(entry.url)) {
         continue;
       }
-      var code = typeof entry.code === "string" && entry.code ? entry.code : "und";
-      var mime = typeof entry.mimeType === "string" && entry.mimeType
-        ? entry.mimeType
-        : "text/vtt";
-      added += 1;
-      var trackPromise = null;
+      safe.push({
+        url: entry.url,
+        code: typeof entry.code === "string" && entry.code ? entry.code : "und",
+        mime: typeof entry.mimeType === "string" && entry.mimeType ? entry.mimeType : "text/vtt",
+        label: (entry.name || entry.code || "Subtitles") + (entry.autoGenerated ? " (auto)" : ""),
+        auto: entry.autoGenerated === true,
+        track: null,
+      });
+    }
+    return safe;
+  }
+  function shakaSubtitlePicker(player, subtitles) {
+    var entries = safeSubtitles(subtitles);
+    if (!entries.length || typeof player.addTextTrackAsync !== "function" ||
+        typeof player.selectTextTrack !== "function") {
+      return null;
+    }
+    var select = document.createElement("select");
+    select.setAttribute("class", "player-subtitles");
+    select.setAttribute("aria-label", "Subtitles");
+    var off = document.createElement("option");
+    off.setAttribute("value", "");
+    off.textContent = "Subtitles off";
+    select.appendChild(off);
+    for (var i = 0; i < entries.length; i++) {
+      var option = document.createElement("option");
+      option.setAttribute("value", String(i));
+      option.textContent = entries[i].label;
+      select.appendChild(option);
+    }
+    function hide() {
       try {
-        trackPromise = player.addTextTrackAsync(entry.url, code, "subtitles", mime);
-      } catch (err) {
+        player.selectTextTrack(null);
+      } catch (err) { /* keep the previous text state */
+      }
+    }
+    function show(index) {
+      var entry = entries[index];
+      var loading = entry.track
+        ? Promise.resolve(entry.track)
+        : Promise.resolve()
+          .then(function () {
+            return player.addTextTrackAsync(entry.url, entry.code, "subtitles", entry.mime);
+          })
+          .then(function (track) {
+            entry.track = track;
+            return track;
+          });
+      return loading.then(function (track) {
+        if (shakaPlayer !== player || select.value !== String(index)) {
+          return; // gone, or another pick came first
+        }
+        player.selectTextTrack(track);
+      }).catch(function () {
+        var failed = select.options[index + 1];
+        failed.disabled = true;
+        failed.textContent = entry.label + " (unavailable)";
+        if (select.value === String(index)) {
+          select.value = "";
+        }
+      });
+    }
+    var preferred = -1;
+    for (var pass = 0; pass < 2 && preferred < 0 && uiPrefs && uiPrefs.subtitles; pass++) {
+      for (var j = 0; j < entries.length; j++) {
+        if ((pass === 1 || !entries[j].auto) &&
+            languageMatches(entries[j].code, uiPrefs.subtitles)) {
+          preferred = j;
+          break;
+        }
+      }
+    }
+    if (preferred >= 0) {
+      select.value = String(preferred);
+      show(preferred);
+    }
+    select.addEventListener("change", function () {
+      if (select.value === "") {
+        hide();
+        saveUiPref("subtitles", null);
+        return;
+      }
+      var index = parseInt(select.value, 10);
+      if (isNaN(index) || !entries[index]) {
+        return;
+      }
+      show(index);
+      saveUiPref("subtitles", LANGUAGE_TAG.test(entries[index].code) ? entries[index].code : null);
+    });
+    return select;
+  }
+
+  /* The preferred quality cap on the Shaka path: the largest offered
+     height at or below it (the smallest when all are above), picked once
+     after loading with ABR off, like a manual pick. */
+  function applyShakaQuality(player, picker) {
+    if (!uiPrefs || !uiPrefs.quality || !picker) {
+      return;
+    }
+    var best = null;
+    var smallest = null;
+    for (var i = 0; i < picker.options.length; i++) {
+      var height = parseInt(picker.options[i].value, 10);
+      if (isNaN(height)) {
         continue;
       }
-      if (trackPromise && typeof trackPromise.then === "function") {
-        trackPromise.catch(function () { /* the track is unavailable */ });
+      if (height <= uiPrefs.quality && (best === null || height > best)) {
+        best = height;
       }
+      if (smallest === null || height < smallest) {
+        smallest = height;
+      }
+    }
+    var chosen = best !== null ? best : smallest;
+    if (chosen === null) {
+      return;
+    }
+    picker.value = String(chosen);
+    shakaSelectQuality(player, picker);
+  }
+
+  /* Before loading: the buffer size and codec preference. */
+  function configureShaka(player) {
+    if (!uiPrefs || typeof player.configure !== "function") {
+      return;
+    }
+    var config = { streaming: { bufferingGoal: uiPrefs.bufferSeconds } };
+    var codec = CODEC_STRINGS[uiPrefs.codec];
+    if (codec) {
+      config.preferredVideo = [{
+        label: "", role: "", language: "", codec: codec, hdrLevel: "AUTO", layout: "",
+      }];
+    }
+    try {
+      player.configure(config);
+    } catch (err) { /* the player keeps its defaults */
     }
   }
 
@@ -656,6 +897,15 @@
     player.addEventListener("error", fail);
     return Promise.resolve()
       .then(function () {
+        /* Subtitles render in Shaka's own overlay inside the player shell:
+           the browser's track display would need a data: track, which the
+           CSP blocks. Set before attach, when the display is chosen. */
+        if (media.parentNode && typeof player.setVideoContainer === "function") {
+          try {
+            player.setVideoContainer(media.parentNode);
+          } catch (err) { /* subtitles fall back to Shaka's default display */
+          }
+        }
         return player.attach(media);
       })
       .then(function () {
@@ -671,17 +921,25 @@
             media.playbackRate = prefs.rate;
           }
         }
+        configureShaka(player);
         return player.load(url, start);
       })
       .then(function () {
+        /* The pickers share one row below the video. */
+        var controls = document.createElement("div");
+        controls.setAttribute("class", "player-controls");
         var picker = shakaQualityPicker(player);
         if (picker) {
-          var shell = media.parentNode;
-          if (shell) {
-            shell.appendChild(picker);
-          }
+          controls.appendChild(picker);
         }
-        addShakaSubtitles(player, payload.subtitles || null);
+        if (media.parentNode) {
+          media.parentNode.appendChild(controls);
+        }
+        applyShakaQuality(player, picker);
+        var subtitlePicker = shakaSubtitlePicker(player, payload.subtitles || null);
+        if (subtitlePicker) {
+          controls.insertBefore(subtitlePicker, controls.firstChild);
+        }
         beginPlayback(media);
         announceReady(payload);
       })
@@ -784,6 +1042,40 @@
       video.appendChild(track);
       added += 1;
     }
+  }
+
+  /* The preferred subtitle language on the native path: that track shows,
+     the others stay off. Afterwards a track the user turns on or off in
+     the browser's own menu becomes the new default. */
+  function applyNativeSubtitles(media) {
+    var tracks = media.textTracks;
+    if (!tracks) {
+      return;
+    }
+    var shown = false;
+    for (var i = 0; i < tracks.length; i++) {
+      var on = !shown && languageMatches(tracks[i].language, uiPrefs && uiPrefs.subtitles);
+      tracks[i].mode = on ? "showing" : "disabled";
+      shown = shown || on;
+    }
+    window.setTimeout(function () {
+      if (!tracks.addEventListener) {
+        return;
+      }
+      tracks.addEventListener("change", function () {
+        if (video !== media) {
+          return;
+        }
+        var language = null;
+        for (var j = 0; j < tracks.length; j++) {
+          if (tracks[j].mode === "showing" && LANGUAGE_TAG.test(tracks[j].language)) {
+            language = tracks[j].language;
+            break;
+          }
+        }
+        saveUiPref("subtitles", language);
+      });
+    }, 0);
   }
 
   /* Keyboard shortcuts: only when focus is not in an editable field and no
@@ -901,6 +1193,7 @@
       poster = target.getAttribute("data-poster");
       startAttribute = target.getAttribute("data-start");
       noHistory = target.getAttribute("data-no-history") === "1";
+      uiPrefs = loadUiPrefs(target);
       positionKey = "rp:pos:" + videoId;
       shakaTried = false;
       autoRetries = 0;
@@ -935,6 +1228,8 @@
       currentQuality = -1;
       qualities = [];
       lastSavedAt = -Infinity;
+      uiPrefs = null;
+      prefsCsrf = null;
     } catch (err) {
       /* never throw */
     }
@@ -951,6 +1246,12 @@
     },
     videoId: function () {
       return videoId;
-    }
+    },
+    /* The current player preferences (a copy) and the way to change one
+       (prefs-4: the autoplay switch). */
+    uiPrefs: function () {
+      return uiPrefs ? JSON.parse(JSON.stringify(uiPrefs)) : null;
+    },
+    saveUiPref: saveUiPref
   };
 }());

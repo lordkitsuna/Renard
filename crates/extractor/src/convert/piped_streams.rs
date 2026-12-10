@@ -69,12 +69,28 @@ pub fn piped_stream_from_audio(stream: &AudioStream) -> PipedStream {
 /// Builds a [`Subtitle`] from a rustypipe subtitle.
 pub fn subtitle_from(subtitle: &RustySubtitle) -> Subtitle {
     Subtitle {
-        url: Some(subtitle.url.clone()),
+        url: Some(webvtt_url(&subtitle.url)),
         mime_type: Some("text/vtt".to_owned()),
         name: Some(subtitle.lang_name.clone()),
         code: Some(subtitle.lang.clone()),
         auto_generated: subtitle.auto_generated,
     }
+}
+
+/// A YouTube caption URL (`…/api/timedtext?…`) asking for WebVTT, the
+/// format the subtitle's `mimeType` promises: without `fmt` YouTube answers
+/// another format, or a 400 (live check 12-09). Any other URL is kept.
+pub fn webvtt_url(url: &str) -> String {
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    if !path.ends_with("/api/timedtext") {
+        return url.to_owned();
+    }
+    let mut pairs: Vec<&str> = query
+        .split('&')
+        .filter(|pair| !pair.is_empty() && !pair.starts_with("fmt="))
+        .collect();
+    pairs.push("fmt=vtt");
+    format!("{path}?{}", pairs.join("&"))
 }
 
 /// Builds a [`PreviewFrames`] from a rustypipe [`Frameset`].

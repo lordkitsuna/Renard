@@ -106,6 +106,27 @@ async function main() {
   /* Diagnostic only: URLs of failed requests, reported in errSummary but
      not treated as check failures (media range fetches abort routinely). */
   const failedResources = [];
+  /* Diagnostic only: same-origin responses with an error status. */
+  const badResponses = [];
+  page.on("response", (res) => {
+    if (res.status() >= 400) {
+      let tail = "";
+      try {
+        const params = new URL(res.url()).searchParams;
+        tail = " [host=" + params.get("host") + " lang=" + params.get("lang") + " kind=" + params.get("kind") + " fmt=" +
+          params.get("fmt") + " tlang=" + params.get("tlang") + " pot=" + (params.get("pot") ? "yes" : "no") + "]";
+      } catch (err) {
+        tail = "";
+      }
+      const entry = res.status() + " " + res.url().replace(/^https?:\/\/[^/]+/, "").slice(0, 60) + tail;
+      badResponses.push(entry);
+      const index = badResponses.length - 1;
+      res.text().then(
+        (body) => { badResponses[index] = entry + " body=" + JSON.stringify(body.slice(0, 120)); },
+        () => {}
+      );
+    }
+  });
   page.on("requestfailed", (req) => {
     const failure = req.failure();
     failedResources.push(
@@ -548,6 +569,120 @@ async function main() {
     "mounted=" + String(extrasShown) + "; audio-only=" + JSON.stringify(audioState) +
       "; sleep=" + JSON.stringify(sleepText) + "; off again=" + String(audioOff) +
       "; storyboard=" + storyboard + "; normalize: " + normalizeNote + "; " + errSummary(),
+    true
+  );
+
+  /* ---- d4. player_prefs (prefs-3) --------------------------------------- */
+  /* A guest's preferences live in localStorage: a 360p cap, VP9, a 30 s
+     buffer and English subtitles apply on the next load (cap on the picker
+     and the playing variant, Shaka configuration, the subtitles picker on
+     English with an active English track); a quality pick is saved as the
+     new default. The defaults are restored for the later checks. */
+  errors.length = 0;
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "rp:uiPrefs",
+      JSON.stringify({ quality: 360, codec: "vp9", bufferSeconds: 30, subtitles: "en" })
+    );
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const prefsState = await poll(
+    page,
+    () => {
+      const shaka = window.rpPlayer && window.rpPlayer.currentShaka && window.rpPlayer.currentShaka();
+      const picker = document.querySelector("#player-slot .player-quality");
+      if (!shaka || !picker || picker.value === "auto") {
+        return null;
+      }
+      let active = null;
+      let config = null;
+      let text = null;
+      try {
+        active = (shaka.getVariantTracks() || []).find((track) => track.active) || null;
+        config = shaka.getConfiguration();
+        text = (shaka.getTextTracks() || []).find((track) => track.active) || null;
+      } catch (err) {
+        return null;
+      }
+      const subtitles = document.querySelector("#player-slot .player-subtitles");
+      if (!subtitles || !text) {
+        return null; // the test video has English captions: wait for the track
+      }
+      return {
+        picker: picker.value,
+        height: active ? active.height : null,
+        videoCodec: active ? active.videoCodec : null,
+        buffer: config.streaming.bufferingGoal,
+        codecPref: config.preferredVideo && config.preferredVideo[0] ? config.preferredVideo[0].codec : null,
+        subtitlesPicker: subtitles.value !== "",
+        textLanguage: text ? text.language : null,
+      };
+    },
+    20000
+  );
+  const textDiag = prefsState != null ? "" : await page
+    .evaluate(async () => {
+      const shaka = window.rpPlayer && window.rpPlayer.currentShaka && window.rpPlayer.currentShaka();
+      let tracks = null;
+      try {
+        tracks = shaka ? (shaka.getTextTracks() || []).map((t) => t.language + ":" + t.active) : null;
+      } catch (err) {
+        tracks = String(err);
+      }
+      const picker = document.querySelector("#player-slot .player-quality");
+      let first = null;
+      let addError = null;
+      try {
+        const payload = await (await fetch("/streams/" + window.rpPlayer.videoId())).json();
+        const entry = (payload.subtitles || [])[0] || null;
+        first = entry ? { url: String(entry.url).slice(0, 80), mime: entry.mimeType, code: entry.code } : null;
+        if (entry && shaka) {
+          await shaka.addTextTrackAsync(entry.url, entry.code || "und", "subtitles", entry.mimeType || "text/vtt")
+            .then(() => { addError = "ok"; }, (err) => { addError = String(err && (err.code || err.message || err)); });
+        }
+      } catch (err) {
+        addError = "threw " + String(err && (err.code || err.message || err));
+      }
+      return " diag: textTracks=" + JSON.stringify(tracks) + " picker=" + (picker && picker.value) +
+        " first=" + JSON.stringify(first) + " add=" + addError;
+    })
+    .catch(() => " diag: unavailable");
+  await page
+    .selectOption("#player-slot .player-quality", "auto", { timeout: 5000 })
+    .catch(() => {});
+  const savedAfterPick = await poll(
+    page,
+    () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem("rp:uiPrefs") || "{}");
+        return saved.quality === null ? "auto saved" : null;
+      } catch (err) {
+        return null;
+      }
+    },
+    5000
+  );
+  await page.evaluate(() => localStorage.removeItem("rp:uiPrefs"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await poll(page, () => (document.querySelector("#player-slot video") ? true : null), 15000);
+  const playingAgain = await advanceBy(0.3, 20000);
+  const prefsOk =
+    prefsState != null &&
+    parseInt(prefsState.picker, 10) <= 360 &&
+    prefsState.height != null && prefsState.height <= 360 &&
+    prefsState.buffer === 30 &&
+    prefsState.codecPref === "vp09" &&
+    prefsState.subtitlesPicker === true &&
+    String(prefsState.textLanguage || "").toLowerCase().indexOf("en") === 0 &&
+    savedAfterPick != null &&
+    playingAgain !== null &&
+    errors.length === 0;
+  record(
+    "player_prefs",
+    prefsOk,
+    "applied=" + JSON.stringify(prefsState) + textDiag + "; pick saved=" + String(savedAfterPick) +
+      "; defaults restored and playing=" + (playingAgain !== null) + "; bad responses: " +
+      JSON.stringify(badResponses.slice(-4)) + "; " + errSummary(),
     true
   );
 
