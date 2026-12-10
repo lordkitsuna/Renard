@@ -171,6 +171,65 @@
     }
   }
 
+  /* Hover prefetch (prefetch-1): when the pointer rests on a watch link
+     (120 ms) or a watch link gets keyboard focus, ask the server to warm
+     that video's metadata (GET /ui/prefetch, 204, no body), so the click
+     usually finds it cached. Once per video, at most 8 per page, never in
+     data-saver mode. */
+  var PREFETCH_DELAY_MS = 120;
+  var PREFETCH_LIMIT = 8;
+  var WATCH_LINK = /^\/ui\/watch\?v=([A-Za-z0-9_-]{11})(?:&|$)/;
+  var prefetched = {};
+  var prefetchCount = 0;
+  var hoverTimer = 0;
+  var hoverId = null;
+  function saveData() {
+    try {
+      return !!(navigator.connection && navigator.connection.saveData);
+    } catch (error) {
+      return false;
+    }
+  }
+  function watchId(target) {
+    var link = target && typeof target.closest === "function"
+      ? target.closest("a[href^='/ui/watch?v=']")
+      : null;
+    var match = link ? WATCH_LINK.exec(link.getAttribute("href") || "") : null;
+    return match ? match[1] : null;
+  }
+  function prefetch(id) {
+    if (!id || prefetched[id] || prefetchCount >= PREFETCH_LIMIT || saveData()) {
+      return;
+    }
+    prefetched[id] = true;
+    prefetchCount += 1;
+    try {
+      fetch("/ui/prefetch?v=" + id, { credentials: "same-origin", priority: "low" })
+        .catch(function () { /* a prefetch never matters */ });
+    } catch (error) {
+      // Never throw.
+    }
+  }
+  document.addEventListener("mouseover", function (event) {
+    var id = watchId(event.target);
+    if (id === hoverId) {
+      return;
+    }
+    window.clearTimeout(hoverTimer);
+    hoverId = id;
+    if (id) {
+      hoverTimer = window.setTimeout(function () {
+        prefetch(id);
+      }, PREFETCH_DELAY_MS);
+    }
+  });
+  document.addEventListener("focusin", function (event) {
+    prefetch(watchId(event.target));
+  });
+
+  document.addEventListener("htmx:afterSettle", function () {
+    prefetchCount = 0; // a new page gets its own allowance
+  });
   document.addEventListener("htmx:afterSettle", boot);
   document.addEventListener("htmx:beforeSwap", beforeSwap);
 

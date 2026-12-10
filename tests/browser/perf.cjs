@@ -3,7 +3,9 @@
  *   node perf.cjs <base> [--runs N] [--query "crelly mold"] [--pages a,b]
  *
  * --pages limits the run to some of: home, login, search, watch, channel,
- * playlist (default: all).
+ * playlist, hover (default: all). "hover" opens the search page, rests the
+ * pointer on the first video card for 1.5 s (the hover prefetch), then
+ * opens that video: its "cold" run shows what the prefetch saves.
  *
  * For each page: one cold run (the server's metadata cache cold, a fresh
  * browser), then N warm runs (server cache warm, still a fresh browser
@@ -73,10 +75,15 @@ function observerScript() {
   );
 }
 
-async function measure(browser, url, isWatch) {
+async function measure(browser, url, isWatch, hoverFrom) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await context.addInitScript(observerScript);
   const page = await context.newPage();
+  if (hoverFrom) {
+    await page.goto(hoverFrom, { waitUntil: "load", timeout: 60000 }).catch(() => {});
+    await page.hover("a[href^='/ui/watch?v=']", { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+  }
   const started = Date.now();
   let error = null;
   try {
@@ -179,7 +186,7 @@ async function main() {
     }
     const runs = [];
     for (let i = 0; i <= args.runs; i++) {
-      const run = await measure(browser, args.base + entry.path, isWatch);
+      const run = await measure(browser, args.base + entry.path, isWatch, entry.hoverFrom);
       run.kind = i === 0 ? "cold" : "warm";
       console.log(JSON.stringify({ page: entry.name, kind: run.kind, error: run.error, ...run.metrics }));
       runs.push(run);
@@ -188,6 +195,14 @@ async function main() {
   }
   for (const entry of pages) {
     await bench(entry, false);
+  }
+  if (wanted("hover")) {
+    /* A fresh server: discover the first card's video without warming
+       it (the search page only lists it). */
+    const first = await firstHref(browser, args.base + search, "/ui/watch?v=");
+    if (first) {
+      await bench({ name: "hover", path: first, hoverFrom: args.base + search }, true);
+    }
   }
   const needWatch = wanted("watch") || wanted("channel");
   const watch = needWatch ? await firstHref(browser, args.base + search, "/ui/watch?v=") : null;

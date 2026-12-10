@@ -1477,3 +1477,13 @@ labels beside fields, checkboxes before their text, short fields; the
 extras row's select styled. Screenshots search "crelly mold" and watch its
 first result.
 
+prefetch-1 (12-09, after the timing benchmark: cold watch 1.6 s, warm
+40 ms): hover prefetch. `GET /ui/prefetch?v=` warms the metadata cache
+with the video's streams and, if those answered, its first comments page,
+then answers 204 (400 for a bad id; never an error body). ui.js: a watch
+link under a resting pointer (120 ms) or with keyboard focus triggers it
+once per video, at most 8 per page (reset per boosted page), never in
+data-saver mode. The cache already coalesces concurrent fetches of a key,
+so a click during a prefetch waits for the same upstream request. Browser
+check `hover_prefetch` (16 checks).
+

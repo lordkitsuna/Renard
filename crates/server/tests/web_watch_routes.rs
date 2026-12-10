@@ -497,3 +497,23 @@ async fn watch_long_description_is_truncated() {
         "the full text in the details"
     );
 }
+
+/// The hover prefetch (prefetch-1) answers 204 for a video, even one the
+/// extractor refuses, and 400 for a missing or malformed id; never a body.
+#[tokio::test]
+async fn prefetch_warms_quietly() {
+    for id in [ID_LONG, ID_BOOM, ID_AGE] {
+        let (status, _headers, body) =
+            send(router(WatchTestExtractor), &format!("/ui/prefetch?v={id}")).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{id}");
+        assert!(body.is_empty(), "{id}: {body}");
+    }
+    for path in [
+        "/ui/prefetch",
+        "/ui/prefetch?v=bad",
+        "/ui/prefetch?v=../../etc",
+    ] {
+        let (status, _headers, _body) = send(router(WatchTestExtractor), path).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+    }
+}

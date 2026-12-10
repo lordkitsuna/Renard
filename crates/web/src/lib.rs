@@ -18,6 +18,7 @@ mod pages;
 mod playlist;
 mod playlist_prefs;
 mod preferences;
+mod prefetch;
 mod rich_text;
 mod search;
 mod sub_groups;

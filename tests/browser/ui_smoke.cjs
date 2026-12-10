@@ -256,6 +256,39 @@ async function main() {
     true
   );
 
+  /* ---- a2. hover_prefetch (prefetch-1) ---------------------------------- */
+  /* Resting the pointer on a video card asks the server to warm it: one
+     GET /ui/prefetch?v=<id> answered 204; hovering the same card again
+     sends nothing more. */
+  errors.length = 0;
+  const prefetches = [];
+  const onPrefetch = (res) => {
+    if (res.url().indexOf("/ui/prefetch?v=") !== -1) {
+      prefetches.push(res.status());
+    }
+  };
+  page.on("response", onPrefetch);
+  const firstCard = "a[href^='/ui/watch?v=']";
+  await page.hover(firstCard, { timeout: 5000 }).catch(() => {});
+  const prefetchSeen = await (async () => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline && prefetches.length === 0) {
+      await page.waitForTimeout(100);
+    }
+    return prefetches.length;
+  })();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+  await page.hover(firstCard, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  page.off("response", onPrefetch);
+  record(
+    "hover_prefetch",
+    prefetchSeen === 1 && prefetches.length === 1 && prefetches[0] === 204 && errors.length === 0,
+    "prefetch responses=" + JSON.stringify(prefetches) + "; " + errSummary(),
+    true
+  );
+
   /* ---- b. watch_scripts_loaded ----------------------------------------- */
   errors.length = 0;
   await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
