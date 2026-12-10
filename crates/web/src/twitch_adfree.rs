@@ -16,8 +16,8 @@ use api::{ApiState, PeerAddr, TwitchSession, WebSession, WebSessionRejection, pa
 use crate::api_keys::{form_checks, render};
 use crate::youtube_cookies::Notice;
 
-/// The warning shown above the token form. Draft wording (owner to
-/// confirm), following DECISIONS: unofficial, may break, full account
+/// The warning shown above the token form (wording confirmed by the owner
+/// 12-09), following DECISIONS: unofficial, may break, full account
 /// access, trusted instance only.
 pub(crate) const RISK_WARNING: &str = "This is unofficial and may stop working at any time. \
     Your Twitch session token gives full access to your Twitch account: only paste it on an \

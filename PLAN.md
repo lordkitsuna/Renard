@@ -67,7 +67,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   Twitch VODs (routes, web pages, chat replay), cleanup parts 1–3.
 - Phase 7 (owner order 11-17) — Twitch live/VODs/chat (read + send), YouTube live chat +
   replay, optional ad-free Twitch, audio download, transcripts. Owner checks pending:
-  Twitch chat sending and ad-free viewing with a real account; ad-free warning wording.
+  Twitch chat sending and ad-free viewing with a real account (deferred by the owner
+  12-09); ad-free warning wording confirmed 12-09.
 - Player/UI preferences (prefs-1..4, owner decisions 12-09): per account, in Settings and
   sticky from the player — quality, codec, buffer, subtitles (new Shaka picker), autoplay
   next, theme, feed defaults, collapsed sections; `GET`/`PATCH /x/preferences`.
