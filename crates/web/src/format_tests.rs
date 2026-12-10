@@ -20,3 +20,19 @@ fn format_count_compact() {
     assert_eq!(format_count(1_234_567), "1.2M");
     assert_eq!(format_count(3_400_000), "3.4M");
 }
+
+#[test]
+fn upload_dates_read_like_dates() {
+    use crate::format::format_upload_date;
+    assert_eq!(format_upload_date("2009-10-25T00:00:00Z"), "Oct 25, 2009");
+    assert_eq!(format_upload_date("2026-01-03"), "Jan 3, 2026");
+    for kept in [
+        "2 years ago",
+        "2009-13-01",
+        "2009-10-25 later",
+        "",
+        "Streamed live",
+    ] {
+        assert_eq!(format_upload_date(kept), kept);
+    }
+}

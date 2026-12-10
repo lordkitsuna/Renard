@@ -22,3 +22,40 @@ pub fn format_count(count: u64) -> String {
         count.to_string()
     }
 }
+
+/// A readable upload date: an ISO date or timestamp (`2009-10-25` or
+/// `2009-10-25T00:00:00Z`) becomes `Oct 25, 2009`; any other text (such as
+/// `2 years ago`) is kept as it is.
+pub fn format_upload_date(text: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let Some(date) = text.get(..10) else {
+        return text.to_owned();
+    };
+    let rest = &text[10..];
+    if !(rest.is_empty() || rest.starts_with('T')) {
+        return text.to_owned();
+    }
+    let mut parts = date.split('-');
+    let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return text.to_owned();
+    };
+    let numeric = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    if year.len() != 4
+        || month.len() != 2
+        || day.len() != 2
+        || ![year, month, day].iter().all(|part| numeric(part))
+    {
+        return text.to_owned();
+    }
+    let (Ok(month), Ok(day)) = (month.parse::<usize>(), day.parse::<u32>()) else {
+        return text.to_owned();
+    };
+    match MONTHS.get(month.wrapping_sub(1)) {
+        Some(name) if (1..=31).contains(&day) => format!("{name} {day}, {year}"),
+        _ => text.to_owned(),
+    }
+}

@@ -20,7 +20,7 @@ use crate::comments::{
     comments_fragment_body, comments_section, comments_section_unavailable, fragment_error,
     replies_fragment_body,
 };
-use crate::format::{format_count, format_duration};
+use crate::format::{format_count, format_duration, format_upload_date};
 use crate::layout::{SessionView, layout};
 use crate::search::stream_card;
 
@@ -227,9 +227,8 @@ fn stats_row(streams: &Streams) -> Markup {
         }
     });
     let published: Option<Markup> = streams.upload_date.as_deref().map(|text| {
-        let text = text.to_string();
         html! {
-            span { (text) }
+            span { (format_upload_date(text)) }
         }
     });
     html! {
@@ -427,6 +426,9 @@ pub(crate) fn watch_body_with(
                     (history, no_history),
                     history.map(|csrf| (prefs, csrf)),
                 ))
+                // The player's pickers and settings go in this row under the
+                // video (player.js, player-sb.js), not inside its frame.
+                div id="player-controls" class="player-controls" {}
                 (player_extras(streams.loudness_db, extras.next_url.as_deref()))
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))

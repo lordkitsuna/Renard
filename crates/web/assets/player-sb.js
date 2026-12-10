@@ -308,7 +308,18 @@
       row.appendChild(select);
       details.appendChild(row);
     }
-    shell.appendChild(details);
+    /* In the page's row under the video when there is one (first, before
+       the pickers), else at the bottom of the shell. */
+    var controls = document.getElementById("player-controls");
+    if (controls) {
+      var old = controls.querySelector(".player-settings");
+      if (old) {
+        controls.removeChild(old);
+      }
+      controls.insertBefore(details, controls.firstChild);
+    } else {
+      shell.appendChild(details);
+    }
   }
 
   function sbAttachChapters(chapters) {

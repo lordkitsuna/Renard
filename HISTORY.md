@@ -1467,3 +1467,13 @@ again cancels. `WatchExtras` bundles the optional watch-body inputs.
 Browser check `autoplay_next` (15 checks); route test for the local
 playlist case.
 
+layout-1 (12-09, from the screenshot review): the player's pickers and
+SponsorBlock's "Player settings" moved out of the 16:9 frame into
+`#player-controls`, a row the watch page renders under the video
+(player.js/player-sb.js fall back to the shell without it; cleared on
+restart and teardown), so the video fills its frame. Upload dates read
+"Aug 28, 2026" (`format_upload_date`; other text kept). Settings form:
+labels beside fields, checkboxes before their text, short fields; the
+extras row's select styled. Screenshots search "crelly mold" and watch its
+first result.
+

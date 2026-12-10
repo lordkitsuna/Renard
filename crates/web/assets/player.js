@@ -227,6 +227,21 @@
     while (slot.firstChild) {
       slot.removeChild(slot.firstChild);
     }
+    clearControls();
+  }
+
+  /* The row under the video for the pickers (the watch page renders an
+     empty #player-controls after the slot); without it, the pickers go in
+     the player shell as before. */
+  function controlsRow() {
+    var row = document.getElementById("player-controls");
+    return row && row.classList.contains("player-controls") ? row : null;
+  }
+  function clearControls() {
+    var row = controlsRow();
+    while (row && row.firstChild) {
+      row.removeChild(row.firstChild);
+    }
   }
 
   /* The bare <video> with the player attributes; the poster is only set
@@ -466,7 +481,7 @@
     box.setAttribute("class", "player-shell");
     box.appendChild(video);
     if (qualities.length > 1) {
-      box.appendChild(picker);
+      (controlsRow() || box).appendChild(picker);
     }
     slot.appendChild(box);
 
@@ -925,15 +940,19 @@
         return player.load(url, start);
       })
       .then(function () {
-        /* The pickers share one row below the video. */
-        var controls = document.createElement("div");
-        controls.setAttribute("class", "player-controls");
+        /* The pickers share one row: the page's row under the video, or
+           one at the bottom of the shell. */
+        var controls = controlsRow();
+        if (!controls) {
+          controls = document.createElement("div");
+          controls.setAttribute("class", "player-controls");
+          if (media.parentNode) {
+            media.parentNode.appendChild(controls);
+          }
+        }
         var picker = shakaQualityPicker(player);
         if (picker) {
           controls.appendChild(picker);
-        }
-        if (media.parentNode) {
-          media.parentNode.appendChild(controls);
         }
         applyShakaQuality(player, picker);
         var subtitlePicker = shakaSubtitlePicker(player, payload.subtitles || null);
@@ -1219,6 +1238,7 @@
       if (window.rpMiniPlayer) {
         window.rpMiniPlayer.clear();
       }
+      clearControls();
       slot = null;
       videoId = null;
       poster = null;

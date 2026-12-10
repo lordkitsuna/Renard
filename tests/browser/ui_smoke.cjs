@@ -590,7 +590,7 @@ async function main() {
     page,
     () => {
       const shaka = window.rpPlayer && window.rpPlayer.currentShaka && window.rpPlayer.currentShaka();
-      const picker = document.querySelector("#player-slot .player-quality");
+      const picker = document.querySelector("#player-controls .player-quality");
       if (!shaka || !picker || picker.value === "auto") {
         return null;
       }
@@ -604,7 +604,7 @@ async function main() {
       } catch (err) {
         return null;
       }
-      const subtitles = document.querySelector("#player-slot .player-subtitles");
+      const subtitles = document.querySelector("#player-controls .player-subtitles");
       if (!subtitles || !text) {
         return null; // the test video has English captions: wait for the track
       }
@@ -629,7 +629,7 @@ async function main() {
       } catch (err) {
         tracks = String(err);
       }
-      const picker = document.querySelector("#player-slot .player-quality");
+      const picker = document.querySelector("#player-controls .player-quality");
       let first = null;
       let addError = null;
       try {
@@ -648,7 +648,7 @@ async function main() {
     })
     .catch(() => " diag: unavailable");
   await page
-    .selectOption("#player-slot .player-quality", "auto", { timeout: 5000 })
+    .selectOption("#player-controls .player-quality", "auto", { timeout: 5000 })
     .catch(() => {});
   const savedAfterPick = await poll(
     page,

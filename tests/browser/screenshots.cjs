@@ -20,7 +20,8 @@ const path = require("path");
 const crypto = require("crypto");
 const { chromium } = require("playwright");
 
-const VIDEO = "dQw4w9WgXcQ";
+const QUERY = "crelly mold";
+const FALLBACK_VIDEO = "dQw4w9WgXcQ";
 let prefix = "";
 let scheme = "light";
 
@@ -97,9 +98,19 @@ async function playThenPause(page) {
 async function guest(browser, base, out) {
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: scheme });
   await shoot(desktop, out, "01-home", base + "/ui/");
-  await shoot(desktop, out, "02-search", base + "/ui/search?q=rick+astley");
+  const searchUrl = base + "/ui/search?q=" + encodeURIComponent(QUERY);
+  await shoot(desktop, out, "02-search", searchUrl);
+  /* The watch shots use the first video of that search. */
+  const video =
+    (await desktop
+      .evaluate(() => {
+        const link = document.querySelector("a[href^='/ui/watch?v=']");
+        const match = link && /v=([A-Za-z0-9_-]{11})/.exec(link.getAttribute("href"));
+        return match ? match[1] : null;
+      })
+      .catch(() => null)) || FALLBACK_VIDEO;
   await shoot(desktop, out, "03-search-channels", base + "/ui/search?q=linus+tech+tips&filter=channels");
-  await shoot(desktop, out, "04-watch", base + "/ui/watch?v=" + VIDEO, {
+  await shoot(desktop, out, "04-watch", base + "/ui/watch?v=" + video, {
     before: playThenPause,
     wait: 2500,
   });
@@ -133,8 +144,8 @@ async function guest(browser, base, out) {
     colorScheme: scheme,
   });
   await shoot(phone, out, "20-phone-home", base + "/ui/");
-  await shoot(phone, out, "21-phone-search", base + "/ui/search?q=rick+astley", { fullPage: false });
-  await shoot(phone, out, "22-phone-watch", base + "/ui/watch?v=" + VIDEO, {
+  await shoot(phone, out, "21-phone-search", searchUrl, { fullPage: false });
+  await shoot(phone, out, "22-phone-watch", base + "/ui/watch?v=" + video, {
     before: playThenPause,
     wait: 2500,
   });
