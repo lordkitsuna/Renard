@@ -686,6 +686,70 @@ async function main() {
     true
   );
 
+  /* ---- d5. autoplay_next (prefs-4) -------------------------------------- */
+  /* With the Autoplay switch on, the end of the video counts down over
+     the picture; Cancel stops it (the page stays), and an uncancelled
+     countdown opens the row's data-next-url. Reset afterwards. */
+  errors.length = 0;
+  const nextUrl = await poll(
+    page,
+    () => {
+      const box = document.querySelector("[data-player-extras]");
+      const button = box && box.querySelector("[data-autoplay]");
+      return button && box.getAttribute("data-mounted") === "1" ? box.getAttribute("data-next-url") : null;
+    },
+    10000
+  );
+  await page.click("[data-player-extras] [data-autoplay]", { timeout: 5000 }).catch(() => {});
+  const pressed = await poll(
+    page,
+    () => {
+      const button = document.querySelector("[data-player-extras] [data-autoplay]");
+      return button && button.getAttribute("aria-pressed") === "true" ? true : null;
+    },
+    5000
+  );
+  async function seekToEnd() {
+    await page
+      .evaluate(() => {
+        const v = document.querySelector("#player-slot video");
+        if (v && isFinite(v.duration)) {
+          v.currentTime = Math.max(0, v.duration - 1.5);
+          v.play().catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return poll(page, () => (document.querySelector(".player-next") ? true : null), 20000);
+  }
+  const firstCountdown = await seekToEnd();
+  await page.click(".player-next button", { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(6500);
+  const stayed = await page
+    .evaluate(() => !document.querySelector(".player-next") && location.search.indexOf("dQw4w9WgXcQ") !== -1)
+    .catch(() => false);
+  const secondCountdown = await seekToEnd();
+  const autoplayArrived = await poll(
+    page,
+    (want) => (location.pathname + location.search === want ? true : null),
+    15000,
+    null,
+    nextUrl
+  );
+  await page.evaluate(() => localStorage.removeItem("rp:uiPrefs")).catch(() => {});
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded" });
+  await poll(page, () => (document.querySelector("#player-slot video") ? true : null), 15000);
+  await advanceBy(0.3, 20000);
+  record(
+    "autoplay_next",
+    nextUrl != null && pressed === true && firstCountdown === true && stayed === true &&
+      secondCountdown === true && autoplayArrived === true && errors.length === 0,
+    "next=" + String(nextUrl) + "; switch on=" + String(pressed) + "; countdown=" +
+      String(firstCountdown) + "; cancel kept the page=" + String(stayed) +
+      "; second countdown=" + String(secondCountdown) + "; arrived=" + String(autoplayArrived) +
+      "; " + errSummary(),
+    true
+  );
+
   /* ---- e. keyboard_toggle ----------------------------------------------- */
   errors.length = 0;
   const pauseBefore = await page

@@ -1456,3 +1456,14 @@ labelled `text/vtt` never asked for it (`webvtt_url` adds `fmt=vtt` on
 URLs and accepted protocol-relative `//host` paths (now same-origin or
 https only). Browser check `player_prefs` (14 checks).
 
+prefs-4 (12-09): autoplay next. `watch_next::next_watch_url`: the next video
+of the page's `list` (a local playlist by uuid via `public_user_playlist`,
+else a YouTube playlist through the cached extractor), else the first
+related video; a same-origin `/ui/watch` URL in the extras row's
+`data-next-url`, with an "Autoplay" switch (the `autoplayNext` preference
+via `rpPlayer.saveUiPref`). player-extras.js: on `ended` (capture phase)
+a 5 s countdown over the picture with Cancel, then a boosted link; playing
+again cancels. `WatchExtras` bundles the optional watch-body inputs.
+Browser check `autoplay_next` (15 checks); route test for the local
+playlist case.
+

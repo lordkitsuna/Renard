@@ -68,6 +68,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Phase 7 (owner order 11-17) — Twitch live/VODs/chat (read + send), YouTube live chat +
   replay, optional ad-free Twitch, audio download, transcripts. Owner checks pending:
   Twitch chat sending and ad-free viewing with a real account; ad-free warning wording.
+- Player/UI preferences (prefs-1..4, owner decisions 12-09): per account, in Settings and
+  sticky from the player — quality, codec, buffer, subtitles (new Shaka picker), autoplay
+  next, theme, feed defaults, collapsed sections; `GET`/`PATCH /x/preferences`.
 - Signed-in YouTube (live-signin-1/2, 12-08): checked live with a throwaway account on
   the helper (`server/tests/live_signin.rs`); age-restricted videos get a clear message
   (age-message-1); bot walls are retried signed in from the watch page (watch-signed-in-1).

@@ -30,6 +30,7 @@ mod twitch_link;
 mod urlenc;
 mod user_playlists;
 mod watch;
+mod watch_next;
 mod youtube_cookies;
 mod youtube_urls;
 

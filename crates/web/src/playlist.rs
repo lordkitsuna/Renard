@@ -23,7 +23,7 @@ use crate::search::stream_card;
 use crate::urlenc::{url_decode, url_encode};
 
 /// The `v` query parameter of a stream URL, percent-decoded.
-fn v_param(stream: &StreamItem) -> Option<String> {
+pub(crate) fn v_param(stream: &StreamItem) -> Option<String> {
     let query = stream.url.as_deref()?.split_once('?')?.1;
     for pair in query.split('&') {
         let Some((name, value)) = pair.split_once('=') else {

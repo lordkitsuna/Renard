@@ -1490,3 +1490,19 @@ button:hover {
   font-weight: 600;
   padding: 0.5rem 0;
 }
+
+/* Autoplay next (prefs-4): the countdown over the picture. */
+.player-next {
+  position: absolute;
+  right: 12px;
+  bottom: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  z-index: 3;
+}
+

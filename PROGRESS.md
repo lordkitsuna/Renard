@@ -1,6 +1,11 @@
 # PROGRESS
 
 ## State
+prefs-1..4 (12-09): Settings has a Preferences section (per account):
+default quality, codec, buffer, subtitles, autoplay next, theme, feed
+defaults and collapsed watch-page sections; quality, subtitle and autoplay
+changes made in the player stick. Subtitles now work in the web player and
+through the proxy for every client (they never loaded before).
 live-badge-1 (12-08): YouTube cards in search, channel pages and related
 videos show LIVE for streams that are live now; the chat replay panel and
 the volume toggle no longer vanish when a video comes from the database
@@ -67,11 +72,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-Owner live checks still open: Twitch chat sending (link a throwaway Twitch
-account in Settings, send one message) and ad-free viewing (put that
-account's `auth-token` in the helper's secrets folder as
-`twitch-auth-token.txt`, or paste it in Settings); confirm or change the
-ad-free warning wording. Open UI gaps vs Piped (need the owner's
-direction): player/UI preferences. Candidate follow-ups: `prefer_sabr`
-default after a while in use; LIVE badges for YouTube items in the
-subscription feed.
+Twitch live checks deferred by the owner (12-09). The cloud address was
+blocked by YouTube on 12-09 (403 on search): browser checks ran on the
+helper instead (14 → 15 checks, all passing). Candidate follow-ups:
+`prefer_sabr` default after a while in use; LIVE badges for YouTube items
+in the subscription feed.

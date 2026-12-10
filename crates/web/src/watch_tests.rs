@@ -6,7 +6,7 @@ use model::streams::{ChapterSegment, StreamItem, Streams};
 use crate::comments::{
     comment_item, comments_fragment_body, comments_section, replies_fragment_body,
 };
-use crate::watch::{watch_body, watch_body_with};
+use crate::watch::{WatchExtras, watch_body, watch_body_with};
 
 /// A fully-populated stream used by the watch page tests.
 fn streams() -> Streams {
@@ -418,8 +418,11 @@ fn collapse_preferences_wrap_sections() {
         },
         ..api::UiPrefs::default()
     };
-    let page =
-        watch_body_with(&video, "abc", None, None, (None, false), None, &prefs).into_string();
+    let extras = WatchExtras {
+        prefs,
+        ..WatchExtras::default()
+    };
+    let page = watch_body_with(&video, "abc", None, None, (None, false), &extras).into_string();
     for label in ["Description", "Comments", "Up next"] {
         assert!(
             page.contains(&format!(
@@ -430,7 +433,24 @@ fn collapse_preferences_wrap_sections() {
     }
     // No empty collapsed block for a missing description.
     video.description = None;
-    let page =
-        watch_body_with(&video, "abc", None, None, (None, false), None, &prefs).into_string();
+    let page = watch_body_with(&video, "abc", None, None, (None, false), &extras).into_string();
     assert!(!page.contains("<summary>Description</summary>"), "{page}");
+}
+
+/// With a next video the extras row carries its URL and the Autoplay
+/// switch; without one, neither.
+#[test]
+fn the_autoplay_switch_needs_a_next_video() {
+    let extras = WatchExtras {
+        next_url: Some("/ui/watch?v=dQw4w9WgXcQ".to_owned()),
+        ..WatchExtras::default()
+    };
+    let page = watch_body_with(&streams(), "abc", None, None, (None, false), &extras).into_string();
+    assert!(
+        page.contains(r#"data-next-url="/ui/watch?v=dQw4w9WgXcQ""#),
+        "{page}"
+    );
+    assert!(page.contains("data-autoplay"), "{page}");
+    let plain = watch_body(&streams(), "abc", None, None, None, false).into_string();
+    assert!(!plain.contains("data-next-url") && !plain.contains("data-autoplay"));
 }

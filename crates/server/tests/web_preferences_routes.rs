@@ -15,7 +15,7 @@ use server::app::app_with_database;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
-use common::accounts::register;
+use common::accounts::{post, register};
 use common::{StubExtractor, WATCHABLE_VIDEO};
 
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
@@ -352,5 +352,58 @@ async fn pages_apply_the_stored_preferences() {
         body.contains(r#"<details class="watch-collapsed"><summary>Comments</summary>"#),
         "{body}"
     );
+    test_db.drop_schema().await;
+}
+
+/// "Autoplay next" in a local playlist goes to the playlist's next video
+/// (with the list kept); the last one falls back to a related video or
+/// nothing, never back into the list.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn autoplay_next_follows_a_local_playlist() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db);
+    let (api_token, cookie, _csrf) = signed_in(&router).await;
+    let (status, created) = post(
+        router.clone(),
+        "/user/playlists/create",
+        r#"{"name": "Mix"}"#,
+        Some(&api_token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let list = created["playlistId"]
+        .as_str()
+        .expect("a playlist id")
+        .to_owned();
+    for video in [WATCHABLE_VIDEO, "aBcDeFgHiJk"] {
+        let body = json!({"playlistId": list, "videoId": video}).to_string();
+        let (status, value) = post(
+            router.clone(),
+            "/user/playlists/add",
+            &body,
+            Some(&api_token),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+    }
+
+    let (status, _, body) = send(
+        &router,
+        "GET",
+        &format!("/ui/watch?v={WATCHABLE_VIDEO}&list={list}"),
+        None,
+        Some(&cookie),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains(&format!(
+            r#"data-next-url="/ui/watch?v=aBcDeFgHiJk&amp;list={list}""#
+        )),
+        "{body}"
+    );
+    assert!(body.contains("data-autoplay"), "{body}");
     test_db.drop_schema().await;
 }

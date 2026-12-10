@@ -222,7 +222,7 @@ download page), `/ui/playlist/{id}`, `/ui/settings`, `/ui/login`,
 | Playlist play UI | View + play ✓; own playlists: create, rename, delete, save from the watch page, remove ✓ (web-playlists-1) |
 | History page | ✓ `/ui/history` |
 | Subscriptions: groups, import/export, add channel | Groups ✓ (`/ui/subscriptions/groups`, feed chooser — sub-groups-1); export + import pages ✓ (`/ui/subscriptions/export`, `/ui/subscriptions/import`, `/ui/import/twitch`); add-channel via search ✓ |
-| Preferences (~42 options) | `/ui/settings`: API keys and the user's own YouTube cookies; no player/UI preferences |
+| Preferences (~42 options) | `/ui/settings` Preferences (prefs-1..4): quality, codec, buffer, subtitles, autoplay next, theme, feed defaults, collapsed sections; per account (guests: per browser) |
 | Import page (Piped/OPML/YouTube Takeout) | ✓ `/ui/subscriptions/import` (all three formats; also via POST API) |
 | Login/Register | ✓ (register via settings/CLI; Piped-style register page not replicated) |
 

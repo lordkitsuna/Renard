@@ -17,6 +17,11 @@
    - Storyboard: while the video seeks (dragging the scrubber), a preview
      frame of the target time is shown over the picture, cut from the
      payload's `previewFrames` sprite sheets (proxied URLs only).
+   - Autoplay next (prefs-4): when the page knows a next video (the row
+     carries `data-next-url`, a same-origin /ui/watch URL), the "Autoplay"
+     switch (the user's `autoplayNext` preference through window.rpPlayer)
+     makes the end of the video count down 5 seconds over the picture and
+     then open the next one with a boosted link; "Cancel" stops it.
    The script may be evaluated again on a boosted swap; it guards itself
    and re-mounts on the new markup. Never throws. */
 (function () {
@@ -153,6 +158,7 @@
           startSleep(parseInt(select.value, 10), status);
         });
       }
+      mountAutoplay(box);
       var normalize = box.querySelector("[data-normalize]");
       if (normalize) {
         var wanted = readNormalize();
@@ -206,6 +212,111 @@
     } catch (err) { /* never throw */
     }
   }
+
+  /* ---- autoplay next ---- */
+  var COUNTDOWN_SECONDS = 5;
+  var NEXT_URL = /^\/ui\/watch\?v=[A-Za-z0-9_-]{11}(&list=[A-Za-z0-9_-]{2,64})?$/;
+  var countdown = 0;
+  function playerPrefs() {
+    var api = window.rpPlayer;
+    try {
+      return api && typeof api.uiPrefs === "function" ? api.uiPrefs() : null;
+    } catch (err) {
+      return null;
+    }
+  }
+  function showAutoplay(button) {
+    var prefs = playerPrefs();
+    button.setAttribute("aria-pressed", prefs && prefs.autoplayNext ? "true" : "false");
+  }
+  function mountAutoplay(box) {
+    var button = box.querySelector("[data-autoplay]");
+    if (!button) {
+      return;
+    }
+    showAutoplay(button);
+    button.addEventListener("click", function () {
+      var next = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", next ? "true" : "false");
+      var api = window.rpPlayer;
+      if (api && typeof api.saveUiPref === "function") {
+        api.saveUiPref("autoplayNext", next);
+      }
+      if (!next) {
+        cancelCountdown();
+      }
+    });
+  }
+  function cancelCountdown() {
+    if (countdown) {
+      window.clearInterval(countdown);
+      countdown = 0;
+    }
+    var overlay = document.querySelector(".player-next");
+    if (overlay && overlay.parentNode) {
+      overlay.parentNode.removeChild(overlay);
+    }
+  }
+  function goTo(url, box) {
+    var link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.hidden = true;
+    box.appendChild(link);
+    link.click(); // boosted by htmx like any link on the page
+  }
+  function onEnded(event) {
+    var box = document.querySelector("[data-player-extras]");
+    var button = box && box.querySelector("[data-autoplay]");
+    var url = box && box.getAttribute("data-next-url");
+    var slot = document.getElementById("player-slot");
+    if (!button || button.getAttribute("aria-pressed") !== "true" || !url ||
+        !NEXT_URL.test(url) || !slot || event.target !== currentVideo() ||
+        !slot.contains(event.target)) {
+      return;
+    }
+    cancelCountdown();
+    var overlay = document.createElement("div");
+    overlay.setAttribute("class", "player-next");
+    overlay.setAttribute("role", "status");
+    var text = document.createElement("span");
+    var cancel = document.createElement("button");
+    cancel.setAttribute("type", "button");
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", cancelCountdown);
+    overlay.appendChild(text);
+    overlay.appendChild(cancel);
+    slot.appendChild(overlay);
+    var left = COUNTDOWN_SECONDS;
+    text.textContent = "Next video in " + left + " s";
+    countdown = window.setInterval(function () {
+      left -= 1;
+      if (!overlay.isConnected || !box.isConnected) {
+        cancelCountdown();
+        return;
+      }
+      if (left > 0) {
+        text.textContent = "Next video in " + left + " s";
+        return;
+      }
+      cancelCountdown();
+      goTo(url, box);
+    }, 1000);
+  }
+  /* The player reads the preferences when it starts, after the row. */
+  document.addEventListener("rp:player-ready", function () {
+    var button = document.querySelector("[data-player-extras] [data-autoplay]");
+    if (button) {
+      showAutoplay(button);
+    }
+  });
+  /* "ended" does not bubble: listen in the capture phase. Playing again
+     (replay, seeking back) cancels a running countdown. */
+  document.addEventListener("ended", onEnded, true);
+  document.addEventListener("play", function (event) {
+    if (event.target === currentVideo()) {
+      cancelCountdown();
+    }
+  }, true);
 
   /* ---- volume normalisation ---- */
   var NORMALIZE_KEY = "rp:normalize";

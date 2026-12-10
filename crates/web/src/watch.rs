@@ -172,7 +172,7 @@ fn uploader_row(streams: &Streams) -> Markup {
 /// The player extras under the player (player-extras-1): the sleep timer
 /// and the audio-only switch, wired by `player-extras.js`; hidden until
 /// the script mounts (they do nothing without it).
-fn player_extras(loudness_db: Option<f32>) -> Markup {
+fn player_extras(loudness_db: Option<f32>, next_url: Option<&str>) -> Markup {
     // YouTube only turns loud tracks down; quieter ones get no toggle.
     let loudness = loudness_db
         .filter(|db| db.is_finite() && *db > 0.1)
@@ -182,7 +182,8 @@ fn player_extras(loudness_db: Option<f32>) -> Markup {
         crate::assets::player_extras_hash()
     );
     html! {
-        div class="player-extras" data-player-extras hidden data-loudness-db=[loudness.clone()] {
+        div class="player-extras" data-player-extras hidden data-loudness-db=[loudness.clone()]
+            data-next-url=[next_url] {
             label {
                 "Sleep timer "
                 select data-sleep aria-label="Sleep timer" {
@@ -195,6 +196,9 @@ fn player_extras(loudness_db: Option<f32>) -> Markup {
                 }
             }
             button type="button" data-audio-only aria-pressed="false" { "Audio only" }
+            @if next_url.is_some() {
+                button type="button" data-autoplay aria-pressed="false" { "Autoplay" }
+            }
             @if loudness.is_some() {
                 button type="button" data-normalize aria-pressed="false" { "Normalize volume" }
             }
@@ -326,9 +330,20 @@ pub fn watch_body(
         start,
         comments,
         (history, no_history),
-        None,
-        &UiPrefs::default(),
+        &WatchExtras::default(),
     )
+}
+
+/// The optional parts of the watch body for the signed-in user and the
+/// page's context.
+#[derive(Default)]
+pub(crate) struct WatchExtras<'a> {
+    /// The content of the actions row ("Save to playlist").
+    pub actions: Option<&'a Markup>,
+    /// The user's preferences (defaults for guests).
+    pub prefs: UiPrefs,
+    /// Where "autoplay next" goes (prefs-4), if anywhere.
+    pub next_url: Option<String>,
 }
 
 /// `content` as is, or inside a closed `<details>` labelled `label` when
@@ -345,17 +360,17 @@ fn collapsible(collapsed: bool, label: &str, content: Markup) -> Markup {
     }
 }
 
-/// [`watch_body`] with the content of the actions row (the signed-in
-/// user's "Save to playlist" form) and the user's preferences.
+/// [`watch_body`] with the [`WatchExtras`].
 pub(crate) fn watch_body_with(
     streams: &Streams,
     id: &str,
     start: Option<u64>,
     comments: Option<&CommentsPage>,
     (history, no_history): (Option<&str>, bool),
-    actions: Option<&Markup>,
-    prefs: &UiPrefs,
+    extras: &WatchExtras<'_>,
 ) -> Markup {
+    let prefs = &extras.prefs;
+    let actions = extras.actions;
     let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
     let related: Vec<Markup> = streams
         .related_streams
@@ -412,7 +427,7 @@ pub(crate) fn watch_body_with(
                     (history, no_history),
                     history.map(|csrf| (prefs, csrf)),
                 ))
-                (player_extras(streams.loudness_db))
+                (player_extras(streams.loudness_db, extras.next_url.as_deref()))
                 h1 class="watch-title" { (title) }
                 (uploader_row(streams))
                 (stats_row(streams))
@@ -581,17 +596,29 @@ where
                 }
                 Err(_) => None,
             };
+            let list = Some(list_id).filter(|list| !list.is_empty());
+            let next_url = Box::pin(crate::watch_next::next_watch_url(
+                &state.0,
+                video_id.as_str(),
+                list,
+                &streams,
+            ))
+            .await;
+            let extras = WatchExtras {
+                actions: actions.as_ref(),
+                prefs: session
+                    .as_ref()
+                    .map(|session| session.prefs.clone())
+                    .unwrap_or_default(),
+                next_url,
+            };
             let body = watch_body_with(
                 &streams,
                 video_id.as_str(),
                 start,
                 page.as_ref(),
                 (history, no_history),
-                actions.as_ref(),
-                &session
-                    .as_ref()
-                    .map(|session| session.prefs.clone())
-                    .unwrap_or_default(),
+                &extras,
             );
             let title = streams.title.clone().unwrap_or_else(|| "Video".to_string());
             Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()
