@@ -2,6 +2,10 @@
  *
  *   node screenshots.cjs <base> <out-dir> [--set guest|account]
  *                        [--register <user> | --login <user> <password-file>]
+ *                        [--scheme light|dark]
+ *
+ * --scheme sets the colour scheme the browser reports (the "follow the
+ * system" theme follows it); dark shots get a "dark-" name prefix.
  *
  * "guest" (default) shoots the public pages (needs YouTube); "account"
  * registers a local test user on the given instance (registration must be
@@ -17,15 +21,19 @@ const crypto = require("crypto");
 const { chromium } = require("playwright");
 
 const VIDEO = "dQw4w9WgXcQ";
+let prefix = "";
+let scheme = "light";
 
 function parseArgs(argv) {
-  const args = { base: null, out: null, user: "reviewer", passFile: null, set: "guest" };
+  const args = { base: null, out: null, user: "reviewer", passFile: null, set: "guest", scheme: "light" };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--register") {
       args.user = argv[++i];
     } else if (argv[i] === "--login") {
       args.user = argv[++i];
       args.passFile = argv[++i];
+    } else if (argv[i] === "--scheme") {
+      args.scheme = argv[++i] === "dark" ? "dark" : "light";
     } else if (argv[i] === "--set") {
       args.set = argv[++i];
     } else if (!args.base) {
@@ -55,9 +63,9 @@ async function shoot(page, out, name, url, options) {
       await opts.before(page);
     }
     await settle(page, opts.wait);
-    const file = path.join(out, name + ".png");
+    const file = path.join(out, prefix + name + ".png");
     await page.screenshot({ path: file, fullPage: opts.fullPage !== false });
-    console.log("shot " + name + " " + page.url().replace(/^https?:\/\/[^/]+/, ""));
+    console.log("shot " + prefix + name + " " + page.url().replace(/^https?:\/\/[^/]+/, ""));
   } catch (err) {
     console.log("FAILED " + name + ": " + String(err && err.message).slice(0, 160));
   }
@@ -87,7 +95,7 @@ async function playThenPause(page) {
 }
 
 async function guest(browser, base, out) {
-  const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: scheme });
   await shoot(desktop, out, "01-home", base + "/ui/");
   await shoot(desktop, out, "02-search", base + "/ui/search?q=rick+astley");
   await shoot(desktop, out, "03-search-channels", base + "/ui/search?q=linus+tech+tips&filter=channels");
@@ -119,7 +127,11 @@ async function guest(browser, base, out) {
   await shoot(desktop, out, "08-twitch-live", base + "/ui/tw/lofigirl", { wait: 5000 });
   await shoot(desktop, out, "09-login", base + "/ui/login");
 
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    colorScheme: scheme,
+  });
   await shoot(phone, out, "20-phone-home", base + "/ui/");
   await shoot(phone, out, "21-phone-search", base + "/ui/search?q=rick+astley", { fullPage: false });
   await shoot(phone, out, "22-phone-watch", base + "/ui/watch?v=" + VIDEO, {
@@ -129,7 +141,7 @@ async function guest(browser, base, out) {
 }
 
 async function account(browser, base, out, user, passFile) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme });
   const page = await context.newPage();
   let password;
   if (passFile) {
@@ -182,6 +194,8 @@ async function account(browser, base, out, user, passFile) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   fs.mkdirSync(args.out, { recursive: true });
+  scheme = args.scheme;
+  prefix = scheme === "dark" ? "dark-" : "";
   const browser = await chromium.launch();
   try {
     if (args.set === "account") {

@@ -2,7 +2,8 @@
 //! check): serves the app in-process with the test database and the stub
 //! extractor, registers a user with one saved playlist, then runs
 //! `tests/browser/screenshots.cjs --set account`. The PNGs go to
-//! `RUSTPIPED_SHOTS_DIR` (default: a temp folder, printed). Run it on
+//! `RUSTPIPED_SHOTS_DIR` (default: a temp folder, printed);
+//! `RUSTPIPED_SHOTS_SCHEME=dark` shoots the dark scheme. Run it on
 //! purpose:
 //! `cargo test -p server --test browser_screenshots -- --ignored --nocapture`.
 
@@ -64,6 +65,7 @@ async fn net_browser_screenshots_account() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| root.join("shots"));
     eprintln!("screenshots go to {}", out.display());
+    let scheme = std::env::var("RUSTPIPED_SHOTS_SCHEME").unwrap_or_else(|_| "light".to_owned());
 
     let runner = std::env::var("RUSTPIPED_BROWSER_RUNNER")
         .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
@@ -83,6 +85,8 @@ async fn net_browser_screenshots_account() {
                 .arg("--login")
                 .arg("reviewer")
                 .arg(&password_file)
+                .arg("--scheme")
+                .arg(&scheme)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
