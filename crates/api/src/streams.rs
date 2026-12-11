@@ -63,7 +63,11 @@ where
 /// the SABR-backed MPD. Nothing SABR-specific ever enters the JSON: no
 /// session data, no segment URLs, just the manifest path. Plain streams,
 /// when they exist, stay exactly as the extractor produced them.
-fn with_sabr_dash<E>(mut streams: Streams, state: &ApiState<E>, video_id: &VideoId) -> Streams {
+pub(crate) fn with_sabr_dash<E>(
+    mut streams: Streams,
+    state: &ApiState<E>,
+    video_id: &VideoId,
+) -> Streams {
     if streams.livestream {
         return streams;
     }

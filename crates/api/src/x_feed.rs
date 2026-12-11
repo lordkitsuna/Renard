@@ -17,6 +17,8 @@ use crate::accounts::NOT_ENABLED;
 use crate::api_error::ApiError;
 use crate::config::ApiState;
 use crate::feed::session_user;
+use crate::proxy_images::proxy_image;
+use crate::stream_urls::proxy_streams;
 
 /// The query parameters of /x/feed.
 #[derive(Deserialize)]
@@ -94,7 +96,11 @@ where
     let now_millis = now_millis();
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
-        let mut value = stored_item_value(&row.payload);
+        let mut value = stored_item_value(
+            &row.payload,
+            &state.public_url_proxy_base,
+            state.hash_secret.as_deref(),
+        );
         let upcoming = row.uploaded_ms > now_millis;
         value["service"] = serde_json::json!(row.service);
         value["id"] = serde_json::json!(row.video_id);
@@ -157,7 +163,13 @@ where
     }
     let id =
         VideoId::try_new(&video_id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
-    let streams = state.extractor.streams(&id).await?;
+    // Every media and image URL goes through the proxy, as in /streams.
+    let streams = proxy_streams(
+        state.extractor.streams(&id).await?,
+        &state.public_url_proxy_base,
+        state.hash_secret.as_deref(),
+    );
+    let streams = crate::streams::with_sabr_dash(streams, &state, &id);
     let now_millis = now_millis();
     let upcoming = !streams.livestream && streams.uploaded > now_millis;
     let kind = if streams.livestream {
@@ -220,7 +232,11 @@ where
                 "service": subscription.service,
                 "id": subscription.channel_id,
                 "name": subscription.name,
-                "avatar": subscription.avatar_url,
+                "avatar": proxy_image(
+                    subscription.avatar_url,
+                    &state.public_url_proxy_base,
+                    state.hash_secret.as_deref(),
+                ),
                 "available": subscription.gone_since.is_none(),
                 "banner": serde_json::Value::Null,
                 "description": serde_json::Value::Null,
@@ -245,10 +261,20 @@ fn twitch_channels(rows: &[db::XFeedItem]) -> Vec<String> {
 
 /// The stored feed payload as the item value, falling back to the raw payload
 /// when it no longer parses as a StreamItem.
-fn stored_item_value(payload: &serde_json::Value) -> serde_json::Value {
+/// A stored feed payload as the stream item JSON, its thumbnail and
+/// uploader avatar routed through the proxy like the Piped feed's.
+fn stored_item_value(
+    payload: &serde_json::Value,
+    proxy_base: &str,
+    hash_secret: Option<&str>,
+) -> serde_json::Value {
     serde_json::from_value::<model::streams::StreamItem>(payload.clone())
         .ok()
-        .map(|item| serde_json::to_value(&item).expect("the item serializes"))
+        .map(|mut item| {
+            item.thumbnail = proxy_image(item.thumbnail, proxy_base, hash_secret);
+            item.uploader_avatar = proxy_image(item.uploader_avatar, proxy_base, hash_secret);
+            serde_json::to_value(&item).expect("the item serializes")
+        })
         .unwrap_or_else(|| payload.clone())
 }
 

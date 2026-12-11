@@ -16,7 +16,7 @@ use model::comments::CommentsPage;
 use model::music_search::MusicSearchKind;
 use model::playlist::Playlist;
 use model::search::{SearchFilter, SearchResult};
-use model::streams::{StreamItem, Streams};
+use model::streams::{PipedStream, StreamItem, Streams};
 use model::video_id::VideoId;
 use relay::RelayConfig;
 use serde_json::{Value, json};
@@ -733,6 +733,104 @@ async fn x_streams_youtube_detail_carries_feed_metadata() {
     assert_eq!(
         body["channelId"], CHANNEL_A,
         "the channel id comes from the uploader URL"
+    );
+    test_db.drop_schema().await;
+}
+
+/// True when `url` is a proxied copy of a URL on `host`: it no longer points
+/// at that host and carries it as the proxy's `host` parameter.
+fn is_proxied(url: &Value, host: &str) -> bool {
+    let url = url.as_str().unwrap_or_default();
+    !url.starts_with(&format!("https://{host}")) && url.contains(&format!("host={host}"))
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn x_routes_route_images_and_media_through_the_proxy() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, db_extractor()), "alice").await;
+    let (status, _value) = subscribe(db_app(&test_db, db_extractor()), &token, CHANNEL_A).await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    ensure_feed_state(&test_db, CHANNEL_A).await;
+    let avatar = format!(
+        "UPDATE subscriptions SET avatar_url = 'https://yt3.ggpht.com/avatar-a' \
+         WHERE channel_id = '{CHANNEL_A}'"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(avatar))
+        .execute(test_db.db().pool())
+        .await
+        .expect("the avatar updates");
+    let item = StreamItem {
+        title: Some("pictured".to_string()),
+        thumbnail: Some("https://i.ytimg.com/vi/aaa1/hqdefault.jpg".to_string()),
+        uploader_avatar: Some("https://yt3.ggpht.com/uploader".to_string()),
+        uploaded: 1_000,
+        ..Default::default()
+    };
+    let payload = serde_json::to_string(&item)
+        .expect("the item serializes")
+        .replace('\'', "''");
+    let sql = format!(
+        "INSERT INTO feed_items (service, channel_id, video_id, uploaded_ms, payload, discovered_at) \
+         VALUES ('youtube', '{CHANNEL_A}', 'aaa1', 1000, '{payload}', now())"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(test_db.db().pool())
+        .await
+        .expect("the item row inserts");
+
+    let (status, body) = x_feed(&test_db, &token, "").await;
+    assert_eq!(status, StatusCode::OK, "the feed fetches");
+    let entry = &body["items"][0];
+    assert!(
+        is_proxied(&entry["thumbnail"], "i.ytimg.com"),
+        "the feed thumbnail is proxied: {entry}"
+    );
+    assert!(
+        is_proxied(&entry["uploaderAvatar"], "yt3.ggpht.com"),
+        "the feed avatar is proxied: {entry}"
+    );
+
+    let (status, body) = x_subscriptions(&test_db, &token).await;
+    assert_eq!(status, StatusCode::OK, "the subscriptions fetch");
+    let subscription = &body[0];
+    assert!(
+        is_proxied(&subscription["avatar"], "yt3.ggpht.com"),
+        "the subscription avatar is proxied: {subscription}"
+    );
+
+    let extractor = XStreamsExtractor {
+        streams: Streams {
+            thumbnail_url: Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg".to_string()),
+            uploader_avatar: Some("https://yt3.ggpht.com/uploader".to_string()),
+            video_streams: vec![PipedStream {
+                url: Some("https://rr1---sn-x.googlevideo.com/videoplayback?itag=22".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    };
+    let (status, body) = get_json(
+        db_app(&test_db, extractor),
+        "/x/streams/youtube/dQw4w9WgXcQ",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the detail fetches");
+    assert!(
+        is_proxied(&body["thumbnailUrl"], "i.ytimg.com"),
+        "the detail thumbnail is proxied: {body}"
+    );
+    assert!(
+        is_proxied(&body["uploaderAvatar"], "yt3.ggpht.com"),
+        "the detail avatar is proxied: {body}"
+    );
+    assert!(
+        is_proxied(
+            &body["videoStreams"][0]["url"],
+            "rr1---sn-x.googlevideo.com"
+        ),
+        "the media URL is proxied: {body}"
     );
     test_db.drop_schema().await;
 }
