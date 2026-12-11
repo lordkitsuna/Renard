@@ -197,6 +197,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         None => CachedExtractor::new(rate_limited, config.cache.to_cache_config()),
     });
     let feed_db = database.clone();
+    let check_db = database.clone().filter(|_| config.feed.check_new_items);
     let live_db = database.clone();
     let router = app_with_database(
         &config,
@@ -210,9 +211,16 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     if let Some(db) = feed_db {
         let _refresher = server::feed_refresh_loop::spawn_feed_refresh(
             db,
-            extractor,
+            std::sync::Arc::clone(&extractor),
             client,
             server::feed_rss::RSS_BASE_URL.to_string(),
+        );
+    }
+    if let Some(db) = check_db {
+        let _checker = server::flag_check_loop::spawn_flag_check(
+            db,
+            std::sync::Arc::clone(&extractor),
+            config.feed.check_rate_per_hour,
         );
     }
     if let Some(db) = live_db {

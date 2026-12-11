@@ -1,4 +1,4 @@
-use model::streams::{ChapterSegment, StreamItem};
+use model::streams::{ChapterSegment, ItemAccess, StreamItem};
 use rustypipe::model::{Chapter, VideoItem};
 
 use super::{dates, piped_streams};
@@ -22,6 +22,11 @@ pub fn stream_item_from_video_item(item: &VideoItem) -> StreamItem {
         uploader_verified: channel.is_some_and(|c| c.verification.verified()),
         is_short: item.is_short,
         is_live: item.is_live,
+        access: if item.is_members_only {
+            ItemAccess::MembersOnly
+        } else {
+            ItemAccess::Open
+        },
     }
 }
 

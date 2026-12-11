@@ -994,6 +994,12 @@ pub struct VideoItem {
     pub is_upcoming: bool,
     /// Abbreviated video description
     pub short_description: Option<String>,
+    /// Is the video for channel members only (members-only badge; also
+    /// shown while a "members first" video is in early access)?
+    ///
+    /// rustpiped patch: absent in data serialized before the patch.
+    #[serde(default)]
+    pub is_members_only: bool,
 }
 
 /// YouTube channel list item (from search results)

@@ -17,6 +17,8 @@ mod feed_refresh_tests;
 pub mod feed_rss;
 #[cfg(test)]
 mod feed_rss_tests;
+pub mod feed_section;
+pub mod flag_check_loop;
 pub mod limits_section;
 pub mod listen_addr;
 pub mod logging;

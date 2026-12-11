@@ -251,6 +251,25 @@ pub struct StreamItem {
         skip_serializing_if = "crate::serde_support::outside_cache_form"
     )]
     pub is_live: bool,
+    /// Who may watch the video, as its channel listing shows (lib-2).
+    /// Not part of the Piped JSON; kept in the metadata cache like
+    /// `is_live`, and recorded in `item_flags` by the feed refresher.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::serde_support::outside_cache_form"
+    )]
+    pub access: ItemAccess,
+}
+
+/// Who may watch a listed video.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemAccess {
+    /// No restriction shown.
+    #[default]
+    Open,
+    /// The listing shows a members-only badge.
+    MembersOnly,
 }
 
 /// One chapter of a video.
@@ -308,6 +327,24 @@ mod tests {
 
     /// The display-only fields stay out of the Piped JSON but survive the
     /// metadata cache form; the secret SABR values stay out of both.
+    /// lib-2: the listing's members-only badge follows the same rule as
+    /// `is_live`: cache form only.
+    #[test]
+    fn members_only_lives_only_in_the_cache_form() {
+        let item = StreamItem {
+            access: ItemAccess::MembersOnly,
+            ..Default::default()
+        };
+        let piped = serde_json::to_string(&item).expect("serializes");
+        assert!(!piped.contains("access"), "{piped}");
+        let cached = crate::in_cache_form(|| serde_json::to_string(&item)).expect("serializes");
+        assert!(cached.contains("\"access\":\"membersOnly\""), "{cached}");
+        let back: StreamItem = serde_json::from_str(&cached).expect("parses");
+        assert_eq!(back.access, ItemAccess::MembersOnly);
+        let old: StreamItem = serde_json::from_str(&piped).expect("parses");
+        assert_eq!(old.access, ItemAccess::Open, "absent means not badged");
+    }
+
     #[test]
     fn internal_fields_live_only_in_the_cache_form() {
         let streams = Streams {

@@ -30,10 +30,16 @@ pub(crate) struct StubExtractor {
     uploads: HashMap<String, Vec<StreamItem>>,
     failing: bool,
     pub(crate) channel_calls: Arc<AtomicU32>,
+    /// The video ids `streams` was asked for (lib-2 background check).
+    pub(crate) streams_calls: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Extractor for StubExtractor {
-    async fn streams(&self, _video_id: &VideoId) -> Result<Streams, ExtractError> {
+    async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
+        self.streams_calls
+            .lock()
+            .expect("the lock is not poisoned")
+            .push(video_id.as_str().to_owned());
         Err(ExtractError::NotFound)
     }
 
@@ -124,6 +130,7 @@ pub(crate) fn stub(uploads: &[(&str, Vec<StreamItem>)], failing: bool) -> StubEx
             .collect(),
         failing,
         channel_calls: Arc::new(AtomicU32::new(0)),
+        streams_calls: Arc::default(),
     }
 }
 
@@ -399,6 +406,49 @@ pub(crate) async fn serve_raw_response(listener: TcpListener, response: String) 
         .await
         .expect("the test server writes");
     request
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn refresh_channel_records_members_only_badges() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+
+    let (listener, base) = bind_listener().await;
+    let task = tokio::spawn(serve_body(listener, rss_body(&["bbbbbbbbbbb"])));
+    let mut members = item("/watch?v=bbbbbbbbbbb", 2000);
+    members.access = model::streams::ItemAccess::MembersOnly;
+    let uploads = vec![("UCtest", vec![members, item("/watch?v=ccccccccccc", 1000)])];
+    let extractor = stub(&uploads, false);
+    refresh_channel(db, &extractor, &reqwest::Client::new(), &base, "UCtest")
+        .await
+        .expect("the refresh succeeds");
+    let _request = task.await.expect("the server task ends");
+
+    let ids = ["bbbbbbbbbbb".to_string(), "ccccccccccc".to_string()];
+    let flags = db
+        .item_flags("youtube", &ids)
+        .await
+        .expect("the flags read");
+    assert_eq!(
+        flags.get("bbbbbbbbbbb").and_then(|f| f.members_only),
+        Some(true),
+        "the badge is recorded: {flags:?}"
+    );
+    assert!(
+        !flags.contains_key("ccccccccccc"),
+        "an unbadged item stays unknown"
+    );
+    let stored = db
+        .latest_feed_items(&["UCtest".to_string()], 10)
+        .await
+        .expect("the stored items read");
+    assert!(
+        stored[0].payload.get("membersOnly").is_none(),
+        "the Piped payload is unchanged: {}",
+        stored[0].payload
+    );
+    test_db.drop_schema().await;
 }
 
 async fn serve_body(listener: TcpListener, body: String) -> String {

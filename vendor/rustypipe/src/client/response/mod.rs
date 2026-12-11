@@ -661,6 +661,25 @@ pub(crate) struct PhMetadataView2 {
 pub(crate) struct PhMetadataRow {
     #[serde_as(as = "VecSkipError<_>")]
     pub metadata_parts: Vec<MetadataPart>,
+    /// rustpiped patch: row badges (members-only, ...).
+    #[serde(default)]
+    #[serde_as(as = "VecSkipError<_>")]
+    pub badges: Vec<RowBadge>,
+}
+
+/// rustpiped patch: one badge of a lockup metadata row.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RowBadge {
+    pub badge_view_model: RowBadgeViewModel,
+}
+
+/// rustpiped patch: the style of a row badge, e.g. `BADGE_MEMBERS_ONLY`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RowBadgeViewModel {
+    #[serde(default)]
+    pub badge_style: String,
 }
 
 #[serde_as]

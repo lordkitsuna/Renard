@@ -78,7 +78,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 
 ## Next: media-server library extensions (design 12-10)
 - Steps lib-1..lib-6 in `docs/design-library-extensions.md`: item flags + error reasons
-  (lib-1 done 12-11), channel banner/description, Twitch artwork and VOD/ended kinds,
+  (lib-1, lib-2 done 12-11), channel banner/description, Twitch artwork and VOD/ended kinds,
   YouTube live.
 
 ## Later (after Phase 7, decided)
@@ -101,7 +101,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   way. Owner decision: show a clear message (age-message-1). Details: HISTORY.md
   (live-signin-2, age-message-1).
 - `membersOnly` / `ageRestricted` stay `null` in `/x/feed` until a player answer for the
-  video is seen (lib-1); the members-only listing badge comes with lib-2.
+  video is seen or its listing shows a members-only badge (lib-1/2), or the optional
+  `[feed] check_new_items` background check has run.
 - Browser smoke `net_browser_ui_smoke` now passes all 9 checks (11-25). The five
   known_broken failures were a Puppeteer-vs-Playwright bug in `tests/browser/ui_smoke.cjs`
   (multi-arg `page.evaluate` drops args; only the first is passed), plus one real bug:

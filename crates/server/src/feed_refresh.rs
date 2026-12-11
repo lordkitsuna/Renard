@@ -105,6 +105,15 @@ async fn store_extractor_items(
     db.upsert_feed_items(channel_id, &rows)
         .await
         .map_err(|_| RefreshError::Db)?;
+    // lib-2: the listing's members-only badges, for /x/feed's membersOnly.
+    let members_only: Vec<String> = items
+        .iter()
+        .filter(|item| item.access == api::ItemAccess::MembersOnly)
+        .filter_map(|item| video_id_from_url(item.url.as_deref()?))
+        .collect();
+    db.mark_members_only_if_unknown("youtube", &members_only)
+        .await
+        .map_err(|_| RefreshError::Db)?;
     Ok(found_new)
 }
 

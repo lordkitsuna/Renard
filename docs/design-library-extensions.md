@@ -35,6 +35,9 @@ Meaning of the fields (unchanged contract): `true` / `false` once known, `null` 
    like `is_live`, so the Piped JSON stays byte-identical). The refresher writes it to the
    new feed-row column. Members-only videos found this way are `membersOnly: true`;
    everything else from the listing stays `null` (absence of a badge is weak evidence).
+   As built: the badge is written only where `members_only` is still unknown, because
+   "members first" (early access) videos keep the badge after they turn public and a
+   player answer is better evidence.
    Vendor patch is recorded in `vendor/rustypipe/PATCHES.md` like the earlier ones.
 2. *Every player answer, free.* Any `/streams`, `/x/streams/youtube`, `/x/hls`, watch page
    or prefetch call already asks the player. Record what it learned per video:
@@ -180,7 +183,7 @@ library sees first.
 
 1. **lib-1** (done 12-11) `item_flags` table; record outcomes from player answers; `is_members_only`
    markers; error `reason` field and statuses; read path in `/x/feed` and `/x/streams`.
-2. **lib-2** vendor members-only badge; `StreamItem.members_only` (cache form);
+2. **lib-2** (done 12-11) vendor members-only badge; `StreamItem.members_only` (cache form);
    refresher writes the flag; `[feed] check_new_items` background check (default off);
    `itemFlags` extension.
 3. **lib-3** `channel_meta`; YouTube upsert on refresh plus the 10-per-round backfill;

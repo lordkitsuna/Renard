@@ -156,3 +156,12 @@ data_dir = "data"
 # max_entries = 10000
 # Maximum video ids per DeArrow request.
 # max_dearrow_ids = 50
+
+[feed]
+# Fetch each newly discovered YouTube video once in the background so the
+# media-server feed (/x/feed) knows whether it is members-only or
+# age-restricted (and its streams are cached). Off by default: it adds one
+# YouTube player request per new video. Needs the database.
+# check_new_items = false
+# The most background checks per hour.
+# check_rate_per_hour = 120

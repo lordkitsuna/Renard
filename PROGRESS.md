@@ -1,6 +1,11 @@
 # PROGRESS
 
 ## State
+lib-2 (12-11): `/x/feed` also learns `membersOnly` from the channel
+listing's "Members only" badge (both YouTube page shapes, vendored
+rustypipe patch); a badge fills only an unknown flag, a player answer
+wins. Optional `[feed] check_new_items` (off; `check_rate_per_hour` 120)
+fetches new videos once in the background. `/config` lists `itemFlags`.
 lib-1 (12-11): media-server feed flags. `/x/feed` reports `membersOnly` /
 `ageRestricted` once known (learned from every upstream YouTube player
 answer, stored in `item_flags`); `/x/streams/youtube` says `false` for a
@@ -80,9 +85,10 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-lib-2 (members-only badge from channel listings, optional background
-check, `itemFlags` extension), then lib-3..6 per
-`docs/design-library-extensions.md`.
+lib-3 (channel banner and description), then lib-4..6 per
+`docs/design-library-extensions.md`. Pre-existing: the vendored rustypipe
+test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
+lib-2; vendor tests are outside the suites).
 Twitch live checks deferred by the owner (12-09). The cloud address was
 blocked by YouTube on 12-09 (403 on search): browser checks ran on the
 helper instead (14 → 15 checks, all passing). Candidate follow-ups:

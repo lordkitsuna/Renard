@@ -49,6 +49,7 @@ pub fn track_item_to_stream_item(item: &TrackItem, is_song: bool) -> StreamItem 
         uploader_verified: false,
         is_short: false,
         is_live: false,
+        access: model::streams::ItemAccess::Open,
     }
 }
 

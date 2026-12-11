@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::accounts_config::AccountsConfig;
 use crate::cache_section::CacheSection;
 use crate::db_config::DbConfig;
+use crate::feed_section::FeedSection;
 use crate::limits_section::LimitsSection;
 use crate::listen_addr::ListenAddr;
 use crate::public_url::PublicUrl;
@@ -53,6 +54,9 @@ pub struct ServerConfig {
     /// YouTube client settings (the optional `rustypipe-botguard` sidecar).
     #[serde(default)]
     pub youtube: YoutubeSection,
+    /// Feed settings (the optional background playability check).
+    #[serde(default)]
+    pub feed: FeedSection,
     /// The log level: `error`, `warn` or `info` (the default). The
     /// `RUST_LOG` environment variable overrides it when it names a level.
     #[serde(default = "default_log_level")]
@@ -200,6 +204,7 @@ impl Default for ServerConfig {
             db: DbConfig::default(),
             twitch: TwitchSection::default(),
             youtube: YoutubeSection::default(),
+            feed: FeedSection::default(),
             log_level: default_log_level(),
         }
     }
@@ -415,6 +420,20 @@ hash_secret = "secret"
         );
         let unknown = toml::from_str::<ServerConfig>("[twitch]\nclient_id = \"x\"\n");
         assert!(unknown.is_err(), "unknown [twitch] keys are rejected");
+    }
+
+    /// lib-2: the background playability check is off unless asked for.
+    #[test]
+    fn feed_section_defaults_off_and_parses() {
+        let config: ServerConfig = toml::from_str("").expect("empty file parses");
+        assert!(!config.feed.check_new_items);
+        assert_eq!(config.feed.check_rate_per_hour, 120);
+        let config: ServerConfig =
+            toml::from_str("[feed]\ncheck_new_items = true\ncheck_rate_per_hour = 30")
+                .expect("parses");
+        assert!(config.feed.check_new_items);
+        assert_eq!(config.feed.check_rate_per_hour, 30);
+        assert!(toml::from_str::<ServerConfig>("[feed]\ncheck_everything = true").is_err());
     }
 
     #[test]

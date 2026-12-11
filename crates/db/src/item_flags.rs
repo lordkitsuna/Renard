@@ -41,6 +41,55 @@ impl Db {
         Ok(())
     }
 
+    /// Marks videos members-only from a channel listing's badge (lib-2),
+    /// only where nothing is known yet: a player answer is more direct
+    /// evidence and is never overridden (a "members first" video keeps
+    /// its badge for a while after it turns public).
+    pub async fn mark_members_only_if_unknown(
+        &self,
+        service: &str,
+        video_ids: &[String],
+    ) -> Result<(), DbError> {
+        if video_ids.is_empty() {
+            return Ok(());
+        }
+        sqlx::query(
+            "INSERT INTO item_flags (service, video_id, members_only, checked_at) \
+             SELECT $1, video_id, true, now() FROM unnest($2::text[]) AS ids(video_id) \
+             ON CONFLICT (service, video_id) DO UPDATE SET \
+             members_only = true, checked_at = now() \
+             WHERE item_flags.members_only IS NULL",
+        )
+        .bind(service)
+        .bind(video_ids)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// YouTube feed videos discovered in the last `max_age_hours` that
+    /// have no `item_flags` row yet and are already published (not
+    /// upcoming), newest discovery first: the background check's queue.
+    pub async fn unchecked_recent_videos(
+        &self,
+        max_age_hours: i32,
+        limit: i64,
+    ) -> Result<Vec<String>, DbError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT f.video_id FROM feed_items f \
+             LEFT JOIN item_flags i ON i.service = 'youtube' AND i.video_id = f.video_id \
+             WHERE f.service = 'youtube' AND i.video_id IS NULL \
+             AND f.discovered_at > now() - make_interval(hours => $1) \
+             AND f.uploaded_ms <= (extract(epoch FROM now()) * 1000)::bigint \
+             GROUP BY f.video_id ORDER BY max(f.discovered_at) DESC LIMIT $2",
+        )
+        .bind(max_age_hours)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(id,)| id).collect())
+    }
+
     /// The stored flags for `video_ids` of `service`; videos with nothing
     /// stored are absent from the map.
     pub async fn item_flags(

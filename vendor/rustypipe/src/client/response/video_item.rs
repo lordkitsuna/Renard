@@ -347,6 +347,8 @@ pub(crate) struct VideoBadgeRenderer {
 pub(crate) enum VideoBadgeStyle {
     /// Active livestream
     BadgeStyleTypeLiveNow,
+    /// For channel members only (rustpiped patch)
+    BadgeStyleTypeMembersOnly,
 }
 
 #[serde_as]
@@ -437,6 +439,19 @@ trait IsLive {
 
 trait IsShort {
     fn is_short(&self) -> bool;
+}
+
+/// rustpiped patch: the members-only badge of a `videoRenderer`.
+trait IsMembersOnly {
+    fn is_members_only(&self) -> bool;
+}
+
+impl IsMembersOnly for Vec<VideoBadge> {
+    fn is_members_only(&self) -> bool {
+        self.iter().any(|badge| {
+            badge.metadata_badge_renderer.style == VideoBadgeStyle::BadgeStyleTypeMembersOnly
+        })
+    }
 }
 
 impl IsLive for Vec<VideoBadge> {
@@ -602,6 +617,7 @@ impl<T> YouTubeListMapper<T> {
             is_live,
             is_short,
             is_upcoming: video.upcoming_event_data.is_some(),
+            is_members_only: video.badges.is_members_only(),
             short_description: video
                 .detailed_metadata_snippets
                 .and_then(|snippets| snippets.into_iter().next().map(|s| s.snippet_text))
@@ -635,6 +651,7 @@ impl<T> YouTubeListMapper<T> {
             is_live: false,
             is_short: true,
             is_upcoming: false,
+            is_members_only: false,
             short_description: None,
         }
     }
@@ -655,6 +672,7 @@ impl<T> YouTubeListMapper<T> {
                 is_live: false,
                 is_short: true,
                 is_upcoming: false,
+                is_members_only: false,
                 short_description: None,
             })
         } else {
@@ -713,6 +731,7 @@ impl<T> YouTubeListMapper<T> {
             is_live,
             is_short: video.thumbnail_overlays.is_short(),
             is_upcoming: video.upcoming_event_data.is_some(),
+            is_members_only: false,
             short_description: None,
         }
     }
@@ -792,6 +811,15 @@ impl<T> YouTubeListMapper<T> {
             }
             LockupContentType::LockupContentTypeVideo => {
                 let (duration, is_live, is_upcoming) = lockup_overlay_info(&tn.overlays);
+                // rustpiped patch: members-only badge in the metadata rows
+                // (NewPipe, yt-dlp: `badgeViewModel.badgeStyle`).
+                let is_members_only = md
+                    .metadata
+                    .content_metadata_view_model
+                    .metadata_rows
+                    .iter()
+                    .flat_map(|row| row.badges.iter())
+                    .any(|badge| badge.badge_view_model.badge_style == "BADGE_MEMBERS_ONLY");
                 let mut mdr = md
                     .metadata
                     .content_metadata_view_model
@@ -834,6 +862,7 @@ impl<T> YouTubeListMapper<T> {
                     is_live: false,
                     is_short: false,
                     is_upcoming: false,
+                    is_members_only,
                     short_description: None,
                 }))
             }
@@ -1149,5 +1178,66 @@ mod tests {
         let (_, is_live, is_upcoming) = lockup_overlay_info(&image.overlays);
         assert_eq!(lockup_overlay_info(&image.overlays), (Some(185), false, false));
         assert!(!is_live && !is_upcoming);
+    }
+
+    /// rustpiped patch: a lockup video with `rows` as its metadata rows.
+    fn lockup_video(rows: &str) -> Option<YouTubeItem> {
+        let json = format!(
+            r#"{{
+            "contentId": "aaaaaaaaaaa",
+            "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+            "contentImage": {{"thumbnailViewModel": {{
+                "image": {{"sources": [{{"url": "x", "width": 1, "height": 1}}]}},
+                "overlays": []
+            }}}},
+            "metadata": {{"lockupMetadataViewModel": {{
+                "title": {{"content": "A video"}},
+                "metadata": {{"contentMetadataViewModel": {{"metadataRows": {rows}}}}}
+            }}}}
+        }}"#
+        );
+        let lockup: LockupViewModel = serde_json::from_str(&json).unwrap();
+        YouTubeListMapper::<YouTubeItem>::new(Language::En).map_lockup(lockup)
+    }
+
+    fn members_only(item: Option<YouTubeItem>) -> bool {
+        match item {
+            Some(YouTubeItem::Video(video)) => video.is_members_only,
+            other => panic!("not a video: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lockup_members_only_badge_is_read() {
+        let badged = r#"[
+            {"metadataParts": [{"text": {"content": "Channel"}}]},
+            {"metadataParts": [], "badges": [
+                {"badgeViewModel": {"badgeText": "Members only",
+                 "badgeStyle": "BADGE_MEMBERS_ONLY"}}
+            ]}
+        ]"#;
+        assert!(members_only(lockup_video(badged)));
+        let other = r#"[{"metadataParts": [], "badges": [
+            {"badgeViewModel": {"badgeText": "New", "badgeStyle": "BADGE_DEFAULT"}},
+            {"unknownBadge": {}}
+        ]}]"#;
+        assert!(!members_only(lockup_video(other)));
+        assert!(!members_only(lockup_video("[]")));
+    }
+
+    #[test]
+    fn video_renderer_members_only_badge_is_read() {
+        let badges: Vec<VideoBadge> = serde_json::from_str(
+            r#"[{"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_MEMBERS_ONLY",
+                 "label": "Members only"}}]"#,
+        )
+        .unwrap();
+        assert!(badges.is_members_only());
+        assert!(!badges.is_live());
+        let live: Vec<VideoBadge> = serde_json::from_str(
+            r#"[{"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_LIVE_NOW"}}]"#,
+        )
+        .unwrap();
+        assert!(!live.is_members_only());
     }
 }

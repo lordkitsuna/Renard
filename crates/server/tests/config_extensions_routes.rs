@@ -37,6 +37,7 @@ const WITH_DB_NAMES: &[&str] = &[
     "feed",
     "history",
     "hls",
+    "itemFlags",
     "live",
     "ltsync-v1",
     "music-search",

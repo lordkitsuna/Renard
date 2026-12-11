@@ -152,7 +152,8 @@ pub use db::{
     YouTubeCookieTest,
 };
 pub use model::source::{ChannelRef, LiveStatus, Service};
-pub use model::streams::StreamItem;
+pub use model::streams::{ItemAccess, StreamItem};
+pub use model::video_id::VideoId;
 pub use sources::Source;
 pub use sources::TwitchOAuthClient;
 pub use sources::TwitchSource;

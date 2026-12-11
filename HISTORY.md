@@ -1495,3 +1495,11 @@ reads the flags with one query; `ApiError` gains `reason`, and
 `with_reason_status` gives `/x/hls` and `/x/streams/youtube` 403/404/503
 (`/x/dash`, web player only, keeps its statuses like `/streams`). Tests: `x_error_reasons.rs`, feed flags route test, item_flags
 DB test, cache recorder unit tests.
+
+lib-2 (12-11): vendored rustypipe reads the members-only badge
+(`BADGE_STYLE_TYPE_MEMBERS_ONLY` on `videoRenderer`, `badgeViewModel.badgeStyle
+== BADGE_MEMBERS_ONLY` on lockup metadata rows; shapes from NewPipeExtractor and
+yt-dlp) into `VideoItem.is_members_only`; `StreamItem.access` (`ItemAccess`, cache form
+only). The feed refresher calls `mark_members_only_if_unknown`. `[feed]
+check_new_items` / `check_rate_per_hour` start `flag_check_loop` (per minute,
+48 h window, 24 h retry pause). `itemFlags` extension; `api::VideoId` re-export.

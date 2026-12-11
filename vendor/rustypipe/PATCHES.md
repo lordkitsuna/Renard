@@ -147,6 +147,14 @@ upstream bugs block the Piped API and no release fixes them yet:
    rustpiped's `GET /clips/{id}`; live tests in
    `crates/extractor/tests/live_clips.rs`.
 
+14. `members-only badge` (lib-2, 2026-12-11): `VideoItem.is_members_only`
+   (`#[serde(default)]`), set from `BADGE_STYLE_TYPE_MEMBERS_ONLY` on a
+   `videoRenderer`'s badges and from `badgeViewModel.badgeStyle ==
+   "BADGE_MEMBERS_ONLY"` on lockup metadata rows (the shapes NewPipeExtractor
+   and yt-dlp read; "members first" videos carry the same badge). Unit tests
+   in `video_item.rs` (`lockup_members_only_badge_is_read`,
+   `video_renderer_members_only_badge_is_read`).
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -212,3 +220,5 @@ once a release contains them.
   (shared solver, rquickjs `parallel`).
 - `src/client/url_resolver.rs` — patch 13 (watch endpoints from
   `navigation/resolve_url`).
+- `src/client/response/video_item.rs`, `src/client/response/mod.rs`,
+  `src/model/mod.rs` — patch 14 (members-only badge, `PhMetadataRow.badges`).

@@ -129,6 +129,7 @@ fn to_stream_item(video: &PlaylistVideo) -> ContentItem {
         uploader_verified: false,
         is_short: false,
         is_live: false,
+        access: model::streams::ItemAccess::Open,
     })
 }
 

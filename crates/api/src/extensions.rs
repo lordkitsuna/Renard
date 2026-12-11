@@ -31,6 +31,9 @@ pub const API_KEYS: &str = "apiKeys";
 pub const FEED: &str = "feed";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
+/// `/x/feed` and `/x/streams` report `membersOnly` / `ageRestricted`, and
+/// playback errors carry a `reason` (lib-1/2; needs a database).
+pub const ITEM_FLAGS: &str = "itemFlags";
 /// `/x/live`: the followed Twitch channels that are live right now (needs a database).
 pub const LIVE: &str = "live";
 /// `/x/hls/{videoId}.m3u8`, `/x/hls/{videoId}/{itag}.m3u8`: HLS master and byte-range media playlists.
@@ -97,6 +100,7 @@ pub fn extension_names(
             API_KEYS,
             FEED,
             HISTORY,
+            ITEM_FLAGS,
             LIVE,
             LTSYNC_V1,
             PLAYLIST_PREFS,
@@ -184,6 +188,7 @@ mod tests {
                     || *name == TWITCH_VODS
                     || *name == CHAT_SEND
                     || *name == YOUTUBE_COOKIES
+                    || *name == ITEM_FLAGS
                 {
                     continue;
                 }
