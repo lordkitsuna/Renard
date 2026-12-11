@@ -198,6 +198,7 @@ mod hit_miss;
 mod misc;
 mod music;
 mod negative_cache;
+mod playability;
 mod stale;
 mod streams_fresh;
 mod ttl_expiry;

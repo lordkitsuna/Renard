@@ -41,9 +41,7 @@ const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
 struct WatchTestExtractor;
 
 fn unavailable(reason: &str) -> ExtractError {
-    ExtractError::Unavailable {
-        reason: reason.to_owned(),
-    }
+    ExtractError::unavailable(reason.to_owned())
 }
 
 impl Extractor for WatchTestExtractor {

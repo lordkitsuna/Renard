@@ -192,7 +192,8 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     let rate_limited = RateLimitedExtractor::new(inner, config.rate_limit.to_rate_config());
     let extractor = std::sync::Arc::new(match database.clone() {
         Some(db) => CachedExtractor::new(rate_limited, config.cache.to_cache_config())
-            .with_persistent(std::sync::Arc::new(PersistentCache::new(db))),
+            .with_persistent(std::sync::Arc::new(PersistentCache::new(db.clone())))
+            .with_playability_recorder(std::sync::Arc::new(api::ItemFlagsRecorder::new(db))),
         None => CachedExtractor::new(rate_limited, config.cache.to_cache_config()),
     });
     let feed_db = database.clone();

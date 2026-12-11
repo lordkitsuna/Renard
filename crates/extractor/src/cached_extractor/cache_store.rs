@@ -12,6 +12,7 @@ use model::video_id::VideoId;
 use crate::cached_extractor::cache_config::CacheConfig;
 use crate::cached_extractor::cache_keys::{ChannelNextKey, ChannelTabKey, SearchKey};
 use crate::cached_extractor::persistent::PersistentCache;
+use crate::cached_extractor::playability::PlayabilityRecorder;
 
 /// A caching decorator: each [`Extractor`] method is backed by its own
 /// moka cache, so repeated calls for the same arguments hit the cache;
@@ -49,6 +50,7 @@ pub struct CachedExtractor<E> {
     pub(in crate::cached_extractor) playlist_next_stale: Cache<ChannelNextKey, StreamsPage>,
     pub(crate) config: CacheConfig,
     pub(crate) persistent: Option<Arc<dyn PersistentCache>>,
+    pub(crate) playability: Option<Arc<dyn PlayabilityRecorder>>,
 }
 
 impl<E> CachedExtractor<E> {
@@ -152,6 +154,7 @@ impl<E> CachedExtractor<E> {
             ),
             config,
             persistent: None,
+            playability: None,
         }
     }
 
@@ -160,6 +163,14 @@ impl<E> CachedExtractor<E> {
     #[must_use]
     pub fn with_persistent(mut self, persistent: Arc<dyn PersistentCache>) -> Self {
         self.persistent = Some(persistent);
+        self
+    }
+
+    /// Reports what each upstream streams answer showed about the video's
+    /// playability (answers served from a cache are not reported again).
+    #[must_use]
+    pub fn with_playability_recorder(mut self, recorder: Arc<dyn PlayabilityRecorder>) -> Self {
+        self.playability = Some(recorder);
         self
     }
 }

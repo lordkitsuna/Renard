@@ -50,14 +50,19 @@ Meaning of the fields (unchanged contract): `true` / `false` once known, `null` 
    and the cloud address is already bot-walled at times. Owner may turn it on per
    instance.
 
+As built, the recorder hooks into `CachedExtractor`'s upstream fetch
+(`with_playability_recorder`), so every route is covered and cached answers are not
+recorded twice; rustypipe's own `UnavailabilityReason` is kept as `UnavailableKind`.
+
 **Storage.** New table `item_flags (service, video_id, members_only bool NULL,
 age_restricted bool NULL, checked_at timestamptz)`, primary key `(service, video_id)`.
 Keyed by video, not by channel, because player answers do not know the channel. A
 listing badge upserts `members_only = true` only; a player answer upserts both columns it
 knows and never overwrites a `true` from the listing with `NULL`.
 
-**Read path.** `/x/feed` joins `item_flags` on `(service, video_id)`; `/x/streams` reads it
-after the fetch (which has just written it). One indexed join, no extra round trips.
+**Read path.** `/x/feed` reads `item_flags` for the page's YouTube ids in one query.
+`/x/streams/youtube` answers `false` for both after a successful fetch (`null` for an
+upcoming video), without a database read.
 
 **Error reasons (also part of `itemFlags`).** Playback failures today are
 `{error: "unavailable", message}` with HTTP 500, so a client can only read the text. Add a
@@ -173,7 +178,7 @@ to Twitch ones with the same fields and `service: "youtube"`, `id` = channel id,
 Each step is one session and one commit, with the usual checks. Order follows what the
 library sees first.
 
-1. **lib-1** `item_flags` table; record outcomes from player answers; `is_members_only`
+1. **lib-1** (done 12-11) `item_flags` table; record outcomes from player answers; `is_members_only`
    markers; error `reason` field and statuses; read path in `/x/feed` and `/x/streams`.
 2. **lib-2** vendor members-only badge; `StreamItem.members_only` (cache form);
    refresher writes the flag; `[feed] check_new_items` background check (default off);

@@ -23,6 +23,7 @@ mod feed_stored;
 mod history;
 mod hls;
 mod inbound_limit;
+mod item_flags_recorder;
 mod login_limit;
 mod ltsync;
 mod piped_compat;
@@ -74,6 +75,7 @@ pub use crate::chat_assets::{
     AssetBundle, AssetsFetch, ChatAssetsCache, ChatAssetsProvider, TwitchChatAssets,
 };
 pub use crate::clips::valid_clip_id;
+pub use crate::item_flags_recorder::ItemFlagsRecorder;
 pub use crate::preferences::{
     BUFFER_SECONDS, Codec, Collapse, FeedView, PrefsError, QUALITIES, Theme, UiPrefs, load_prefs,
     update_prefs,

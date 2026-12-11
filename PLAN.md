@@ -77,8 +77,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   (age-message-1); bot walls are retried signed in from the watch page (watch-signed-in-1).
 
 ## Next: media-server library extensions (design 12-10)
-- Steps lib-1..lib-6 in `docs/design-library-extensions.md`: item flags + error reasons,
-  channel banner/description, Twitch artwork and VOD/ended kinds, YouTube live.
+- Steps lib-1..lib-6 in `docs/design-library-extensions.md`: item flags + error reasons
+  (lib-1 done 12-11), channel banner/description, Twitch artwork and VOD/ended kinds,
+  YouTube live.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
@@ -99,9 +100,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   status 2 → 3 for tokens from automated environments; a headless browser fails the same
   way. Owner decision: show a clear message (age-message-1). Details: HISTORY.md
   (live-signin-2, age-message-1).
-- The feed-contract routes (`/x/feed`, `/x/streams/{service}/{id}`) report
-  `membersOnly` and `ageRestricted` as `null` (YouTube carries no such flags in the
-  data we store; fill in when a source exposes them).
+- `membersOnly` / `ageRestricted` stay `null` in `/x/feed` until a player answer for the
+  video is seen (lib-1); the members-only listing badge comes with lib-2.
 - Browser smoke `net_browser_ui_smoke` now passes all 9 checks (11-25). The five
   known_broken failures were a Puppeteer-vs-Playwright bug in `tests/browser/ui_smoke.cjs`
   (multi-arg `page.evaluate` drops args; only the first is passed), plus one real bug:

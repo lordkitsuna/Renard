@@ -25,6 +25,7 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         let inner = &self.inner;
         let config = &self.config;
         let persistent = self.persistent.clone();
+        let recorder = self.playability.clone();
         async move {
             let key = video_id.clone();
             let key2 = key.clone();
@@ -36,7 +37,15 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                     super::persistent::KIND_STREAM,
                     l2_key,
                     config.streams_ttl,
-                    async move { inner.streams(&key2).await },
+                    async move {
+                        let result = inner.streams(&key2).await;
+                        if let (Some(recorder), Some(playability)) =
+                            (recorder, super::playability::Playability::of(&result))
+                        {
+                            recorder.record(&key2, playability);
+                        }
+                        result
+                    },
                 )
                 .await
             };

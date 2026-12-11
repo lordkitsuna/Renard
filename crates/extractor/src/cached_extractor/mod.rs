@@ -11,6 +11,7 @@ mod cache_keys;
 mod cache_layer;
 mod cache_store;
 mod persistent;
+mod playability;
 mod stale;
 
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub use cache_config::CacheConfig;
 pub use cache_store::CachedExtractor;
 pub use persistent::PersistedEntry;
 pub use persistent::PersistentCache;
+pub use playability::{Playability, PlayabilityRecorder};
 
 /// Seven-day fallback age for cached rows, in seconds; the same value as
 /// `persistent::PERSISTENT_MAX_AGE_SECS`, aliased because that constant is

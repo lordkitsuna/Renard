@@ -714,8 +714,15 @@ async fn x_streams_youtube_detail_carries_feed_metadata() {
         } else {
             assert!(body["scheduledStartMs"].is_null());
         }
-        assert!(body["membersOnly"].is_null());
-        assert!(body["ageRestricted"].is_null());
+        // lib-1: a video that played is known to be neither; an
+        // upcoming one is not checked yet.
+        let known = if kind == "upcoming" {
+            Value::Null
+        } else {
+            Value::Bool(false)
+        };
+        assert_eq!(body["membersOnly"], known, "membersOnly for {kind}");
+        assert_eq!(body["ageRestricted"], known, "ageRestricted for {kind}");
     }
     let extractor = XStreamsExtractor {
         streams: Streams {
@@ -832,5 +839,62 @@ async fn x_routes_route_images_and_media_through_the_proxy() {
         ),
         "the media URL is proxied: {body}"
     );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn x_feed_reports_learned_playability_flags() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, db_extractor()), "alice").await;
+    let (status, _value) = subscribe(db_app(&test_db, db_extractor()), &token, CHANNEL_A).await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    ensure_feed_state(&test_db, CHANNEL_A).await;
+    for (video, uploaded) in [("aaa1", 1_000), ("bbb2", 2_000), ("ccc3", 3_000)] {
+        seed_item(&test_db, CHANNEL_A, video, uploaded, "now()").await;
+    }
+    // What the cache layer's recorder writes for each upstream answer.
+    let recorder = api::ItemFlagsRecorder::new(test_db.db().clone());
+    recorder
+        .write("aaa1", extractor::Playability::AgeRestricted)
+        .await;
+    recorder
+        .write("bbb2", extractor::Playability::Playable)
+        .await;
+
+    let (status, body) = x_feed(&test_db, &token, "").await;
+    assert_eq!(status, StatusCode::OK, "the feed fetches");
+    let by_id = |id: &str| {
+        body["items"]
+            .as_array()
+            .expect("an item array")
+            .iter()
+            .find(|item| item["id"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} is in the feed: {body}"))
+    };
+    let age = by_id("aaa1");
+    assert_eq!(age["ageRestricted"], true, "{age}");
+    assert!(age["membersOnly"].is_null(), "a refusal sets only its flag");
+    let played = by_id("bbb2");
+    assert_eq!(played["ageRestricted"], false, "{played}");
+    assert_eq!(played["membersOnly"], false, "{played}");
+    let unknown = by_id("ccc3");
+    assert!(unknown["ageRestricted"].is_null(), "{unknown}");
+    assert!(unknown["membersOnly"].is_null(), "{unknown}");
+
+    recorder
+        .write("aaa1", extractor::Playability::MembersOnly)
+        .await;
+    let (_status, body) = x_feed(&test_db, &token, "").await;
+    let both = body["items"]
+        .as_array()
+        .expect("an item array")
+        .iter()
+        .find(|item| item["id"] == "aaa1")
+        .cloned()
+        .expect("aaa1 is in the feed");
+    assert_eq!(both["ageRestricted"], true, "kept: {both}");
+    assert_eq!(both["membersOnly"], true, "added: {both}");
     test_db.drop_schema().await;
 }

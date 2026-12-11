@@ -47,6 +47,9 @@ pub struct TwitchImportResponse {
 pub(crate) fn upstream_error(error: SourceError) -> ApiError {
     match error {
         SourceError::NotFound => ApiError::not_found("channel not found"),
+        SourceError::Unavailable { reason } if reason.contains("offline") => {
+            ApiError::service_unavailable(reason).with_reason("offline")
+        }
         SourceError::Unavailable { reason } => ApiError::service_unavailable(reason),
         SourceError::Throttled => ApiError::throttled("Twitch is rate limiting us, try later"),
         SourceError::Other(detail) => ApiError::upstream(detail),

@@ -1487,3 +1487,11 @@ data-saver mode. The cache already coalesces concurrent fetches of a key,
 so a click during a prefetch waits for the same upstream request. Browser
 check `hover_prefetch` (16 checks).
 
+lib-1 (12-11): `ExtractError::Unavailable` keeps rustypipe's reason as
+`UnavailableKind` (text markers stay the fallback). `CachedExtractor`
+reports each upstream streams answer to an optional `PlayabilityRecorder`;
+`api::ItemFlagsRecorder` writes `item_flags` in the background. `/x/feed`
+reads the flags with one query; `ApiError` gains `reason`, and
+`with_reason_status` gives `/x/hls` and `/x/streams/youtube` 403/404/503
+(`/x/dash`, web player only, keeps its statuses like `/streams`). Tests: `x_error_reasons.rs`, feed flags route test, item_flags
+DB test, cache recorder unit tests.

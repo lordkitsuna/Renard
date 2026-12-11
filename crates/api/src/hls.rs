@@ -263,7 +263,9 @@ where
         .ok_or_else(|| ApiError::invalid_request("missing .m3u8 suffix"))?;
     let video_id =
         VideoId::try_new(id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
-    let streams = Box::pin(state.extractor.streams(&video_id)).await?;
+    let streams = Box::pin(state.extractor.streams(&video_id))
+        .await
+        .map_err(|error| ApiError::from(error).with_reason_status())?;
     let streams = proxy_streams(
         streams,
         &state.public_url_proxy_base,
@@ -297,7 +299,9 @@ where
         .ok_or_else(|| ApiError::invalid_request("missing .m3u8 suffix"))?
         .parse::<i32>()
         .map_err(|_| ApiError::invalid_request("invalid itag"))?;
-    let streams = Box::pin(state.extractor.streams(&video_id)).await?;
+    let streams = Box::pin(state.extractor.streams(&video_id))
+        .await
+        .map_err(|error| ApiError::from(error).with_reason_status())?;
     if streams.livestream {
         return Err(ApiError::not_found("this video is live"));
     }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rustypipe::error::{Error, ExtractionError};
+use rustypipe::error::{Error, ExtractionError, UnavailabilityReason};
 use thiserror::Error;
 
 /// A failure to fetch or convert stream metadata.
@@ -20,6 +20,8 @@ pub enum ExtractError {
     Unavailable {
         /// Upstream explanation of why the video is unavailable.
         reason: String,
+        /// YouTube's reason, as far as it is known.
+        kind: UnavailableKind,
     },
 
     /// A search next-page token is not a valid continuation.
@@ -57,13 +59,87 @@ pub enum ExtractError {
     Upstream(#[from] Arc<rustypipe::error::Error>),
 }
 
+/// Why YouTube refused to play a video, as far as its answer says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnavailableKind {
+    /// Age-restricted: rustpiped cannot play these, even signed in.
+    AgeRestricted,
+    /// Only for channel members.
+    MembersOnly,
+    /// Made private by the uploader.
+    Private,
+    /// Deleted, terminated or removed for a policy violation.
+    Removed,
+    /// Not available in the server's country.
+    GeoBlocked,
+    /// A live stream that is not live.
+    Offline,
+    /// Anything else, including temporary refusals (bot checks, rate
+    /// limits): these say nothing lasting about the video.
+    Other,
+}
+
+impl UnavailableKind {
+    /// The kind for one of rustypipe's reasons.
+    fn from_reason(reason: &UnavailabilityReason) -> Self {
+        match reason {
+            UnavailabilityReason::AgeRestricted => Self::AgeRestricted,
+            UnavailabilityReason::MembersOnly => Self::MembersOnly,
+            UnavailabilityReason::Private => Self::Private,
+            UnavailabilityReason::Deleted => Self::Removed,
+            UnavailabilityReason::Geoblocked => Self::GeoBlocked,
+            UnavailabilityReason::OfflineLivestream => Self::Offline,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl ExtractError {
+    /// An [`ExtractError::Unavailable`] whose kind is not known.
+    pub fn unavailable(reason: impl Into<String>) -> Self {
+        Self::Unavailable {
+            reason: reason.into(),
+            kind: UnavailableKind::Other,
+        }
+    }
+
+    /// Why the video cannot be played, for an unavailable or missing
+    /// video: YouTube's own reason, else read from its text. `None` for
+    /// every other error (network, throttling, ...).
+    #[must_use]
+    pub fn unavailable_kind(&self) -> Option<UnavailableKind> {
+        match self {
+            Self::NotFound => Some(UnavailableKind::Removed),
+            Self::Unavailable { .. } if self.is_age_restricted() => {
+                Some(UnavailableKind::AgeRestricted)
+            }
+            Self::Unavailable { .. } if self.is_members_only() => {
+                Some(UnavailableKind::MembersOnly)
+            }
+            Self::Unavailable { kind, .. } => Some(*kind),
+            _ => None,
+        }
+    }
+
+    /// Whether the video is for channel members only.
+    #[must_use]
+    pub fn is_members_only(&self) -> bool {
+        let Self::Unavailable { reason, kind } = self else {
+            return false;
+        };
+        if *kind == UnavailableKind::MembersOnly {
+            return true;
+        }
+        let reason = reason.to_lowercase();
+        MEMBERS_MARKERS.iter().any(|marker| reason.contains(marker))
+    }
+
     /// Whether YouTube refused this as a guest: a sign-in, bot-check or
     /// age wall that the user's own login may pass (yt-auth-4). Read from
     /// YouTube's unavailability text, the only form this error keeps.
     #[must_use]
     pub fn is_login_wall(&self) -> bool {
-        let Self::Unavailable { reason } = self else {
+        let Self::Unavailable { reason, .. } = self else {
             return false;
         };
         let reason = reason.to_lowercase();
@@ -78,9 +154,12 @@ impl ExtractError {
     /// generic failure.
     #[must_use]
     pub fn is_age_restricted(&self) -> bool {
-        let Self::Unavailable { reason } = self else {
+        let Self::Unavailable { reason, kind } = self else {
             return false;
         };
+        if *kind == UnavailableKind::AgeRestricted {
+            return true;
+        }
         let reason = reason.to_lowercase();
         AGE_MARKERS.iter().any(|marker| reason.contains(marker))
     }
@@ -107,12 +186,22 @@ const AGE_MARKERS: [&str; 4] = [
     "inappropriate for some users",
 ];
 
+/// Phrases of YouTube's members-only refusals.
+const MEMBERS_MARKERS: [&str; 3] = [
+    "members-only",
+    "join this channel",
+    "available to this channel's members",
+];
+
 /// Maps a rustypipe [`Error`] onto an [`ExtractError`].
 pub(crate) fn map_error(error: Error) -> ExtractError {
     match error {
         Error::Extraction(extraction) => match extraction {
             ExtractionError::NotFound { .. } => ExtractError::NotFound,
-            ExtractionError::Unavailable { msg, .. } => ExtractError::Unavailable { reason: msg },
+            ExtractionError::Unavailable { reason, msg } => ExtractError::Unavailable {
+                kind: UnavailableKind::from_reason(&reason),
+                reason: msg,
+            },
             other => ExtractError::Upstream(Arc::new(Error::Extraction(other))),
         },
         other => ExtractError::Upstream(Arc::new(other)),

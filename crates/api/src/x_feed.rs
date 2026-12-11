@@ -93,6 +93,15 @@ where
         .iter()
         .map(|row| (row.channel_id.as_str(), row))
         .collect();
+    let youtube_ids: Vec<String> = rows
+        .iter()
+        .filter(|row| row.service == "youtube")
+        .map(|row| row.video_id.clone())
+        .collect();
+    let flags = db
+        .item_flags("youtube", &youtube_ids)
+        .await
+        .map_err(|_| ApiError::unavailable("flag lookup failed").user_facing())?;
     let now_millis = now_millis();
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -128,8 +137,13 @@ where
         } else {
             None::<i64>
         });
-        value["membersOnly"] = serde_json::Value::Null;
-        value["ageRestricted"] = serde_json::Value::Null;
+        let known = if row.service == "youtube" {
+            flags.get(&row.video_id).copied().unwrap_or_default()
+        } else {
+            db::ItemFlags::default()
+        };
+        value["membersOnly"] = serde_json::json!(known.members_only);
+        value["ageRestricted"] = serde_json::json!(known.age_restricted);
         items.push(value);
     }
     let next_cursor = if items.len() as u32 == limit {
@@ -165,7 +179,11 @@ where
         VideoId::try_new(&video_id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
     // Every media and image URL goes through the proxy, as in /streams.
     let streams = proxy_streams(
-        state.extractor.streams(&id).await?,
+        state
+            .extractor
+            .streams(&id)
+            .await
+            .map_err(|error| ApiError::from(error).with_reason_status())?,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
     );
@@ -195,8 +213,12 @@ where
     } else {
         None::<i64>
     });
-    value["membersOnly"] = serde_json::Value::Null;
-    value["ageRestricted"] = serde_json::Value::Null;
+    // The anonymous player answered with streams (fresh or cached), so
+    // the video is neither members-only nor age-restricted; an upcoming
+    // video has not been checked yet.
+    let known = (!upcoming).then_some(false);
+    value["membersOnly"] = serde_json::json!(known);
+    value["ageRestricted"] = serde_json::json!(known);
     Ok(Json(value).into_response())
 }
 

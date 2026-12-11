@@ -22,6 +22,7 @@ mod token_crypto;
 mod twitch_accounts;
 
 mod instance_counts;
+mod item_flags;
 mod twitch_live;
 mod twitch_sessions;
 mod user_preferences;
@@ -50,6 +51,7 @@ pub use subscriptions::Subscription;
 pub use testing::TestDb;
 
 pub use instance_counts::InstanceCounts;
+pub use item_flags::ItemFlags;
 pub use token_crypto::CryptoError;
 pub use token_crypto::HASH_SECRET_DOMAIN;
 pub use token_crypto::TOKEN_KEY_DOMAIN;

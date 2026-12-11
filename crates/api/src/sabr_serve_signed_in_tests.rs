@@ -137,9 +137,7 @@ fn credentials() -> Credentials {
 }
 
 fn age_wall() -> ExtractError {
-    ExtractError::Unavailable {
-        reason: "Sign in to confirm your age".to_owned(),
-    }
+    ExtractError::unavailable("Sign in to confirm your age".to_owned())
 }
 
 #[tokio::test]
@@ -167,9 +165,7 @@ async fn other_failures_are_not_retried_signed_in() {
     for error in [
         ExtractError::NotFound,
         ExtractError::Throttled,
-        ExtractError::Unavailable {
-            reason: "This video is private".to_owned(),
-        },
+        ExtractError::unavailable("This video is private".to_owned()),
     ] {
         let extractor = Recorder::failing_with(error.clone());
         let result = serve()

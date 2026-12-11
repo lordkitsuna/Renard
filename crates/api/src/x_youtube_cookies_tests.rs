@@ -26,10 +26,7 @@ fn an_empty_answer_or_a_wall_is_a_bot_check() {
         "Sign in to confirm your age",
     ] {
         assert_eq!(
-            classify_test(Err(ExtractError::Unavailable {
-                reason: reason.to_owned()
-            }))
-            .ok(),
+            classify_test(Err(ExtractError::unavailable(reason.to_owned()))).ok(),
             Some(db::YouTubeCookieTest::BotCheck),
             "{reason}"
         );
@@ -49,9 +46,7 @@ fn failures_unrelated_to_the_cookies_are_not_verdicts() {
     for error in [
         ExtractError::Throttled,
         ExtractError::NotFound,
-        ExtractError::Unavailable {
-            reason: "This video is private".to_owned(),
-        },
+        ExtractError::unavailable("This video is private".to_owned()),
         ExtractError::CredentialsUnsupported,
         ExtractError::BadNextPage,
     ] {

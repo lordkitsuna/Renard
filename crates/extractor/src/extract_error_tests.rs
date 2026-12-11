@@ -1,9 +1,7 @@
 use super::ExtractError;
 
 fn unavailable(reason: &str) -> ExtractError {
-    ExtractError::Unavailable {
-        reason: reason.to_owned(),
-    }
+    ExtractError::unavailable(reason.to_owned())
 }
 
 #[test]

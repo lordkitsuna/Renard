@@ -324,9 +324,7 @@ fn extract_error_maps_to_source_error() {
         SourceError::NotFound
     ));
     assert!(matches!(
-        SourceError::from(ExtractError::Unavailable {
-            reason: "private".to_owned()
-        }),
+        SourceError::from(ExtractError::unavailable("private".to_owned())),
         SourceError::Unavailable { .. }
     ));
     assert!(matches!(

@@ -637,7 +637,7 @@ where
         Err(error) => match &error {
             // YouTube's own reason for a lasting refusal (private, removed,
             // region-locked); guest walls like the bot check stay "temporary".
-            ExtractError::Unavailable { reason } if !error.is_login_wall() => error_page(
+            ExtractError::Unavailable { reason, .. } if !error.is_login_wall() => error_page(
                 StatusCode::NOT_FOUND,
                 "Video unavailable",
                 reason,

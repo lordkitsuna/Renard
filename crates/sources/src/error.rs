@@ -34,7 +34,7 @@ impl From<ExtractError> for SourceError {
     fn from(err: ExtractError) -> Self {
         match err {
             ExtractError::NotFound => SourceError::NotFound,
-            ExtractError::Unavailable { reason } => SourceError::Unavailable { reason },
+            ExtractError::Unavailable { reason, .. } => SourceError::Unavailable { reason },
             ExtractError::Throttled => SourceError::Throttled,
             _ => SourceError::Other(err.to_string()),
         }

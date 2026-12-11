@@ -1,6 +1,14 @@
 # PROGRESS
 
 ## State
+lib-1 (12-11): media-server feed flags. `/x/feed` reports `membersOnly` /
+`ageRestricted` once known (learned from every upstream YouTube player
+answer, stored in `item_flags`); `/x/streams/youtube` says `false` for a
+video that played. Playback errors carry a `reason` (`age_restricted`,
+`members_only`, `private`, `removed`, `geo_blocked`, `offline`,
+`unavailable`); the `/x/` routes answer 403/404/503 for them, Piped
+`/streams` keeps its status. Design and integration guide: 12-10
+(`docs/design-library-extensions.md`).
 prefs-1..4 (12-09): Settings has a Preferences section (per account):
 default quality, codec, buffer, subtitles, autoplay next, theme, feed
 defaults and collapsed watch-page sections; quality, subtitle and autoplay
@@ -72,6 +80,9 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
+lib-2 (members-only badge from channel listings, optional background
+check, `itemFlags` extension), then lib-3..6 per
+`docs/design-library-extensions.md`.
 Twitch live checks deferred by the owner (12-09). The cloud address was
 blocked by YouTube on 12-09 (403 on search): browser checks ran on the
 helper instead (14 → 15 checks, all passing). Candidate follow-ups:

@@ -47,6 +47,9 @@ pub const BOT_WALLED_VIDEO: &str = "botWalled01";
 /// The signed-in title of [`BOT_WALLED_VIDEO`].
 pub const BOT_WALLED_TITLE: &str = "A bot-walled stub video";
 
+/// A video the stub refuses as members-only (lib-1 error reasons).
+pub const MEMBERS_ONLY_VIDEO: &str = "membersOnl1";
+
 /// How often the stub was asked for [`AGE_WALLED_VIDEO`] signed in.
 pub static SIGNED_IN_FETCHES_OF_WALLED: AtomicUsize = AtomicUsize::new(0);
 
@@ -58,14 +61,19 @@ pub struct StubExtractor;
 impl Extractor for StubExtractor {
     async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
         if video_id.as_str() == AGE_WALLED_VIDEO {
-            return Err(ExtractError::Unavailable {
-                reason: "Sign in to confirm your age".to_owned(),
-            });
+            return Err(ExtractError::unavailable(
+                "Sign in to confirm your age".to_owned(),
+            ));
+        }
+        if video_id.as_str() == MEMBERS_ONLY_VIDEO {
+            return Err(ExtractError::unavailable(
+                "Join this channel to get access to members-only content like this video",
+            ));
         }
         if video_id.as_str() == BOT_WALLED_VIDEO {
-            return Err(ExtractError::Unavailable {
-                reason: "Sign in to confirm you're not a bot".to_owned(),
-            });
+            return Err(ExtractError::unavailable(
+                "Sign in to confirm you're not a bot".to_owned(),
+            ));
         }
         if video_id.as_str() == WATCHABLE_VIDEO {
             return Ok(Streams {
@@ -109,9 +117,9 @@ impl Extractor for StubExtractor {
         } else if cookie.contains("SAPISID=expired") {
             Err(ExtractError::CredentialsRejected)
         } else {
-            Err(ExtractError::Unavailable {
-                reason: "Sign in to confirm you're not a bot".to_owned(),
-            })
+            Err(ExtractError::unavailable(
+                "Sign in to confirm you're not a bot".to_owned(),
+            ))
         }
     }
 

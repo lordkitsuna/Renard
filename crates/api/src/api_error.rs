@@ -6,6 +6,7 @@ use axum::response::IntoResponse;
 use axum::response::Json;
 use axum::response::Response;
 use extractor::ExtractError;
+use extractor::UnavailableKind;
 use relay::RelayError;
 use serde::Serialize;
 
@@ -17,6 +18,9 @@ pub struct ApiError {
     kind: &'static str,
     message: String,
     user_facing: bool,
+    /// Why a video can't be played, for clients that act on it
+    /// (`age_restricted`, `members_only`, ...); absent otherwise.
+    reason: Option<&'static str>,
 }
 
 impl ApiError {
@@ -60,6 +64,7 @@ impl ApiError {
     pub fn too_many_requests(retry_after: u64) -> Response {
         let body = ErrorBody {
             error: "too_many_requests".to_string(),
+            reason: None,
             message: "too many requests, slow down".to_string(),
         };
         (
@@ -106,7 +111,37 @@ impl ApiError {
             kind,
             message: message.into(),
             user_facing: false,
+            reason: None,
         }
+    }
+
+    /// The machine-readable reason a video can't be played, if any.
+    pub fn reason(&self) -> Option<&'static str> {
+        self.reason
+    }
+
+    /// Sets the machine-readable reason.
+    #[must_use]
+    pub fn with_reason(mut self, reason: &'static str) -> Self {
+        self.reason = Some(reason);
+        self
+    }
+
+    /// The status the `/x/` routes answer for the error's reason: 403 for
+    /// a refusal that won't change by retrying, 404 for a removed video,
+    /// 503 for an offline stream. The Piped routes keep their historic
+    /// statuses for LibreTube and only gain the reason.
+    #[must_use]
+    pub fn with_reason_status(mut self) -> Self {
+        self.status = match self.reason {
+            Some("age_restricted" | "members_only" | "private" | "geo_blocked") => {
+                StatusCode::FORBIDDEN
+            }
+            Some("removed") => StatusCode::NOT_FOUND,
+            Some("offline") => StatusCode::SERVICE_UNAVAILABLE,
+            _ => self.status,
+        };
+        self
     }
 
     /// Marks the error as shown to an end user (LibreTube-style): the JSON
@@ -122,6 +157,8 @@ impl ApiError {
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
     message: String,
 }
 
@@ -134,6 +171,7 @@ impl IntoResponse for ApiError {
         };
         let body = ErrorBody {
             error,
+            reason: self.reason,
             message: self.message,
         };
         (self.status, Json(body)).into_response()
@@ -154,14 +192,39 @@ impl From<RelayError> for ApiError {
 pub const AGE_RESTRICTED_MESSAGE: &str = "This video is age-restricted. YouTube does not allow \
      age-restricted videos to be played through this server.";
 
+/// The `reason` an API client is given for a kind of refusal.
+pub fn reason_name(kind: UnavailableKind) -> &'static str {
+    match kind {
+        UnavailableKind::AgeRestricted => "age_restricted",
+        UnavailableKind::MembersOnly => "members_only",
+        UnavailableKind::Private => "private",
+        UnavailableKind::Removed => "removed",
+        UnavailableKind::GeoBlocked => "geo_blocked",
+        UnavailableKind::Offline => "offline",
+        UnavailableKind::Other => "unavailable",
+    }
+}
+
 impl From<ExtractError> for ApiError {
     fn from(error: ExtractError) -> Self {
+        let reason = error.unavailable_kind().map(reason_name);
+        let mapped = Self::from_extract(error);
+        match reason {
+            Some(reason) => mapped.with_reason(reason),
+            None => mapped,
+        }
+    }
+}
+
+impl ApiError {
+    /// The status, kind and message for an extractor failure.
+    fn from_extract(error: ExtractError) -> Self {
         match error {
             ExtractError::NotFound => ApiError::not_found("video not found"),
             error @ ExtractError::Unavailable { .. } if error.is_age_restricted() => {
                 ApiError::unavailable(AGE_RESTRICTED_MESSAGE)
             }
-            ExtractError::Unavailable { reason } => ApiError::unavailable(reason),
+            ExtractError::Unavailable { reason, .. } => ApiError::unavailable(reason),
             ExtractError::Upstream(_) => ApiError::upstream("upstream error"),
             ExtractError::BadNextPage => ApiError::invalid_request("invalid nextpage"),
             ExtractError::BadTabData => ApiError::invalid_request("invalid data"),
@@ -205,9 +268,7 @@ mod tests {
     /// to confirm your age" (signing in does not help here).
     #[tokio::test]
     async fn age_restricted_videos_get_a_clear_message() {
-        let error = extractor::ExtractError::Unavailable {
-            reason: "Sign in to confirm your age".to_owned(),
-        };
+        let error = extractor::ExtractError::unavailable("Sign in to confirm your age".to_owned());
         let response = ApiError::from(error).into_response();
         let bytes = to_bytes(response.into_body(), 4096)
             .await
