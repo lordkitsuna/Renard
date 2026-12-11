@@ -76,6 +76,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   the helper (`server/tests/live_signin.rs`); age-restricted videos get a clear message
   (age-message-1); bot walls are retried signed in from the watch page (watch-signed-in-1).
 
+## Next: media-server library extensions (design 12-10)
+- Steps lib-1..lib-6 in `docs/design-library-extensions.md`: item flags + error reasons,
+  channel banner/description, Twitch artwork and VOD/ended kinds, YouTube live.
+
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
   PiP, sleep timer; clickable timestamps (done: rich-text-1, 12-07; sleep

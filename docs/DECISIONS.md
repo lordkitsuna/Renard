@@ -159,6 +159,9 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   requests with a key get a per-key rate-limit bucket instead of the per-address one.
 - Twitch: `thumbnailTemplate` (proxied, `{width}x{height}`) plus `thumbnail` at 640x360; VOD
   `expiresAt` (created + channel retention) and muted segments if the same GQL call has them.
+- 12-10 design (`docs/design-library-extensions.md`): `thumbnailTemplate` is replaced by
+  fixed signed sizes (`thumbnails`), because `qhash` signs the path; Twitch items become
+  `vod`/`ended` after the broadcast; flags `null` = not yet known.
 - Not doing for them: retention config key, YouTube thumbnail size arrays, clips, push.
 
 ## Twitch (Phase 7)
