@@ -355,6 +355,8 @@ async fn history_single_video_lookup() {
     assert_eq!(status, StatusCode::OK, "{value}");
     assert_eq!(value["position"], 42);
     assert_eq!(value["url"], format!("/watch?v={VIDEO_A}"));
+    assert_eq!(value["service"], "youtube");
+    assert_eq!(value["id"], VIDEO_A, "named like the feed items");
     assert!(
         value["watchedAt"].as_i64().is_some_and(|at| at > 0),
         "{value}"

@@ -107,6 +107,11 @@ fn unix_millis(moment: OffsetDateTime) -> i64 {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HistoryItem {
+    /// Always `youtube` (history covers YouTube videos), named like the
+    /// media-server feed items (12-12).
+    service: &'static str,
+    /// The video id, as in the media-server feed items.
+    id: String,
     #[serde(flatten)]
     stream: StreamItem,
     position: i64,
@@ -144,6 +149,8 @@ fn stream_item(row: &HistoryRow, thumbnail: Option<String>) -> StreamItem {
 
 fn to_item(row: &HistoryRow, thumbnail: Option<String>) -> HistoryItem {
     HistoryItem {
+        service: "youtube",
+        id: row.video_id.clone(),
         stream: stream_item(row, thumbnail),
         position: row.position_seconds,
         watched_at: unix_millis(row.watched_at),

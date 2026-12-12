@@ -380,6 +380,16 @@
       "HistoryItem": {
         "type": "object",
         "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "youtube"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "YouTube video id"
+          },
           "url": {
             "type": "string"
           },
@@ -415,6 +425,8 @@
           }
         },
         "required": [
+          "service",
+          "id",
           "url",
           "position",
           "watchedAt"

@@ -1,6 +1,8 @@
 # PROGRESS
 
 ## State
+history-ids (12-12): `/x/history` items also carry `service` ("youtube")
+and `id` (the video id), named like the media-server feed items.
 smoke 12-11 (helper, e9954b9 debug build): 16/16 checks pass in 2 of 3
 runs; `autoplay_next` failed once (detail not captured; it follows the
 related video YouTube suggests). The cloud run fails every YouTube check

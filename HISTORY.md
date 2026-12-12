@@ -1558,3 +1558,6 @@ service:id:itemId); a static `watch` channel (`notify_live_changed`) wakes
 waiting requests, which subscribe before the first read. Raised by the
 Twitch poll after commit and by `check_youtube_live`. `liveLongPoll`
 extension; test `x_live_long_poll_waits_for_a_change`.
+
+history-ids (12-12): `HistoryItem` gains `service` and `id`; OpenAPI
+`HistoryItem` requires them.
