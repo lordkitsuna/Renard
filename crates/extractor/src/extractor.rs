@@ -34,6 +34,18 @@ pub trait Extractor {
         self.streams(video_id)
     }
 
+    /// [`Extractor::channel_tab`] straight from upstream (lib-6: the YouTube
+    /// live check must see a stream end within minutes, not after the
+    /// cache's 30). The default goes straight to `channel_tab`, so only
+    /// caching wrappers need to override it.
+    fn channel_tab_fresh(
+        &self,
+        data: &str,
+        nextpage: Option<&str>,
+    ) -> impl Future<Output = Result<ChannelTabPage, ExtractError>> + Send {
+        self.channel_tab(data, nextpage)
+    }
+
     /// Fetches the `streams` payload for `video_id` AS the user whose
     /// `credentials` these are (yt-auth-1). Never served from, or written
     /// to, any cache shared between users. The default refuses with

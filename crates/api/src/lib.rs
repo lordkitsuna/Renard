@@ -153,6 +153,7 @@ pub use db::{
     PublicPlaylist as PublicUserPlaylist, TwitchLiveRow, TwitchSession, YouTubeAccount,
     YouTubeCookieTest,
 };
+pub use model::search::ContentItem;
 pub use model::source::{ChannelMeta, ChannelRef, LiveStatus, Service};
 pub use model::streams::{ItemAccess, StreamItem};
 pub use model::video_id::VideoId;

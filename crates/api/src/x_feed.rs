@@ -128,6 +128,11 @@ where
         .item_flags("youtube", &youtube_ids)
         .await
         .map_err(|_| ApiError::unavailable("flag lookup failed").user_facing())?;
+    // lib-6: YouTube streams that are live right now.
+    let youtube_live = db
+        .youtube_live_by_video(&youtube_ids)
+        .await
+        .map_err(|_| ApiError::unavailable("live lookup failed").user_facing())?;
     // lib-4: Twitch items older than their payload's artwork fields fall
     // back to the channel's refreshed display data.
     let twitch_meta = db
@@ -171,8 +176,14 @@ where
                 &state.public_url_proxy_base,
                 state.hash_secret.as_deref(),
             );
+        } else if let Some(live) = youtube_live.get(&row.video_id) {
+            value["kind"] = serde_json::json!("live");
+            value["live"] = serde_json::json!(true);
+            value["startedMs"] = serde_json::json!(live.started_ms);
+            value["viewers"] = serde_json::json!(live.viewers);
         } else {
             value["kind"] = serde_json::json!(if upcoming { "upcoming" } else { "video" });
+            value["live"] = serde_json::json!(false);
         }
         value["scheduledStartMs"] = serde_json::json!(if upcoming {
             Some(row.uploaded_ms)

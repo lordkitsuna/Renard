@@ -57,12 +57,20 @@ where
         .map_err(|_| RefreshError::Db)?;
     let stored_ids: HashSet<&str> = stored.iter().map(String::as_str).collect();
 
-    let rss_has_new_id = match fetch_channel_feed(client, rss_base, channel_id).await {
-        Ok(entries) => entries
-            .iter()
-            .any(|entry| !stored_ids.contains(entry.video_id.as_str())),
+    // The RSS ids not stored yet (lib-6 also needs them: one the Videos
+    // tab lacks is usually a live or upcoming stream).
+    let (rss_has_new_id, rss_new_ids) = match fetch_channel_feed(client, rss_base, channel_id).await
+    {
+        Ok(entries) => {
+            let new: Vec<String> = entries
+                .iter()
+                .filter(|entry| !stored_ids.contains(entry.video_id.as_str()))
+                .map(|entry| entry.video_id.clone())
+                .collect();
+            (!new.is_empty(), new)
+        }
         Err(RssError::Http(404)) => return Err(RefreshError::NotFound),
-        Err(_) => true,
+        Err(_) => (true, Vec::new()),
     };
     if !rss_has_new_id {
         return Ok(false);
@@ -77,9 +85,133 @@ where
     db.upsert_channel_meta(&channel_meta_of(channel_id, &channel))
         .await
         .map_err(|_| RefreshError::Db)?;
-    let found_new =
-        store_extractor_items(db, channel_id, &items_from_channel(channel), &stored_ids).await?;
+    let has_live_tab = channel.tabs.iter().any(|tab| tab.name == "livestreams");
+    let items = items_from_channel(channel);
+    let found_new = store_extractor_items(db, channel_id, &items, &stored_ids).await?;
+    // lib-6: an RSS entry the Videos tab does not show is usually a live
+    // or upcoming stream: read the Live tab once.
+    let listed: HashSet<String> = items
+        .iter()
+        .filter_map(|item| video_id_from_url(item.url.as_deref()?))
+        .collect();
+    if has_live_tab && rss_new_ids.iter().any(|id| !listed.contains(id)) {
+        let _checked = check_youtube_live(db, extractor, channel_id).await;
+    }
     Ok(found_new)
+}
+
+/// Reads `channel_id`'s Live tab straight from YouTube (lib-6): stores its
+/// streams as feed rows and replaces the channel's `youtube_live` rows with
+/// the ones live now. Returns how many are live; a failed read changes
+/// nothing.
+pub async fn check_youtube_live<E>(
+    db: &Db,
+    extractor: &E,
+    channel_id: &str,
+) -> Result<usize, RefreshError>
+where
+    E: Extractor + Send + Sync,
+{
+    let data = extractor::encode_tab_data(channel_id, "livestreams");
+    let page = match extractor.channel_tab_fresh(&data, None).await {
+        Ok(page) => page,
+        Err(ExtractError::NotFound) => return Err(RefreshError::NotFound),
+        Err(_) => return Err(RefreshError::Extractor),
+    };
+    let items: Vec<StreamItem> = page
+        .content
+        .into_iter()
+        .filter_map(|content| match content {
+            api::ContentItem::Stream(item) => Some(item),
+            _ => None,
+        })
+        .collect();
+    let live: Vec<db::YoutubeLiveItem> = items
+        .iter()
+        .filter(|item| item.is_live)
+        .filter_map(|item| {
+            Some(db::YoutubeLiveItem {
+                video_id: video_id_from_url(item.url.as_deref()?)?,
+                title: item.title.clone(),
+                viewers: (item.views >= 0).then_some(item.views),
+                thumbnail_url: item.thumbnail.clone(),
+            })
+        })
+        .collect();
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default();
+    // Live streams and dated past streams become feed rows; upcoming ones
+    // carry no date in the Live tab (RSS and the Videos tab cover them). A
+    // live stream is dated by when it was first seen live, so the
+    // channel's newest-50 trim keeps it; once it ends, a later read dates
+    // it properly.
+    let live_ids: Vec<String> = live.iter().map(|item| item.video_id.clone()).collect();
+    let started = db
+        .youtube_live_by_video(&live_ids)
+        .await
+        .map_err(|_| RefreshError::Db)?;
+    let rows: Vec<FeedItemRow> = items
+        .iter()
+        .filter(|item| item.is_live || item.uploaded > 0)
+        .filter_map(|item| {
+            let mut row = to_feed_row(item)?;
+            if item.is_live {
+                row.uploaded_ms = started
+                    .get(&row.video_id)
+                    .map_or(now_ms, |row| row.started_ms);
+            }
+            Some(row)
+        })
+        .collect();
+    if !rows.is_empty() {
+        db.upsert_feed_items(channel_id, &rows)
+            .await
+            .map_err(|_| RefreshError::Db)?;
+    }
+    db.replace_youtube_live(channel_id, &live, now_ms)
+        .await
+        .map_err(|_| RefreshError::Db)?;
+    Ok(live.len())
+}
+
+/// How far back and ahead of a scheduled start the live check watches an
+/// upcoming stream's channel (lib-6).
+pub const LIVE_WATCH_BEFORE_MS: i64 = 30 * 60 * 1000;
+/// See [`LIVE_WATCH_BEFORE_MS`].
+pub const LIVE_WATCH_AHEAD_MS: i64 = 10 * 60 * 1000;
+/// The most channels one live-check round reads.
+const LIVE_WATCH_LIMIT: i64 = 50;
+
+/// One live-check round (lib-6): reads the Live tab of every channel that is
+/// live or has a stream scheduled around now. Returns how many were read.
+pub async fn youtube_live_round<E>(db: &Db, extractor: &E) -> usize
+where
+    E: Extractor + Send + Sync,
+{
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default();
+    let Ok(channels) = db
+        .youtube_live_watch_list(
+            now_ms,
+            LIVE_WATCH_BEFORE_MS,
+            LIVE_WATCH_AHEAD_MS,
+            LIVE_WATCH_LIMIT,
+        )
+        .await
+    else {
+        return 0;
+    };
+    let mut read = 0;
+    for channel_id in channels {
+        if check_youtube_live(db, extractor, &channel_id).await.is_ok() {
+            read += 1;
+        }
+    }
+    read
 }
 
 /// YouTube channels whose display data is older than this are fetched again

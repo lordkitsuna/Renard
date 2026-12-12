@@ -92,7 +92,8 @@ impl Extractor for PlayabilityStub {
         _data: &str,
         _nextpage: Option<&str>,
     ) -> Result<ChannelTabPage, ExtractError> {
-        Err(ExtractError::NotFound)
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(ChannelTabPage::default())
     }
 
     async fn playlist(&self, _id: &str) -> Result<Playlist, ExtractError> {
@@ -168,4 +169,30 @@ fn text_markers_classify_without_a_kind() {
     let wall = ExtractError::unavailable("Sign in to confirm you're not a bot");
     assert_eq!(wall.unavailable_kind(), Some(UnavailableKind::Other));
     assert_eq!(Playability::of(&Err(wall)), None);
+}
+
+/// lib-6: `channel_tab_fresh` always asks upstream and leaves the cache
+/// alone; plain `channel_tab` reads stay cached.
+#[tokio::test]
+async fn channel_tab_fresh_skips_the_cache() {
+    let stub = PlayabilityStub::default();
+    let calls = stub.calls.clone();
+    let extractor = CachedExtractor::new(stub, CacheConfig::default());
+    for _ in 0..2 {
+        extractor.channel_tab("tab", None).await.expect("a page");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "plain reads are cached");
+    for _ in 0..2 {
+        extractor
+            .channel_tab_fresh("tab", None)
+            .await
+            .expect("a page");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 3, "fresh reads go upstream");
+    extractor.channel_tab("tab", None).await.expect("a page");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        3,
+        "the cached entry is untouched"
+    );
 }

@@ -22,7 +22,10 @@ use model::search::{ContentItem, SearchFilter, SearchResult};
 use model::streams::{StreamItem, Streams};
 use model::video_id::VideoId;
 
-use crate::feed_refresh::{RefreshError, backfill_channel_meta, refresh_channel, to_feed_row};
+use crate::feed_refresh::{
+    RefreshError, backfill_channel_meta, check_youtube_live, refresh_channel, to_feed_row,
+    youtube_live_round,
+};
 
 /// An extractor whose `channel` returns the configured uploads, counting its
 /// calls; failing stubs answer `Throttled`. Every other method errors.
@@ -32,6 +35,10 @@ pub(crate) struct StubExtractor {
     pub(crate) channel_calls: Arc<AtomicU32>,
     /// The video ids `streams` was asked for (lib-2 background check).
     pub(crate) streams_calls: Arc<std::sync::Mutex<Vec<String>>>,
+    /// Each channel's Live tab (lib-6), by channel id.
+    pub(crate) live_tab: HashMap<String, Vec<StreamItem>>,
+    /// Live tab reads.
+    pub(crate) live_tab_calls: Arc<AtomicU32>,
 }
 
 impl Extractor for StubExtractor {
@@ -91,7 +98,16 @@ impl Extractor for StubExtractor {
         let items = self.uploads.get(id).cloned().unwrap_or_default();
         let related_streams: Vec<ContentItem> =
             items.into_iter().map(ContentItem::Stream).collect();
+        let tabs = if self.live_tab.contains_key(id) {
+            vec![model::channel::ChannelTab {
+                name: "livestreams".to_owned(),
+                data: extractor::encode_tab_data(id, "livestreams"),
+            }]
+        } else {
+            Vec::new()
+        };
         Ok(Channel {
+            tabs,
             name: Some(format!("{id} name")),
             banner_url: Some(format!("https://yt3.example/{id}-banner")),
             description: Some(format!("about {id}")),
@@ -110,10 +126,23 @@ impl Extractor for StubExtractor {
 
     async fn channel_tab(
         &self,
-        _data: &str,
+        data: &str,
         _nextpage: Option<&str>,
     ) -> Result<ChannelTabPage, ExtractError> {
-        Err(ExtractError::NotFound)
+        let channel = self
+            .live_tab
+            .keys()
+            .find(|id| extractor::encode_tab_data(id, "livestreams") == data)
+            .ok_or(ExtractError::NotFound)?;
+        self.live_tab_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(ChannelTabPage {
+            content: self.live_tab[channel]
+                .iter()
+                .cloned()
+                .map(ContentItem::Stream)
+                .collect(),
+            ..Default::default()
+        })
     }
 
     async fn playlist(&self, _id: &str) -> Result<Playlist, ExtractError> {
@@ -134,6 +163,8 @@ pub(crate) fn stub(uploads: &[(&str, Vec<StreamItem>)], failing: bool) -> StubEx
         failing,
         channel_calls: Arc::new(AtomicU32::new(0)),
         streams_calls: Arc::default(),
+        live_tab: HashMap::new(),
+        live_tab_calls: Arc::new(AtomicU32::new(0)),
     }
 }
 
@@ -482,6 +513,134 @@ async fn backfill_fetches_subscribed_channels_without_display_data() {
         backfill_channel_meta(db, &extractor, 10).await,
         0,
         "nothing is stale any more"
+    );
+    test_db.drop_schema().await;
+}
+
+fn live_item(id: &str, viewers: i64) -> StreamItem {
+    StreamItem {
+        url: Some(format!("/watch?v={id}")),
+        title: Some(format!("{id} live")),
+        views: viewers,
+        duration: -1,
+        uploaded: -1,
+        is_live: true,
+        ..Default::default()
+    }
+}
+
+/// lib-6: an RSS entry the Videos tab lacks makes the refresh read the
+/// Live tab; its live stream is stored as live and as a feed row.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn refresh_channel_discovers_live_streams_through_the_live_tab() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let (listener, base) = bind_listener().await;
+    let task = tokio::spawn(serve_body(
+        listener,
+        rss_body(&["bbbbbbbbbbb", "llllllllll1"]),
+    ));
+    let uploads = vec![("UCtest", vec![item("/watch?v=bbbbbbbbbbb", 2000)])];
+    let mut extractor = stub(&uploads, false);
+    extractor.live_tab.insert(
+        "UCtest".to_string(),
+        vec![
+            live_item("llllllllll1", 77),
+            item("/watch?v=pastpast111", 1500),
+            StreamItem {
+                url: Some("/watch?v=upcoming111".to_owned()),
+                uploaded: -1,
+                ..Default::default()
+            },
+        ],
+    );
+    refresh_channel(db, &extractor, &reqwest::Client::new(), &base, "UCtest")
+        .await
+        .expect("the refresh succeeds");
+    let _request = task.await.expect("the server task ends");
+
+    assert_eq!(extractor.live_tab_calls.load(Ordering::SeqCst), 1);
+    let live = db
+        .youtube_live_by_video(&["llllllllll1".to_string()])
+        .await
+        .expect("read");
+    assert_eq!(live["llllllllll1"].viewers, Some(77));
+    let stored = db
+        .list_feed_video_ids("UCtest")
+        .await
+        .expect("the stored ids read");
+    for id in ["bbbbbbbbbbb", "llllllllll1", "pastpast111"] {
+        assert!(
+            stored.iter().any(|stored| stored == id),
+            "{id} is stored: {stored:?}"
+        );
+    }
+    assert!(
+        !stored.iter().any(|stored| stored == "upcoming111"),
+        "an undated upcoming stream is left to RSS and the Videos tab"
+    );
+    test_db.drop_schema().await;
+}
+
+/// lib-6: the live-check round reads only watched channels and records a
+/// stream's end; the ended stream keeps its first-seen start as its date.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_live_round_follows_a_stream_to_its_end() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let mut extractor = stub(&[], false);
+    extractor
+        .live_tab
+        .insert("UClive".to_string(), vec![live_item("llllllllll2", 5)]);
+    extractor.live_tab.insert("UCquiet".to_string(), Vec::new());
+
+    assert_eq!(
+        check_youtube_live(db, &extractor, "UClive").await.ok(),
+        Some(1)
+    );
+    assert_eq!(
+        youtube_live_round(db, &extractor).await,
+        1,
+        "only the live channel is watched"
+    );
+    let started = db
+        .youtube_live_by_video(&["llllllllll2".to_string()])
+        .await
+        .expect("read")["llllllllll2"]
+        .started_ms;
+
+    let mut ended = item("/watch?v=llllllllll2", started + 3_600_000);
+    ended.title = Some("llllllllll2 recording".to_owned());
+    extractor.live_tab.insert("UClive".to_string(), vec![ended]);
+    youtube_live_round(db, &extractor).await;
+    assert!(
+        db.youtube_live_by_video(&["llllllllll2".to_string()])
+            .await
+            .expect("read")
+            .is_empty(),
+        "the stream ended"
+    );
+    assert_eq!(
+        youtube_live_round(db, &extractor).await,
+        0,
+        "nothing is watched any more"
+    );
+    let rows = db
+        .latest_feed_items(&["UClive".to_string()], 10)
+        .await
+        .expect("read");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].uploaded_ms,
+        started + 3_600_000,
+        "dated by the recording"
+    );
+    assert_eq!(
+        check_youtube_live(db, &extractor, "UCnone").await,
+        Err(RefreshError::NotFound),
+        "a channel without a Live tab"
     );
     test_db.drop_schema().await;
 }

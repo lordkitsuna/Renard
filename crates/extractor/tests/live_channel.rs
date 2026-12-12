@@ -130,3 +130,33 @@ async fn net_channel_by_legacy_name_resolves() {
         "legacy name resolves to the same channel id"
     );
 }
+
+/// Lofi Girl: a channel with streams that are live around the clock.
+const LOFI_GIRL: &str = "UCSJ4gkVC6NrvII8umztf0Ow";
+
+/// lib-6: the Live tab marks streams that are live now (vendored rustypipe
+/// patch 7: lockup items keep their LIVE badge evidence).
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn net_channel_live_tab_marks_live_streams() {
+    let extractor = extractor();
+    let channel = extractor.channel(LOFI_GIRL).await.expect("channel works");
+    let data = tab_name(&channel, "livestreams");
+    let page = extractor
+        .channel_tab(&data, None)
+        .await
+        .expect("the live tab works");
+    let live: Vec<_> = page
+        .content
+        .iter()
+        .filter_map(|item| match item {
+            ContentItem::Stream(stream) if stream.is_live => Some(stream),
+            _ => None,
+        })
+        .collect();
+    assert!(!live.is_empty(), "a 24/7 channel has a live stream");
+    assert!(
+        live.iter().all(|stream| stream.duration == -1),
+        "live streams have no length"
+    );
+}

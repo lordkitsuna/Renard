@@ -69,5 +69,29 @@ where
             })
         })
         .collect::<Vec<_>>();
+    // lib-6: the user's YouTube channels that are live now, then one list,
+    // busiest first.
+    let youtube = db
+        .youtube_live_for_user(user.id)
+        .await
+        .map_err(|_| ApiError::unavailable("live lookup failed").user_facing())?;
+    let mut items = items;
+    items.extend(youtube.into_iter().map(|row| {
+        serde_json::json!({
+            "service": "youtube",
+            "id": row.channel_id,
+            "login": serde_json::Value::Null,
+            "name": row.name,
+            "title": row.title,
+            "viewers": row.viewers,
+            "startedMs": row.started_ms,
+            "thumbnail": crate::proxy_images::proxy_any_image(row.thumbnail_url, proxy_base, hash_secret),
+            "thumbnails": [],
+            "avatar": crate::proxy_images::proxy_any_image(row.avatar_url, proxy_base, hash_secret),
+            "game": serde_json::Value::Null,
+            "itemId": row.video_id,
+        })
+    }));
+    items.sort_by_key(|item| std::cmp::Reverse(item["viewers"].as_i64().unwrap_or(0)));
     Ok(Json(serde_json::json!({ "items": items })).into_response())
 }

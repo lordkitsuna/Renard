@@ -1531,3 +1531,14 @@ channel goes offline or restarts. `TwitchSource::vod_info` /
 `twitch_kind`; `twitch_art::vod_thumbnails`; rendering moved to
 `render_items`, shared with the new `GET /x/feed/items`. `twitchArtwork`
 extension. Net tests: `net_twitch_vod_info`.
+
+lib-6 (12-11): vendor patch 7 restored (`map_lockup` assigns the computed
+`is_live`/`is_upcoming`). `Extractor::channel_tab_fresh` (cache layer and
+Arc forward). `youtube_live` table (`replace_youtube_live` keeps first-seen
+starts, `youtube_live_by_video`, `youtube_live_for_user`,
+`youtube_live_watch_list`). `feed_refresh::check_youtube_live` (Live tab:
+live rows + dated feed rows), called from `refresh_channel` when RSS shows
+an id the Videos tab lacks; `youtube_live_round` every 3 ticks. `/x/feed`
+YouTube `live` kind and `live` flag; `/x/live` merges YouTube entries.
+`youtubeLive` extension; `api::ContentItem` re-export; `extractor::
+encode_tab_data` export.

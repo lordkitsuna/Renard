@@ -30,6 +30,7 @@ mod user_preferences;
 mod users;
 mod x_feed;
 mod youtube_accounts;
+mod youtube_live;
 
 pub use api_keys::ApiKey;
 pub use bookmarks::Bookmark;
@@ -74,6 +75,7 @@ pub use twitch_sessions::{TwitchSession, TwitchSessionToken};
 pub use users::User;
 pub use x_feed::{XFeedCursor, XFeedItem, XSubscription};
 pub use youtube_accounts::{YouTubeAccount, YouTubeCookie, YouTubeCookieTest};
+pub use youtube_live::{YoutubeLiveItem, YoutubeLiveRow};
 
 #[cfg(test)]
 #[path = "migrations_tests.rs"]

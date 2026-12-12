@@ -31,6 +31,9 @@ pub const API_KEYS: &str = "apiKeys";
 pub const FEED: &str = "feed";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
+/// YouTube streams that are live now are `kind: "live"` in `/x/feed` and
+/// listed in `/x/live` (lib-6; needs a database).
+pub const YOUTUBE_LIVE: &str = "youtubeLive";
 /// Twitch items in `/x/feed` and `/x/live` carry artwork, finished
 /// broadcasts become `vod` / `ended`, and `/x/feed/items` looks stored
 /// items up (lib-4/5; needs a database).
@@ -115,6 +118,7 @@ pub fn extension_names(
             SUBSCRIPTIONS,
             SUBSCRIPTIONS_IO,
             TWITCH_ARTWORK,
+            YOUTUBE_LIVE,
         ]);
     }
     names.sort_unstable();
@@ -200,6 +204,7 @@ mod tests {
                     || *name == ITEM_FLAGS
                     || *name == CHANNEL_META
                     || *name == TWITCH_ARTWORK
+                    || *name == YOUTUBE_LIVE
                 {
                     continue;
                 }

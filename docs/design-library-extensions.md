@@ -191,6 +191,13 @@ scheduled between 30 minutes ago and 10 minutes ahead. That keeps the cost to a 
 calls per round for an ordinary subscription list. A stream that is no longer live drops
 its row; the video id stays the same and becomes a normal video.
 
+As built (lib-6): the live check reads the Live tab through a new
+`Extractor::channel_tab_fresh` (default `channel_tab`; the cache layer goes upstream and
+stores nothing), because channel tabs are cached for 30 minutes. Live items are dated by
+their first-seen start so the newest-50 trim keeps them; undated upcoming items from the
+Live tab are not stored. The lost vendor patch 7 assignment (`is_live`/`is_upcoming` on
+lockup items) was restored; `net_channel_live_tab_marks_live_streams` covers it.
+
 **Read path.** `/x/feed`: a YouTube item with a `youtube_live` row is
 `kind: "live", live: true` with `viewers` and `startedMs`; after the stream it is
 `kind: "video"` again (YouTube keeps the recording under the same id; if the channel
@@ -214,7 +221,7 @@ library sees first.
    signed thumbnails, `/x/live` images and `itemId`.
 5. **lib-5** (done 12-11) Twitch end of broadcast: VOD lookup, `vod` / `ended` kinds,
    `GET /x/feed/items`; `twitchArtwork`.
-6. **lib-6** YouTube Live-tab discovery, `youtube_live` and its poller, feed `live` kind,
+6. **lib-6** (done 12-11) YouTube Live-tab discovery, `youtube_live` and its poller, feed `live` kind,
    YouTube entries in `/x/live`; `youtubeLive`.
 
 Tests per step: DB tests for each new table and query; route tests in

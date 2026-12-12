@@ -21,6 +21,8 @@ pub const CLAIM_LIMIT: i64 = 50;
 /// YouTube channels whose display data is refreshed per maintenance round
 /// (every [`MAINTENANCE_EVERY_TICKS`] ticks, lib-3): about 60 an hour.
 pub const META_BACKFILL_LIMIT: i64 = 10;
+/// The YouTube live check runs every this many ticks (lib-6): 3 minutes.
+pub const LIVE_EVERY_TICKS: u64 = 3;
 /// The maximum number of channels refreshed at the same time.
 pub const CONCURRENCY: usize = 4;
 /// The maximum time one channel's refresh may take.
@@ -182,6 +184,9 @@ where
         loop {
             interval.tick().await;
             ticks += 1;
+            if ticks.is_multiple_of(LIVE_EVERY_TICKS) {
+                Box::pin(crate::feed_refresh::youtube_live_round(&db, &*extractor)).await;
+            }
             if ticks % MAINTENANCE_EVERY_TICKS == 1 {
                 maintain_once(&db).await;
                 Box::pin(crate::feed_refresh::backfill_channel_meta(

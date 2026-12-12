@@ -1,6 +1,14 @@
 # PROGRESS
 
 ## State
+lib-6 (12-11): YouTube streams that are live now are `kind: "live"` in
+`/x/feed` (viewers, first-seen `startedMs`) and listed in `/x/live` next to
+Twitch, busiest first. Discovery: an RSS id the Videos tab lacks makes the
+refresh read the Live tab; every 3 minutes channels with a live stream or
+one scheduled from 30 min ago to 10 min ahead are read again, uncached
+(`Extractor::channel_tab_fresh`). Fixed a lost vendor patch: lockup items
+(channel tabs) never carried `is_live` / `is_upcoming`. `/config` lists
+`youtubeLive`. All four library extensions (lib-1..6) are done.
 lib-5 (12-11): a finished Twitch broadcast in `/x/feed` is `vod` (with
 `vodId`, `duration`, `expiresAt`, VOD thumbnails at three sizes, playable
 at `/x/hls/twitch/vod/{vodId}.m3u8`) or `ended` (no VOD, gone or expired).
@@ -107,8 +115,9 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-lib-6 (YouTube live in `/x/feed` and `/x/live`) per
-`docs/design-library-extensions.md`. Pre-existing: the vendored rustypipe
+Media-server extensions complete; open questions for the other project
+are in the integration guide. Candidates: the background check default,
+OpenAPI from the guide. Pre-existing: the vendored rustypipe
 test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
 lib-2; vendor tests are outside the suites).
 Twitch live checks deferred by the owner (12-09). The cloud address was

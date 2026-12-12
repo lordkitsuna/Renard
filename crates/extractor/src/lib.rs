@@ -29,6 +29,7 @@ pub use cached_extractor::PERSISTENT_MAX_AGE_SECS;
 pub use cached_extractor::PersistedEntry;
 pub use cached_extractor::PersistentCache;
 pub use cached_extractor::{Playability, PlayabilityRecorder};
+pub use channel_convert::encode_tab_data;
 pub use extract_error::ExtractError;
 pub use extract_error::UnavailableKind;
 pub use extractor::Extractor;

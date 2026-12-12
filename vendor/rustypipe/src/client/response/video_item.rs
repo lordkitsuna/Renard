@@ -859,9 +859,11 @@ impl<T> YouTubeListMapper<T> {
                     }),
                     publish_date_txt,
                     view_count,
-                    is_live: false,
+                    // rustpiped patch 7 (restored 12-11): the badge
+                    // evidence `lockup_overlay_info` found.
+                    is_live,
                     is_short: false,
-                    is_upcoming: false,
+                    is_upcoming,
                     is_members_only,
                     short_description: None,
                 }))

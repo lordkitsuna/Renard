@@ -28,6 +28,14 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
 
     /// Delegates so the fresh-SABR override is not lost behind an `Arc`
     /// (the trait default would route back through `streams`).
+    fn channel_tab_fresh(
+        &self,
+        data: &str,
+        nextpage: Option<&str>,
+    ) -> impl Future<Output = Result<ChannelTabPage, ExtractError>> + Send {
+        (**self).channel_tab_fresh(data, nextpage)
+    }
+
     fn streams_fresh(
         &self,
         video_id: &VideoId,

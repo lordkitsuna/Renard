@@ -147,6 +147,11 @@ upstream bugs block the Piped API and no release fixes them yet:
    rustpiped's `GET /clips/{id}`; live tests in
    `crates/extractor/tests/live_clips.rs`.
 
+   Restored 2026-12-11 (lib-6): the `VideoItem` literal in `map_lockup` had
+   gone back to `is_live: false` / `is_upcoming: false`, dropping the badge
+   evidence (lost in a merge); channel Live tabs never marked live streams.
+   `net_channel_live_tab_marks_live_streams` fails without the fix.
+
 14. `members-only badge` (lib-2, 2026-12-11): `VideoItem.is_members_only`
    (`#[serde(default)]`), set from `BADGE_STYLE_TYPE_MEMBERS_ONLY` on a
    `videoRenderer`'s badges and from `badgeViewModel.badgeStyle ==

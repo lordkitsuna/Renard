@@ -71,6 +71,16 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         async move { inner.streams_fresh(video_id).await }
     }
 
+    /// Skips the cache (lib-6's live check); the answer is not stored
+    /// either, so ordinary channel-tab reads keep their own lifetime.
+    fn channel_tab_fresh(
+        &self,
+        data: &str,
+        nextpage: Option<&str>,
+    ) -> impl Future<Output = Result<ChannelTabPage, ExtractError>> + Send {
+        self.inner.channel_tab_fresh(data, nextpage)
+    }
+
     /// Never cached, in either direction: a signed-in user's payload must
     /// not be served to anyone else, and the shared anonymous entry is not
     /// this user's answer (yt-auth-1).

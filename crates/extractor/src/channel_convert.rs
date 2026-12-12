@@ -123,6 +123,10 @@ pub fn playlist_tab_page(
 }
 
 /// Encodes a channel tab data field (the channel ID and the tab name).
+///
+/// # Panics
+///
+/// Never in practice: a struct of two strings always serializes.
 pub fn encode_tab_data(channel_id: &str, tab: &str) -> String {
     let data = TabData {
         channel_id: channel_id.to_owned(),

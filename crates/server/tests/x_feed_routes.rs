@@ -936,3 +936,64 @@ async fn x_subscriptions_carry_the_refreshed_channel_display_data() {
     assert!(is_proxied(&channel["avatar"], "yt3.ggpht.com"), "{channel}");
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn youtube_live_streams_show_in_the_feed_and_the_live_list() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, db_extractor()), "alice").await;
+    let (status, _value) = subscribe(db_app(&test_db, db_extractor()), &token, CHANNEL_A).await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    ensure_feed_state(&test_db, CHANNEL_A).await;
+    seed_item(&test_db, CHANNEL_A, "livelive001", now_ms(), "now()").await;
+    seed_item(&test_db, CHANNEL_A, "plainvid001", 1_000, "now()").await;
+    test_db
+        .db()
+        .replace_youtube_live(
+            CHANNEL_A,
+            &[db::YoutubeLiveItem {
+                video_id: "livelive001".to_owned(),
+                title: Some("On air".to_owned()),
+                viewers: Some(321),
+                thumbnail_url: Some("https://i.ytimg.com/vi/livelive001/hq.jpg".to_owned()),
+            }],
+            12_345,
+        )
+        .await
+        .expect("the live row stores");
+
+    let (status, body) = x_feed(&test_db, &token, "").await;
+    assert_eq!(status, StatusCode::OK);
+    let items = body["items"].as_array().expect("items");
+    let live = items
+        .iter()
+        .find(|item| item["id"] == "livelive001")
+        .expect("the live item");
+    assert_eq!(live["kind"], "live", "{live}");
+    assert_eq!(live["live"], true);
+    assert_eq!(live["viewers"], 321);
+    assert_eq!(live["startedMs"], 12_345);
+    let plain = items
+        .iter()
+        .find(|item| item["id"] == "plainvid001")
+        .expect("the plain item");
+    assert_eq!(plain["kind"], "video");
+    assert_eq!(plain["live"], false);
+
+    let (status, value) = get_json(
+        db_app(&test_db, db_extractor()),
+        &format!("/x/live?authToken={token}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let entry = &value["items"][0];
+    assert_eq!(entry["service"], "youtube", "{value}");
+    assert_eq!(entry["id"], CHANNEL_A);
+    assert_eq!(entry["itemId"], "livelive001");
+    assert_eq!(entry["title"], "On air");
+    assert_eq!(entry["viewers"], 321);
+    assert!(is_proxied(&entry["thumbnail"], "i.ytimg.com"), "{entry}");
+    assert!(entry["login"].is_null());
+    test_db.drop_schema().await;
+}

@@ -54,6 +54,7 @@ const WITH_DB_NAMES: &[&str] = &[
     "web-ui",
     "youtube-chat",
     "youtube-urls",
+    "youtubeLive",
 ];
 
 fn extensions_of(value: &serde_json::Value) -> Vec<String> {
