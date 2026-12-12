@@ -1,6 +1,12 @@
 # PROGRESS
 
 ## State
+smoke 12-11 (helper, e9954b9 debug build): 16/16 checks pass in 2 of 3
+runs; `autoplay_next` failed once (detail not captured; it follows the
+related video YouTube suggests). The cloud run fails every YouTube check
+(403 on search). On the helper, every process ends with its `device_bash`
+call (nohup, setsid, tmux all killed): run `~/live/smoke-all.sh` in the
+foreground; the full run fits in one 180 s call.
 live-poll-1 (12-11): `GET /x/live?since=<version>&wait=<s>` is a long-poll
 (at most 50 s): answers carry a `version` (which broadcasts are live, not
 viewer counts); both live checks call `api::notify_live_changed()` after
