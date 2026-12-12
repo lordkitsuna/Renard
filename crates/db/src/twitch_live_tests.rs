@@ -23,6 +23,7 @@ fn live(channel_id: &str, title: &str, viewers: i64, started_ms: i64) -> TwitchL
         title: Some(title.to_string()),
         viewers: Some(viewers),
         started_ms: Some(started_ms),
+        ..Default::default()
     }
 }
 
@@ -165,6 +166,7 @@ async fn start_without_started_ms_keeps_the_first_one_across_rounds() {
             title: Some("No start".to_string()),
             viewers: Some(5),
             started_ms: None,
+            ..Default::default()
         }],
         &logins(&[CH1]),
     )
@@ -184,6 +186,7 @@ async fn start_without_started_ms_keeps_the_first_one_across_rounds() {
             title: Some("No start again".to_string()),
             viewers: Some(6),
             started_ms: None,
+            ..Default::default()
         }],
         &logins(&[CH1]),
     )

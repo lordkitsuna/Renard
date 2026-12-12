@@ -78,6 +78,7 @@ impl<E: Extractor + Send + Sync + 'static> Source for YouTubeSource<E> {
                     title: item.title,
                     viewers: item.viewers,
                     started_ms: item.live_since_ms,
+                    ..Default::default()
                 },
                 None => LiveStatus {
                     channel_id: channel.id.clone(),
@@ -85,6 +86,7 @@ impl<E: Extractor + Send + Sync + 'static> Source for YouTubeSource<E> {
                     title: None,
                     viewers: None,
                     started_ms: None,
+                    ..Default::default()
                 },
             });
         }

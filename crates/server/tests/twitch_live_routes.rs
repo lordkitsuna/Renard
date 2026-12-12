@@ -169,6 +169,7 @@ async fn go_live(test_db: &TestDb, statuses: &[(&str, &str, &str, i64, i64)]) {
             title: Some(title.to_string()),
             viewers: Some(*viewers),
             started_ms: Some(*started_ms),
+            ..Default::default()
         });
     }
     let now_ms = SystemTime::now()
@@ -239,6 +240,19 @@ async fn x_live_lists_the_users_live_channels_by_viewers() {
 
     let (status, items) = x_live(&test_db, &token).await;
     assert_eq!(status, StatusCode::OK);
+    // lib-4 added artwork fields whose preview URLs change with time: each
+    // must be present, and the rest of the body still compares exactly.
+    let lib4_keys = ["thumbnail", "thumbnails", "avatar", "game", "itemId"];
+    let items: Vec<Value> = items
+        .into_iter()
+        .map(|mut item| {
+            let object = item.as_object_mut().expect("an object");
+            for key in lib4_keys {
+                assert!(object.remove(key).is_some(), "{key} is present");
+            }
+            item
+        })
+        .collect();
     assert_eq!(
         items,
         vec![
@@ -409,5 +423,172 @@ async fn twitch_stays_out_of_the_piped_feed_and_exports() {
         body.contains(YT),
         "the export still has the youtube channel"
     );
+    test_db.drop_schema().await;
+}
+
+/// Applies one live round for a channel whose answer carried lib-4's
+/// display name, avatar and game.
+async fn go_live_with_artwork(test_db: &TestDb, channel_id: &str, login: &str, started_ms: i64) {
+    let mut fallback = HashMap::new();
+    fallback.insert(channel_id.to_string(), login.to_string());
+    let rows = vec![TwitchLiveStatus {
+        channel_id: channel_id.to_string(),
+        live: true,
+        title: Some("Painting".to_string()),
+        viewers: Some(42),
+        started_ms: Some(started_ms),
+        name: Some("Display Name".to_string()),
+        avatar_url: Some(
+            "https://static-cdn.jtvnw.net/jtv_user_pictures/a-300x300.png".to_string(),
+        ),
+        game: Some("Art".to_string()),
+    }];
+    let db: &Db = test_db.db();
+    let mut tx = db.pool().begin().await.expect("transaction begins");
+    db::twitch_apply_round(&mut tx, &rows, &fallback, started_ms)
+        .await
+        .expect("the round applies");
+    tx.commit().await.expect("the round commits");
+}
+
+/// The proxied URL of a Twitch CDN image goes through `/proxy/twitch/`.
+fn via_twitch_route(url: &Value) -> bool {
+    url.as_str().is_some_and(|url| {
+        url.contains("/proxy/twitch/") && url.contains("host=static-cdn.jtvnw.net")
+    })
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn twitch_items_and_live_entries_carry_artwork() {
+    let test_db = TestDb::new().await;
+    let (token, alice) = account(&test_db, "artist").await;
+    follow_twitch(&test_db, &alice, CH1, "painter").await;
+    go_live_with_artwork(&test_db, CH1, "painter", 5_000).await;
+
+    let (status, items) = x_live(&test_db, &token).await;
+    assert_eq!(status, StatusCode::OK);
+    let entry = &items[0];
+    assert_eq!(entry["name"], "Display Name", "{entry}");
+    assert_eq!(entry["game"], "Art");
+    assert_eq!(entry["itemId"], "live-5000");
+    assert!(via_twitch_route(&entry["avatar"]), "{entry}");
+    assert!(via_twitch_route(&entry["thumbnail"]), "{entry}");
+    assert!(
+        entry["thumbnail"]
+            .as_str()
+            .is_some_and(|url| url.contains("live_user_painter-640x360.jpg")),
+        "{entry}"
+    );
+    assert_eq!(entry["thumbnails"].as_array().map(Vec::len), Some(3));
+
+    let (status, value) = get_json(
+        db_app(&test_db),
+        &format!("/x/feed?authToken={token}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let item = value["items"]
+        .as_array()
+        .expect("an item list")
+        .iter()
+        .find(|item| item["channelId"] == CH1)
+        .cloned()
+        .expect("the live item is in the feed");
+    assert_eq!(item["id"], entry["itemId"], "the live entry names its item");
+    assert_eq!(item["login"], "painter", "{item}");
+    assert_eq!(item["game"], "Art");
+    assert_eq!(item["uploaderName"], "Display Name");
+    assert_eq!(item["uploaderUrl"], "/ui/tw/painter");
+    assert!(via_twitch_route(&item["uploaderAvatar"]), "{item}");
+    assert!(via_twitch_route(&item["thumbnail"]), "{item}");
+    assert_eq!(item["thumbnails"].as_array().map(Vec::len), Some(3));
+
+    // Offline: the broadcast keeps its artwork fields; the thumbnail falls
+    // back to the channel avatar.
+    let mut tx = test_db
+        .db()
+        .pool()
+        .begin()
+        .await
+        .expect("transaction begins");
+    db::twitch_apply_round(
+        &mut tx,
+        &[TwitchLiveStatus {
+            channel_id: CH1.to_string(),
+            live: false,
+            ..Default::default()
+        }],
+        &HashMap::new(),
+        9_000,
+    )
+    .await
+    .expect("the round applies");
+    tx.commit().await.expect("the round commits");
+    let (_status, value) = get_json(
+        db_app(&test_db),
+        &format!("/x/feed?authToken={token}"),
+        None,
+    )
+    .await;
+    let ended = value["items"]
+        .as_array()
+        .expect("an item list")
+        .iter()
+        .find(|item| item["channelId"] == CH1)
+        .cloned()
+        .expect("the item stays");
+    assert_eq!(ended["live"], false);
+    assert_eq!(ended["thumbnail"], ended["uploaderAvatar"], "{ended}");
+    assert_eq!(ended["thumbnails"], json!([]));
+    assert_eq!(ended["uploaderName"], "Display Name");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn older_twitch_items_use_the_channel_display_data() {
+    let test_db = TestDb::new().await;
+    let (token, alice) = account(&test_db, "oldtimer").await;
+    follow_twitch(&test_db, &alice, CH2, "oldlogin").await;
+    // An item as stored before lib-4: only a title.
+    sqlx::query(
+        "INSERT INTO feed_items (service, channel_id, video_id, uploaded_ms, payload) \
+         VALUES ('twitch', $1, 'live-7000', 7000, '{\"type\": \"stream\", \"title\": \"Old\"}')",
+    )
+    .bind(CH2)
+    .execute(test_db.db().pool())
+    .await
+    .expect("the old item inserts");
+    test_db
+        .db()
+        .upsert_channel_meta(&db::ChannelMetaRow {
+            service: "twitch".to_owned(),
+            channel_id: CH2.to_owned(),
+            name: Some("Old Channel".to_owned()),
+            handle: Some("oldlogin".to_owned()),
+            avatar_url: Some("https://static-cdn.jtvnw.net/old-300x300.png".to_owned()),
+            ..Default::default()
+        })
+        .await
+        .expect("the display data stores");
+
+    let (_status, value) = get_json(
+        db_app(&test_db),
+        &format!("/x/feed?authToken={token}"),
+        None,
+    )
+    .await;
+    let item = value["items"]
+        .as_array()
+        .expect("an item list")
+        .iter()
+        .find(|item| item["channelId"] == CH2)
+        .cloned()
+        .expect("the old item is in the feed");
+    assert_eq!(item["login"], "oldlogin", "{item}");
+    assert_eq!(item["uploaderName"], "Old Channel");
+    assert!(via_twitch_route(&item["thumbnail"]), "{item}");
     test_db.drop_schema().await;
 }

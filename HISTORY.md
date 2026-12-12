@@ -1512,3 +1512,12 @@ fetch lacks, `stale_channel_meta` over subscribed channels). YouTube:
 profileImageURL), `refresh_meta_once` every 30 poll rounds. `/x/subscriptions`
 reads it; `proxy_any_image` routes jtvnw.net via `/proxy/twitch/`.
 `channelMeta` extension. `net_twitch_channel_meta` passes from the cloud.
+
+lib-4 (12-11): `LiveStatus` / `TwitchLiveStatus` gain name, avatar_url,
+game (`status_of` reads displayName, profileImageURL, stream.game);
+`twitch_live` columns display_name, avatar_url, game; the stream-start
+feed payload carries uploaderName/Avatar/Url, login, game.
+`api::twitch_art` builds signed live previews at three sizes;
+`x_feed::twitch_artwork` fills Twitch items (payload, then `channel_meta`);
+`/x/live` adds thumbnail(s), avatar, game, itemId. The exact-body `/x/live`
+test now removes and checks the five new keys before comparing.

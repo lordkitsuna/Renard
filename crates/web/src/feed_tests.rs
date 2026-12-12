@@ -193,6 +193,8 @@ fn live_row(login: &str, title: &str, viewers: i64) -> api::TwitchLiveRow {
         title: title.to_string(),
         viewers,
         started_ms: 1_000,
+        avatar_url: None,
+        game: None,
     }
 }
 

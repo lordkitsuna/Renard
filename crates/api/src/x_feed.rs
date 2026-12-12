@@ -102,6 +102,12 @@ where
         .item_flags("youtube", &youtube_ids)
         .await
         .map_err(|_| ApiError::unavailable("flag lookup failed").user_facing())?;
+    // lib-4: Twitch items older than their payload's artwork fields fall
+    // back to the channel's refreshed display data.
+    let twitch_meta = db
+        .channel_meta("twitch", &twitch_channels(&rows))
+        .await
+        .map_err(|_| ApiError::unavailable("channel lookup failed").user_facing())?;
     let now_millis = now_millis();
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -129,6 +135,15 @@ where
                 Some(live) => serde_json::json!(live.viewers),
                 None => serde_json::Value::Null,
             };
+            twitch_artwork(
+                &mut value,
+                &row.payload,
+                twitch_meta.get(&row.channel_id),
+                live,
+                now_millis,
+                &state.public_url_proxy_base,
+                state.hash_secret.as_deref(),
+            );
         } else {
             value["kind"] = serde_json::json!(if upcoming { "upcoming" } else { "video" });
         }
@@ -289,6 +304,54 @@ where
         })
         .collect::<Vec<_>>();
     Ok(Json(items).into_response())
+}
+
+/// Fills a Twitch feed item's artwork (lib-4): `login`, `game`, uploader
+/// name, avatar and link from the stored payload (or the channel's display
+/// data for items stored before lib-4), and, while the broadcast is live,
+/// the live preview as `thumbnail` / `thumbnails`. A finished broadcast
+/// shows the channel avatar until lib-5 links its VOD.
+fn twitch_artwork(
+    value: &mut serde_json::Value,
+    payload: &serde_json::Value,
+    meta: Option<&db::ChannelMetaRow>,
+    live: Option<&&db::TwitchLiveRow>,
+    now_ms: i64,
+    proxy_base: &str,
+    hash_secret: Option<&str>,
+) {
+    let text = |key: &str| {
+        payload[key]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let login = text("login")
+        .or_else(|| live.map(|row| row.login.clone()))
+        .or_else(|| meta.and_then(|meta| meta.handle.clone()))
+        .filter(|login| crate::twitch_art::usable_login(login));
+    let name = text("uploaderName").or_else(|| meta.and_then(|meta| meta.name.clone()));
+    let avatar = meta
+        .and_then(|meta| meta.avatar_url.clone())
+        .or_else(|| text("uploaderAvatar"));
+    let avatar = proxy_any_image(avatar, proxy_base, hash_secret);
+    value["login"] = serde_json::json!(login);
+    value["game"] = serde_json::json!(text("game"));
+    value["uploaderName"] = serde_json::json!(name);
+    value["uploaderAvatar"] = serde_json::json!(avatar);
+    value["uploaderUrl"] = serde_json::json!(login.as_ref().map(|login| format!("/ui/tw/{login}")));
+    let thumbnails = match (&login, live) {
+        (Some(login), Some(_)) => {
+            crate::twitch_art::live_thumbnails(login, now_ms, proxy_base, hash_secret)
+        }
+        _ => Vec::new(),
+    };
+    value["thumbnail"] = if thumbnails.is_empty() {
+        serde_json::json!(avatar)
+    } else {
+        crate::twitch_art::main_thumbnail(&thumbnails)
+    };
+    value["thumbnails"] = serde_json::json!(thumbnails);
 }
 
 /// The distinct Twitch channel ids on the page, for the live-state lookup.

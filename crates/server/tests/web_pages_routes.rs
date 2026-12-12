@@ -597,6 +597,7 @@ async fn ui_twitch_watch_page_shows_the_live_channel_and_the_player_slot() {
             title: Some("Building a parser".to_string()),
             viewers: Some(1234),
             started_ms: Some(now_ms - 60_000),
+            ..Default::default()
         }],
         &fallback,
         now_ms,

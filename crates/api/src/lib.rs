@@ -52,6 +52,7 @@ mod subscriptions;
 mod subscriptions_io;
 mod transcript;
 mod trending;
+mod twitch_art;
 mod twitch_chat_ops;
 mod twitch_chat_send;
 mod twitch_hls;

@@ -37,9 +37,22 @@ where
     let rows = db::twitch_live_for_user(db.pool(), user.id)
         .await
         .map_err(|_| ApiError::unavailable("live lookup failed").user_facing())?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default();
+    let proxy_base = state.public_url_proxy_base.as_str();
+    let hash_secret = state.hash_secret.as_deref();
     let items = rows
         .into_iter()
         .map(|row| {
+            // lib-4: preview images, avatar, game and the feed item of the
+            // current broadcast.
+            let thumbnails = if crate::twitch_art::usable_login(&row.login) {
+                crate::twitch_art::live_thumbnails(&row.login, now_ms, proxy_base, hash_secret)
+            } else {
+                Vec::new()
+            };
             serde_json::json!({
                 "service": "twitch",
                 "id": row.channel_id,
@@ -48,6 +61,11 @@ where
                 "title": row.title,
                 "viewers": row.viewers,
                 "startedMs": row.started_ms,
+                "thumbnail": crate::twitch_art::main_thumbnail(&thumbnails),
+                "thumbnails": thumbnails,
+                "avatar": crate::proxy_images::proxy_any_image(row.avatar_url, proxy_base, hash_secret),
+                "game": row.game,
+                "itemId": format!("live-{}", row.started_ms),
             })
         })
         .collect::<Vec<_>>();

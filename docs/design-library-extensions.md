@@ -119,6 +119,12 @@ thumbnail, channel name, avatar or login, and after the stream ends it stays
 and the user's `displayName` / `profileImageURL`. `twitch_live` gains `name`, `avatar_url`,
 `game`, `archive_vod_id`.
 
+As built (lib-4): live previews are not taken from the poll answer but built at read
+time from the login (`previews-ttv/live_user_<login>-<w>x<h>.jpg`, the address Twitch
+serves them at), so the poll query only gained `game { displayName }`, a field the
+playback query already used. Items stored before lib-4 take login, name and avatar from
+`channel_meta`.
+
 **Feed payload at stream start.** The feed row written by `twitch_apply_round` carries
 `title`, `uploaderName` (display name), `uploaderAvatar`, `uploaderUrl`
 (`/channel/twitch/<login>`), `login`, `game`, `vodId` (if Twitch already reports the
@@ -195,7 +201,7 @@ library sees first.
    `itemFlags` extension.
 3. **lib-3** (done 12-11) `channel_meta`; YouTube upsert on refresh plus the 10-per-round backfill;
    Twitch fields in the poll query; `/x/subscriptions` reads it; `channelMeta`.
-4. **lib-4** Twitch poll fields, `twitch_live` columns, enriched feed payload, sized
+4. **lib-4** (done 12-11) Twitch poll fields, `twitch_live` columns, enriched feed payload, sized
    signed thumbnails, `/x/live` images and `itemId`.
 5. **lib-5** Twitch end of broadcast: VOD lookup, `vod` / `ended` kinds,
    `GET /x/feed/items`; `twitchArtwork`.

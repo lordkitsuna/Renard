@@ -128,6 +128,9 @@ pub async fn poll_once<S: api::Source + Sync>(db: &Db, twitch: &S) {
             title: status.title,
             viewers: status.viewers,
             started_ms: status.started_ms,
+            name: status.name,
+            avatar_url: status.avatar_url,
+            game: status.game,
         })
         .collect();
     match db::twitch_apply_round(&mut tx, &statuses, &fallback_logins, now_ms).await {

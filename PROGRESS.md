@@ -1,6 +1,13 @@
 # PROGRESS
 
 ## State
+lib-4 (12-11): Twitch items in `/x/feed` carry `login`, `game`, uploader
+name/avatar/link and, while live, the live preview as `thumbnail` plus
+`thumbnails` (320x180, 640x360, 1280x720, signed, 5-minute cache bucket);
+a finished broadcast shows the channel avatar until lib-5. `/x/live` adds
+`thumbnail(s)`, `avatar`, `game`, `itemId`. The live poll query gained
+`game { displayName }` (checked live); `twitch_live` stores name, avatar
+and game.
 lib-3 (12-11): `/x/subscriptions` carries each channel's `banner` and
 `description` and fresher `name`/`avatar` from a shared `channel_meta`
 table: YouTube is stored on every channel fetch plus 10 stale (> 7 days)
@@ -92,7 +99,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-lib-4 (Twitch artwork in the feed and live list), then lib-5, lib-6 per
+lib-5 (finished Twitch broadcasts become `vod` / `ended`, batch item
+lookup, `twitchArtwork` extension), then lib-6 per
 `docs/design-library-extensions.md`. Pre-existing: the vendored rustypipe
 test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
 lib-2; vendor tests are outside the suites).

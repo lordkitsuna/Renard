@@ -84,6 +84,7 @@ fn live(channel_id: &str, title: &str, viewers: i64, started_ms: i64) -> LiveSta
         title: Some(title.to_string()),
         viewers: Some(viewers),
         started_ms: Some(started_ms),
+        ..Default::default()
     }
 }
 

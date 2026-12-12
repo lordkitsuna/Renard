@@ -43,6 +43,10 @@ pub struct TwitchLiveRow {
     pub title: String,
     pub viewers: i64,
     pub started_ms: i64,
+    /// The channel's avatar URL (lib-4).
+    pub avatar_url: Option<String>,
+    /// The stream's game or category (lib-4).
+    pub game: Option<String>,
 }
 
 /// One channel's answer of one polling round, the way the poller parsed it.
@@ -55,6 +59,10 @@ pub struct TwitchLiveStatus {
     pub title: Option<String>,
     pub viewers: Option<i64>,
     pub started_ms: Option<i64>,
+    /// Display name, avatar and game, when the answer carried them (lib-4).
+    pub name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub game: Option<String>,
 }
 
 /// The Twitch channels that can be asked for their live state, one row per
@@ -80,7 +88,8 @@ pub async fn twitch_live_for_user(
     pool: &PgPool,
     user_id: Uuid,
 ) -> Result<Vec<TwitchLiveRow>, DbError> {
-    let sql = "SELECT l.channel_id, l.login, l.title, l.viewers, l.started_ms, COALESCE(s.name, l.login) AS name \
+    let sql = "SELECT l.channel_id, l.login, l.title, l.viewers, l.started_ms, \
+               COALESCE(l.display_name, s.name, l.login) AS name, l.avatar_url, l.game \
                FROM twitch_live l JOIN subscriptions s \
                  ON s.user_id = $1 AND s.service = $2 AND s.channel_id = l.channel_id \
                ORDER BY l.viewers DESC";
@@ -104,7 +113,8 @@ pub async fn twitch_live_flags(
     if channel_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let sql = "SELECT channel_id, login, title, viewers, started_ms, '' AS name \
+    let sql = "SELECT channel_id, login, title, viewers, started_ms, \
+               COALESCE(display_name, '') AS name, avatar_url, game \
                FROM twitch_live WHERE channel_id = ANY($1)";
     let rows = sqlx::query_as::<_, TwitchLiveRow>(sql)
         .bind(channel_ids)
@@ -173,27 +183,37 @@ pub async fn twitch_apply_round(
             // feed item below, so remember it first.
             let same_stream = stored.is_some_and(|row| row.2 == Some(started));
             let sql = "UPDATE twitch_live SET login = $1, title = $2, viewers = $3, \
-                       started_ms = $4, updated_at = now() WHERE channel_id = $5";
+                       started_ms = $4, updated_at = now(), \
+                       display_name = COALESCE($6, display_name), \
+                       avatar_url = COALESCE($7, avatar_url), game = COALESCE($8, game) \
+                       WHERE channel_id = $5";
             sqlx::query(sql)
                 .bind(&login)
                 .bind(&title)
                 .bind(viewers)
                 .bind(started)
                 .bind(&status.channel_id)
+                .bind(&status.name)
+                .bind(&status.avatar_url)
+                .bind(&status.game)
                 .execute(&mut *tx)
                 .await?;
             if same_stream {
                 continue;
             }
         } else {
-            let sql = "INSERT INTO twitch_live (channel_id, login, title, viewers, started_ms, updated_at) \
-                       VALUES ($1, $2, $3, $4, $5, now())";
+            let sql = "INSERT INTO twitch_live (channel_id, login, title, viewers, started_ms, \
+                       updated_at, display_name, avatar_url, game) \
+                       VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)";
             sqlx::query(sql)
                 .bind(&status.channel_id)
                 .bind(&login)
                 .bind(&title)
                 .bind(viewers)
                 .bind(started)
+                .bind(&status.name)
+                .bind(&status.avatar_url)
+                .bind(&status.game)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -207,7 +227,18 @@ pub async fn twitch_apply_round(
                    VALUES ($1, $2, $3, $4, $5) \
                    ON CONFLICT (service, channel_id, video_id) DO NOTHING";
         let video_id = format!("live-{started}");
-        let payload = serde_json::json!({ "type": "stream", "title": title });
+        // lib-4: the channel's name, avatar, login and game come along, so
+        // `/x/feed` can show the broadcast with artwork (it builds the
+        // thumbnails from the login when it reads the item).
+        let payload = serde_json::json!({
+            "type": "stream",
+            "title": title,
+            "uploaderName": status.name,
+            "uploaderAvatar": status.avatar_url,
+            "uploaderUrl": format!("/ui/tw/{login}"),
+            "login": login,
+            "game": status.game,
+        });
         sqlx::query(sql)
             .bind(TWITCH_SERVICE)
             .bind(&status.channel_id)

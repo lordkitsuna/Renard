@@ -22,7 +22,7 @@ pub const TWITCH_APP_CLIENT_ID: &str = "7ofip5pmry5lmnxd89p4rppbmx3zp4";
 /// `null` entries in `users`, so one request answers a whole batch.
 pub const USERS_QUERY: &str = "query Users($logins: [String!]) { users(logins: $logins) { id \
      login displayName profileImageURL(width: 300) stream { id title viewersCount createdAt \
-     type } } }";
+     type game { displayName } } } }";
 
 /// The GQL query for channel display data (lib-3), kept apart from
 /// [`USERS_QUERY`] so a field Twitch drops can never break the live poll.

@@ -685,3 +685,44 @@ async fn session_login_reads_the_account_or_none() {
         "the check sends the token"
     );
 }
+
+/// lib-4: the live poll answer also carries the channel's display name,
+/// avatar and the stream's game; offline answers keep name and avatar.
+#[tokio::test]
+async fn live_status_carries_display_data() {
+    let stub = Stub::start().await;
+    stub.push(
+        200,
+        &gql_body(vec![
+            json!({
+                "id": "10", "login": "livech", "displayName": "Live Channel",
+                "profileImageURL": "https://static-cdn.jtvnw.net/a.png",
+                "stream": {"id": "1", "title": "T", "viewersCount": 3,
+                           "createdAt": "2026-11-20T06:38:51Z", "type": "live",
+                           "game": {"displayName": "Chess"}}
+            }),
+            json!({
+                "id": "11", "login": "offch", "displayName": "",
+                "profileImageURL": "https://static-cdn.jtvnw.net/b.png", "stream": null
+            }),
+        ]),
+    );
+    let source = stub.source();
+    let statuses = source
+        .live_status(&[ref_ch("10", "livech"), ref_ch("11", "offch")])
+        .await
+        .unwrap();
+    assert_eq!(statuses[0].name.as_deref(), Some("Live Channel"));
+    assert_eq!(
+        statuses[0].avatar_url.as_deref(),
+        Some("https://static-cdn.jtvnw.net/a.png")
+    );
+    assert_eq!(statuses[0].game.as_deref(), Some("Chess"));
+    assert!(!statuses[1].live);
+    assert_eq!(statuses[1].name, None, "an empty name is missing");
+    assert_eq!(
+        statuses[1].avatar_url.as_deref(),
+        Some("https://static-cdn.jtvnw.net/b.png")
+    );
+    assert_eq!(statuses[1].game, None);
+}

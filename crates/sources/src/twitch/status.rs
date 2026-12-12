@@ -7,15 +7,37 @@ use crate::twitch::gql::GqlUser;
 
 /// Builds the [`LiveStatus`] for one channel from its GQL user (and stream).
 pub(super) fn status_of(channel: &ChannelRef, user: Option<GqlUser>) -> LiveStatus {
-    let Some(stream) = user.and_then(|u| u.stream) else {
+    let present = |value: Option<String>| value.filter(|text| !text.trim().is_empty());
+    let (name, avatar_url, stream) = match user {
+        Some(user) => (
+            present(user.display_name),
+            present(user.profile_image_url),
+            user.stream,
+        ),
+        None => (None, None, None),
+    };
+    let Some(stream) = stream else {
         return LiveStatus {
             channel_id: channel.id.clone(),
+            name,
+            avatar_url,
             ..Default::default()
         };
     };
     let live = stream.stream_type.as_deref() == Some("live");
+    let game = live
+        .then(|| {
+            stream
+                .game
+                .as_ref()
+                .and_then(|game| game.display_name.clone())
+        })
+        .flatten();
     LiveStatus {
         channel_id: channel.id.clone(),
+        name,
+        avatar_url,
+        game: present(game),
         live,
         title: live.then(|| stream.title.clone()).flatten(),
         viewers: live.then_some(stream.viewers_count).flatten(),

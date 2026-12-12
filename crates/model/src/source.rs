@@ -100,6 +100,12 @@ pub struct LiveStatus {
     pub viewers: Option<i64>,
     /// Live-start timestamp in milliseconds since epoch; `None` when unknown.
     pub started_ms: Option<i64>,
+    /// The channel's display name, when the answer carried it (lib-4).
+    pub name: Option<String>,
+    /// The channel's avatar URL, when the answer carried it.
+    pub avatar_url: Option<String>,
+    /// The live stream's game or category.
+    pub game: Option<String>,
 }
 
 /// The format of a playback manifest.
