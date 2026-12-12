@@ -1552,3 +1552,9 @@ paths) served by `api::openapi`; `server/tests/openapi_routes.rs`.
 web-live-1 (12-11): `web::feed::mark_youtube_live` (feed page and load-more)
 sets `is_live` for items in `youtube_live`; `live_strip` takes YouTube rows
 (link `/watch?v=`, "N watching"). `api::YoutubeLiveRow` re-export.
+
+live-poll-1 (12-11): `x_live::live_items` + `live_version` (hash of sorted
+service:id:itemId); a static `watch` channel (`notify_live_changed`) wakes
+waiting requests, which subscribe before the first read. Raised by the
+Twitch poll after commit and by `check_youtube_live`. `liveLongPoll`
+extension; test `x_live_long_poll_waits_for_a_change`.

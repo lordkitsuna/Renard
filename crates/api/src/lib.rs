@@ -82,6 +82,7 @@ pub use crate::preferences::{
     BUFFER_SECONDS, Codec, Collapse, FeedView, PrefsError, QUALITIES, Theme, UiPrefs, load_prefs,
     update_prefs,
 };
+pub use crate::x_live::notify_live_changed;
 // The asset types cross the crate boundary in `AssetBundle` and the
 // provider trait, so they are part of the api surface.
 pub use crate::admin::{AdminOverview, admin_overview, mark_started, user_is_admin};

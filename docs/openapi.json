@@ -817,7 +817,30 @@
     },
     "/x/live": {
       "get": {
-        "summary": "Followed channels live now, busiest first",
+        "summary": "Followed channels live now, busiest first; a long-poll with since and wait",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The version of the answer the client holds"
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50,
+              "default": 0
+            },
+            "description": "Seconds to wait for a change of the live set when since is current"
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -831,10 +854,15 @@
                       "items": {
                         "$ref": "#/components/schemas/LiveEntry"
                       }
+                    },
+                    "version": {
+                      "type": "string",
+                      "description": "Changes when a broadcast starts or ends, not with viewer counts"
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "version"
                   ]
                 }
               }

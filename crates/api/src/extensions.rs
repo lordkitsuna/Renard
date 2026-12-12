@@ -31,6 +31,9 @@ pub const API_KEYS: &str = "apiKeys";
 pub const FEED: &str = "feed";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
+/// `GET /x/live` answers a `version` and waits for a change with `since` and
+/// `wait` (long-poll, needs a database).
+pub const LIVE_LONG_POLL: &str = "liveLongPoll";
 /// YouTube streams that are live now are `kind: "live"` in `/x/feed` and
 /// listed in `/x/live` (lib-6; needs a database).
 pub const YOUTUBE_LIVE: &str = "youtubeLive";
@@ -113,6 +116,7 @@ pub fn extension_names(
             HISTORY,
             ITEM_FLAGS,
             LIVE,
+            LIVE_LONG_POLL,
             LTSYNC_V1,
             PLAYLIST_PREFS,
             SUBSCRIPTIONS,
@@ -205,6 +209,7 @@ mod tests {
                     || *name == CHANNEL_META
                     || *name == TWITCH_ARTWORK
                     || *name == YOUTUBE_LIVE
+                    || *name == LIVE_LONG_POLL
                 {
                     continue;
                 }

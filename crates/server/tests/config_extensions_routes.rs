@@ -40,6 +40,7 @@ const WITH_DB_NAMES: &[&str] = &[
     "hls",
     "itemFlags",
     "live",
+    "liveLongPoll",
     "ltsync-v1",
     "music-search",
     "playlist-prefs",

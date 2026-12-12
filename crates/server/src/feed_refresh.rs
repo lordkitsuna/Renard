@@ -173,6 +173,8 @@ where
     db.replace_youtube_live(channel_id, &live, now_ms)
         .await
         .map_err(|_| RefreshError::Db)?;
+    // Wakes /x/live long-polls to re-read their live set.
+    api::notify_live_changed();
     Ok(live.len())
 }
 

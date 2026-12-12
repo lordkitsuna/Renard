@@ -203,6 +203,9 @@ pub async fn poll_once<S: api::Source + Sync>(db: &Db, twitch: &S) {
         Ok(_) => {
             if let Err(error) = tx.commit().await {
                 logging::warn(&format!("twitch live poll: commit failed: {error}"));
+            } else {
+                // Wakes /x/live long-polls to re-read their live set.
+                api::notify_live_changed();
             }
         }
         Err(error) => logging::warn(&format!(

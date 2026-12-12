@@ -809,3 +809,112 @@ async fn feed_items_looks_up_stored_items_by_key() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "a session is required");
     test_db.drop_schema().await;
 }
+
+/// One `/x/live` call with extra query parameters.
+async fn x_live_with(test_db: &TestDb, token: &str, query: &str) -> Value {
+    let (status, value) = get_json(
+        db_app(test_db),
+        &format!("/x/live?authToken={token}{query}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    value
+}
+
+/// Applies one live round with `statuses`.
+async fn apply(test_db: &TestDb, statuses: &[TwitchLiveStatus], logins: &[(&str, &str)]) {
+    let fallback: HashMap<String, String> = logins
+        .iter()
+        .map(|(id, login)| (id.to_string(), login.to_string()))
+        .collect();
+    let mut tx = test_db
+        .db()
+        .pool()
+        .begin()
+        .await
+        .expect("transaction begins");
+    db::twitch_apply_round(&mut tx, statuses, &fallback, 50_000)
+        .await
+        .expect("the round applies");
+    tx.commit().await.expect("the round commits");
+}
+
+fn on_air(channel_id: &str, started_ms: i64, viewers: i64) -> TwitchLiveStatus {
+    TwitchLiveStatus {
+        channel_id: channel_id.to_string(),
+        live: true,
+        title: Some("On air".to_string()),
+        viewers: Some(viewers),
+        started_ms: Some(started_ms),
+        ..Default::default()
+    }
+}
+
+/// The /x/live long-poll: a version that ignores viewer counts, an
+/// immediate answer for a stale `since`, the full wait for an unchanged
+/// one, and an early answer when a channel goes live while waiting.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn x_live_long_poll_waits_for_a_change() {
+    let test_db = TestDb::new().await;
+    let (token, alice) = account(&test_db, "poller").await;
+    follow_twitch(&test_db, &alice, CH1, "firstone").await;
+    follow_twitch(&test_db, &alice, CH2, "secondone").await;
+    apply(&test_db, &[on_air(CH1, 1_000, 10)], &[(CH1, "firstone")]).await;
+
+    let first = x_live_with(&test_db, &token, "").await;
+    let version = first["version"].as_str().expect("a version").to_string();
+    apply(&test_db, &[on_air(CH1, 1_000, 999)], &[(CH1, "firstone")]).await;
+    let busier = x_live_with(&test_db, &token, "").await;
+    assert_eq!(
+        busier["version"],
+        version.as_str(),
+        "viewer counts don't change it"
+    );
+
+    let started = std::time::Instant::now();
+    let stale = x_live_with(&test_db, &token, "&since=stale&wait=30").await;
+    assert_eq!(stale["version"], version.as_str());
+    assert!(
+        started.elapsed().as_secs() < 5,
+        "a stale version answers at once"
+    );
+
+    let started = std::time::Instant::now();
+    let unchanged = x_live_with(&test_db, &token, &format!("&since={version}&wait=1")).await;
+    assert_eq!(unchanged["version"], version.as_str());
+    assert!(
+        started.elapsed().as_millis() >= 900,
+        "an unchanged list waits for the full wait"
+    );
+
+    let writer = {
+        let pool = test_db.db().pool().clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let mut fallback = HashMap::new();
+            fallback.insert(CH2.to_string(), "secondone".to_string());
+            let mut tx = pool.begin().await.expect("transaction begins");
+            db::twitch_apply_round(&mut tx, &[on_air(CH2, 2_000, 5)], &fallback, 60_000)
+                .await
+                .expect("the round applies");
+            tx.commit().await.expect("the round commits");
+            api::notify_live_changed();
+        })
+    };
+    let started = std::time::Instant::now();
+    let changed = x_live_with(&test_db, &token, &format!("&since={version}&wait=30")).await;
+    writer.await.expect("the writer finishes");
+    assert!(
+        started.elapsed().as_secs() < 10,
+        "the change ends the wait early"
+    );
+    assert_ne!(changed["version"], version.as_str());
+    assert_eq!(
+        changed["items"].as_array().map(Vec::len),
+        Some(2),
+        "{changed}"
+    );
+    test_db.drop_schema().await;
+}

@@ -1,6 +1,10 @@
 # PROGRESS
 
 ## State
+live-poll-1 (12-11): `GET /x/live?since=<version>&wait=<s>` is a long-poll
+(at most 50 s): answers carry a `version` (which broadcasts are live, not
+viewer counts); both live checks call `api::notify_live_changed()` after
+writing. `/config` lists `liveLongPoll`; OpenAPI updated.
 web-live-1 (12-11): the web feed shows LIVE on YouTube streams that are
 live now and lists them in the "Live now" strip (`youtube_live`). PLAN.md:
 the media-server section collapsed into Done.
