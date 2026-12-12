@@ -152,7 +152,7 @@ pub use db::twitch_live_for_user;
 pub use db::{
     ApiKey, Playlist as UserPlaylist, PlaylistVideo as UserPlaylistVideo,
     PublicPlaylist as PublicUserPlaylist, TwitchLiveRow, TwitchSession, YouTubeAccount,
-    YouTubeCookieTest,
+    YouTubeCookieTest, YoutubeLiveRow,
 };
 pub use model::search::ContentItem;
 pub use model::source::{ChannelMeta, ChannelRef, LiveStatus, Service};

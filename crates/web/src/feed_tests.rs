@@ -201,7 +201,7 @@ fn live_row(login: &str, title: &str, viewers: i64) -> api::TwitchLiveRow {
 #[test]
 fn live_strip_hidden_when_nothing_live() {
     assert_eq!(
-        live_strip(&[]).into_string(),
+        live_strip(&[], &[]).into_string(),
         "",
         "no live channels means no markup at all"
     );
@@ -209,7 +209,7 @@ fn live_strip_hidden_when_nothing_live() {
 
 #[test]
 fn live_strip_lists_login_title_and_viewers() {
-    let strip = live_strip(&[live_row("onair", "Building things", 42)]).into_string();
+    let strip = live_strip(&[live_row("onair", "Building things", 42)], &[]).into_string();
     assert!(strip.contains(r#"class="live-now""#), "{strip}");
     assert!(strip.contains("Live now"), "{strip}");
     assert!(
@@ -219,4 +219,25 @@ fn live_strip_lists_login_title_and_viewers() {
     assert!(strip.contains("onair"), "{strip}");
     assert!(strip.contains("Building things"), "{strip}");
     assert!(strip.contains("42 viewers"), "{strip}");
+}
+
+/// YouTube channels live now join the strip, linking to the stream's watch
+/// page (lib-6's `youtube_live`).
+#[test]
+fn live_strip_lists_youtube_streams() {
+    let row = api::YoutubeLiveRow {
+        channel_id: "UCabc".to_string(),
+        video_id: "dQw4w9WgXcQ".to_string(),
+        title: Some("Late show".to_string()),
+        viewers: Some(1200),
+        thumbnail_url: None,
+        started_ms: 1_000,
+        name: Some("A Channel".to_string()),
+        avatar_url: None,
+    };
+    let strip = live_strip(&[], &[row]).into_string();
+    assert!(strip.contains(r#"href="/watch?v=dQw4w9WgXcQ""#), "{strip}");
+    assert!(strip.contains("A Channel"), "{strip}");
+    assert!(strip.contains("Late show"), "{strip}");
+    assert!(strip.contains("1200 watching"), "{strip}");
 }

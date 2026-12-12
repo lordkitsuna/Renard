@@ -1,6 +1,9 @@
 # PROGRESS
 
 ## State
+web-live-1 (12-11): the web feed shows LIVE on YouTube streams that are
+live now and lists them in the "Live now" strip (`youtube_live`). PLAN.md:
+the media-server section collapsed into Done.
 lib-answers (12-11): after the media server's answers (docs/DECISIONS.md):
 `GET /x/history/{videoId}`; the Twitch VOD list carries proxied
 `thumbnails` and `expiresAt`; `docs/openapi.json` served at

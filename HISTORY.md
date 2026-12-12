@@ -1548,3 +1548,7 @@ lib-answers (12-11): `history::get_watch_entry` (`GET /x/history/{videoId}`,
 vod_thumbnails`) and `expiresAt`; the web channel page fills both template
 forms and uses `proxy_any_image`. `docs/openapi.json` (OpenAPI 3.1, 18
 paths) served by `api::openapi`; `server/tests/openapi_routes.rs`.
+
+web-live-1 (12-11): `web::feed::mark_youtube_live` (feed page and load-more)
+sets `is_live` for items in `youtube_live`; `live_strip` takes YouTube rows
+(link `/watch?v=`, "N watching"). `api::YoutubeLiveRow` re-export.

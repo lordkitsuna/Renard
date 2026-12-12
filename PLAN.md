@@ -75,11 +75,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Signed-in YouTube (live-signin-1/2, 12-08): checked live with a throwaway account on
   the helper (`server/tests/live_signin.rs`); age-restricted videos get a clear message
   (age-message-1); bot walls are retried signed in from the watch page (watch-signed-in-1).
-
-## Next: media-server library extensions (design 12-10)
-- Steps lib-1..lib-6 in `docs/design-library-extensions.md`: item flags + error reasons
-  (lib-1, lib-2 done 12-11), channel banner/description (lib-3 done 12-11), Twitch artwork (lib-4 done 12-11), Twitch VOD/ended kinds and batch lookup (lib-5 done 12-11), YouTube live (lib-6 done 12-11), Twitch artwork and VOD/ended kinds,
-  YouTube live.
+- Media-server library extensions (lib-1..6, design 12-10, done 12-11): item flags and
+  error reasons, channel banner/description, Twitch artwork and `vod`/`ended` kinds,
+  `/x/feed/items`, YouTube live; then the media server's answers (history lookup, VOD
+  list artwork, `docs/openapi.json`). Design: `docs/design-library-extensions.md`.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
@@ -91,6 +90,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   with 429 "Sorry" from both a cloud and a home address (12-07), while the
   same captions untranslated load fine; likely needs a timedtext PO token.
 - Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work.
+- Optional: a long-poll on `/x/live` (the media server's one wish if push is added).
 - Admin health/metrics (done: admin-metrics-1, 12-07 — `/ui/admin` +
   `/x/admin/overview`). Server-side SABR only if the canary test fires.
 
@@ -110,5 +110,5 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   suppresses only Chromium's single-use-MSE-blob `ERR_FILE_NOT_FOUND` on `blob:` URLs
   when the live `<video>` is re-parented during a boosted swap (playback verified).
 - Live badges: search, channel and related-video cards show LIVE from rustypipe's
-  `is_live` (live-badge-1, 12-08); YouTube items in the subscription feed still have
-  none (the feed store keeps no live flag for YouTube).
+  `is_live` (live-badge-1, 12-08); feed cards and the "Live now" strip use
+  `youtube_live` (12-11), which only knows streams the Live-tab checks have seen.

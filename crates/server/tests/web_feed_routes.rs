@@ -751,3 +751,55 @@ async fn feed_filters_carry_into_load_more() {
     );
     test_db.drop_schema().await;
 }
+
+/// lib-6 in the web UI: a subscribed YouTube channel's stream that is live
+/// right now (`youtube_live`) gets the LIVE badge in the feed and a row in
+/// the "Live now" strip.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn ui_feed_marks_youtube_live_streams() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let mut stream = item("Night radio", 1_700_000_000_000);
+    stream.url = Some("/watch?v=livestream01".to_owned());
+    stream.duration = 3_600;
+    let uploads = [(CHANNEL_A, vec![stream])];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    test_db
+        .db()
+        .replace_youtube_live(
+            CHANNEL_A,
+            &[db::YoutubeLiveItem {
+                video_id: "livestream01".to_string(),
+                title: Some("Night radio".to_string()),
+                viewers: Some(88),
+                thumbnail_url: None,
+            }],
+            5_000,
+        )
+        .await
+        .expect("the live row stores");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) = send(router, "/ui/feed", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the feed answers");
+    assert!(body.contains("Night radio"), "the item renders: {body}");
+    assert!(
+        body.contains("badge-live"),
+        "the live stream's card carries the LIVE badge: {body}"
+    );
+    assert!(
+        body.contains(r#"class="live-now""#)
+            && body.contains(r#"href="/watch?v=livestream01""#)
+            && body.contains("88 watching"),
+        "the strip links the stream: {body}"
+    );
+    test_db.drop_schema().await;
+}

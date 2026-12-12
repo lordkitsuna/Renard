@@ -106,10 +106,11 @@ pub fn feed_body(
 }
 
 /// The "Live now" strip atop the feed page: the followed Twitch channels
-/// that are live right now, each linking to its watch page. Empty markup
-/// while nothing is live, so the section is simply absent.
-pub fn live_strip(rows: &[api::TwitchLiveRow]) -> Markup {
-    if rows.is_empty() {
+/// and subscribed YouTube channels that are live right now, each linking to
+/// its watch page. Empty markup while nothing is live, so the section is
+/// simply absent.
+pub fn live_strip(rows: &[api::TwitchLiveRow], youtube: &[api::YoutubeLiveRow]) -> Markup {
+    if rows.is_empty() && youtube.is_empty() {
         return html! {};
     }
     html! {
@@ -123,7 +124,47 @@ pub fn live_strip(rows: &[api::TwitchLiveRow]) -> Markup {
                         span class="live-now-viewers" { (format!("{} viewers", row.viewers)) }
                     }
                 }
+                @for row in youtube {
+                    li class="live-now-row" {
+                        a class="live-now-name" href=(format!("/watch?v={}", row.video_id)) {
+                            (row.name.as_deref().unwrap_or(&row.channel_id))
+                        }
+                        span class="live-now-title" { (row.title.as_deref().unwrap_or("")) }
+                        @if let Some(viewers) = row.viewers {
+                            span class="live-now-viewers" { (format!("{viewers} watching")) }
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+/// The YouTube video id of a feed item's `/watch?v=` url.
+fn watch_id(item: &StreamItem) -> Option<&str> {
+    let rest = item.url.as_deref()?.strip_prefix("/watch?v=")?;
+    Some(rest.split('&').next().unwrap_or(rest))
+}
+
+/// Marks the feed items that are live right now on YouTube (lib-6's
+/// `youtube_live`) so their cards show LIVE; best-effort, a failed lookup
+/// leaves the items as they are.
+pub async fn mark_youtube_live<E>(state: &ApiState<E>, items: &mut [StreamItem]) {
+    let ids: Vec<String> = items
+        .iter()
+        .filter_map(watch_id)
+        .map(str::to_owned)
+        .collect();
+    let Some(db) = &state.db else {
+        return;
+    };
+    let Ok(live) = db.youtube_live_by_video(&ids).await else {
+        return;
+    };
+    for item in items.iter_mut() {
+        if watch_id(item).is_some_and(|id| live.contains_key(id)) {
+            item.is_live = true;
+            item.duration = -1;
         }
     }
 }
@@ -274,7 +315,8 @@ where
     match api::subscription_ids(db, &user).await {
         Ok(ids) => {
             let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
-            let items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
+            let mut items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
+            mark_youtube_live(&state, &mut items).await;
             let items = apply_filters(items, &filters, &watched);
             let view = SessionView::from_session(&session);
             if should_touch_feed_seen(&filters) {
@@ -287,13 +329,14 @@ where
             let live = api::twitch_live_for_user(db.pool(), user.id)
                 .await
                 .unwrap_or_default();
+            let youtube_live = db.youtube_live_for_user(user.id).await.unwrap_or_default();
             Html(
                 layout(
                     "Feed",
                     Some(&view),
                     "",
                     html! {
-                        (live_strip(&live))
+                        (live_strip(&live, &youtube_live))
                         (crate::sub_groups::feed_group_bar(&groups, group, &filters))
                         (feed_body(items, group, &filters, no_previous_visit))
                     },
@@ -354,7 +397,8 @@ where
         HashSet::new()
     };
     let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
-    let items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
+    let mut items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
+    mark_youtube_live(&state, &mut items).await;
     let ordered = order_feed(apply_filters(items, &filters, &watched));
     let offset = clamp_offset(query.get("offset").map(String::as_str));
     Html(feed_fragment(&ordered, offset, &filters).into_string()).into_response()
