@@ -1542,3 +1542,9 @@ an id the Videos tab lacks; `youtube_live_round` every 3 ticks. `/x/feed`
 YouTube `live` kind and `live` flag; `/x/live` merges YouTube entries.
 `youtubeLive` extension; `api::ContentItem` re-export; `extractor::
 encode_tab_data` export.
+
+lib-answers (12-11): `history::get_watch_entry` (`GET /x/history/{videoId}`,
+404 when absent). `twitch_vod_list` adds `thumbnails` (`twitch_art::
+vod_thumbnails`) and `expiresAt`; the web channel page fills both template
+forms and uses `proxy_any_image`. `docs/openapi.json` (OpenAPI 3.1, 18
+paths) served by `api::openapi`; `server/tests/openapi_routes.rs`.

@@ -1,6 +1,12 @@
 # PROGRESS
 
 ## State
+lib-answers (12-11): after the media server's answers (docs/DECISIONS.md):
+`GET /x/history/{videoId}`; the Twitch VOD list carries proxied
+`thumbnails` and `expiresAt`; `docs/openapi.json` served at
+`GET /x/openapi.json` (a test checks every documented path is routed).
+Fixed: VOD thumbnails on the web UI's Twitch channel pages never loaded
+(template `{width}x{height}` not filled; image route refuses Twitch's CDN).
 lib-6 (12-11): YouTube streams that are live now are `kind: "live"` in
 `/x/feed` (viewers, first-seen `startedMs`) and listed in `/x/live` next to
 Twitch, busiest first. Discovery: an RSS id the Videos tab lacks makes the
@@ -115,9 +121,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-Media-server extensions complete; open questions for the other project
-are in the integration guide. Candidates: the background check default,
-OpenAPI from the guide. Pre-existing: the vendored rustypipe
+Media-server extensions complete and answered. Optional later: a
+long-poll on `/x/live` (the media server's one wish if push is ever added). Pre-existing: the vendored rustypipe
 test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
 lib-2; vendor tests are outside the suites).
 Twitch live checks deferred by the owner (12-09). The cloud address was

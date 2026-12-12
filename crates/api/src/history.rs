@@ -242,6 +242,36 @@ where
     }))
 }
 
+/// One video's entry in the user's history (asked for by the media-server
+/// integration: read when an item is opened, so a position set in another
+/// client just before is picked up). 404 when the video is not in it.
+pub(crate) async fn get_watch_entry<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    Path(video_id): Path<String>,
+) -> Result<Json<HistoryItem>, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let (user, _session) = authenticate(&state, &headers).await?;
+    let db = state
+        .db
+        .as_ref()
+        .ok_or_else(|| ApiError::not_found(NOT_ENABLED).user_facing())?;
+    let video_id = VideoId::try_new(&video_id).map_err(|_| invalid_request())?;
+    let row = db
+        .get_watch(user.id, video_id.as_str())
+        .await
+        .map_err(|_| ApiError::unavailable("history lookup failed").user_facing())?
+        .ok_or_else(|| ApiError::not_found("not in history").user_facing())?;
+    let thumbnail = proxy_image(
+        row.thumbnail_url.clone(),
+        &state.public_url_proxy_base,
+        state.hash_secret.as_deref(),
+    );
+    Ok(Json(to_item(&row, thumbnail)))
+}
+
 /// Remove one of the user's watches.
 pub(crate) async fn delete_watch<E>(
     State(state): State<ApiState<E>>,

@@ -211,6 +211,16 @@ where
                 "lengthSeconds": item.length_seconds,
                 "viewCount": item.view_count,
                 "thumbnail": item.thumbnail,
+                // The template above, filled at three sizes and proxied
+                // (media-server integration, 12-11), and when the VOD goes.
+                "thumbnails": item.thumbnail.as_deref().map(|template| {
+                    crate::twitch_art::vod_thumbnails(
+                        template,
+                        &state.public_url_proxy_base,
+                        state.hash_secret.as_deref(),
+                    )
+                }).unwrap_or_default(),
+                "expiresAt": item.created_at_ms.map(crate::TwitchSource::vod_expires_at),
                 "game": item.game,
             })
         })

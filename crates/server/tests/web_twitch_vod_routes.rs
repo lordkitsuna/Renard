@@ -459,3 +459,22 @@ async fn net_twitch_vod_page() {
         "the page names no Twitch media host"
     );
 }
+
+/// 12-11: Twitch's real template is `{width}x{height}` on its CDN; the
+/// channel page fills it and routes it through the proxy's Twitch route
+/// (the image route does not serve Twitch's CDN).
+#[tokio::test]
+async fn channel_page_fills_the_real_twitch_thumbnail_template() {
+    let mut body: Value = serde_json::from_str(&list_body(1).2).expect("json");
+    body["data"]["user"]["videos"]["edges"][0]["node"]["previewThumbnailURL"] =
+        json!("https://static-cdn.jtvnw.net/cf_vods/abc/thumb/thumb0-{width}x{height}.jpg");
+    let stub = StubTwitch::start(vec![json_body(200, &body)]).await;
+    let (status, page) = get_text(web_app_with_stub(&stub), "/ui/tw/caedrel").await;
+    stub.shutdown();
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        page.contains("/twitch/cf_vods/abc/thumb/thumb0-480x270.jpg"),
+        "filled and on the Twitch route: {page}"
+    );
+    assert!(!page.contains("{width}"), "no unfilled template: {page}");
+}

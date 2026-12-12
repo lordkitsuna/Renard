@@ -164,6 +164,22 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   `vod`/`ended` after the broadcast; flags `null` = not yet known.
 - Not doing for them: retention config key, YouTube thumbnail size arrays, clips, push.
 
+## Media-server answers (12-11, jellyfin-rs via the owner)
+- Past Twitch broadcasts: on a channel's first sync the media server pages
+  `/x/channels/twitch/{login}/videos` back to its first-sync window; no deeper
+  backfill. The list now carries proxied `thumbnails` and `expiresAt` (its raw
+  `thumbnail` template stays for compatibility).
+- Watch positions: synced to `POST /x/history` and kept on their side too;
+  `GET /x/history/{videoId}` added for the read on open.
+- Polling (`/x/feed` 10-15 min, `/x/live` 2 min) is fine; no push. If ever, a
+  long-poll on `/x/live` is the useful one.
+- Members-only hidden by default; age-restricted shown with an adult rating
+  (they play nowhere through rustpiped: `reason: age_restricted`). `null` is
+  treated as "probably fine", so `[feed] check_new_items` stays off by default.
+- OpenAPI: `docs/openapi.json`, served at `GET /x/openapi.json`; they check
+  their client models against it in a test, so keep it in step with the routes
+  (`server/tests/openapi_routes.rs` checks every documented path is routed).
+
 ## Twitch (Phase 7)
 - Own Twitch source: public web GQL (the web client's public client id, as streamlink does;
   no account needed to watch) → playback token → HLS, played by Shaka; proxy hosts

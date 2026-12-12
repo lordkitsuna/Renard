@@ -336,3 +336,43 @@ async fn history_requires_authentication() {
     );
     assert_eq!(value["error"], INVALID_SESSION, "settings");
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn history_single_video_lookup() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    let alice = register(router.clone(), "alice").await;
+    let bob = register(router.clone(), "bob").await;
+    let path = format!("/x/history/{VIDEO_A}");
+
+    let (status, _value) = get_json(router.clone(), &path, Some(&alice)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not watched yet");
+
+    let (status, _value) = record(router.clone(), &alice, VIDEO_A, 42).await;
+    assert_eq!(status, StatusCode::OK, "alice records");
+    let (status, value) = get_json(router.clone(), &path, Some(&alice)).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["position"], 42);
+    assert_eq!(value["url"], format!("/watch?v={VIDEO_A}"));
+    assert!(
+        value["watchedAt"].as_i64().is_some_and(|at| at > 0),
+        "{value}"
+    );
+
+    let (status, _value) = record(router.clone(), &alice, VIDEO_A, 99).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_status, value) = get_json(router.clone(), &path, Some(&alice)).await;
+    assert_eq!(value["position"], 99, "the latest position wins");
+
+    let (status, _value) = get_json(router.clone(), &path, Some(&bob)).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "another user's watch is not visible"
+    );
+    let (status, _value) = get_json(router.clone(), "/x/history/short", Some(&alice)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a bad id");
+    let (status, _value) = get_json(router, &path, None).await;
+    assert_ne!(status, StatusCode::OK, "a session is required");
+}

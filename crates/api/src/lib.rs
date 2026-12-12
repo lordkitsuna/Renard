@@ -26,6 +26,7 @@ mod inbound_limit;
 mod item_flags_recorder;
 mod login_limit;
 mod ltsync;
+pub mod openapi;
 mod piped_compat;
 mod playlist;
 mod playlist_prefs;

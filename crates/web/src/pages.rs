@@ -321,8 +321,12 @@ where
             length_seconds: item.length_seconds,
             views: item.view_count,
             thumbnail: item.thumbnail.clone().map(|thumbnail| {
-                let expanded = thumbnail.replace("{w}x{h}", "480x270");
-                api::proxy_images::proxy_image(
+                // Twitch's template is `{width}x{height}`; Twitch CDN
+                // images need the proxy's Twitch route.
+                let expanded = thumbnail
+                    .replace("{width}x{height}", "480x270")
+                    .replace("{w}x{h}", "480x270");
+                api::proxy_images::proxy_any_image(
                     Some(expanded),
                     &state.public_url_proxy_base,
                     state.hash_secret.as_deref(),

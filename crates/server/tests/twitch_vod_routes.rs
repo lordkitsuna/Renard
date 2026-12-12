@@ -508,3 +508,31 @@ async fn net_twitch_vod_playback() {
         );
     }
 }
+
+/// Media-server integration (12-11): list items carry the thumbnail at
+/// three proxied sizes (from Twitch's real `{width}x{height}` template on
+/// its CDN) and their expiry.
+#[tokio::test]
+async fn vod_list_items_carry_sized_thumbnails_and_expiry() {
+    let mut body: Value = serde_json::from_str(&list_body(1).2).expect("json");
+    body["data"]["user"]["videos"]["edges"][0]["node"]["previewThumbnailURL"] =
+        json!("https://static-cdn.jtvnw.net/cf_vods/abc/thumb/thumb0-{width}x{height}.jpg");
+    let stub = StubTwitch::start(vec![json_body(200, &body)]).await;
+    let (status, json, _, _) = get(app_with_stub(&stub), "/x/channels/twitch/caedrel/videos").await;
+    stub.shutdown();
+    assert_eq!(status, StatusCode::OK, "vod list: {json}");
+    let first = &json["items"][0];
+    let thumbs = first["thumbnails"].as_array().expect("a list");
+    assert_eq!(thumbs.len(), 3, "{first}");
+    let middle = thumbs[1]["url"].as_str().expect("a URL");
+    assert!(
+        middle.contains("/twitch/cf_vods/abc/thumb/thumb0-640x360.jpg")
+            && middle.contains("host=static-cdn.jtvnw.net"),
+        "{middle}"
+    );
+    let created = first["createdAt"].as_i64().expect("createdAt");
+    assert!(
+        first["expiresAt"].as_i64().is_some_and(|at| at > created),
+        "{first}"
+    );
+}
