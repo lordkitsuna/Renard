@@ -158,7 +158,7 @@ pub use model::streams::{ItemAccess, StreamItem};
 pub use model::video_id::VideoId;
 pub use sources::TwitchOAuthClient;
 pub use sources::TwitchSource;
-pub use sources::{ChannelMetaSource, Source};
+pub use sources::{ChannelMetaSource, Source, VodInfoSource, VodItem};
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use sources::{SESSION_REJECTED, SourceError};
 pub use sources::{VodChatComment, VodChatPage};

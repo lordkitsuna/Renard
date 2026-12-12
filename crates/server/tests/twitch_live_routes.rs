@@ -442,6 +442,7 @@ async fn go_live_with_artwork(test_db: &TestDb, channel_id: &str, login: &str, s
             "https://static-cdn.jtvnw.net/jtv_user_pictures/a-300x300.png".to_string(),
         ),
         game: Some("Art".to_string()),
+        vod_id: None,
     }];
     let db: &Db = test_db.db();
     let mut tx = db.pool().begin().await.expect("transaction begins");
@@ -590,5 +591,221 @@ async fn older_twitch_items_use_the_channel_display_data() {
     assert_eq!(item["login"], "oldlogin", "{item}");
     assert_eq!(item["uploaderName"], "Old Channel");
     assert!(via_twitch_route(&item["thumbnail"]), "{item}");
+    test_db.drop_schema().await;
+}
+
+/// A `VodInfoSource` with scripted answers per VOD id (lib-5).
+struct StubVods(HashMap<String, Result<api::VodItem, ()>>);
+
+impl api::VodInfoSource for StubVods {
+    fn vod_info(
+        &self,
+        vod_id: &str,
+    ) -> impl std::future::Future<Output = Result<api::VodItem, api::SourceError>> + Send {
+        let answer = match self.0.get(vod_id) {
+            Some(Ok(item)) => Ok(item.clone()),
+            _ => Err(api::SourceError::NotFound),
+        };
+        std::future::ready(answer)
+    }
+}
+
+fn vod(id: &str, thumbnail: &str) -> api::VodItem {
+    api::VodItem {
+        id: id.to_string(),
+        title: Some("Broadcast".to_string()),
+        created_at_ms: Some(now_ms() - 3_600_000),
+        length_seconds: Some(3_600),
+        view_count: Some(10),
+        thumbnail: Some(thumbnail.to_string()),
+        game: None,
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after the epoch")
+        .as_millis()
+        .try_into()
+        .expect("clock in i64 range")
+}
+
+/// Ends broadcasts: each entry is (channel id, login, started ms, vod id).
+async fn broadcast_and_end(test_db: &TestDb, entries: &[(&str, &str, i64, Option<&str>)]) {
+    for (channel_id, login, started_ms, vod_id) in entries {
+        let mut fallback = HashMap::new();
+        fallback.insert(channel_id.to_string(), login.to_string());
+        for live in [true, false] {
+            let status = TwitchLiveStatus {
+                channel_id: channel_id.to_string(),
+                live,
+                title: live.then(|| "Broadcast".to_string()),
+                viewers: live.then_some(5),
+                started_ms: live.then_some(*started_ms),
+                vod_id: vod_id.filter(|_| live).map(str::to_string),
+                ..Default::default()
+            };
+            let mut tx = test_db
+                .db()
+                .pool()
+                .begin()
+                .await
+                .expect("transaction begins");
+            db::twitch_apply_round(&mut tx, &[status], &fallback, *started_ms)
+                .await
+                .expect("the round applies");
+            tx.commit().await.expect("the round commits");
+        }
+    }
+}
+
+const PROCESSING: &str = "https://vod-secure.twitch.tv/_404/404_processing_{width}x{height}.png";
+const TEMPLATE: &str = "https://static-cdn.jtvnw.net/cf_vods/abc/thumb/thumb0-{width}x{height}.jpg";
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn finished_broadcasts_become_vods_or_ended() {
+    let test_db = TestDb::new().await;
+    let (token, alice) = account(&test_db, "rewatcher").await;
+    follow_twitch(&test_db, &alice, CH1, "savedone").await;
+    follow_twitch(&test_db, &alice, CH2, "goneone").await;
+    broadcast_and_end(
+        &test_db,
+        &[
+            (CH1, "savedone", 10_000, Some("900")),
+            (CH2, "goneone", 20_000, Some("901")),
+        ],
+    )
+    .await;
+    // Before any lookup the VOD id alone makes the item playable.
+    let (_status, value) = get_json(
+        db_app(&test_db),
+        &format!("/x/feed?authToken={token}"),
+        None,
+    )
+    .await;
+    let kinds: Vec<(Value, Value)> = value["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| (item["vodId"].clone(), item["kind"].clone()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [(json!("900"), json!("vod")), (json!("901"), json!("vod"))],
+        "{value}"
+    );
+
+    // 900 is still processing on the first lookup, then ready; 901 is gone.
+    let db = test_db.db();
+    let processing = StubVods(HashMap::from([(
+        "900".to_string(),
+        Ok(vod("900", PROCESSING)),
+    )]));
+    assert_eq!(
+        server::twitch_live_loop::resolve_vods_once(db, &processing).await,
+        1
+    );
+    let ready = StubVods(HashMap::from([(
+        "900".to_string(),
+        Ok(vod("900", TEMPLATE)),
+    )]));
+    assert_eq!(
+        server::twitch_live_loop::resolve_vods_once(db, &ready).await,
+        1
+    );
+    assert_eq!(
+        server::twitch_live_loop::resolve_vods_once(db, &ready).await,
+        0,
+        "nothing is left to look up"
+    );
+
+    let (_status, value) = get_json(
+        db_app(&test_db),
+        &format!("/x/feed?authToken={token}"),
+        None,
+    )
+    .await;
+    let items = value["items"].as_array().expect("items");
+    let saved = items
+        .iter()
+        .find(|item| item["channelId"] == CH1)
+        .expect("CH1");
+    assert_eq!(saved["kind"], "vod", "{saved}");
+    assert_eq!(saved["vodId"], "900");
+    assert_eq!(saved["duration"], 3_600);
+    assert!(
+        saved["expiresAt"].as_i64().is_some_and(|at| at > now_ms()),
+        "{saved}"
+    );
+    assert!(
+        saved["thumbnail"]
+            .as_str()
+            .is_some_and(|url| url.contains("/proxy/twitch/cf_vods/abc/thumb/thumb0-640x360.jpg")),
+        "{saved}"
+    );
+    assert_eq!(saved["thumbnails"].as_array().map(Vec::len), Some(3));
+    let gone = items
+        .iter()
+        .find(|item| item["channelId"] == CH2)
+        .expect("CH2");
+    assert_eq!(gone["kind"], "ended", "{gone}");
+    assert_eq!(gone["thumbnails"], json!([]));
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_items_looks_up_stored_items_by_key() {
+    let test_db = TestDb::new().await;
+    let (token, alice) = account(&test_db, "looker").await;
+    follow_twitch(&test_db, &alice, CH1, "lookedup").await;
+    broadcast_and_end(&test_db, &[(CH1, "lookedup", 30_000, None)]).await;
+    let (_other_token, bob) = account(&test_db, "otherone").await;
+    follow_twitch(&test_db, &bob, CH2, "notyours").await;
+    broadcast_and_end(&test_db, &[(CH2, "notyours", 40_000, Some("1"))]).await;
+
+    let ids = format!("twitch:{CH1}:live-30000,twitch:{CH2}:live-40000,youtube:UCx:abcdefghijk");
+    let (status, value) = get_json(
+        db_app(&test_db),
+        &format!("/x/feed/items?ids={ids}&authToken={token}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let items = value["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{value}");
+    assert_eq!(items[0]["id"], "live-30000");
+    assert_eq!(items[0]["kind"], "ended", "no VOD was recorded");
+    assert_eq!(
+        value["missing"],
+        json!([
+            format!("twitch:{CH2}:live-40000"),
+            "youtube:UCx:abcdefghijk"
+        ]),
+        "another user's channel and unknown items are missing"
+    );
+
+    for bad in ["", "twitch:onlytwo", "vimeo:a:b", "twitch::x"] {
+        let (status, _value) = get_json(
+            db_app(&test_db),
+            &format!("/x/feed/items?ids={bad}&authToken={token}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?} is rejected");
+    }
+    let many: Vec<String> = (0..101).map(|n| format!("twitch:{CH1}:live-{n}")).collect();
+    let (status, _value) = get_json(
+        db_app(&test_db),
+        &format!("/x/feed/items?ids={}&authToken={token}", many.join(",")),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "more than 100 keys");
+    let (status, _value) =
+        get_json(db_app(&test_db), &format!("/x/feed/items?ids={ids}"), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a session is required");
     test_db.drop_schema().await;
 }

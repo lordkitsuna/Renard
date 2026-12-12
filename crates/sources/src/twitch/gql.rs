@@ -22,7 +22,7 @@ pub const TWITCH_APP_CLIENT_ID: &str = "7ofip5pmry5lmnxd89p4rppbmx3zp4";
 /// `null` entries in `users`, so one request answers a whole batch.
 pub const USERS_QUERY: &str = "query Users($logins: [String!]) { users(logins: $logins) { id \
      login displayName profileImageURL(width: 300) stream { id title viewersCount createdAt \
-     type game { displayName } } } }";
+     type game { displayName } archiveVideo { id } } } }";
 
 /// The GQL query for channel display data (lib-3), kept apart from
 /// [`USERS_QUERY`] so a field Twitch drops can never break the live poll.
@@ -168,6 +168,16 @@ pub struct GqlStream {
     pub stream_type: Option<String>,
     #[serde(default)]
     pub game: Option<GqlGame>,
+    /// The VOD Twitch is recording of this stream (lib-5), when archiving
+    /// is on.
+    #[serde(default)]
+    pub archive_video: Option<GqlArchiveVideo>,
+}
+
+/// The id of the VOD a live stream is being recorded into.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlArchiveVideo {
+    pub id: String,
 }
 
 /// The game or category a live stream is listed under.

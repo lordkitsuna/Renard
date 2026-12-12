@@ -24,6 +24,71 @@ pub const META_EVERY_TICKS: u64 = 30;
 pub const META_MAX_AGE_HOURS: i32 = 24;
 /// The most channels refreshed per round (one GQL batch).
 const META_LIMIT: i64 = 100;
+/// VOD lookups per poll round (lib-5).
+const VOD_LIMIT: i64 = 20;
+/// Lookups of one VOD before giving up on its artwork: about an hour of
+/// poll rounds, enough for Twitch to finish processing a long broadcast.
+pub const VOD_MAX_TRIES: i64 = 30;
+
+/// Whether a VOD thumbnail is Twitch's sized template on its CDN; while a
+/// VOD is processing Twitch answers a placeholder on another host.
+fn usable_vod_template(url: &str) -> bool {
+    url.starts_with("https://static-cdn.jtvnw.net/") && url.contains("{width}x{height}")
+}
+
+/// Looks up the VOD of up to [`VOD_LIMIT`] finished broadcasts and stores
+/// its artwork, length and expiry in the broadcast's feed item (lib-5). A
+/// VOD Twitch no longer has is marked gone (the item becomes `ended`); one
+/// still processing, or a failed lookup, is tried again next round, up to
+/// [`VOD_MAX_TRIES`] times. Returns how many items were finished.
+pub async fn resolve_vods_once<S: api::VodInfoSource + Sync>(db: &Db, twitch: &S) -> usize {
+    let Ok(pending) = db.twitch_pending_vods(VOD_MAX_TRIES, VOD_LIMIT).await else {
+        return 0;
+    };
+    let mut finished = 0;
+    for item in pending {
+        let tries = item.tries + 1;
+        let last_try = tries >= VOD_MAX_TRIES;
+        let patch = match twitch.vod_info(&item.vod_id).await {
+            Ok(vod) => {
+                let template = vod.thumbnail.filter(|url| usable_vod_template(url));
+                if template.is_none() && !last_try {
+                    serde_json::json!({ "vodTries": tries })
+                } else {
+                    finished += 1;
+                    serde_json::json!({
+                        "vodChecked": true,
+                        "vodTries": tries,
+                        "vodThumbnail": template,
+                        "duration": vod.length_seconds,
+                        "vodCreatedMs": vod.created_at_ms,
+                        "expiresAt": vod.created_at_ms.map(api::TwitchSource::vod_expires_at),
+                    })
+                }
+            }
+            Err(api::SourceError::NotFound) => {
+                finished += 1;
+                serde_json::json!({ "vodChecked": true, "vodGone": true, "vodTries": tries })
+            }
+            Err(error) => {
+                logging::warn(&format!("twitch vod lookup failed: {error}"));
+                if last_try {
+                    finished += 1;
+                    serde_json::json!({ "vodChecked": true, "vodTries": tries })
+                } else {
+                    serde_json::json!({ "vodTries": tries })
+                }
+            }
+        };
+        if let Err(error) = db
+            .merge_twitch_item(&item.channel_id, &item.video_id, &patch)
+            .await
+        {
+            logging::warn(&format!("twitch vod lookup: storing failed: {error}"));
+        }
+    }
+    finished
+}
 
 /// Refreshes the display data (name, login, avatar, banner, description)
 /// of up to one batch of followed Twitch channels whose stored data is
@@ -131,6 +196,7 @@ pub async fn poll_once<S: api::Source + Sync>(db: &Db, twitch: &S) {
             name: status.name,
             avatar_url: status.avatar_url,
             game: status.game,
+            vod_id: status.vod_id,
         })
         .collect();
     match db::twitch_apply_round(&mut tx, &statuses, &fallback_logins, now_ms).await {
@@ -160,6 +226,7 @@ pub fn spawn_twitch_live_loop(
         loop {
             interval.tick().await;
             poll_once(&db, &twitch).await;
+            Box::pin(resolve_vods_once(&db, &twitch)).await;
             if ticks.is_multiple_of(META_EVERY_TICKS) {
                 Box::pin(refresh_meta_once(&db, &twitch)).await;
             }

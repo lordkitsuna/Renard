@@ -63,6 +63,8 @@ pub struct TwitchLiveStatus {
     pub name: Option<String>,
     pub avatar_url: Option<String>,
     pub game: Option<String>,
+    /// The VOD the stream is being recorded into (lib-5).
+    pub vod_id: Option<String>,
 }
 
 /// The Twitch channels that can be asked for their live state, one row per
@@ -123,6 +125,9 @@ pub async fn twitch_live_flags(
     Ok(rows)
 }
 
+/// A live row as the round reads it: title, viewers, start, archive VOD.
+type StoredLive = (Option<String>, Option<i64>, Option<i64>, Option<String>);
+
 /// Applies one polling round in the poller's transaction.
 ///
 /// For every status: when the channel is live, the live row is inserted or
@@ -143,16 +148,24 @@ pub async fn twitch_apply_round(
 ) -> Result<(), DbError> {
     for status in statuses {
         if !status.live {
-            let sql = "DELETE FROM twitch_live WHERE channel_id = $1";
-            sqlx::query(sql)
+            // lib-5: the broadcast's feed item is finished; it keeps the
+            // VOD id the live rounds saw, for the VOD lookup to fill in.
+            let sql = "DELETE FROM twitch_live WHERE channel_id = $1 \
+                       RETURNING started_ms, archive_vod_id";
+            let ended: Option<(i64, Option<String>)> = sqlx::query_as(sql)
                 .bind(&status.channel_id)
-                .execute(&mut *tx)
+                .fetch_optional(&mut *tx)
                 .await?;
+            if let Some((started, vod_id)) = ended {
+                let patch = serde_json::json!({ "ended": true, "vodId": vod_id });
+                merge_item_payload(&mut *tx, &status.channel_id, started, &patch).await?;
+            }
             continue;
         }
 
-        let sql = "SELECT title, viewers, started_ms FROM twitch_live WHERE channel_id = $1";
-        let stored: Option<(Option<String>, Option<i64>, Option<i64>)> = sqlx::query_as(sql)
+        let sql = "SELECT title, viewers, started_ms, archive_vod_id FROM twitch_live \
+                   WHERE channel_id = $1";
+        let stored: Option<StoredLive> = sqlx::query_as(sql)
             .bind(&status.channel_id)
             .fetch_optional(&mut *tx)
             .await?;
@@ -181,7 +194,21 @@ pub async fn twitch_apply_round(
             // The channel already has a live row. Update it; only a different
             // start means a new stream, and that case still has to insert the
             // feed item below, so remember it first.
-            let same_stream = stored.is_some_and(|row| row.2 == Some(started));
+            let same_stream = stored.as_ref().is_some_and(|row| row.2 == Some(started));
+            if !same_stream {
+                // lib-5: a new stream without an offline round in between
+                // finishes the previous broadcast.
+                if let Some((_, _, Some(previous), previous_vod)) = &stored {
+                    let patch = serde_json::json!({ "ended": true, "vodId": previous_vod });
+                    merge_item_payload(&mut *tx, &status.channel_id, *previous, &patch).await?;
+                }
+                let sql = "UPDATE twitch_live SET archive_vod_id = $1 WHERE channel_id = $2";
+                sqlx::query(sql)
+                    .bind(&status.vod_id)
+                    .bind(&status.channel_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             let sql = "UPDATE twitch_live SET login = $1, title = $2, viewers = $3, \
                        started_ms = $4, updated_at = now(), \
                        display_name = COALESCE($6, display_name), \
@@ -199,12 +226,15 @@ pub async fn twitch_apply_round(
                 .execute(&mut *tx)
                 .await?;
             if same_stream {
+                if let Some(vod_id) = &status.vod_id {
+                    record_vod_id(&mut *tx, &status.channel_id, started, vod_id).await?;
+                }
                 continue;
             }
         } else {
             let sql = "INSERT INTO twitch_live (channel_id, login, title, viewers, started_ms, \
-                       updated_at, display_name, avatar_url, game) \
-                       VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)";
+                       updated_at, display_name, avatar_url, game, archive_vod_id) \
+                       VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9)";
             sqlx::query(sql)
                 .bind(&status.channel_id)
                 .bind(&login)
@@ -214,6 +244,7 @@ pub async fn twitch_apply_round(
                 .bind(&status.name)
                 .bind(&status.avatar_url)
                 .bind(&status.game)
+                .bind(&status.vod_id)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -238,6 +269,7 @@ pub async fn twitch_apply_round(
             "uploaderUrl": format!("/ui/tw/{login}"),
             "login": login,
             "game": status.game,
+            "vodId": status.vod_id,
         });
         sqlx::query(sql)
             .bind(TWITCH_SERVICE)
@@ -249,6 +281,111 @@ pub async fn twitch_apply_round(
             .await?;
     }
     Ok(())
+}
+
+/// Merges `patch` into the payload of the broadcast item `live-<started>`
+/// of `channel_id` (lib-5).
+async fn merge_item_payload(
+    tx: &mut PgConnection,
+    channel_id: &str,
+    started_ms: i64,
+    patch: &serde_json::Value,
+) -> Result<(), DbError> {
+    let sql = "UPDATE feed_items SET payload = payload || $1 \
+               WHERE service = $2 AND channel_id = $3 AND video_id = $4";
+    sqlx::query(sql)
+        .bind(patch)
+        .bind(TWITCH_SERVICE)
+        .bind(channel_id)
+        .bind(format!("live-{started_ms}"))
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
+/// Stores the VOD id a live round reported on the live row and the
+/// broadcast's feed item, once (lib-5).
+async fn record_vod_id(
+    tx: &mut PgConnection,
+    channel_id: &str,
+    started_ms: i64,
+    vod_id: &str,
+) -> Result<(), DbError> {
+    let sql = "UPDATE twitch_live SET archive_vod_id = $1 \
+               WHERE channel_id = $2 AND archive_vod_id IS DISTINCT FROM $1";
+    let changed = sqlx::query(sql)
+        .bind(vod_id)
+        .bind(channel_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if changed > 0 {
+        let patch = serde_json::json!({ "vodId": vod_id });
+        merge_item_payload(tx, channel_id, started_ms, &patch).await?;
+    }
+    Ok(())
+}
+
+/// A finished Twitch broadcast whose VOD data is still to be looked up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingVod {
+    pub channel_id: String,
+    pub video_id: String,
+    pub vod_id: String,
+    /// Lookups already made (a VOD still processing is retried).
+    pub tries: i64,
+}
+
+impl crate::Db {
+    /// Finished broadcasts with a VOD id and no completed VOD lookup, at
+    /// most `max_tries` lookups so far, oldest first (lib-5).
+    pub async fn twitch_pending_vods(
+        &self,
+        max_tries: i64,
+        limit: i64,
+    ) -> Result<Vec<PendingVod>, DbError> {
+        let sql = "SELECT channel_id, video_id, payload->>'vodId', \
+                   COALESCE((payload->>'vodTries')::bigint, 0) \
+                   FROM feed_items WHERE service = $1 \
+                   AND payload->>'ended' = 'true' AND COALESCE(payload->>'vodId', '') <> '' \
+                   AND payload->>'vodChecked' IS NULL \
+                   AND COALESCE((payload->>'vodTries')::bigint, 0) < $2 \
+                   ORDER BY uploaded_ms LIMIT $3";
+        let rows: Vec<(String, String, String, i64)> = sqlx::query_as(sql)
+            .bind(TWITCH_SERVICE)
+            .bind(max_tries)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(channel_id, video_id, vod_id, tries)| PendingVod {
+                channel_id,
+                video_id,
+                vod_id,
+                tries,
+            })
+            .collect())
+    }
+
+    /// Merges `patch` into one Twitch feed item's payload (lib-5).
+    pub async fn merge_twitch_item(
+        &self,
+        channel_id: &str,
+        video_id: &str,
+        patch: &serde_json::Value,
+    ) -> Result<(), DbError> {
+        let sql = "UPDATE feed_items SET payload = payload || $1 \
+                   WHERE service = $2 AND channel_id = $3 AND video_id = $4";
+        sqlx::query(sql)
+            .bind(patch)
+            .bind(TWITCH_SERVICE)
+            .bind(channel_id)
+            .bind(video_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

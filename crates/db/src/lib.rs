@@ -67,8 +67,8 @@ pub use twitch_accounts::TwitchAccount;
 pub use twitch_accounts::TwitchAccountInput;
 pub use twitch_accounts::TwitchCredential;
 pub use twitch_live::{
-    TwitchFollow, TwitchLiveRow, TwitchLiveStatus, twitch_apply_round, twitch_follow_channels,
-    twitch_live_flags, twitch_live_for_user,
+    PendingVod, TwitchFollow, TwitchLiveRow, TwitchLiveStatus, twitch_apply_round,
+    twitch_follow_channels, twitch_live_flags, twitch_live_for_user,
 };
 pub use twitch_sessions::{TwitchSession, TwitchSessionToken};
 pub use users::User;

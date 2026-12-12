@@ -35,6 +35,29 @@ pub(crate) fn live_thumbnails(
         .collect()
 }
 
+/// A finished broadcast's VOD thumbnail at each of [`PREVIEW_SIZES`] (lib-5),
+/// from Twitch's `{width}x{height}` template, proxied and signed. A
+/// template outside the Twitch CDN gives none.
+pub(crate) fn vod_thumbnails(
+    template: &str,
+    proxy_base: &str,
+    hash_secret: Option<&str>,
+) -> Vec<serde_json::Value> {
+    if !template.starts_with("https://static-cdn.jtvnw.net/")
+        || !template.contains("{width}x{height}")
+    {
+        return Vec::new();
+    }
+    PREVIEW_SIZES
+        .iter()
+        .filter_map(|(width, height)| {
+            let upstream = template.replace("{width}x{height}", &format!("{width}x{height}"));
+            let url = proxy_any_image(Some(upstream), proxy_base, hash_secret)?;
+            Some(serde_json::json!({ "url": url, "width": width, "height": height }))
+        })
+        .collect()
+}
+
 /// The `thumbnail` of a set of [`live_thumbnails`]: the 640x360 one.
 pub(crate) fn main_thumbnail(thumbnails: &[serde_json::Value]) -> serde_json::Value {
     thumbnails
@@ -76,6 +99,32 @@ mod tests {
             main_thumbnail(&later),
             middle,
             "a new bucket changes the URL"
+        );
+    }
+
+    #[test]
+    fn vod_templates_are_filled_and_checked() {
+        let thumbs = vod_thumbnails(
+            "https://static-cdn.jtvnw.net/cf_vods/abc/thumb/thumb0-{width}x{height}.jpg",
+            "https://rp.example/proxy",
+            None,
+        );
+        assert_eq!(thumbs.len(), 3);
+        let url = main_thumbnail(&thumbs);
+        assert!(
+            url.as_str().is_some_and(
+                |url| url.contains("/proxy/twitch/cf_vods/abc/thumb/thumb0-640x360.jpg")
+            ),
+            "{url}"
+        );
+        assert!(
+            vod_thumbnails(
+                "https://vod-secure.twitch.tv/_404/404_processing_{width}x{height}.png",
+                "https://rp.example/proxy",
+                None
+            )
+            .is_empty(),
+            "the processing placeholder is no thumbnail"
         );
     }
 

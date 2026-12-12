@@ -49,6 +49,7 @@ const WITH_DB_NAMES: &[&str] = &[
     "subscriptions",
     "subscriptions-io",
     "transcript",
+    "twitchArtwork",
     "twitchVods",
     "web-ui",
     "youtube-chat",

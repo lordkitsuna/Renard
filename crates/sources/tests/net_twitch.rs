@@ -162,3 +162,44 @@ async fn net_twitch_channel_meta() {
     );
     assert!(meta.description.is_some(), "{meta:?}");
 }
+
+/// lib-5: `vod_info` answers a real saved broadcast with Twitch's sized
+/// thumbnail template, and an unknown id is NotFound.
+#[tokio::test]
+#[ignore = "net_twitch_vod_info: hits the public Twitch GraphQL endpoint"]
+async fn net_twitch_vod_info() {
+    let source = TwitchSource::web();
+    let mut checked = false;
+    for login in ["shroud", "caedrel", "xqc", "kaicenat"] {
+        let Ok(page) = source.list_vods(login, None).await else {
+            continue;
+        };
+        // The newest VOD may still be recording; an older one is finished.
+        let Some(vod) = page.items.get(1) else {
+            continue;
+        };
+        let info = source
+            .vod_info(&vod.id)
+            .await
+            .expect("a listed VOD resolves");
+        assert_eq!(info.id, vod.id);
+        assert!(
+            info.length_seconds.is_some_and(|seconds| seconds > 0),
+            "{info:?}"
+        );
+        assert!(info.created_at_ms.is_some(), "{info:?}");
+        assert!(
+            info.thumbnail
+                .as_deref()
+                .is_some_and(|url| url.contains("{width}x{height}")),
+            "{info:?}"
+        );
+        checked = true;
+        break;
+    }
+    assert!(checked, "no candidate channel had two saved broadcasts");
+    match source.vod_info("1").await {
+        Err(SourceError::NotFound) => {}
+        other => panic!("an unknown VOD must be NotFound, got {other:?}"),
+    }
+}

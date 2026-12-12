@@ -16,7 +16,7 @@ mod youtube_chat;
 mod tests;
 
 pub use error::SourceError;
-pub use source::{ChannelMetaSource, Source};
+pub use source::{ChannelMetaSource, Source, VodInfoSource};
 pub use twitch::assets::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use twitch::chat::{TwitchChat, connect_chat, parse_irc_line};
 pub use twitch::oauth::{

@@ -15,7 +15,7 @@ use url::Url;
 use model::source::{ChannelMeta, ChannelRef, Item, LivePlayback, LiveStatus, Playback, Service};
 
 use crate::error::SourceError;
-use crate::source::{ChannelMetaSource, Source};
+use crate::source::{ChannelMetaSource, Source, VodInfoSource};
 use crate::twitch::gql::GqlUser;
 use crate::twitch::gql::{
     BATCH_SIZE, GqlPlaybackToken, GqlRequest, GqlResponse, PLAYBACK_QUERY, USERS_META_QUERY,
@@ -416,6 +416,16 @@ fn meta_of(user: GqlUser) -> ChannelMeta {
         avatar_url: present(user.profile_image_url),
         banner_url: present(user.banner_image_url),
         description: present(user.description),
+    }
+}
+
+impl VodInfoSource for TwitchSource {
+    fn vod_info(
+        &self,
+        vod_id: &str,
+    ) -> impl Future<Output = Result<crate::VodItem, SourceError>> + Send {
+        let vod_id = vod_id.to_owned();
+        async move { TwitchSource::vod_info(self, &vod_id).await }
     }
 }
 

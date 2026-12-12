@@ -86,7 +86,33 @@ where
         .x_feed(user.id, &channels, since, cursor, limit)
         .await
         .map_err(|_| ApiError::unavailable("feed query failed").user_facing())?;
-    let live_rows = db::twitch_live_flags(db.pool(), &twitch_channels(&rows))
+    let items = render_items(&state, db, &rows).await?;
+    let next_cursor = if items.len() as u32 == limit {
+        let last = rows.last().expect("a full page has a last row");
+        Some(encode_cursor(
+            (last.discovered_at.unix_timestamp_nanos() / 1_000) as i64,
+            &last.service,
+            &last.video_id,
+        ))
+    } else {
+        None
+    };
+    let response =
+        Json(serde_json::json!({ "items": items, "nextCursor": next_cursor })).into_response();
+    Ok(response)
+}
+
+/// The feed form of stored feed rows (`/x/feed` and `/x/feed/items`):
+/// the stored item plus feed metadata, kinds, flags and artwork.
+async fn render_items<E>(
+    state: &ApiState<E>,
+    db: &db::Db,
+    rows: &[db::XFeedItem],
+) -> Result<Vec<serde_json::Value>, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let live_rows = db::twitch_live_flags(db.pool(), &twitch_channels(rows))
         .await
         .map_err(|_| ApiError::unavailable("live lookup failed").user_facing())?;
     let live_by_channel: std::collections::HashMap<&str, &db::TwitchLiveRow> = live_rows
@@ -105,12 +131,12 @@ where
     // lib-4: Twitch items older than their payload's artwork fields fall
     // back to the channel's refreshed display data.
     let twitch_meta = db
-        .channel_meta("twitch", &twitch_channels(&rows))
+        .channel_meta("twitch", &twitch_channels(rows))
         .await
         .map_err(|_| ApiError::unavailable("channel lookup failed").user_facing())?;
     let now_millis = now_millis();
     let mut items = Vec::with_capacity(rows.len());
-    for row in &rows {
+    for row in rows {
         let mut value = stored_item_value(
             &row.payload,
             &state.public_url_proxy_base,
@@ -128,7 +154,8 @@ where
             let live = live_by_channel
                 .get(row.channel_id.as_str())
                 .filter(|live| live.started_ms == row.uploaded_ms);
-            value["kind"] = serde_json::json!("live");
+            value["kind"] =
+                serde_json::json!(twitch_kind(&row.payload, live.is_some(), now_millis));
             value["live"] = serde_json::json!(live.is_some());
             value["startedMs"] = serde_json::json!(row.uploaded_ms);
             value["viewers"] = match live {
@@ -161,19 +188,80 @@ where
         value["ageRestricted"] = serde_json::json!(known.age_restricted);
         items.push(value);
     }
-    let next_cursor = if items.len() as u32 == limit {
-        let last = rows.last().expect("a full page has a last row");
-        Some(encode_cursor(
-            (last.discovered_at.unix_timestamp_nanos() / 1_000) as i64,
-            &last.service,
-            &last.video_id,
-        ))
-    } else {
-        None
+    Ok(items)
+}
+
+/// The most keys one `/x/feed/items` request may name.
+const MAX_ITEM_KEYS: usize = 100;
+
+/// The query parameters of /x/feed/items.
+#[derive(Deserialize)]
+pub(crate) struct XFeedItemsQuery {
+    /// Comma-separated `service:channelId:id` keys.
+    ids: Option<String>,
+    /// The session token; wins over the Authorization header.
+    #[serde(rename = "authToken")]
+    auth_token: Option<String>,
+}
+
+/// `GET /x/feed/items?ids=service:channelId:id,...` (lib-5): the current
+/// feed form of stored items, from the database only, for a library that
+/// holds items whose state changes later (a Twitch broadcast that ended,
+/// flags learned after discovery). Keys that are not stored for the user's
+/// subscriptions are listed under `missing`, in request order.
+pub(crate) async fn x_feed_items<E>(
+    State(state): State<ApiState<E>>,
+    headers: HeaderMap,
+    Query(params): Query<XFeedItemsQuery>,
+) -> Result<Response, ApiError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let Some(db) = &state.db else {
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
-    let response =
-        Json(serde_json::json!({ "items": items, "nextCursor": next_cursor })).into_response();
-    Ok(response)
+    let user = session_user(&state, params.auth_token.as_deref(), &headers).await?;
+    let raw = params.ids.unwrap_or_default();
+    let mut keys: Vec<(String, String, String)> = Vec::new();
+    for entry in raw.split(',').filter(|entry| !entry.is_empty()) {
+        let mut parts = entry.splitn(3, ':');
+        let (Some(service), Some(channel_id), Some(id)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            return Err(ApiError::invalid_request(
+                "ids entries must look like service:channelId:id",
+            )
+            .user_facing());
+        };
+        if !matches!(service, "youtube" | "twitch") || channel_id.is_empty() || id.is_empty() {
+            return Err(ApiError::invalid_request(
+                "ids entries must look like service:channelId:id",
+            )
+            .user_facing());
+        }
+        let key = (service.to_owned(), channel_id.to_owned(), id.to_owned());
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    if keys.is_empty() || keys.len() > MAX_ITEM_KEYS {
+        return Err(ApiError::invalid_request("ids must name 1 to 100 items").user_facing());
+    }
+    let rows = db
+        .x_feed_items_by_keys(user.id, &keys)
+        .await
+        .map_err(|_| ApiError::unavailable("item lookup failed").user_facing())?;
+    let missing: Vec<String> = keys
+        .iter()
+        .filter(|(service, channel_id, id)| {
+            !rows.iter().any(|row| {
+                &row.service == service && &row.channel_id == channel_id && &row.video_id == id
+            })
+        })
+        .map(|(service, channel_id, id)| format!("{service}:{channel_id}:{id}"))
+        .collect();
+    let items = render_items(&state, db, &rows).await?;
+    Ok(Json(serde_json::json!({ "items": items, "missing": missing })).into_response())
 }
 
 /// `GET /x/streams/{service}/{id}`: the stream metadata with feed metadata.
@@ -340,10 +428,22 @@ fn twitch_artwork(
     value["uploaderName"] = serde_json::json!(name);
     value["uploaderAvatar"] = serde_json::json!(avatar);
     value["uploaderUrl"] = serde_json::json!(login.as_ref().map(|login| format!("/ui/tw/{login}")));
+    let kind = twitch_kind(payload, live.is_some(), now_ms);
+    if kind == "vod" {
+        value["vodId"] = payload["vodId"].clone();
+        value["expiresAt"] = payload["expiresAt"].clone();
+        if let Some(seconds) = payload["duration"].as_i64() {
+            value["duration"] = serde_json::json!(seconds);
+        }
+    }
     let thumbnails = match (&login, live) {
         (Some(login), Some(_)) => {
             crate::twitch_art::live_thumbnails(login, now_ms, proxy_base, hash_secret)
         }
+        _ if kind == "vod" => payload["vodThumbnail"]
+            .as_str()
+            .map(|template| crate::twitch_art::vod_thumbnails(template, proxy_base, hash_secret))
+            .unwrap_or_default(),
         _ => Vec::new(),
     };
     value["thumbnail"] = if thumbnails.is_empty() {
@@ -352,6 +452,26 @@ fn twitch_artwork(
         crate::twitch_art::main_thumbnail(&thumbnails)
     };
     value["thumbnails"] = serde_json::json!(thumbnails);
+}
+
+/// The kind of a Twitch broadcast item (lib-5): `live` while it streams,
+/// `vod` once finished with a VOD that is neither gone nor expired, else
+/// `ended` (no VOD: archiving off, deleted, expired, or stored before
+/// lib-5).
+fn twitch_kind(payload: &serde_json::Value, live: bool, now_ms: i64) -> &'static str {
+    if live {
+        return "live";
+    }
+    let has_vod = payload["vodId"].as_str().is_some_and(|id| !id.is_empty());
+    let gone = payload["vodGone"].as_bool().unwrap_or(false);
+    let expired = payload["expiresAt"]
+        .as_i64()
+        .is_some_and(|expires| expires <= now_ms);
+    if has_vod && !gone && !expired {
+        "vod"
+    } else {
+        "ended"
+    }
 }
 
 /// The distinct Twitch channel ids on the page, for the live-state lookup.

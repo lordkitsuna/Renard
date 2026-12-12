@@ -138,6 +138,15 @@ returns `thumbnail` (640x360) plus `thumbnails: [{url, width, height}]` for 320x
 and Twitch serves them at a fixed URL, so live thumbnails carry a signed `t=<now/300s>`
 pair to defeat caches in between. `thumbnailTemplate` is dropped from the contract.
 
+As built (lib-5): the live poll already reads `stream.archiveVideo { id }` (checked live:
+while live it names the VOD being recorded, whose thumbnail is a `vod-secure.twitch.tv`
+"processing" placeholder), so the item knows its `vodId` before the stream ends and is
+`vod` from the moment it ends. After each poll round up to 20 finished broadcasts are
+looked up with `video(id)`: the unsized `previewThumbnailURL` is a `{width}x{height}`
+template on `static-cdn.jtvnw.net`, filled at three sizes and signed when read; a
+placeholder is retried up to 30 rounds. A channel that starts a new stream without an
+offline round ends its previous broadcast too.
+
 **When the stream ends** (the poll sees the channel go offline):
 
 - the poller asks once for the archive VOD (`video(id)` with `previewThumbnailURL`,
@@ -203,7 +212,7 @@ library sees first.
    Twitch fields in the poll query; `/x/subscriptions` reads it; `channelMeta`.
 4. **lib-4** (done 12-11) Twitch poll fields, `twitch_live` columns, enriched feed payload, sized
    signed thumbnails, `/x/live` images and `itemId`.
-5. **lib-5** Twitch end of broadcast: VOD lookup, `vod` / `ended` kinds,
+5. **lib-5** (done 12-11) Twitch end of broadcast: VOD lookup, `vod` / `ended` kinds,
    `GET /x/feed/items`; `twitchArtwork`.
 6. **lib-6** YouTube Live-tab discovery, `youtube_live` and its poller, feed `live` kind,
    YouTube entries in `/x/live`; `youtubeLive`.

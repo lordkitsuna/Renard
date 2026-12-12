@@ -108,6 +108,45 @@ impl Db {
         Ok(rows)
     }
 
+    /// The stored feed items named by `(service, channel_id, video_id)`
+    /// keys, limited to channels the user subscribes to (lib-5, the batch
+    /// item lookup). Unknown keys are simply absent.
+    pub async fn x_feed_items_by_keys(
+        &self,
+        user_id: uuid::Uuid,
+        keys: &[(String, String, String)],
+    ) -> Result<Vec<XFeedItem>, DbError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut builder = QueryBuilder::<Postgres>::new(
+            "SELECT service, channel_id, video_id, uploaded_ms, discovered_at, payload \
+             FROM feed_items \
+             WHERE (service, channel_id) IN \
+                 (SELECT service, channel_id FROM subscriptions WHERE user_id = ",
+        );
+        builder.push_bind(user_id);
+        builder.push(") AND (service, channel_id, video_id) IN (");
+        for (index, (service, channel_id, video_id)) in keys.iter().enumerate() {
+            if index > 0 {
+                builder.push(", ");
+            }
+            builder.push("(");
+            builder.push_bind(service.clone());
+            builder.push(", ");
+            builder.push_bind(channel_id.clone());
+            builder.push(", ");
+            builder.push_bind(video_id.clone());
+            builder.push(")");
+        }
+        builder.push(") ORDER BY discovered_at, service, video_id");
+        let rows = builder
+            .build_query_as::<XFeedItem>()
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows)
+    }
+
     /// The user's subscriptions with their gone_since, for /x/subscriptions.
     pub async fn x_subscriptions(
         &self,

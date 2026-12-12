@@ -106,6 +106,8 @@ pub struct LiveStatus {
     pub avatar_url: Option<String>,
     /// The live stream's game or category.
     pub game: Option<String>,
+    /// The VOD the live stream is being recorded into (lib-5).
+    pub vod_id: Option<String>,
 }
 
 /// The format of a playback manifest.

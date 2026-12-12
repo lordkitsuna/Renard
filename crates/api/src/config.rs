@@ -526,6 +526,7 @@ where
         .route("/x/import/subscriptions", post(import_subscriptions))
         .route("/x/export/subscriptions", get(export_subscriptions))
         .route("/x/feed", get(x_feed))
+        .route("/x/feed/items", get(crate::x_feed::x_feed_items))
         .route("/x/streams/{service}/{video_id}", get(x_streams))
         .route("/x/live", get(x_live))
         .route("/x/chat/twitch/{login}", get(twitch_chat_sse))

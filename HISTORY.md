@@ -1521,3 +1521,13 @@ feed payload carries uploaderName/Avatar/Url, login, game.
 `x_feed::twitch_artwork` fills Twitch items (payload, then `channel_meta`);
 `/x/live` adds thumbnail(s), avatar, game, itemId. The exact-body `/x/live`
 test now removes and checks the five new keys before comparing.
+
+lib-5 (12-11): `USERS_QUERY` reads `stream.archiveVideo { id }` into
+`LiveStatus.vod_id`; `twitch_live.archive_vod_id`; `twitch_apply_round`
+merges `vodId` into the broadcast item while live and `ended: true` when the
+channel goes offline or restarts. `TwitchSource::vod_info` /
+`VodInfoSource`; `resolve_vods_once` (20 per round, 30 tries) merges
+`vodThumbnail`, `duration`, `expiresAt` or `vodGone`. `/x/feed` kinds via
+`twitch_kind`; `twitch_art::vod_thumbnails`; rendering moved to
+`render_items`, shared with the new `GET /x/feed/items`. `twitchArtwork`
+extension. Net tests: `net_twitch_vod_info`.

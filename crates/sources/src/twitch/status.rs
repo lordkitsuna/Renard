@@ -33,11 +33,16 @@ pub(super) fn status_of(channel: &ChannelRef, user: Option<GqlUser>) -> LiveStat
                 .and_then(|game| game.display_name.clone())
         })
         .flatten();
+    let vod_id = live
+        .then(|| stream.archive_video.as_ref().map(|video| video.id.clone()))
+        .flatten()
+        .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()));
     LiveStatus {
         channel_id: channel.id.clone(),
         name,
         avatar_url,
         game: present(game),
+        vod_id,
         live,
         title: live.then(|| stream.title.clone()).flatten(),
         viewers: live.then_some(stream.viewers_count).flatten(),

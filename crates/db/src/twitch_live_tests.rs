@@ -295,3 +295,102 @@ async fn live_flags_only_contain_live_channels() {
             .is_empty()
     );
 }
+
+/// The stored payload of one Twitch broadcast item.
+async fn item_payload(db: &Db, channel_id: &str, video_id: &str) -> serde_json::Value {
+    let (payload,): (serde_json::Value,) = sqlx::query_as(
+        "SELECT payload FROM feed_items WHERE service = 'twitch' \
+         AND channel_id = $1 AND video_id = $2",
+    )
+    .bind(channel_id)
+    .bind(video_id)
+    .fetch_one(db.pool())
+    .await
+    .expect("the item exists");
+    payload
+}
+
+fn live_with_vod(channel_id: &str, started_ms: i64, vod_id: Option<&str>) -> TwitchLiveStatus {
+    TwitchLiveStatus {
+        vod_id: vod_id.map(str::to_string),
+        ..live(channel_id, "Stream", 10, started_ms)
+    }
+}
+
+/// lib-5: the VOD id follows the broadcast; the item is marked ended when
+/// the channel goes offline or starts a new stream, and the pending-VOD
+/// queue lists it until a lookup is stored.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn broadcasts_keep_their_vod_and_end() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = user(db, "vodder").await;
+    seed_follows(db, alice, &[CH1, CH2]).await;
+
+    // CH1: the first round has no archive yet; a later one does.
+    apply_round(db, &[live_with_vod(CH1, 1_000, None)], &logins(&[CH1])).await;
+    assert!(item_payload(db, CH1, "live-1000").await["vodId"].is_null());
+    apply_round(
+        db,
+        &[live_with_vod(CH1, 1_000, Some("555"))],
+        &logins(&[CH1]),
+    )
+    .await;
+    assert_eq!(item_payload(db, CH1, "live-1000").await["vodId"], "555");
+    assert!(
+        db.twitch_pending_vods(30, 10)
+            .await
+            .expect("queue")
+            .is_empty(),
+        "still live"
+    );
+
+    // CH2 starts with its archive known, then restarts without an offline
+    // round: the first broadcast ends with its own VOD.
+    apply_round(
+        db,
+        &[live_with_vod(CH2, 2_000, Some("700"))],
+        &logins(&[CH2]),
+    )
+    .await;
+    apply_round(
+        db,
+        &[live_with_vod(CH2, 3_000, Some("701"))],
+        &logins(&[CH2]),
+    )
+    .await;
+    let first = item_payload(db, CH2, "live-2000").await;
+    assert_eq!(first["ended"], true, "{first}");
+    assert_eq!(first["vodId"], "700");
+    assert_eq!(item_payload(db, CH2, "live-3000").await["vodId"], "701");
+
+    apply_round(db, &[offline(CH1)], &logins(&[CH1])).await;
+    let ended = item_payload(db, CH1, "live-1000").await;
+    assert_eq!(ended["ended"], true, "{ended}");
+    assert_eq!(ended["vodId"], "555");
+    assert_eq!(
+        ended["title"], "Stream",
+        "the payload is merged, not replaced"
+    );
+
+    let pending = db.twitch_pending_vods(30, 10).await.expect("queue");
+    let vods: Vec<&str> = pending.iter().map(|item| item.vod_id.as_str()).collect();
+    assert_eq!(vods, ["555", "700"], "oldest first, live ones excluded");
+    assert_eq!(pending[0].tries, 0);
+
+    db.merge_twitch_item(CH1, "live-1000", &serde_json::json!({ "vodTries": 30 }))
+        .await
+        .expect("merged");
+    db.merge_twitch_item(CH2, "live-2000", &serde_json::json!({ "vodChecked": true }))
+        .await
+        .expect("merged");
+    assert!(
+        db.twitch_pending_vods(30, 10)
+            .await
+            .expect("queue")
+            .is_empty(),
+        "checked items and spent tries leave the queue"
+    );
+    test_db.drop_schema().await;
+}

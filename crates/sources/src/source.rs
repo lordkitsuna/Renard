@@ -24,6 +24,16 @@ pub trait ChannelMetaSource {
     ) -> impl Future<Output = Result<Vec<ChannelMeta>, SourceError>> + Send;
 }
 
+/// A source of VOD listing data (lib-5): the Twitch source looks a VOD up
+/// by id.
+pub trait VodInfoSource {
+    /// The listing data of the VOD `vod_id`.
+    fn vod_info(
+        &self,
+        vod_id: &str,
+    ) -> impl Future<Output = Result<crate::VodItem, SourceError>> + Send;
+}
+
 /// A source of items (videos, live streams, VODs and clips) from one service.
 pub trait Source {
     /// The service this source serves (e.g. [`Service::YouTube`]).

@@ -182,6 +182,24 @@ impl TwitchSource {
         })
     }
 
+    /// One VOD's listing data (lib-5: the artwork and length of a finished
+    /// broadcast). Its `thumbnail` is Twitch's `{width}x{height}` template,
+    /// or a placeholder outside the Twitch CDN while the VOD is processing.
+    /// Unknown or deleted VODs give [`SourceError::NotFound`].
+    pub async fn vod_info(&self, vod_id: &str) -> Result<VodItem, SourceError> {
+        if vod_id.is_empty() || !vod_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(SourceError::NotFound);
+        }
+        let video = self.vod_meta(vod_id).await?;
+        Ok(vod_item(&video))
+    }
+
+    /// When a VOD published at `created_at_ms` stops being available.
+    #[must_use]
+    pub fn vod_expires_at(created_at_ms: i64) -> i64 {
+        created_at_ms + VOD_RETENTION_MS
+    }
+
     /// Metadata for one VOD via the plain `video(id:)` lookup. The id is
     /// inlined (validated digits only above) because that is the exact
     /// shape probed against the live endpoint.

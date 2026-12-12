@@ -726,3 +726,32 @@ async fn live_status_carries_display_data() {
     );
     assert_eq!(statuses[1].game, None);
 }
+
+/// lib-5: a live stream's archive VOD id is reported; non-numeric ids and
+/// non-live streams are not.
+#[tokio::test]
+async fn live_status_reports_the_archive_vod() {
+    let stub = Stub::start().await;
+    stub.push(
+        200,
+        &gql_body(vec![
+            json!({"id": "10", "login": "a", "stream": {"id": "1", "title": "T",
+                   "createdAt": "2026-11-20T06:38:51Z", "type": "live",
+                   "archiveVideo": {"id": "2955846074"}}}),
+            json!({"id": "11", "login": "b", "stream": {"id": "2", "title": "T",
+                   "createdAt": "2026-11-20T06:38:51Z", "type": "live",
+                   "archiveVideo": {"id": "not-a-number"}}}),
+            json!({"id": "12", "login": "c", "stream": {"id": "3", "title": "T",
+                   "createdAt": "2026-11-20T06:38:51Z", "type": "rerun",
+                   "archiveVideo": {"id": "123"}}}),
+        ]),
+    );
+    let source = stub.source();
+    let statuses = source
+        .live_status(&[ref_ch("10", "a"), ref_ch("11", "b"), ref_ch("12", "c")])
+        .await
+        .unwrap();
+    assert_eq!(statuses[0].vod_id.as_deref(), Some("2955846074"));
+    assert_eq!(statuses[1].vod_id, None);
+    assert_eq!(statuses[2].vod_id, None, "a rerun is not live");
+}

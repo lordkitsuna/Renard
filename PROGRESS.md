@@ -1,6 +1,14 @@
 # PROGRESS
 
 ## State
+lib-5 (12-11): a finished Twitch broadcast in `/x/feed` is `vod` (with
+`vodId`, `duration`, `expiresAt`, VOD thumbnails at three sizes, playable
+at `/x/hls/twitch/vod/{vodId}.m3u8`) or `ended` (no VOD, gone or expired).
+The live poll records `stream.archiveVideo.id`; after each round up to 20
+finished broadcasts get their VOD looked up (retried while Twitch is still
+processing, about an hour). `GET /x/feed/items?ids=service:channelId:id`
+(at most 100) returns stored items in feed form plus `missing`. `/config`
+lists `twitchArtwork`.
 lib-4 (12-11): Twitch items in `/x/feed` carry `login`, `game`, uploader
 name/avatar/link and, while live, the live preview as `thumbnail` plus
 `thumbnails` (320x180, 640x360, 1280x720, signed, 5-minute cache bucket);
@@ -99,8 +107,7 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-lib-5 (finished Twitch broadcasts become `vod` / `ended`, batch item
-lookup, `twitchArtwork` extension), then lib-6 per
+lib-6 (YouTube live in `/x/feed` and `/x/live`) per
 `docs/design-library-extensions.md`. Pre-existing: the vendored rustypipe
 test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
 lib-2; vendor tests are outside the suites).

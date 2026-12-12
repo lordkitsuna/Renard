@@ -31,6 +31,10 @@ pub const API_KEYS: &str = "apiKeys";
 pub const FEED: &str = "feed";
 /// `/x/history`, `/x/history/settings`, `/x/history/{videoId}`: watch history (needs a database).
 pub const HISTORY: &str = "history";
+/// Twitch items in `/x/feed` and `/x/live` carry artwork, finished
+/// broadcasts become `vod` / `ended`, and `/x/feed/items` looks stored
+/// items up (lib-4/5; needs a database).
+pub const TWITCH_ARTWORK: &str = "twitchArtwork";
 /// `/x/subscriptions` carries refreshed `name`, `avatar`, `banner` and
 /// `description` per channel (lib-3; needs a database).
 pub const CHANNEL_META: &str = "channelMeta";
@@ -110,6 +114,7 @@ pub fn extension_names(
             PLAYLIST_PREFS,
             SUBSCRIPTIONS,
             SUBSCRIPTIONS_IO,
+            TWITCH_ARTWORK,
         ]);
     }
     names.sort_unstable();
@@ -194,6 +199,7 @@ mod tests {
                     || *name == YOUTUBE_COOKIES
                     || *name == ITEM_FLAGS
                     || *name == CHANNEL_META
+                    || *name == TWITCH_ARTWORK
                 {
                     continue;
                 }
