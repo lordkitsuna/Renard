@@ -97,6 +97,13 @@ only when a value changed or the row is older than 24 h, so the poll does not ch
 writes. (`profileImageURL` is already in `USERS_QUERY` but never parsed; `GqlUser` gains
 the three fields.) Field names to confirm against a live GQL answer in the step.
 
+As built: the Twitch fields went into their own `UsersMeta` query (run hourly for
+channels whose data is older than 24 h) instead of the 2-minute poll, so a field Twitch
+renames can only stop the display data, never the live poll; the YouTube catch-up runs
+in the 10-minute maintenance round (10 channels, about 60 an hour). Twitch images are
+proxied through `/proxy/twitch/` (`api::proxy_images::proxy_any_image`): the image route
+only serves YouTube's hosts.
+
 **Read path.** `/x/subscriptions` takes `name`, `avatar`, `banner`, `description` from
 `channel_meta`, falling back to the subscription row, all images proxied. The web UI's
 subscription and channel lists can use the same fresher names and avatars.
@@ -186,7 +193,7 @@ library sees first.
 2. **lib-2** (done 12-11) vendor members-only badge; `StreamItem.members_only` (cache form);
    refresher writes the flag; `[feed] check_new_items` background check (default off);
    `itemFlags` extension.
-3. **lib-3** `channel_meta`; YouTube upsert on refresh plus the 10-per-round backfill;
+3. **lib-3** (done 12-11) `channel_meta`; YouTube upsert on refresh plus the 10-per-round backfill;
    Twitch fields in the poll query; `/x/subscriptions` reads it; `channelMeta`.
 4. **lib-4** Twitch poll fields, `twitch_live` columns, enriched feed payload, sized
    signed thumbnails, `/x/live` images and `itemId`.

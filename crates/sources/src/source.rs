@@ -9,9 +9,20 @@
 
 use std::future::Future;
 
-use model::source::{ChannelRef, Item, LiveStatus, Playback, Service};
+use model::source::{ChannelMeta, ChannelRef, Item, LiveStatus, Playback, Service};
 
 use crate::error::SourceError;
+
+/// A source of channel display data (lib-3): the Twitch source answers it in
+/// one batched request per 100 channels.
+pub trait ChannelMetaSource {
+    /// The display data of `channels`, in the same order; unknown channels
+    /// are left out.
+    fn channel_meta(
+        &self,
+        channels: &[ChannelRef],
+    ) -> impl Future<Output = Result<Vec<ChannelMeta>, SourceError>> + Send;
+}
 
 /// A source of items (videos, live streams, VODs and clips) from one service.
 pub trait Source {

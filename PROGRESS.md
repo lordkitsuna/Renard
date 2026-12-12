@@ -1,6 +1,13 @@
 # PROGRESS
 
 ## State
+lib-3 (12-11): `/x/subscriptions` carries each channel's `banner` and
+`description` and fresher `name`/`avatar` from a shared `channel_meta`
+table: YouTube is stored on every channel fetch plus 10 stale (> 7 days)
+channels per 10-minute maintenance round; Twitch hourly in the live loop
+(separate `UsersMeta` GQL query, data older than 24 h; field names checked
+live). Twitch images in `/x/subscriptions` now go through `/proxy/twitch/`
+(the image route never served jtvnw.net). `/config` lists `channelMeta`.
 lib-2 (12-11): `/x/feed` also learns `membersOnly` from the channel
 listing's "Members only" badge (both YouTube page shapes, vendored
 rustypipe patch); a badge fills only an unknown flag, a player answer
@@ -85,7 +92,7 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-lib-3 (channel banner and description), then lib-4..6 per
+lib-4 (Twitch artwork in the feed and live list), then lib-5, lib-6 per
 `docs/design-library-extensions.md`. Pre-existing: the vendored rustypipe
 test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
 lib-2; vendor tests are outside the suites).

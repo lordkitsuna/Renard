@@ -70,6 +70,23 @@ pub struct ChannelRef {
     pub name: Option<String>,
 }
 
+/// A channel's display data (lib-3): what a library shows for a folder.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ChannelMeta {
+    /// The channel's service-specific id.
+    pub channel_id: String,
+    /// Display name.
+    pub name: Option<String>,
+    /// Login or handle.
+    pub handle: Option<String>,
+    /// Avatar image URL.
+    pub avatar_url: Option<String>,
+    /// Banner image URL.
+    pub banner_url: Option<String>,
+    /// The channel's about text.
+    pub description: Option<String>,
+}
+
 /// Whether a channel is live right now.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct LiveStatus {

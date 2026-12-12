@@ -1503,3 +1503,12 @@ yt-dlp) into `VideoItem.is_members_only`; `StreamItem.access` (`ItemAccess`, cac
 only). The feed refresher calls `mark_members_only_if_unknown`. `[feed]
 check_new_items` / `check_rate_per_hour` start `flag_check_loop` (per minute,
 48 h window, 24 h retry pause). `itemFlags` extension; `api::VideoId` re-export.
+
+lib-3 (12-11): `channel_meta` table (`ChannelMetaRow`, upsert keeps fields a
+fetch lacks, `stale_channel_meta` over subscribed channels). YouTube:
+`refresh_channel` stores `api::channel_meta_of(channel)`;
+`backfill_channel_meta` (10 per maintenance round, boxed). Twitch:
+`ChannelMetaSource` trait, `USERS_META_QUERY` (description, bannerImageURL,
+profileImageURL), `refresh_meta_once` every 30 poll rounds. `/x/subscriptions`
+reads it; `proxy_any_image` routes jtvnw.net via `/proxy/twitch/`.
+`channelMeta` extension. `net_twitch_channel_meta` passes from the cloud.

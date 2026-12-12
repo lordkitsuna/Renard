@@ -17,7 +17,7 @@ use crate::accounts::NOT_ENABLED;
 use crate::api_error::ApiError;
 use crate::config::ApiState;
 use crate::feed::session_user;
-use crate::proxy_images::proxy_image;
+use crate::proxy_images::{proxy_any_image, proxy_image};
 use crate::stream_urls::proxy_streams;
 
 /// The query parameters of /x/feed.
@@ -247,22 +247,44 @@ where
         .x_subscriptions(user.id)
         .await
         .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?;
+    // lib-3: the background-refreshed channel display data, by service.
+    let mut meta = std::collections::HashMap::new();
+    for service in ["youtube", "twitch"] {
+        let ids: Vec<String> = subscriptions
+            .iter()
+            .filter(|subscription| subscription.service == service)
+            .map(|subscription| subscription.channel_id.clone())
+            .collect();
+        let found = db
+            .channel_meta(service, &ids)
+            .await
+            .map_err(|_| ApiError::unavailable("channel lookup failed").user_facing())?;
+        meta.insert(service, found);
+    }
+    let image = |url: Option<String>| {
+        proxy_any_image(
+            url,
+            &state.public_url_proxy_base,
+            state.hash_secret.as_deref(),
+        )
+    };
     let items = subscriptions
         .into_iter()
         .map(|subscription| {
+            let known = meta
+                .get(subscription.service.as_str())
+                .and_then(|found| found.get(&subscription.channel_id))
+                .cloned()
+                .unwrap_or_default();
             serde_json::json!({
                 "service": subscription.service,
                 "id": subscription.channel_id,
-                "name": subscription.name,
-                "avatar": proxy_image(
-                    subscription.avatar_url,
-                    &state.public_url_proxy_base,
-                    state.hash_secret.as_deref(),
-                ),
+                "name": known.name.or(subscription.name),
+                "avatar": image(known.avatar_url.or(subscription.avatar_url)),
                 "available": subscription.gone_since.is_none(),
-                "banner": serde_json::Value::Null,
-                "description": serde_json::Value::Null,
-                "handle": subscription.handle,
+                "banner": image(known.banner_url),
+                "description": known.description,
+                "handle": known.handle.or(subscription.handle),
             })
         })
         .collect::<Vec<_>>();

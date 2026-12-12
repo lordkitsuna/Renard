@@ -36,6 +36,27 @@ pub fn proxy_image(
     Some(proxied_url(proxy_base, &url, hash_secret).unwrap_or(url))
 }
 
+/// [`proxy_image`] for an image of either service: Twitch CDN images
+/// (`jtvnw.net`) go through the proxy's `/twitch` route, which serves those
+/// hosts; everything else through the image route.
+pub fn proxy_any_image(
+    image_url: Option<String>,
+    proxy_base: &str,
+    hash_secret: Option<&str>,
+) -> Option<String> {
+    let url = image_url?;
+    let twitch = url::Url::parse(&url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(crate::twitch_hls::is_twitch_host))
+        .unwrap_or(false);
+    let proxied = if twitch {
+        proxy::proxied_url_with_prefix(proxy_base, "/twitch", &url, hash_secret)
+    } else {
+        proxied_url(proxy_base, &url, hash_secret)
+    };
+    Some(proxied.unwrap_or(url))
+}
+
 /// Returns a copy of `page` with every stream proxied.
 pub(crate) fn proxy_streams_page(
     page: StreamsPage,
@@ -134,4 +155,42 @@ pub(crate) fn proxy_result(
         .map(|item| proxy_content_item(item, proxy_base, hash_secret))
         .collect();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::proxy_any_image;
+
+    const BASE: &str = "https://rp.example/proxy";
+
+    #[test]
+    fn twitch_images_take_the_twitch_route() {
+        let twitch = proxy_any_image(
+            Some("https://static-cdn.jtvnw.net/jtv_user_pictures/a-300x300.png".to_owned()),
+            BASE,
+            Some("secret"),
+        )
+        .expect("an image");
+        assert!(
+            twitch.starts_with("https://rp.example/proxy/twitch/jtv_user_pictures/"),
+            "{twitch}"
+        );
+        assert!(twitch.contains("host=static-cdn.jtvnw.net"), "{twitch}");
+        assert!(twitch.contains("qhash="), "signed: {twitch}");
+
+        let youtube = proxy_any_image(Some("https://yt3.ggpht.com/avatar".to_owned()), BASE, None)
+            .expect("an image");
+        assert!(
+            youtube.starts_with("https://rp.example/proxy/avatar"),
+            "{youtube}"
+        );
+        assert!(youtube.contains("host=yt3.ggpht.com"), "{youtube}");
+
+        assert_eq!(proxy_any_image(None, BASE, None), None);
+        assert_eq!(
+            proxy_any_image(Some("not a url".to_owned()), BASE, None).as_deref(),
+            Some("not a url"),
+            "a value that isn't a URL is kept"
+        );
+    }
 }

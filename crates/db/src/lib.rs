@@ -21,6 +21,7 @@ mod testing;
 mod token_crypto;
 mod twitch_accounts;
 
+mod channel_meta;
 mod instance_counts;
 mod item_flags;
 mod twitch_live;
@@ -50,6 +51,7 @@ pub use sessions::Session;
 pub use subscriptions::Subscription;
 pub use testing::TestDb;
 
+pub use channel_meta::ChannelMetaRow;
 pub use instance_counts::InstanceCounts;
 pub use item_flags::ItemFlags;
 pub use token_crypto::CryptoError;

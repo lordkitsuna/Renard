@@ -898,3 +898,41 @@ async fn x_feed_reports_learned_playability_flags() {
     assert_eq!(both["membersOnly"], true, "added: {both}");
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn x_subscriptions_carry_the_refreshed_channel_display_data() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, db_extractor()), "alice").await;
+    let (status, _value) = subscribe(db_app(&test_db, db_extractor()), &token, CHANNEL_A).await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    let (_status, before) = x_subscriptions(&test_db, &token).await;
+    assert!(before[0]["banner"].is_null(), "{before}");
+    assert!(before[0]["description"].is_null(), "{before}");
+
+    test_db
+        .db()
+        .upsert_channel_meta(&db::ChannelMetaRow {
+            service: "youtube".to_owned(),
+            channel_id: CHANNEL_A.to_owned(),
+            name: Some("Fresh name".to_owned()),
+            handle: None,
+            avatar_url: Some("https://yt3.ggpht.com/fresh-avatar".to_owned()),
+            banner_url: Some("https://yt3.googleusercontent.com/banner".to_owned()),
+            description: Some("All about channel A".to_owned()),
+        })
+        .await
+        .expect("the display data stores");
+
+    let (status, body) = x_subscriptions(&test_db, &token).await;
+    assert_eq!(status, StatusCode::OK, "the subscriptions fetch");
+    let channel = &body[0];
+    assert_eq!(channel["name"], "Fresh name", "{channel}");
+    assert_eq!(channel["description"], "All about channel A", "{channel}");
+    assert!(
+        is_proxied(&channel["banner"], "yt3.googleusercontent.com"),
+        "{channel}"
+    );
+    assert!(is_proxied(&channel["avatar"], "yt3.ggpht.com"), "{channel}");
+    test_db.drop_schema().await;
+}

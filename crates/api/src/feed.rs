@@ -107,6 +107,21 @@ pub fn items_from_channel(channel: Channel) -> Arc<Vec<StreamItem>> {
     Arc::new(items)
 }
 
+/// The display data a YouTube channel answer carries, for `channel_meta`
+/// (lib-3). Empty strings count as missing.
+pub fn channel_meta_of(channel_id: &str, channel: &Channel) -> db::ChannelMetaRow {
+    let present = |value: &Option<String>| value.clone().filter(|text| !text.trim().is_empty());
+    db::ChannelMetaRow {
+        service: "youtube".to_owned(),
+        channel_id: channel_id.to_owned(),
+        name: present(&channel.name),
+        handle: None,
+        avatar_url: present(&channel.avatar_url),
+        banner_url: present(&channel.banner_url),
+        description: present(&channel.description),
+    }
+}
+
 /// The merged uploads of `channel_ids` (newest first, at most
 /// `MAX_FEED_ITEMS` items), skipping channels whose fetch fails or times out.
 async fn collect_feed<E>(state: &ApiState<E>, channel_ids: Vec<String>) -> Vec<StreamItem>

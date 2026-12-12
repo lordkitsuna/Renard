@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use api::StreamItem;
+use api::channel_meta_of;
 use api::items_from_channel;
 use db::Db;
 use db::FeedItemRow;
@@ -72,9 +73,56 @@ where
         Err(ExtractError::NotFound) => return Err(RefreshError::NotFound),
         Err(_) => return Err(RefreshError::Extractor),
     };
+    // lib-3: the channel answer also carries its display data.
+    db.upsert_channel_meta(&channel_meta_of(channel_id, &channel))
+        .await
+        .map_err(|_| RefreshError::Db)?;
     let found_new =
         store_extractor_items(db, channel_id, &items_from_channel(channel), &stored_ids).await?;
     Ok(found_new)
+}
+
+/// YouTube channels whose display data is older than this are fetched again
+/// by [`backfill_channel_meta`] (lib-3).
+pub const META_MAX_AGE_HOURS: i32 = 7 * 24;
+
+/// Fetches up to `limit` subscribed YouTube channels whose display data is
+/// missing or stale and stores it, with their current uploads as feed rows
+/// (the answer carries them anyway). Channels that rarely upload are never
+/// fetched by the RSS-driven refresh, so this keeps their names, avatars,
+/// banners and descriptions current. Returns how many were stored; a
+/// failing channel is skipped until its turn comes again.
+pub async fn backfill_channel_meta<E>(db: &Db, extractor: &E, limit: i64) -> usize
+where
+    E: Extractor + Send + Sync,
+{
+    let Ok(stale) = db
+        .stale_channel_meta("youtube", META_MAX_AGE_HOURS, limit)
+        .await
+    else {
+        return 0;
+    };
+    let mut stored = 0;
+    for (channel_id, _handle) in stale {
+        let Ok(channel) = extractor.channel(&channel_id).await else {
+            continue;
+        };
+        if db
+            .upsert_channel_meta(&channel_meta_of(&channel_id, &channel))
+            .await
+            .is_err()
+        {
+            continue;
+        }
+        stored += 1;
+        let Ok(known) = db.list_feed_video_ids(&channel_id).await else {
+            continue;
+        };
+        let known_ids: HashSet<&str> = known.iter().map(String::as_str).collect();
+        let _new =
+            store_extractor_items(db, &channel_id, &items_from_channel(channel), &known_ids).await;
+    }
+    stored
 }
 
 /// Converts the extractor's channel items into feed rows, stores them, and

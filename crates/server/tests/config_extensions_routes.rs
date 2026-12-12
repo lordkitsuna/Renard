@@ -32,6 +32,7 @@ const NO_DB_NAMES: &[&str] = &[
 const WITH_DB_NAMES: &[&str] = &[
     "apiKeys",
     "audio-download",
+    "channelMeta",
     "chat",
     "dash-manifest",
     "feed",

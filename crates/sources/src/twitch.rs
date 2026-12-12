@@ -12,14 +12,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use url::Url;
 
-use model::source::{ChannelRef, Item, LivePlayback, LiveStatus, Playback, Service};
+use model::source::{ChannelMeta, ChannelRef, Item, LivePlayback, LiveStatus, Playback, Service};
 
 use crate::error::SourceError;
-use crate::source::Source;
+use crate::source::{ChannelMetaSource, Source};
 use crate::twitch::gql::GqlUser;
 use crate::twitch::gql::{
-    BATCH_SIZE, GqlPlaybackToken, GqlRequest, GqlResponse, PLAYBACK_QUERY, USERS_QUERY,
-    WEB_CLIENT_ID,
+    BATCH_SIZE, GqlPlaybackToken, GqlRequest, GqlResponse, PLAYBACK_QUERY, USERS_META_QUERY,
+    USERS_QUERY, WEB_CLIENT_ID,
 };
 
 use crate::twitch::status::{parse_utc_z, status_of};
@@ -200,6 +200,20 @@ impl TwitchSource {
                 "Users",
                 serde_json::json!({ "logins": logins }),
                 Some(USERS_QUERY),
+                None,
+            )
+            .await?;
+        Ok(parsed.data.and_then(|d| d.users).unwrap_or_default())
+    }
+
+    /// The display data of the users `logins` (lib-3), `None` for unknown
+    /// logins, in request order.
+    async fn users_meta(&self, logins: &[&str]) -> Result<Vec<Option<GqlUser>>, SourceError> {
+        let parsed = self
+            .gql(
+                "UsersMeta",
+                serde_json::json!({ "logins": logins }),
+                Some(USERS_META_QUERY),
                 None,
             )
             .await?;
@@ -389,6 +403,40 @@ impl TwitchSource {
                 (input.clone(), user)
             })
             .collect())
+    }
+}
+
+/// A Twitch user's display data; empty strings count as missing.
+fn meta_of(user: GqlUser) -> ChannelMeta {
+    let present = |value: Option<String>| value.filter(|text| !text.trim().is_empty());
+    ChannelMeta {
+        channel_id: user.id,
+        name: present(user.display_name),
+        handle: present(user.login),
+        avatar_url: present(user.profile_image_url),
+        banner_url: present(user.banner_image_url),
+        description: present(user.description),
+    }
+}
+
+impl ChannelMetaSource for TwitchSource {
+    fn channel_meta(
+        &self,
+        channels: &[ChannelRef],
+    ) -> impl Future<Output = Result<Vec<ChannelMeta>, SourceError>> + Send {
+        let channels = channels.to_owned();
+        async move {
+            let mut out = Vec::with_capacity(channels.len());
+            for chunk in channels.chunks(BATCH_SIZE) {
+                let logins: Vec<&str> = chunk
+                    .iter()
+                    .map(|c| c.login_or_handle.as_deref().unwrap_or(""))
+                    .collect();
+                let users = self.users_meta(&logins).await?;
+                out.extend(users.into_iter().flatten().map(meta_of));
+            }
+            Ok(out)
+        }
     }
 }
 

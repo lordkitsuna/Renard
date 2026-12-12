@@ -18,6 +18,9 @@ pub const TICK_SECS: u64 = 60;
 pub const MAINTENANCE_EVERY_TICKS: u64 = 10;
 /// The maximum number of channels one refresh cycle may claim.
 pub const CLAIM_LIMIT: i64 = 50;
+/// YouTube channels whose display data is refreshed per maintenance round
+/// (every [`MAINTENANCE_EVERY_TICKS`] ticks, lib-3): about 60 an hour.
+pub const META_BACKFILL_LIMIT: i64 = 10;
 /// The maximum number of channels refreshed at the same time.
 pub const CONCURRENCY: usize = 4;
 /// The maximum time one channel's refresh may take.
@@ -181,6 +184,12 @@ where
             ticks += 1;
             if ticks % MAINTENANCE_EVERY_TICKS == 1 {
                 maintain_once(&db).await;
+                Box::pin(crate::feed_refresh::backfill_channel_meta(
+                    &db,
+                    &*extractor,
+                    META_BACKFILL_LIMIT,
+                ))
+                .await;
             }
             refresh_once(&db, &*extractor, &client, &rss_base).await;
         }

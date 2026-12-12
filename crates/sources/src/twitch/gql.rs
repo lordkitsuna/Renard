@@ -24,6 +24,11 @@ pub const USERS_QUERY: &str = "query Users($logins: [String!]) { users(logins: $
      login displayName profileImageURL(width: 300) stream { id title viewersCount createdAt \
      type } } }";
 
+/// The GQL query for channel display data (lib-3), kept apart from
+/// [`USERS_QUERY`] so a field Twitch drops can never break the live poll.
+pub const USERS_META_QUERY: &str = "query UsersMeta($logins: [String!]) { users(logins: $logins) \
+     { id login displayName description bannerImageURL profileImageURL(width: 300) } }";
+
 /// How many channels go into one GQL batch request (the endpoint accepts
 /// more, but 100 keeps requests small and matches the live-status cadence).
 pub const BATCH_SIZE: usize = 100;
@@ -131,6 +136,15 @@ pub struct GqlUser {
     pub login: Option<String>,
     #[serde(default)]
     pub display_name: Option<String>,
+    /// Requested by [`USERS_QUERY`] and [`USERS_META_QUERY`].
+    #[serde(default, rename = "profileImageURL")]
+    pub profile_image_url: Option<String>,
+    /// Requested by [`USERS_META_QUERY`].
+    #[serde(default, rename = "bannerImageURL")]
+    pub banner_image_url: Option<String>,
+    /// Requested by [`USERS_META_QUERY`].
+    #[serde(default)]
+    pub description: Option<String>,
     #[serde(default)]
     pub stream: Option<GqlStream>,
     /// Saved broadcasts requested by [`VOD_LIST_QUERY`].
@@ -403,5 +417,34 @@ mod tests {
         let video = data.video.expect("video");
         assert_eq!(video.id, "100");
         assert_eq!(video.published_at.as_deref(), Some("2026-11-14T10:03:52Z"));
+    }
+
+    /// lib-3: the display-data fields parse from Twitch's spelling.
+    #[test]
+    fn users_meta_answer_parses() {
+        let json = r#"{"data": {"users": [
+            {"id": "12826", "login": "twitch", "displayName": "Twitch",
+             "description": "About", "bannerImageURL": "https://b.example/x.png",
+             "profileImageURL": "https://p.example/y.png"},
+            null
+        ]}}"#;
+        let parsed: GqlResponse = serde_json::from_str(json).expect("parses");
+        let users = parsed.data.and_then(|d| d.users).expect("users");
+        let user = users[0].clone().expect("a user");
+        assert_eq!(user.description.as_deref(), Some("About"));
+        assert_eq!(
+            user.banner_image_url.as_deref(),
+            Some("https://b.example/x.png")
+        );
+        assert_eq!(
+            user.profile_image_url.as_deref(),
+            Some("https://p.example/y.png")
+        );
+        assert!(users[1].is_none());
+        assert!(USERS_META_QUERY.contains("bannerImageURL"));
+        assert!(
+            !USERS_QUERY.contains("bannerImageURL"),
+            "the live poll stays lean"
+        );
     }
 }

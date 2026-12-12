@@ -17,6 +17,63 @@ use crate::logging;
 
 /// The period between two poll rounds.
 pub const TWITCH_LIVE_TICK_SECS: u64 = 120;
+/// Every this many poll rounds (one hour), stale channel display data is
+/// refreshed (lib-3).
+pub const META_EVERY_TICKS: u64 = 30;
+/// Twitch channel display data older than this is fetched again.
+pub const META_MAX_AGE_HOURS: i32 = 24;
+/// The most channels refreshed per round (one GQL batch).
+const META_LIMIT: i64 = 100;
+
+/// Refreshes the display data (name, login, avatar, banner, description)
+/// of up to one batch of followed Twitch channels whose stored data is
+/// missing or older than [`META_MAX_AGE_HOURS`]. Returns how many were
+/// stored; a failed request leaves everything for the next round.
+pub async fn refresh_meta_once<S: api::ChannelMetaSource + Sync>(db: &Db, twitch: &S) -> usize {
+    let stale = match db
+        .stale_channel_meta("twitch", META_MAX_AGE_HOURS, META_LIMIT)
+        .await
+    {
+        Ok(stale) if !stale.is_empty() => stale,
+        Ok(_) => return 0,
+        Err(error) => {
+            logging::warn(&format!("twitch meta: queue lookup failed: {error}"));
+            return 0;
+        }
+    };
+    let refs: Vec<ChannelRef> = stale
+        .into_iter()
+        .map(|(channel_id, login)| ChannelRef {
+            service: Service::Twitch,
+            id: channel_id,
+            login_or_handle: login,
+            name: None,
+        })
+        .collect();
+    let metas = match twitch.channel_meta(&refs).await {
+        Ok(metas) => metas,
+        Err(error) => {
+            logging::warn(&format!("twitch meta: lookup failed: {error}"));
+            return 0;
+        }
+    };
+    let mut stored = 0;
+    for meta in metas {
+        let row = db::ChannelMetaRow {
+            service: "twitch".to_owned(),
+            channel_id: meta.channel_id,
+            name: meta.name,
+            handle: meta.handle,
+            avatar_url: meta.avatar_url,
+            banner_url: meta.banner_url,
+            description: meta.description,
+        };
+        if db.upsert_channel_meta(&row).await.is_ok() {
+            stored += 1;
+        }
+    }
+    stored
+}
 
 /// Runs one poll round: collect the Twitch follows, ask for their live
 /// status and apply the answers in one transaction. Errors print and return
@@ -96,9 +153,14 @@ pub fn spawn_twitch_live_loop(
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(interval);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut ticks = 0_u64;
         loop {
             interval.tick().await;
             poll_once(&db, &twitch).await;
+            if ticks.is_multiple_of(META_EVERY_TICKS) {
+                Box::pin(refresh_meta_once(&db, &twitch)).await;
+            }
+            ticks += 1;
         }
     })
 }

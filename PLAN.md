@@ -78,7 +78,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 
 ## Next: media-server library extensions (design 12-10)
 - Steps lib-1..lib-6 in `docs/design-library-extensions.md`: item flags + error reasons
-  (lib-1, lib-2 done 12-11), channel banner/description, Twitch artwork and VOD/ended kinds,
+  (lib-1, lib-2 done 12-11), channel banner/description (lib-3 done 12-11), Twitch artwork and VOD/ended kinds,
   YouTube live.
 
 ## Later (after Phase 7, decided)

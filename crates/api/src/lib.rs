@@ -90,6 +90,7 @@ pub use crate::client_addr::PeerAddr;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::feed::ChannelFeedCache;
 pub use crate::feed::authenticated_feed_items;
+pub use crate::feed::channel_meta_of;
 pub use crate::feed::items_from_channel;
 pub use crate::feed::subscription_ids;
 pub use crate::group_ops::{
@@ -151,12 +152,12 @@ pub use db::{
     PublicPlaylist as PublicUserPlaylist, TwitchLiveRow, TwitchSession, YouTubeAccount,
     YouTubeCookieTest,
 };
-pub use model::source::{ChannelRef, LiveStatus, Service};
+pub use model::source::{ChannelMeta, ChannelRef, LiveStatus, Service};
 pub use model::streams::{ItemAccess, StreamItem};
 pub use model::video_id::VideoId;
-pub use sources::Source;
 pub use sources::TwitchOAuthClient;
 pub use sources::TwitchSource;
+pub use sources::{ChannelMetaSource, Source};
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use sources::{SESSION_REJECTED, SourceError};
 pub use sources::{VodChatComment, VodChatPage};

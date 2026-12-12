@@ -22,7 +22,7 @@ use model::search::{ContentItem, SearchFilter, SearchResult};
 use model::streams::{StreamItem, Streams};
 use model::video_id::VideoId;
 
-use crate::feed_refresh::{RefreshError, refresh_channel, to_feed_row};
+use crate::feed_refresh::{RefreshError, backfill_channel_meta, refresh_channel, to_feed_row};
 
 /// An extractor whose `channel` returns the configured uploads, counting its
 /// calls; failing stubs answer `Throttled`. Every other method errors.
@@ -92,6 +92,9 @@ impl Extractor for StubExtractor {
         let related_streams: Vec<ContentItem> =
             items.into_iter().map(ContentItem::Stream).collect();
         Ok(Channel {
+            name: Some(format!("{id} name")),
+            banner_url: Some(format!("https://yt3.example/{id}-banner")),
+            description: Some(format!("about {id}")),
             related_streams,
             ..Default::default()
         })
@@ -406,6 +409,81 @@ pub(crate) async fn serve_raw_response(listener: TcpListener, response: String) 
         .await
         .expect("the test server writes");
     request
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn refresh_channel_stores_the_channel_display_data() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let (listener, base) = bind_listener().await;
+    let task = tokio::spawn(serve_body(listener, rss_body(&["bbbbbbbbbbb"])));
+    let uploads = vec![("UCtest", vec![item("/watch?v=bbbbbbbbbbb", 2000)])];
+    let extractor = stub(&uploads, false);
+    refresh_channel(db, &extractor, &reqwest::Client::new(), &base, "UCtest")
+        .await
+        .expect("the refresh succeeds");
+    let _request = task.await.expect("the server task ends");
+
+    let meta = db
+        .channel_meta("youtube", &["UCtest".to_string()])
+        .await
+        .expect("the meta reads");
+    let meta = meta.get("UCtest").expect("UCtest has display data");
+    assert_eq!(meta.name.as_deref(), Some("UCtest name"));
+    assert_eq!(
+        meta.banner_url.as_deref(),
+        Some("https://yt3.example/UCtest-banner")
+    );
+    assert_eq!(meta.description.as_deref(), Some("about UCtest"));
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn backfill_fetches_subscribed_channels_without_display_data() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("user created")
+        .id;
+    for channel in ["UCquiet", "UCknown"] {
+        db.subscribe(user, "youtube", channel)
+            .await
+            .expect("subscribed");
+    }
+    db.upsert_channel_meta(&db::ChannelMetaRow {
+        service: "youtube".to_owned(),
+        channel_id: "UCknown".to_owned(),
+        name: Some("Known".to_owned()),
+        ..Default::default()
+    })
+    .await
+    .expect("stored");
+    let uploads = vec![("UCquiet", vec![item("/watch?v=qqqqqqqqqqq", 1000)])];
+    let extractor = stub(&uploads, false);
+
+    let stored = backfill_channel_meta(db, &extractor, 10).await;
+    assert_eq!(stored, 1, "only the channel without display data");
+    assert_eq!(extractor.channel_calls.load(Ordering::SeqCst), 1);
+    let meta = db
+        .channel_meta("youtube", &["UCquiet".to_string()])
+        .await
+        .expect("the meta reads");
+    assert_eq!(meta["UCquiet"].name.as_deref(), Some("UCquiet name"));
+    let items = db
+        .latest_feed_items(&["UCquiet".to_string()], 10)
+        .await
+        .expect("the items read");
+    assert_eq!(items.len(), 1, "its uploads come along");
+    assert_eq!(
+        backfill_channel_meta(db, &extractor, 10).await,
+        0,
+        "nothing is stale any more"
+    );
+    test_db.drop_schema().await;
 }
 
 #[tokio::test]

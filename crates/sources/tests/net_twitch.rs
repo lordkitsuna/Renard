@@ -127,3 +127,38 @@ async fn net_twitch_vod_chat_pages() {
         "a page fetched by cursor has comments"
     );
 }
+
+/// lib-3: the display-data query's field names are the ones Twitch serves
+/// (a wrong name fails the whole request) and the answer is filled in.
+#[tokio::test]
+#[ignore = "net_twitch_channel_meta: hits the public Twitch GraphQL endpoint"]
+async fn net_twitch_channel_meta() {
+    use sources::ChannelMetaSource;
+    let source = TwitchSource::web();
+    let channel = model::source::ChannelRef {
+        service: model::source::Service::Twitch,
+        id: "12826".to_owned(),
+        login_or_handle: Some("twitch".to_owned()),
+        name: None,
+    };
+    let unknown = model::source::ChannelRef {
+        login_or_handle: Some("this-login-does-not-exist-9f3a".to_owned()),
+        ..channel.clone()
+    };
+    let metas = source
+        .channel_meta(&[channel, unknown])
+        .await
+        .expect("the display-data query is accepted");
+    assert_eq!(metas.len(), 1, "unknown logins are left out: {metas:?}");
+    let meta = &metas[0];
+    assert_eq!(meta.channel_id, "12826");
+    assert_eq!(meta.handle.as_deref(), Some("twitch"));
+    assert!(meta.name.is_some(), "{meta:?}");
+    assert!(
+        meta.avatar_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("https://")),
+        "{meta:?}"
+    );
+    assert!(meta.description.is_some(), "{meta:?}");
+}
