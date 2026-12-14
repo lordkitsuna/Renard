@@ -41,6 +41,10 @@ pub async fn list_user_subscriptions(
         .await
         .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?;
     let ids: Vec<String> = rows.iter().map(|row| row.channel_id.clone()).collect();
+    // The background-refreshed channel display data (lib-3) fills avatars
+    // the subscription rows lack: every Twitch row, and YouTube rows never
+    // resolved. Best-effort: a failed lookup leaves the avatars out.
+    let youtube_meta = db.channel_meta(SERVICE, &ids).await.unwrap_or_default();
     let gone = db
         .gone_channel_ids(&ids)
         .await
@@ -49,12 +53,17 @@ pub async fn list_user_subscriptions(
         .into_iter()
         .map(|row| {
             let name = row.name.unwrap_or_else(|| row.channel_id.clone());
+            let avatar_url = row.avatar_url.or_else(|| {
+                youtube_meta
+                    .get(&row.channel_id)
+                    .and_then(|meta| meta.avatar_url.clone())
+            });
             SubscriptionRow {
                 gone: gone.contains(&row.channel_id),
                 channel_id: row.channel_id,
                 service: SERVICE.to_string(),
                 name,
-                avatar_url: row.avatar_url,
+                avatar_url,
                 verified: row.verified,
                 handle: None,
                 live: false,
@@ -62,6 +71,10 @@ pub async fn list_user_subscriptions(
         })
         .collect();
     let twitch_channel_ids: Vec<String> = twitch.iter().map(|row| row.channel_id.clone()).collect();
+    let twitch_meta = db
+        .channel_meta("twitch", &twitch_channel_ids)
+        .await
+        .unwrap_or_default();
     let live_channels = db::twitch_live_flags(db.pool(), &twitch_channel_ids)
         .await
         .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?
@@ -71,12 +84,17 @@ pub async fn list_user_subscriptions(
     out.extend(twitch.into_iter().map(|row| {
         let live = live_channels.contains(&row.channel_id);
         let name = row.name.unwrap_or_else(|| row.channel_id.clone());
+        let avatar_url = row.avatar_url.or_else(|| {
+            twitch_meta
+                .get(&row.channel_id)
+                .and_then(|meta| meta.avatar_url.clone())
+        });
         SubscriptionRow {
             gone: false,
             channel_id: row.channel_id,
             service: "twitch".to_string(),
+            avatar_url,
             name,
-            avatar_url: None,
             verified: false,
             handle: row.handle,
             live,

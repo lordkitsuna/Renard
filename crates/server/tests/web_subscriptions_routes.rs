@@ -634,3 +634,61 @@ async fn subscriptions_page_lists_channels() {
     );
     test_db.drop_schema().await;
 }
+
+/// 12-14: the subscriptions page fills avatars its rows lack from the
+/// refreshed channel display data (lib-3): Twitch follows, and YouTube rows
+/// never resolved.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn subscriptions_page_takes_missing_avatars_from_channel_data() {
+    let test_db = TestDb::new().await;
+    register(registration_app(&test_db), "alice").await;
+    let db = test_db.db();
+    let alice = db
+        .user_by_username("alice")
+        .await
+        .expect("the lookup works")
+        .expect("alice is registered")
+        .id;
+    db.subscribe(alice, "youtube", CHANNEL_A)
+        .await
+        .expect("subscribed");
+    db.subscribe_twitch(alice, "4242424242", "On Air", "onair")
+        .await
+        .expect("followed");
+    for (service, id, avatar) in [
+        (
+            "youtube",
+            CHANNEL_A,
+            "https://yt3.ggpht.com/channel-a-avatar",
+        ),
+        (
+            "twitch",
+            "4242424242",
+            "https://static-cdn.jtvnw.net/onair-300x300.png",
+        ),
+    ] {
+        db.upsert_channel_meta(&db::ChannelMetaRow {
+            service: service.to_owned(),
+            channel_id: id.to_owned(),
+            avatar_url: Some(avatar.to_owned()),
+            ..Default::default()
+        })
+        .await
+        .expect("the display data stores");
+    }
+    let router = db_app(&test_db);
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let (status, _headers, body) =
+        send(router, "GET", "/ui/subscriptions", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "the page renders: {body}");
+    assert!(
+        body.contains(r#"src="https://yt3.ggpht.com/channel-a-avatar""#),
+        "the YouTube row's avatar: {body}"
+    );
+    assert!(
+        body.contains(r#"src="https://static-cdn.jtvnw.net/onair-300x300.png""#),
+        "the Twitch row's avatar: {body}"
+    );
+    test_db.drop_schema().await;
+}

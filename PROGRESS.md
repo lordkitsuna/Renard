@@ -1,6 +1,8 @@
 # PROGRESS
 
 ## State
+subs-avatars (12-14): the web subscriptions page fills missing avatars
+(every Twitch row, unresolved YouTube rows) from `channel_meta`.
 history-ids (12-12): `/x/history` items also carry `service` ("youtube")
 and `id` (the video id), named like the media-server feed items.
 smoke 12-11 (helper, e9954b9 debug build): 16/16 checks pass in 2 of 3

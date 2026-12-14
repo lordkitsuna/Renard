@@ -102,12 +102,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - `membersOnly` / `ageRestricted` stay `null` in `/x/feed` until a player answer for the
   video is seen or its listing shows a members-only badge (lib-1/2), or the optional
   `[feed] check_new_items` background check has run.
-- Browser smoke `net_browser_ui_smoke` now passes all 9 checks (11-25). The five
-  known_broken failures were a Puppeteer-vs-Playwright bug in `tests/browser/ui_smoke.cjs`
-  (multi-arg `page.evaluate` drops args; only the first is passed), plus one real bug:
-  the Shaka path never attached the `rp:pos:` save listeners. The mini_player window
-  suppresses only Chromium's single-use-MSE-blob `ERR_FILE_NOT_FOUND` on `blob:` URLs
-  when the live `<video>` is re-parented during a boosted swap (playback verified).
+- Browser smoke `net_browser_ui_smoke` (16 checks) needs YouTube: from the cloud address
+  every YouTube check fails while YouTube answers it 403; run it on the helper
+  (`~/live/smoke-all.sh`, foreground). `autoplay_next` failed once in three helper runs
+  (12-11). The mini_player window suppresses only Chromium's single-use-MSE-blob
+  `ERR_FILE_NOT_FOUND` on `blob:` URLs during a boosted swap (playback verified).
 - Live badges: search, channel and related-video cards show LIVE from rustypipe's
   `is_live` (live-badge-1, 12-08); feed cards and the "Live now" strip use
   `youtube_live` (12-11), which only knows streams the Live-tab checks have seen.

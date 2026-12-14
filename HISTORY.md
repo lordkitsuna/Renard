@@ -1561,3 +1561,8 @@ extension; test `x_live_long_poll_waits_for_a_change`.
 
 history-ids (12-12): `HistoryItem` gains `service` and `id`; OpenAPI
 `HistoryItem` requires them.
+
+subs-avatars (12-14): `list_user_subscriptions` falls back to
+`channel_meta` avatars (Twitch rows had none). The web UI still loads
+images straight from the CDNs (CSP `img-src https:`); only video, captions
+and a few Twitch images go through the proxy.
