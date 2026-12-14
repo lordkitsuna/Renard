@@ -180,6 +180,17 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   their client models against it in a test, so keep it in step with the routes
   (`server/tests/openapi_routes.rs` checks every documented path is routed).
 
+## Web UI images through the proxy (owner 12-14)
+- Every thumbnail, avatar and banner on the web UI loads through the
+  instance's image proxy (`/proxy/...`, Twitch via `/proxy/twitch/...`), so
+  the browser never contacts YouTube or Twitch for images. The CSP is
+  `img-src 'self' data:`.
+- The proxy keeps popular images in memory (`[proxy] image_cache_mb`, default
+  64, 0 = off): admitted on the second request within an hour, at most an
+  hour (less if upstream says so), only `200 image/*` of known size up to
+  2 MB, least recently used evicted. Ranged Twitch media requests bypass it.
+  It works without nginx's cache and also covers `/proxy/twitch/` images.
+
 ## Twitch (Phase 7)
 - Own Twitch source: public web GQL (the web client's public client id, as streamlink does;
   no account needed to watch) → playback token → HLS, played by Shaka; proxy hosts

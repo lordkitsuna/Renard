@@ -22,7 +22,7 @@ use server::server_config::ServerConfig;
 use tower::ServiceExt;
 use web::htmx_hash;
 
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                    media-src 'self' blob: https:; frame-ancestors 'none'; \
                    base-uri 'none'; form-action 'self'";
 
@@ -457,4 +457,39 @@ async fn search_long_query_is_truncated() {
         200,
         "the extractor receives the truncated query"
     );
+}
+
+/// Owner 12-14: web pages load every thumbnail and avatar through the
+/// instance's image proxy, so the browser never contacts YouTube itself.
+#[tokio::test]
+async fn search_cards_load_images_through_the_proxy() {
+    let config = ServerConfig::default();
+    let base = config.public_url.proxy_base();
+    let expected = |url: &str| {
+        api::proxy_images::proxy_any_image(Some(url.to_owned()), &base, None)
+            .expect("an image url proxies")
+    };
+    for (filter, upstream) in [
+        ("videos", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"),
+        ("channels", "https://yt3.ggpht.com/abc"),
+        ("playlists", "https://i.ytimg.com/vi/abc/hqdefault.jpg"),
+    ] {
+        let extractor = SearchTestExtractor {
+            last_query_len: Arc::new(AtomicUsize::new(0)),
+        };
+        let path = format!("/ui/search?q=rust&filter={filter}");
+        let (status, _headers, body) = send(router(extractor), &path).await;
+        assert_eq!(status, StatusCode::OK);
+        let proxied = expected(upstream);
+        assert_ne!(proxied, upstream, "the image is rewritten");
+        assert!(
+            body.contains(&format!("src=\"{}\"", proxied.replace('&', "&amp;")))
+                || body.contains(&format!("src=\"{proxied}\"")),
+            "{filter}: the card's image goes through the proxy ({proxied}): {body}"
+        );
+        assert!(
+            !body.contains("src=\"https://i.ytimg.com") && !body.contains("src=\"https://yt3."),
+            "{filter}: no image loads from YouTube directly: {body}"
+        );
+    }
 }

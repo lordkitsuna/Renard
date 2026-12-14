@@ -18,7 +18,6 @@ use api::{
     valid_channel_id, verify_csrf,
 };
 
-use crate::card::safe_href;
 use crate::layout::{SessionView, layout};
 use crate::subscriptions_io::subscriptions_page_body;
 
@@ -121,11 +120,15 @@ pub fn subscriptions_body(rows: Vec<SubscriptionRow>, csrf: &str) -> Markup {
 /// form with the hidden channel, CSRF and next fields.
 fn subscription_row(row: &SubscriptionRow, csrf: &str) -> Markup {
     let twitch = row.service == "twitch";
-    let avatar = row.avatar_url.as_deref().and_then(safe_href).map(|src| {
-        html! {
-            img class="sub-avatar" src=(src) alt="" width="48" height="48" ;
-        }
-    });
+    let avatar = row
+        .avatar_url
+        .as_deref()
+        .and_then(crate::card::image_src)
+        .map(|src| {
+            html! {
+                img class="sub-avatar" src=(src) alt="" width="48" height="48" ;
+            }
+        });
     let verified = if row.verified {
         html! {
             span class="card-verified" title="Verified" { "✔" }

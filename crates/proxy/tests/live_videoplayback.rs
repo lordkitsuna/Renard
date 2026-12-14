@@ -43,6 +43,7 @@ async fn net_videoplayback_range_passthrough() {
     let state = ProxyState {
         client: reqwest::Client::new(),
         config: ProxyConfig::default(),
+        image_cache: None,
     };
     let response = proxy::router(state)
         .oneshot(request)

@@ -196,6 +196,7 @@ mod tests {
         let state = ProxyState {
             client: reqwest::Client::new(),
             config: ProxyConfig::default(),
+            image_cache: None,
         };
         let app = router(state);
         let request = Request::builder()

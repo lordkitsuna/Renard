@@ -87,16 +87,15 @@ pub fn load_more(id: &str, token: &str) -> Markup {
 /// channel page when the model carries both, the video count, the truncated
 /// description, and the empty slot for the playlist actions.
 pub fn playlist_header(playlist: &Playlist, id: &str) -> Markup {
-    let thumbnail: Option<Markup> =
-        playlist
-            .thumbnail_url
-            .as_deref()
-            .and_then(safe_href)
-            .map(|src| {
-                html! {
-                    img class="playlist-thumbnail" src=(src) alt="" width="640" height="360" ;
-                }
-            });
+    let thumbnail: Option<Markup> = playlist
+        .thumbnail_url
+        .as_deref()
+        .and_then(crate::card::image_src)
+        .map(|src| {
+            html! {
+                img class="playlist-thumbnail" src=(src) alt="" width="640" height="360" ;
+            }
+        });
     let uploader: Option<Markup> = playlist.uploader.as_deref().map(|name| {
         let href = last_segment(&playlist.uploader_url)
             .map(|channel_id| format!("/ui/channel/{channel_id}"))

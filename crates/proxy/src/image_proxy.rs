@@ -3,16 +3,15 @@
 //! Any request path is accepted; the upstream host comes from the `host`
 //! query parameter and must be an image domain.
 
-use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header;
 use axum::response::Response;
 
 use crate::ProxyState;
 use crate::host_match::is_host_under;
+use crate::image_cache::{Lookup, serve};
 use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
-use crate::response_headers::response_headers;
 use crate::upstream_url::upstream_url;
 use crate::video_playback::USER_AGENT;
 
@@ -46,6 +45,13 @@ pub async fn image_proxy(
     if !is_image_host(host) {
         return Err(ProxyError::HostNotAllowed(host.to_string()));
     }
+    let key = url.to_string();
+    let cache = state.image_cache.as_deref();
+    let admit = match cache.map(|cache| cache.lookup(&key, std::time::Instant::now())) {
+        Some(Lookup::Hit(response)) => return Ok(response),
+        Some(Lookup::Miss { admit }) => admit,
+        None => false,
+    };
     let upstream_response = state
         .client
         .get(url)
@@ -53,13 +59,7 @@ pub async fn image_proxy(
         .send()
         .await?;
     let headers = upstream_response.headers().clone();
-    let status = upstream_response.status();
-    let mut response = Response::builder()
-        .status(status)
-        .body(Body::from_stream(upstream_response.bytes_stream()))
-        .expect("a built response is valid");
-    *response.headers_mut() = response_headers(&headers, None);
-    Ok(response)
+    Ok(serve(cache, &key, admit, upstream_response, headers).await?)
 }
 
 #[cfg(test)]

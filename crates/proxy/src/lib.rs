@@ -9,6 +9,7 @@ mod cors;
 mod expiry;
 mod host_match;
 mod http_client;
+pub mod image_cache;
 mod image_proxy;
 mod localize_url;
 mod manifest_proxy;

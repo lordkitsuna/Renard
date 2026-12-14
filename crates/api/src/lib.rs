@@ -60,6 +60,7 @@ mod twitch_hls;
 mod twitch_sessions;
 mod twitch_vod;
 mod web_feed;
+pub mod web_images;
 mod web_session;
 mod x_chat;
 mod x_chat_twitch;

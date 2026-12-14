@@ -28,7 +28,7 @@ const ID_AGE: &str = "fffffffffff";
 const ID_PRIVATE: &str = "ggggggggggg";
 const ID_BOT: &str = "hhhhhhhhhhh";
 
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                     media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 

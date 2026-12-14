@@ -65,6 +65,13 @@ pub fn safe_href(url: &str) -> Option<&str> {
     }
 }
 
+/// An image URL for an `img src` (owner 12-14): [`safe_href`]'s check,
+/// then routed through the instance's image proxy, so pages load images
+/// from the instance only.
+pub fn image_src(url: &str) -> Option<String> {
+    safe_href(url).map(api::web_images::proxied_image)
+}
+
 /// One channel as shown in the search results, source-agnostic.
 #[derive(Debug, Clone)]
 pub struct ChannelCard {
@@ -99,7 +106,7 @@ pub struct PlaylistCard {
 /// meta line with the kind badge, the duration or live-viewer count, the
 /// channel and the publish date.
 pub fn item_card(item: &CardItem) -> Markup {
-    let thumb: Option<Markup> = item.thumbnail.as_deref().and_then(safe_href).map(|src| {
+    let thumb: Option<Markup> = item.thumbnail.as_deref().and_then(image_src).map(|src| {
         html! {
             div class="card-thumb" {
                 img src=(src) alt="" width="640" height="360" loading="lazy" ;
@@ -186,7 +193,7 @@ pub fn item_card(item: &CardItem) -> Markup {
 /// The HTML of one channel card: a round avatar, the name as a link, the
 /// subscriber count and the verified mark.
 pub fn channel_card(item: &ChannelCard) -> Markup {
-    let avatar: Option<Markup> = item.avatar.as_deref().and_then(safe_href).map(|src| {
+    let avatar: Option<Markup> = item.avatar.as_deref().and_then(image_src).map(|src| {
         html! {
             img class="card-avatar" src=(src) alt="" width="80" height="80" loading="lazy" ;
         }
@@ -234,7 +241,7 @@ pub fn channel_card(item: &ChannelCard) -> Markup {
 /// The HTML of one playlist card: a lazy 16:9 thumbnail, the title as a
 /// link, the uploader and the video count.
 pub fn playlist_card(item: &PlaylistCard) -> Markup {
-    let thumb: Option<Markup> = item.thumbnail.as_deref().and_then(safe_href).map(|src| {
+    let thumb: Option<Markup> = item.thumbnail.as_deref().and_then(image_src).map(|src| {
         html! {
             div class="card-thumb" {
                 img src=(src) alt="" width="640" height="360" loading="lazy" ;

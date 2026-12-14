@@ -51,6 +51,7 @@ async fn net_hls_manifest_is_localized() {
     let state = ProxyState {
         client: reqwest::Client::new(),
         config: ProxyConfig::default(),
+        image_cache: None,
     };
     let response = proxy::router(state)
         .oneshot(request)
@@ -94,6 +95,7 @@ async fn net_hls_manifest_is_localized() {
     let state = ProxyState {
         client: reqwest::Client::new(),
         config: ProxyConfig::default(),
+        image_cache: None,
     };
     let variant_response = proxy::router(state)
         .oneshot(
@@ -126,6 +128,7 @@ async fn net_hls_manifest_is_localized() {
     let state = ProxyState {
         client: reqwest::Client::new(),
         config: ProxyConfig::default(),
+        image_cache: None,
     };
     let segment_response = proxy::router(state)
         .oneshot(
@@ -167,6 +170,7 @@ async fn non_video_host_is_rejected() {
     let state = ProxyState {
         client: reqwest::Client::new(),
         config: ProxyConfig::default(),
+        image_cache: None,
     };
     let response = proxy::router(state)
         .oneshot(request)
@@ -188,6 +192,7 @@ async fn non_manifest_host_is_rejected() {
     let state = ProxyState {
         client: reqwest::Client::new(),
         config: ProxyConfig::default(),
+        image_cache: None,
     };
     let response = proxy::router(state)
         .oneshot(request)

@@ -17,6 +17,7 @@ fn proxy_state() -> ProxyState {
     ProxyState {
         client: reqwest::Client::new(),
         config: ProxyConfig::default(),
+        image_cache: None,
     }
 }
 

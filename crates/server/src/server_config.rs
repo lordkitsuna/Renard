@@ -83,7 +83,13 @@ pub struct ProxySection {
     /// SABR stream serving (yt-sabr-3b): the SABR-backed DASH manifest
     /// and the `/proxy/sabr/...` segment routes.
     pub sabr: SabrSection,
+    /// Megabytes of memory for the popular-image cache (owner 12-14);
+    /// absent means [`DEFAULT_IMAGE_CACHE_MB`], 0 turns it off.
+    pub image_cache_mb: Option<usize>,
 }
+
+/// The popular-image cache size when `[proxy] image_cache_mb` is absent.
+pub const DEFAULT_IMAGE_CACHE_MB: usize = 64;
 
 /// YouTube client settings.
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]

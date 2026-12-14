@@ -22,7 +22,7 @@ const ID: &str = "UCaaaaaaaaaaaaaaaaaaaaaa";
 const ID_NOT_FOUND: &str = "UCbbbbbbbbbbbbbbbbbbbbbb";
 const ID_BOOM: &str = "UCcccccccccccccccccccccc";
 
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                     media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 

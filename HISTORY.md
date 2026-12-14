@@ -1566,3 +1566,8 @@ subs-avatars (12-14): `list_user_subscriptions` falls back to
 `channel_meta` avatars (Twitch rows had none). The web UI still loads
 images straight from the CDNs (CSP `img-src https:`); only video, captions
 and a few Twitch images go through the proxy.
+web-images-1 (12-14): web pages wrap every image in `card::image_src`
+(`api::web_images::proxied_image`, settings from a task-local set by a
+router middleware); CSP `img-src 'self' data:`. `proxy::image_cache`:
+popular-image cache used by `/proxy/` images and whole-object
+`/proxy/twitch/` requests (`x-rustpiped-cache: hit`), `[proxy] image_cache_mb`.

@@ -52,6 +52,13 @@ where
         hash_secret: config.proxy.hash_secret.clone(),
         ..ProxyConfig::default()
     };
+    // One popular-image cache per app (owner 12-14).
+    let image_cache = proxy::image_cache::ImageCache::with_megabytes(
+        config
+            .proxy
+            .image_cache_mb
+            .unwrap_or(crate::server_config::DEFAULT_IMAGE_CACHE_MB),
+    );
     // The client is built here, where the allowlist is known, so the
     // redirect policy can check it.
     let client = proxy::client(&proxy_config.allowed_domains);
@@ -69,6 +76,7 @@ where
             proxy::router(ProxyState {
                 client,
                 config: proxy_config,
+                image_cache: image_cache.map(std::sync::Arc::new),
             }),
         )
         .layer(middleware::from_fn(preflight))

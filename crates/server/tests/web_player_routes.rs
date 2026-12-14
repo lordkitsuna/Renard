@@ -24,7 +24,7 @@ use web::{player_hash, player_mini_hash, player_sb_hash, shaka_hash, ui_hash};
 const ID: &str = "aaaaaaaaaaa";
 const CHANNEL_ID: &str = "UCaaaaaaaaaaaaaaaaaaaaaa";
 
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                     media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 

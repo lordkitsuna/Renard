@@ -13,7 +13,7 @@ use server::server_config::ServerConfig;
 use tower::ServiceExt;
 use web::{css_hash, ui_hash};
 
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                    media-src 'self' blob: https:; frame-ancestors 'none'; \
                    base-uri 'none'; form-action 'self'";
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";

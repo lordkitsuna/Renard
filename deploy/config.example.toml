@@ -43,6 +43,11 @@ data_dir = "data"
 # proxy. Leave unset for a simple single-host deployment.
 # hash_secret = "some-long-random-string"
 
+# Memory (MB) for the cache of popular proxied images (thumbnails, avatars,
+# Twitch previews): an image is kept after its second request within an hour,
+# for at most an hour, least recently used first out. 0 turns it off.
+# image_cache_mb = 64
+
 [cache]
 # In-memory extractor cache TTLs (seconds) and per-method entry caps.
 # "fresh" entries are served until the fresh TTL; "stale" entries keep

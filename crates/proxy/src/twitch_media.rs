@@ -5,15 +5,14 @@
 //! On top of the shared host allowlist this route only ever fetches the two
 //! Twitch CDN suffixes over https.
 
-use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header;
 use axum::response::Response;
 
 use crate::host_match::is_host_under;
+use crate::image_cache::{Lookup, serve};
 use crate::proxy_error::ProxyError;
 use crate::query_pairs::query_pairs;
-use crate::response_headers::response_headers;
 use crate::upstream_url::upstream_url;
 use crate::video_playback::{ProxyState, USER_AGENT};
 
@@ -47,18 +46,24 @@ pub async fn twitch_media(
     if !is_twitch_host(host) {
         return Err(ProxyError::HostNotAllowed(host.to_string()));
     }
+    // Whole-object requests may be popular images (avatars, VOD and live
+    // previews, emotes): those go through the image cache; ranged media
+    // requests never do.
+    let range = request.headers().get(header::RANGE).cloned();
+    let key = url.to_string();
+    let cache = state.image_cache.as_deref().filter(|_| range.is_none());
+    let admit = match cache.map(|cache| cache.lookup(&key, std::time::Instant::now())) {
+        Some(Lookup::Hit(response)) => return Ok(response),
+        Some(Lookup::Miss { admit }) => admit,
+        None => false,
+    };
     let mut upstream = state.client.get(url).header(header::USER_AGENT, USER_AGENT);
-    if let Some(range) = request.headers().get(header::RANGE) {
+    if let Some(range) = range {
         upstream = upstream.header(header::RANGE, range);
     }
     let upstream_response = upstream.send().await?;
     let headers = upstream_response.headers().clone();
-    let mut response = Response::builder()
-        .status(upstream_response.status())
-        .body(Body::from_stream(upstream_response.bytes_stream()))
-        .expect("a built response is valid");
-    *response.headers_mut() = response_headers(&headers, None);
-    Ok(response)
+    Ok(serve(cache, &key, admit, upstream_response, headers).await?)
 }
 
 #[cfg(test)]

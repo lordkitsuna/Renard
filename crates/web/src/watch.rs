@@ -15,7 +15,7 @@ use model::streams::Streams;
 
 use api::{ApiState, UiPrefs, WebSession, WebSessionRejection, playlist_remember};
 
-use crate::card::{item_card, safe_href};
+use crate::card::item_card;
 use crate::comments::{
     comments_fragment_body, comments_section, comments_section_unavailable, fragment_error,
     replies_fragment_body,
@@ -52,10 +52,9 @@ fn player_slot(
     player_prefs: Option<(&UiPrefs, &str)>,
 ) -> Markup {
     let poster = thumbnail
-        .and_then(safe_href)
-        .unwrap_or_default()
-        .to_string();
-    let img: Option<Markup> = thumbnail.and_then(safe_href).map(|src| {
+        .and_then(crate::card::image_src)
+        .unwrap_or_default();
+    let img: Option<Markup> = thumbnail.and_then(crate::card::image_src).map(|src| {
         html! {
             img class="player-poster" src=(src) alt="" width="640" height="360" ;
         }
@@ -118,16 +117,15 @@ fn player_prefs_json(prefs: &UiPrefs) -> String {
 /// name linking the channel page, the verified mark, and the subscriber
 /// count when known.
 fn uploader_row(streams: &Streams) -> Markup {
-    let avatar: Option<Markup> =
-        streams
-            .uploader_avatar
-            .as_deref()
-            .and_then(safe_href)
-            .map(|src| {
-                html! {
-                    img class="watch-avatar" src=(src) alt="" width="48" height="48" ;
-                }
-            });
+    let avatar: Option<Markup> = streams
+        .uploader_avatar
+        .as_deref()
+        .and_then(crate::card::image_src)
+        .map(|src| {
+            html! {
+                img class="watch-avatar" src=(src) alt="" width="48" height="48" ;
+            }
+        });
     let name: Option<Markup> = streams.uploader.as_deref().map(|name| {
         let name = name.to_string();
         match channel_link(streams.uploader_url.as_deref()) {

@@ -20,7 +20,7 @@ const LOGIN_LIMITED: &str = "Too many login attempts. Try again later.";
 const TOO_LARGE: &str = "The request body is too large.";
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
 const WRONG_LOGIN: &str = "username=alice&password=wrong+horse+battery";
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                    media-src 'self' blob: https:; frame-ancestors 'none'; \
                    base-uri 'none'; form-action 'self'";
 

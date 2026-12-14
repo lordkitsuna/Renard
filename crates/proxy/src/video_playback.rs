@@ -38,6 +38,8 @@ const ANDROID_USER_AGENT: &str = "com.google.android.youtube/1537338816 (Linux; 
 pub struct ProxyState {
     pub client: reqwest::Client,
     pub config: ProxyConfig,
+    /// The popular-image cache (owner 12-14); `None` disables it.
+    pub image_cache: Option<std::sync::Arc<crate::image_cache::ImageCache>>,
 }
 
 /// The axum router of the proxy.

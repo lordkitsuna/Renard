@@ -181,6 +181,10 @@ where
         )
         .route("/ui/prefs", post(crate::preferences::player_post))
         .route("/ui/tw/v/{id}", get(twitch_vod_page))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            api::web_images::with_image_proxy::<E>,
+        ))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())
         .with_state(state)

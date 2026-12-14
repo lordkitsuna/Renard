@@ -29,7 +29,7 @@ use db::TestDb;
 const ID: &str = "aaaaaaaaaaa";
 const CHANNEL_A: &str = "UC01234567890123456789AB";
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                   media-src 'self' blob: https:; frame-ancestors 'none'; \
                   base-uri 'none'; form-action 'self'";
 

@@ -16,7 +16,7 @@ use model::search::ContentItem;
 use api::valid_channel_id;
 use api::{ApiState, WebSession, WebSessionRejection, is_subscribed};
 
-use crate::card::{item_card, safe_href};
+use crate::card::item_card;
 use crate::layout::{SessionView, layout};
 use crate::search::stream_card;
 use crate::urlenc::url_encode;
@@ -69,7 +69,7 @@ pub fn channel_header(channel: &Channel, actions: &Markup) -> Markup {
     let banner: Option<Markup> = channel
         .banner_url
         .as_deref()
-        .and_then(safe_href)
+        .and_then(crate::card::image_src)
         .map(|src| {
             html! {
                 img class="channel-banner" src=(src) alt="" width="1600" height="900" ;
@@ -78,7 +78,7 @@ pub fn channel_header(channel: &Channel, actions: &Markup) -> Markup {
     let avatar: Option<Markup> = channel
         .avatar_url
         .as_deref()
-        .and_then(safe_href)
+        .and_then(crate::card::image_src)
         .map(|src| {
             html! {
                 img class="channel-avatar" src=(src) alt="" width="80" height="80" ;

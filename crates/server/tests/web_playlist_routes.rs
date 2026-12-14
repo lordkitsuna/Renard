@@ -22,7 +22,7 @@ const ID: &str = "PL123";
 const ID_NOT_FOUND: &str = "PL456";
 const ID_BOOM: &str = "PL789";
 
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                     media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 

@@ -35,7 +35,7 @@ const TOO_LARGE: &str = "The request body is too large.";
 const UNRECOGNIZED: &str = "Unrecognized or empty import file.";
 const LOGIN_TARGET: &str = "/ui/login?next=/ui/subscriptions";
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                     media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 const BOUNDARY: &str = "piped-test-boundary";

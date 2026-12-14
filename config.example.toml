@@ -23,6 +23,11 @@ data_dir = "data"
 # disable the check.
 # hash_secret = "change-me"
 
+# Memory (MB) for the cache of popular proxied images (thumbnails, avatars,
+# Twitch previews): an image is kept after its second request within an hour,
+# for at most an hour, least recently used first out. 0 turns it off.
+# image_cache_mb = 64
+
 # SABR stream serving (SABR-only videos get a DASH manifest whose segments
 # the server relays; all values here are optional).
 # [proxy.sabr]

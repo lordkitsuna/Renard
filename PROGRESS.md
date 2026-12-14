@@ -1,6 +1,9 @@
 # PROGRESS
 
 ## State
+web-images-1 (12-14): the web UI loads all images through the image proxy
+(CSP `img-src 'self' data:`), and the proxy caches popular images in memory
+(`[proxy] image_cache_mb`, default 64). docs/DECISIONS.md has the rules.
 subs-avatars (12-14): the web subscriptions page fills missing avatars
 (every Twitch row, unresolved YouTube rows) from `channel_meta`.
 history-ids (12-12): `/x/history` items also carry `service` ("youtube")

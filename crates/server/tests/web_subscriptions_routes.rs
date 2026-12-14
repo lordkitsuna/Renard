@@ -32,7 +32,7 @@ const CROSS_SITE: &str = "Cross-site request rejected.";
 const INVALID_CSRF: &str = "Invalid CSRF token.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
-const CSP: &str = "default-src 'self'; img-src 'self' data: https:; \
+const CSP: &str = "default-src 'self'; img-src 'self' data:; \
                     media-src 'self' blob: https:; frame-ancestors 'none'; \
                     base-uri 'none'; form-action 'self'";
 
@@ -682,13 +682,22 @@ async fn subscriptions_page_takes_missing_avatars_from_channel_data() {
     let (status, _headers, body) =
         send(router, "GET", "/ui/subscriptions", None, Some(&cookie), "").await;
     assert_eq!(status, StatusCode::OK, "the page renders: {body}");
+    // Owner 12-14: web pages load avatars through the image proxy.
+    let base = ServerConfig::default().public_url.proxy_base();
+    let proxied = |url: &str| {
+        api::proxy_images::proxy_any_image(Some(url.to_owned()), &base, None)
+            .expect("an image url proxies")
+            .replace('&', "&amp;")
+    };
+    let youtube = proxied("https://yt3.ggpht.com/channel-a-avatar");
+    let twitch = proxied("https://static-cdn.jtvnw.net/onair-300x300.png");
     assert!(
-        body.contains(r#"src="https://yt3.ggpht.com/channel-a-avatar""#),
-        "the YouTube row's avatar: {body}"
+        body.contains(&format!(r#"src="{youtube}""#)),
+        "the YouTube row's avatar ({youtube}): {body}"
     );
     assert!(
-        body.contains(r#"src="https://static-cdn.jtvnw.net/onair-300x300.png""#),
-        "the Twitch row's avatar: {body}"
+        twitch.contains("/twitch/") && body.contains(&format!(r#"src="{twitch}""#)),
+        "the Twitch row's avatar ({twitch}): {body}"
     );
     test_db.drop_schema().await;
 }
