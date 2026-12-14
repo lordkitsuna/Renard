@@ -80,7 +80,7 @@ pub(crate) fn vod_upstream_url(
         let qhash = query
             .iter()
             .find_map(|(key, value)| (key == "qhash").then_some(value.as_str()));
-        if qhash != Some(expected.as_str()) {
+        if !crate::query_hash::qhash_matches(qhash, &expected) {
             return Err(ProxyError::BadQueryHash);
         }
     }

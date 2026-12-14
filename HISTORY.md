@@ -1571,3 +1571,6 @@ web-images-1 (12-14): web pages wrap every image in `card::image_src`
 router middleware); CSP `img-src 'self' data:`. `proxy::image_cache`:
 popular-image cache used by `/proxy/` images and whole-object
 `/proxy/twitch/` requests (`x-rustpiped-cache: hit`), `[proxy] image_cache_mb`.
+audit-1 (12-14): security audit; `qhash` compared in constant time at all
+three checks; `auth_sweep_routes.rs` sweeps the account routes with no,
+bogus and other-user credentials.

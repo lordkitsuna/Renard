@@ -1,6 +1,13 @@
 # PROGRESS
 
 ## State
+audit-1 (12-14): security audit of routes, tokens, CSRF, proxies, storage;
+no access-control hole found. Fixed: `qhash` compared in constant time
+(`proxy::qhash_matches`). New guard: `server/tests/auth_sweep_routes.rs`
+(70 account routes refuse anonymous, bogus-token, bogus-key and other-user
+callers). Open for the owner (PLAN.md Known gaps): nginx logs `authToken`
+query strings; the proxy is open without `hash_secret`; `/x/*` read routes
+accept a full session token in `?authToken=`.
 web-images-1 (12-14): the web UI loads all images through the image proxy
 (CSP `img-src 'self' data:`), and the proxy caches popular images in memory
 (`[proxy] image_cache_mb`, default 64). docs/DECISIONS.md has the rules.

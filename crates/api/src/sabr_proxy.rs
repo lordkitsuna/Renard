@@ -258,7 +258,7 @@ pub fn verify_signed(
             .find(|(key, _)| key == "qhash")
             .map(|(_, value)| value.as_str());
         let expected = proxy::query_hash(pairs, path, secret);
-        if given != Some(expected.as_str()) {
+        if !proxy::qhash_matches(given, &expected) {
             return Err(StatusCode::BAD_REQUEST);
         }
     }

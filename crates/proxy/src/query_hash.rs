@@ -27,6 +27,24 @@ pub fn query_hash(pairs: &[(String, String)], path: &str, secret: &str) -> Strin
     hash.as_str()[..8].to_string()
 }
 
+/// Whether the `qhash` a client sent equals the expected one. The bytes
+/// are compared in constant time, so response timing does not reveal how
+/// many leading characters of a guess were right.
+#[must_use]
+pub fn qhash_matches(given: Option<&str>, expected: &str) -> bool {
+    let Some(given) = given else {
+        return false;
+    };
+    if given.len() != expected.len() {
+        return false;
+    }
+    given
+        .bytes()
+        .zip(expected.bytes())
+        .fold(0u8, |difference, (left, right)| difference | (left ^ right))
+        == 0
+}
+
 /// The decoded, sorted, deduplicated pairs fed to the hash. The raw pairs
 /// are re-joined as `key=value&...` and parsed with `form_urlencoded`, which
 /// percent-decodes and turns `+` into a space, matching the decoded pairs
@@ -60,6 +78,15 @@ fn hash_path(path: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qhash_matches_only_the_exact_hash() {
+        assert!(super::qhash_matches(Some("0a1b2c3d"), "0a1b2c3d"));
+        assert!(!super::qhash_matches(Some("0a1b2c3e"), "0a1b2c3d"));
+        assert!(!super::qhash_matches(Some("0a1b2c3"), "0a1b2c3d"));
+        assert!(!super::qhash_matches(Some(""), "0a1b2c3d"));
+        assert!(!super::qhash_matches(None, "0a1b2c3d"));
+    }
 
     fn pairs() -> Vec<(String, String)> {
         vec![
