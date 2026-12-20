@@ -91,6 +91,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   subtitles blocked for now: YouTube answers caption requests with `tlang`
   with 429 "Sorry" from both a cloud and a home address (12-07), while the
   same captions untranslated load fine; likely needs a timedtext PO token.
+  Retried 12-19 from the owner's desktop (residential): still 429, also with a
+  botguard content token as `pot` (with and without `c=WEB`) on the
+  caption URL `/streams` returns; untried: a caption URL from a WEB-client player
+  response.
 - Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work.
 - Admin health/metrics (done: admin-metrics-1, 12-07 — `/ui/admin` +
   `/x/admin/overview`). Server-side SABR only if the canary test fires.
@@ -111,9 +115,10 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   video is seen or its listing shows a members-only badge (lib-1/2), or the optional
   `[feed] check_new_items` background check has run.
 - Browser smoke `net_browser_ui_smoke` (16 checks) needs YouTube: from the cloud address
-  every YouTube check fails while YouTube answers it 403; run it on the helper
-  (`~/live/smoke-all.sh`, foreground). `autoplay_next` failed once in three helper runs
-  (12-11). The mini_player window suppresses only Chromium's single-use-MSE-blob
+  every YouTube check fails while YouTube answers it 403. The owner's desktop runs it
+  (16/16, 12-19). `autoplay_next` failed once in three helper runs (12-11). It has no
+  `#[ignore]`, so it runs in the regular suite (needs `RUSTPIPED_BROWSER_RUNNER`).
+  The mini_player window suppresses only Chromium's single-use-MSE-blob
   `ERR_FILE_NOT_FOUND` on `blob:` URLs during a boosted swap (playback verified).
 - Live badges: search, channel and related-video cards show LIVE from rustypipe's
   `is_live` (live-badge-1, 12-08); feed cards and the "Live now" strip use
