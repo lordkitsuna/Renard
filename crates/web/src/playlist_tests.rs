@@ -148,3 +148,24 @@ fn playlist_actions_slot_present() {
         "the empty actions slot is rendered: {body}"
     );
 }
+
+#[test]
+fn play_all_starts_the_first_video_in_the_playlist() {
+    let playlist = playlist();
+    let cards = playlist_cards(&playlist.related_streams, ID);
+    let body = playlist_body(&playlist, ID, &cards, None, None).into_string();
+    let first = match playlist.related_streams.first() {
+        Some(ContentItem::Stream(stream)) => stream
+            .url
+            .as_deref()
+            .and_then(|url| url.strip_prefix("/watch?v="))
+            .map(str::to_owned),
+        _ => None,
+    }
+    .expect("the fixture starts with a stream");
+    assert!(
+        body.contains(&format!(r#"href="/ui/watch?v={first}&amp;list={ID}""#))
+            && body.contains("Play all"),
+        "Play all links the first video with the list: {body}"
+    );
+}

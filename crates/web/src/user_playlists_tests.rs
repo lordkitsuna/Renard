@@ -126,3 +126,15 @@ fn empty_local_playlist_shows_a_hint() {
     let page = local_body(&header(), &[], Some("tok"), None).into_string();
     assert!(page.contains("No videos yet."));
 }
+
+#[test]
+fn a_playlist_with_videos_offers_play_all() {
+    let page = local_body(&header(), &[video()], None, None).into_string();
+    assert!(
+        page.contains("Play all")
+            && page.contains(&format!(r#"href="/ui/watch?v=dQw4w9WgXcQ&amp;list={ID}""#)),
+        "Play all starts the first video in the playlist: {page}"
+    );
+    let empty = local_body(&header(), &[], None, None).into_string();
+    assert!(!empty.contains("Play all"), "nothing to play: {empty}");
+}

@@ -180,3 +180,33 @@ fn live_stream_items_get_the_live_kind() {
     assert_eq!(stream_card(&unknown).kind, ItemKind::Video);
     assert_eq!(stream_card(&stream_item()).kind, ItemKind::Video);
 }
+
+#[test]
+fn results_offer_the_result_type_pills_with_the_current_one_marked() {
+    let cards: Vec<Markup> = vec![card_for(&ContentItem::Stream(StreamItem {
+        url: Some("/watch?v=dQw4w9WgXcQ".to_string()),
+        title: Some("A video".to_string()),
+        ..StreamItem::default()
+    }))];
+    let body = search_body("lofi beats", SearchFilter::Channels, &cards, None).into_string();
+    for filter in ["videos", "channels", "playlists", "all"] {
+        assert!(
+            body.contains(&format!("/ui/search?q=lofi%20beats&amp;filter={filter}")),
+            "a pill for {filter}: {body}"
+        );
+    }
+    assert!(
+        body.contains(r#"<a class="active" href="/ui/search?q=lofi%20beats&amp;filter=channels" aria-current="page">Channels</a>"#),
+        "the current type is marked: {body}"
+    );
+    let none = search_body("zzz", SearchFilter::Videos, &[], None).into_string();
+    assert!(
+        none.contains("filter=channels"),
+        "no results still lets you switch type: {none}"
+    );
+    let empty = search_body("", SearchFilter::Videos, &[], None).into_string();
+    assert!(
+        !empty.contains("search-filters"),
+        "no pills before a query: {empty}"
+    );
+}

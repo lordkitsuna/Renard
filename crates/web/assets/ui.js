@@ -233,9 +233,26 @@
   document.addEventListener("htmx:afterSettle", boot);
   document.addEventListener("htmx:beforeSwap", beforeSwap);
 
+  /* ux-3: the playlist queue beside the player opens at the current
+     entry (the list is positioned, so offsetTop is relative to it). */
+  function showQueueCurrent() {
+    try {
+      var current = document.querySelector(".queue-list .queue-current");
+      var list = current ? current.parentElement : null;
+      if (list) {
+        list.scrollTop = Math.max(0, current.offsetTop - list.clientHeight / 3);
+      }
+    } catch (error) {
+      // Never throw.
+    }
+  }
+  document.addEventListener("htmx:afterSettle", showQueueCurrent);
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
+    document.addEventListener("DOMContentLoaded", showQueueCurrent);
   } else {
     boot();
+    showQueueCurrent();
   }
 }());

@@ -1627,3 +1627,10 @@ account. Live playback was broken for every channel: Twitch now requires
 `net_twitch_live_playback` had skipped it as "nobody live" and now fails on
 any error other than offline/throttled. Past broadcasts are cards with
 relative dates; offline, they come before the chat; "Open on Twitch".
+
+ux-3 (12-20): Search pages carry Videos/Channels/Playlists/All pills (plain
+links, `search::filter_tabs`). YouTube and local playlists get "Play all"
+(first video with `list`). `web/src/playlist_queue.rs` loads the `list`
+once per watch page; it feeds both the queue panel (`.watch-side` column,
+above "Up next") and autoplay (`watch_next::next_watch_url` is now sync over
+the queue, no second playlist fetch). Playlist byline separator.

@@ -125,6 +125,15 @@ pub fn playlist_header(playlist: &Playlist, id: &str) -> Markup {
                 div class="playlist-desc" { (truncate_description(description)) }
             }
         });
+    // "Play all" (ux-3): the first video, with the playlist as its queue.
+    let play_all: Option<String> = playlist
+        .related_streams
+        .iter()
+        .find_map(|item| match item {
+            ContentItem::Stream(stream) => v_param(stream),
+            _ => None,
+        })
+        .map(|first| format!("/ui/watch?v={}&list={}", url_encode(&first), url_encode(id)));
     html! {
         header class="playlist-header" {
             @if let Some(thumbnail) = thumbnail {
@@ -141,6 +150,11 @@ pub fn playlist_header(playlist: &Playlist, id: &str) -> Markup {
             }
             @if let Some(description) = description {
                 (description)
+            }
+            @if let Some(href) = &play_all {
+                p class="playlist-play" {
+                    a class="button-primary" href=(href) { "▶ Play all" }
+                }
             }
             div class="playlist-actions" { }
         }

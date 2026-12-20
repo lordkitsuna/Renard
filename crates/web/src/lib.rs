@@ -18,6 +18,11 @@ mod layout;
 mod pages;
 mod playlist;
 mod playlist_prefs;
+mod playlist_queue;
+
+#[cfg(test)]
+#[path = "playlist_queue_tests.rs"]
+mod playlist_queue_tests;
 mod preferences;
 mod prefetch;
 mod rich_text;

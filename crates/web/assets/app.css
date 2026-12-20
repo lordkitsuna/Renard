@@ -557,6 +557,12 @@ button.danger:hover {
   color: var(--text-muted);
 }
 
+/* "Uploader · 17 videos" (ux-3: they ran together). */
+.playlist-uploader + .playlist-count::before {
+  content: "·";
+  margin: 0 0.45rem;
+}
+
 .playlist-desc {
   margin-top: 0.75rem;
   color: var(--text-muted);
@@ -719,6 +725,7 @@ button.danger:hover {
   padding: 4px 0;
 }
 .chapter-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.watch-side { min-width: 0; display: flex; flex-direction: column; gap: 1.25rem; }
 .watch-related { min-width: 0; }
 .related-list { display: flex; flex-direction: column; gap: 12px; }
 .watch-actions {
@@ -1793,4 +1800,123 @@ button.danger:hover {
 
 .error-actions a {
   font-weight: 600;
+}
+
+/* Playlist queue beside the player (ux-3) */
+.watch-queue {
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.queue-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.queue-title a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.queue-position {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.queue-list {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem 0;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
+.queue-item a {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.9rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.queue-item a:hover {
+  background: var(--bg-hover);
+}
+
+.queue-current a {
+  background: var(--accent-tint);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.queue-index {
+  width: 1.5rem;
+  flex: none;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+.queue-thumb {
+  width: 96px;
+  height: 54px;
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+}
+
+.queue-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.queue-name {
+  font-size: 0.88rem;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.queue-length {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+/* "Play all" on playlist pages (ux-3): a link that looks like the main button. */
+.playlist-play {
+  margin: 0.9rem 0 0;
+}
+
+.button-primary {
+  display: inline-block;
+  padding: 0.55rem 1.2rem;
+  border-radius: var(--radius-sm);
+  background: var(--gradient);
+  color: var(--accent-text);
+  font-weight: 650;
+  text-decoration: none;
+  transition: filter 0.15s;
+}
+
+.button-primary:hover {
+  filter: brightness(1.1);
+  color: var(--accent-text);
 }

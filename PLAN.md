@@ -93,6 +93,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   no-accounts pages, small text fixes. Further passes: see PROGRESS Next.
 - UX pass 2 (ux-2, 12-20): every live Twitch channel plays (not only followed ones),
   live playback fixed for Twitch's new token `params`; past broadcasts as cards.
+- UX pass 3 (ux-3, 12-20): search result-type pills, "Play all" on playlists,
+  playlist queue panel beside the player.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

@@ -1,7 +1,9 @@
 # PROGRESS
 
 ## State
-ux-2 (12-20): any live Twitch channel plays (asked from Twitch when not
+ux-3 (12-20): search result-type pills; "Play all" on YouTube and local
+playlists; the watch page shows the playlist queue (name, position, entries,
+current one marked and scrolled to) and autoplay reuses it. ux-2 (12-20): any live Twitch channel plays (asked from Twitch when not
 followed); live playback fixed (Twitch's new token `params`); past broadcasts
 as cards. ux-1 (12-20): history page, subscriber counts, collaboration videos,
 error and no-accounts pages, text fixes. The rest of the review list: Next.
@@ -190,8 +192,7 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-UX review follow-ups, in order: ux-3 search type filters, playlist "Play all", the playlist queue on
-the watch page; ux-4 channel page (subscribe button, tabs, dates and views);
+UX review follow-ups, in order: ux-4 channel page (subscribe button, tabs, dates and views);
 ux-5 polish (SponsorBlock labels and legend, quiet "Show replies", mobile header
 and "Up next" placement, settings order and subtitle picker, Twitch import label,
 theater mode). Also: the header still shows "Sign in" on a no-accounts instance

@@ -213,6 +213,14 @@ pub(crate) fn local_body(
             @if !header.description.is_empty() {
                 div class="playlist-desc" { (header.description) }
             }
+            @if let Some(first) = videos.first() {
+                p class="playlist-play" {
+                    a class="button-primary"
+                        href=(format!("/ui/watch?v={}&list={id}", url_encode(&first.video_id))) {
+                        "▶ Play all"
+                    }
+                }
+            }
             @if let Some(notice) = notice_markup(notice) { (notice) }
             @if let Some(csrf) = owner_csrf {
                 div class="playlist-actions" { (owner_forms(header, csrf)) }

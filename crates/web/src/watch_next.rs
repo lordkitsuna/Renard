@@ -1,45 +1,12 @@
 //! What "autoplay next" plays (prefs-4): the next video of the playlist the
-//! watch page was opened from (`list`: a local playlist by its id, else a
-//! YouTube playlist through the cached extractor), else the first related
-//! video. The answer is a same-origin `/ui/watch` URL or nothing.
+//! watch page was opened from (its [`PlaylistQueue`]), else the first
+//! related video. The answer is a same-origin `/ui/watch` URL or nothing.
 
-use extractor::Extractor;
-use model::search::ContentItem;
 use model::streams::Streams;
-use uuid::Uuid;
 
-use api::ApiState;
-
-use crate::playlist::{v_param, valid_playlist_id};
+use crate::playlist::v_param;
+use crate::playlist_queue::PlaylistQueue;
 use crate::urlenc::url_encode;
-
-/// The video ids of the playlist `list`, in order; empty when it cannot be
-/// read (an unknown or private list, a storage or extractor failure).
-async fn playlist_ids<E>(state: &ApiState<E>, list: &str) -> Vec<String>
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    if let Ok(local) = Uuid::parse_str(list) {
-        return match api::public_user_playlist(state, local).await {
-            Ok(Some((_, videos))) => videos.into_iter().map(|video| video.video_id).collect(),
-            _ => Vec::new(),
-        };
-    }
-    if !valid_playlist_id(list) {
-        return Vec::new();
-    }
-    match Box::pin(state.extractor.playlist(list)).await {
-        Ok(playlist) => playlist
-            .related_streams
-            .iter()
-            .filter_map(|item| match item {
-                ContentItem::Stream(stream) => v_param(stream),
-                _ => None,
-            })
-            .collect(),
-        Err(_) => Vec::new(),
-    }
-}
 
 /// The id after `current` in `ids`, if `current` is there and not last.
 pub(crate) fn after<'a>(ids: &'a [String], current: &str) -> Option<&'a str> {
@@ -56,20 +23,18 @@ fn watch_url(id: &str, list: Option<&str>) -> Option<String> {
     })
 }
 
-/// The next video's watch URL for the page of `current`.
-pub(crate) async fn next_watch_url<E>(
-    state: &ApiState<E>,
+/// The next video's watch URL for the page of `current`: the next entry
+/// of `queue` (the playlist the page was opened from), else the first
+/// related video.
+pub(crate) fn next_watch_url(
     current: &str,
-    list: Option<&str>,
+    queue: Option<&PlaylistQueue>,
     streams: &Streams,
-) -> Option<String>
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    if let Some(list) = list.filter(|list| !list.is_empty()) {
-        let ids = playlist_ids(state, list).await;
+) -> Option<String> {
+    if let Some(queue) = queue {
+        let ids: Vec<String> = queue.entries.iter().map(|entry| entry.id.clone()).collect();
         if let Some(next) = after(&ids, current) {
-            return watch_url(next, Some(list));
+            return watch_url(next, Some(&queue.list));
         }
     }
     streams

@@ -150,6 +150,29 @@ pub fn load_more(q: &str, filter: SearchFilter, token: &str) -> Markup {
     }
 }
 
+/// The result-type pills of a search (ux-3): Videos, Channels, Playlists
+/// and All, each a plain link keeping the query, the current one marked.
+pub fn filter_tabs(q: &str, filter: SearchFilter) -> Markup {
+    let tabs = [
+        (SearchFilter::Videos, "Videos"),
+        (SearchFilter::Channels, "Channels"),
+        (SearchFilter::Playlists, "Playlists"),
+        (SearchFilter::All, "All"),
+    ];
+    html! {
+        nav class="feed-toggle search-filters" aria-label="Result type" {
+            @for (tab, label) in tabs {
+                @let href = format!("/ui/search?q={}&filter={}", url_encode(q), tab.as_str());
+                @if tab == filter {
+                    a class="active" href=(href) aria-current="page" { (label) }
+                } @else {
+                    a href=(href) { (label) }
+                }
+            }
+        }
+    }
+}
+
 /// The body of the full search page.
 pub fn search_body(
     q: &str,
@@ -166,12 +189,14 @@ pub fn search_body(
     } else if cards.is_empty() {
         html! {
             div class="search-results" {
+                (filter_tabs(q, filter))
                 p class="search-hint" { (format!("No results for “{q}”.")) }
             }
         }
     } else {
         html! {
             div class="search-results" {
+                (filter_tabs(q, filter))
                 div class="results" {
                     @for card in cards { (card) }
                 }

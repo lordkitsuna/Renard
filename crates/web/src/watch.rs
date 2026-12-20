@@ -341,6 +341,8 @@ pub(crate) struct WatchExtras<'a> {
     pub prefs: UiPrefs,
     /// Where "autoplay next" goes (prefs-4), if anywhere.
     pub next_url: Option<String>,
+    /// The panel of the playlist the page was opened from (ux-3).
+    pub queue: Option<&'a Markup>,
 }
 
 /// `content` as is, or inside a closed `<details>` labelled `label` when
@@ -462,7 +464,10 @@ pub(crate) fn watch_body_with(
                 }
                 (comments_markup)
             }
-            (related_section)
+            div class="watch-side" {
+                @if let Some(queue) = extras.queue { (queue) }
+                (related_section)
+            }
         }
     }
 }
@@ -621,14 +626,15 @@ where
                 }
                 Err(_) => None,
             };
-            let list = Some(list_id).filter(|list| !list.is_empty());
-            let next_url = Box::pin(crate::watch_next::next_watch_url(
-                &state.0,
-                video_id.as_str(),
-                list,
-                &streams,
-            ))
-            .await;
+            let queue = match Some(list_id).filter(|list| !list.is_empty()) {
+                Some(list) => Box::pin(crate::playlist_queue::load_queue(&state.0, list)).await,
+                None => None,
+            };
+            let next_url =
+                crate::watch_next::next_watch_url(video_id.as_str(), queue.as_ref(), &streams);
+            let queue_panel = queue
+                .as_ref()
+                .map(|queue| crate::playlist_queue::queue_panel(queue, video_id.as_str()));
             let extras = WatchExtras {
                 actions: actions.as_ref(),
                 prefs: session
@@ -636,6 +642,7 @@ where
                     .map(|session| session.prefs.clone())
                     .unwrap_or_default(),
                 next_url,
+                queue: queue_panel.as_ref(),
             };
             let body = watch_body_with(
                 &streams,
