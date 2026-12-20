@@ -326,26 +326,19 @@ async fn record(
 }
 
 /// The signed-in user behind a JSON request (session only), or the refusal.
-async fn caller<E>(state: &ApiState<E>, headers: &HeaderMap) -> Result<Uuid, Response>
+async fn caller<E>(state: &ApiState<E>, headers: &HeaderMap) -> Result<Uuid, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
     if state.db.is_none() {
-        return Err(ApiError::not_found(NOT_ENABLED)
-            .user_facing()
-            .into_response());
+        return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     }
     if key_from_headers(headers).is_some() {
-        return Err(
-            ApiError::unauthorized("An invalid Session ID was provided.")
-                .user_facing()
-                .into_response(),
-        );
+        return Err(ApiError::unauthorized("An invalid Session ID was provided.").user_facing());
     }
     authenticate_session(state, headers)
         .await
         .map(|(user, _session)| user.id)
-        .map_err(IntoResponse::into_response)
 }
 
 async fn status<E>(State(state): State<ApiState<E>>, headers: HeaderMap) -> Response
@@ -354,7 +347,7 @@ where
 {
     let user = match caller(&state, &headers).await {
         Ok(user) => user,
-        Err(response) => return response,
+        Err(error) => return error.into_response(),
     };
     match youtube_cookie_status(&state, user).await {
         Ok(account) => Json(CookieStatus::from_account(account)).into_response(),
@@ -368,7 +361,7 @@ where
 {
     let user = match caller(&state, &headers).await {
         Ok(user) => user,
-        Err(response) => return response,
+        Err(error) => return error.into_response(),
     };
     let Ok(bytes) = axum::body::to_bytes(body.into_body(), MAX_BODY_BYTES).await else {
         return CookieOpError::Invalid(
@@ -392,7 +385,7 @@ where
 {
     let user = match caller(&state, &headers).await {
         Ok(user) => user,
-        Err(response) => return response,
+        Err(error) => return error.into_response(),
     };
     match remove_youtube_cookie(&state, user).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -406,7 +399,7 @@ where
 {
     let user = match caller(&state, &headers).await {
         Ok(user) => user,
-        Err(response) => return response,
+        Err(error) => return error.into_response(),
     };
     match test_youtube_cookie(&state, user).await {
         Ok(result) => Json(CookieTestResponse {

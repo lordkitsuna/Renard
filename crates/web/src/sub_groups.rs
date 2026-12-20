@@ -284,22 +284,29 @@ async fn group_response<E>(
     }
 }
 
-/// The signed-in user of a GET page, or the response that replaces it.
+/// The signed-in user of a GET page, or the response that replaces it
+/// (boxed: a `Response` is too large for an `Err` variant).
 async fn page_user<E>(
     state: &ApiState<E>,
     session: Result<WebSession, WebSessionRejection>,
     next: &str,
-) -> Result<(WebSession, Uuid), Response> {
+) -> Result<(WebSession, Uuid), Box<Response>> {
     let session = match session {
         Ok(session) => session,
-        Err(WebSessionRejection::NotEnabled) => return Err(crate::pages::not_enabled_page()),
+        Err(WebSessionRejection::NotEnabled) => {
+            return Err(Box::new(crate::pages::not_enabled_page()));
+        }
         Err(WebSessionRejection::Unauthorized) => {
-            return Err(crate::pages::redirect(&format!("/ui/login?next={next}")));
+            return Err(Box::new(crate::pages::redirect(&format!(
+                "/ui/login?next={next}"
+            ))));
         }
     };
     match session_user_id(state, &session).await {
         Some(user) => Ok((session, user)),
-        None => Err(crate::pages::redirect(&format!("/ui/login?next={next}"))),
+        None => Err(Box::new(crate::pages::redirect(&format!(
+            "/ui/login?next={next}"
+        )))),
     }
 }
 
@@ -313,7 +320,7 @@ where
 {
     match page_user(&state, session, GROUPS_PAGE).await {
         Ok((session, user)) => groups_response(&state, &session, user, None).await,
-        Err(response) => response,
+        Err(response) => *response,
     }
 }
 
@@ -328,7 +335,7 @@ where
 {
     let (session, user) = match page_user(&state, session, GROUPS_PAGE).await {
         Ok(verified) => verified,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match Uuid::parse_str(&id) {
         Ok(group) => group_response(&state, &session, user, group, None).await,

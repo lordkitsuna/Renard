@@ -1,6 +1,14 @@
 # PROGRESS
 
 ## State
+clippy-1100 (12-19): new desktop environment (rustc/clippy 1.100.1, no
+pinned toolchain). Newer clippy flagged `result_large_err` twice: `api`
+`x_youtube_cookies::caller` now returns `ApiError` (the callers convert
+it), `web` `sub_groups::page_user` returns `Box<Response>` like the other
+helpers in that file. Baseline here: all suites, the `net_*` tests
+(botguard v0.1.2 set) and the browser smoke (16/16) pass. Note:
+`net_browser_ui_smoke` has no `#[ignore]`, so it runs in the regular suite
+and `-- --ignored net_browser_ui_smoke` filters it out.
 audit-1 (12-14): security audit of routes, tokens, CSRF, proxies, storage;
 no access-control hole found. Fixed: `qhash` compared in constant time
 (`proxy::qhash_matches`). New guard: `server/tests/auth_sweep_routes.rs`

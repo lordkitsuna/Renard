@@ -1574,3 +1574,6 @@ popular-image cache used by `/proxy/` images and whole-object
 audit-1 (12-14): security audit; `qhash` compared in constant time at all
 three checks; `auth_sweep_routes.rs` sweeps the account routes with no,
 bogus and other-user credentials.
+clippy-1100 (12-19): clippy 1.100.1 `result_large_err`:
+`x_youtube_cookies::caller` returns `ApiError` instead of `Response`;
+`sub_groups::page_user` returns `Box<Response>`. No behaviour change.

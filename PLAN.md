@@ -80,6 +80,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   `/x/feed/items`, YouTube live; then the media server's answers (history lookup, VOD
   list artwork, `docs/openapi.json`). Design: `docs/design-library-extensions.md`.
 - Web UI images through the proxy + popular-image cache (owner 12-14, web-images-1).
+- Clippy 1.100 clean (`result_large_err` in `api` and `web`; clippy-1100, 12-19).
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
