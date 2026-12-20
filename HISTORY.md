@@ -1609,3 +1609,12 @@ near-black, cream text, fox-orange/amber gradient with dark text, Inter 15px,
 8/10px radii) plus a warm light variant; the header carries the new mark, a fox
 head in profile shaped like a play button (`crates/web/assets/renard-mark.svg`),
 also the favicon as a `data:` URI. INSTALL.md says how to move an install.
+
+ux-1 (12-20): first fixes from a headless-browser UX review. `/ui/history` is a
+page (cards with where you stopped, remove, clear behind a box, pause/resume,
+"Older" paging; nav link). Vendored rustypipe: metadata parts with sibling keys
+were dropped, so channel pages showed the video count as subscribers (patch 15);
+collaboration videos ("A and B") failed with "could not find secondary_info"
+(patch 16). The no-accounts page explains itself, `/ui/<anything>` is "Page not
+found", a failed watch offers Try again / Open on YouTube, "1 video", a space
+after "yet.", and a fallback name for commenters YouTube sends without one.

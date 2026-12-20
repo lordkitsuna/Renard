@@ -454,3 +454,14 @@ fn the_autoplay_switch_needs_a_next_video() {
     let plain = watch_body(&streams(), "abc", None, None, None, false).into_string();
     assert!(!plain.contains("data-next-url") && !plain.contains("data-autoplay"));
 }
+
+#[test]
+fn comment_item_names_an_author_youtube_left_blank() {
+    let mut nameless = comment();
+    nameless.author = String::new();
+    let html = comment_item(&nameless, "abc").into_string();
+    assert!(
+        html.contains("Unnamed channel"),
+        "a blank author gets a fallback name: {html}"
+    );
+}

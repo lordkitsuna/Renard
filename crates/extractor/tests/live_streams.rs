@@ -75,3 +75,31 @@ async fn net_streams_for_known_video() {
         assert_eq!(stream.format.as_deref(), Some("M4A"), "itag 140 format");
     }
 }
+
+/// "SINGULARITY" (Blender Studio and Blender): a collaboration video, whose
+/// owner block has no `title`, only an `attributedTitle` and an avatar stack.
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn net_streams_collaboration_video_names_its_uploader() {
+    let extractor = RustyPipeExtractor::new(Path::new(".agent-tmp/rp-storage"))
+        .expect("rustypipe client builds");
+    let video_id = VideoId::try_new("l5OZu-IrXpw").expect("valid video ID");
+    let streams = extractor
+        .streams(&video_id)
+        .await
+        .expect("a collaboration video loads");
+    let uploader = streams.uploader.unwrap_or_default();
+    assert!(
+        uploader.contains("Blender Studio"),
+        "the collaborators are the uploader: {uploader}"
+    );
+    assert!(
+        streams.uploader_avatar.is_some_and(|a| !a.is_empty()),
+        "the first collaborator's avatar is the uploader avatar"
+    );
+    assert_eq!(
+        streams.uploader_url.as_deref(),
+        Some("/channel/UCz75RVbH8q2jdBJ4SnwuZZQ"),
+        "the uploader links the first collaborator"
+    );
+}

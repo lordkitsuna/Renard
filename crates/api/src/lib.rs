@@ -153,7 +153,7 @@ pub use crate::x_youtube_cookies::{
 pub use crate::youtube_cookie_input::{MAX_COOKIE_INPUT_BYTES, normalize_cookie_input};
 pub use db::twitch_live_for_user;
 pub use db::{
-    ApiKey, Playlist as UserPlaylist, PlaylistVideo as UserPlaylistVideo,
+    ApiKey, HistoryRow, Playlist as UserPlaylist, PlaylistVideo as UserPlaylistVideo,
     PublicPlaylist as PublicUserPlaylist, TwitchLiveRow, TwitchSession, YouTubeAccount,
     YouTubeCookieTest, YoutubeLiveRow,
 };

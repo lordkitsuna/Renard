@@ -72,10 +72,11 @@ fn error_page(status: StatusCode, title: &str, message: &str) -> Response {
     let body = html! {
         h1 { (title) }
         p { (message) }
+        p { a href="/ui/" { "Go to the home page" } }
     };
     (
         status,
-        Html(layout("Error", None::<&crate::layout::SessionView>, "", body).into_string()),
+        Html(layout(title, None::<&crate::layout::SessionView>, "", body).into_string()),
     )
         .into_response()
 }
@@ -211,8 +212,8 @@ where
     let Some(name) = handle.strip_prefix('@') else {
         return error_page(
             StatusCode::NOT_FOUND,
-            "Unknown handle",
-            "That is not a channel handle.",
+            "Page not found",
+            "There is no page at this address. Check the link, or search for what you were looking for.",
         )
         .into_response();
     };

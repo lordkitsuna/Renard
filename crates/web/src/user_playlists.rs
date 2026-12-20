@@ -204,8 +204,11 @@ pub(crate) fn local_body(
             span class="playlist-uploader" { "by " (header.uploader) }
             " "
             span class="playlist-count" {
-                (crate::format::format_count(u64::try_from(header.video_count).unwrap_or(0)))
-                " videos"
+                (crate::format::format_count_noun(
+                    u64::try_from(header.video_count).unwrap_or(0),
+                    "video",
+                    "videos",
+                ))
             }
             @if !header.description.is_empty() {
                 div class="playlist-desc" { (header.description) }

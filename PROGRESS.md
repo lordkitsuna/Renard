@@ -1,6 +1,10 @@
 # PROGRESS
 
 ## State
+ux-1 (12-20): first UX pass from a headless-browser review (history page,
+subscriber counts, collaboration videos, error and no-accounts pages, text
+fixes). The rest of the review list is the next steps (see Next).
+
 rebrand-1 (12-19): the project is now Renard (binary `renard`, `deploy/renard.service`,
 `RENARD_*` test variables; the key-derivation and CSRF labels keep the old name on
 purpose). The web UI uses the Foxden family's Ember theme with a warm light
@@ -185,6 +189,14 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
+UX review follow-ups, in order: ux-2 Twitch (any live channel plays, not only
+followed ones; past broadcasts as cards, relative dates; no empty chat box while
+offline); ux-3 search type filters, playlist "Play all", the playlist queue on
+the watch page; ux-4 channel page (subscribe button, tabs, dates and views);
+ux-5 polish (SponsorBlock labels and legend, quiet "Show replies", mobile header
+and "Up next" placement, settings order and subtitle picker, Twitch import label,
+theater mode). Also: the header still shows "Sign in" on a no-accounts instance
+(the page behind it now explains; hiding it needs the layout to know).
 SABR: watch it in daily use (the owner's config needs `[proxy.sabr] prefer
 = true` and botguard to use it); then decide the `prefer_sabr` default.
 Media-server extensions complete and answered. Pre-existing: the vendored rustypipe

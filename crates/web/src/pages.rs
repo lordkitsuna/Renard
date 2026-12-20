@@ -42,7 +42,13 @@ where
             "/ui/unsubscribe",
             post(crate::subscriptions::unsubscribe_post),
         )
-        .route("/ui/history", post(crate::history::history_post))
+        .route(
+            "/ui/history",
+            get(crate::history_page::history_page).post(crate::history::history_post),
+        )
+        .route("/ui/history/remove", post(crate::history_page::remove_post))
+        .route("/ui/history/clear", post(crate::history_page::clear_post))
+        .route("/ui/history/pause", post(crate::history_page::pause_post))
         .route(
             "/ui/subscriptions/export",
             get(crate::subscriptions_io::export_page),
@@ -390,7 +396,7 @@ pub fn redirect(target: &str) -> Response {
     (StatusCode::SEE_OTHER, [(header::LOCATION, target)]).into_response()
 }
 
-/// The body text of the no-database 404 page.
+/// The body text of the no-database 404 page (also behind "Sign in" there).
 pub const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 
 /// The 404 page of an /ui route on an instance without an account
@@ -402,12 +408,16 @@ pub fn not_enabled_page() -> Response {
         StatusCode::NOT_FOUND,
         Html(
             layout(
-                "Subscriptions",
+                "No accounts",
                 None,
                 "",
                 html! {
-                    h1 { "Subscriptions" }
+                    h1 { "No accounts here" }
                     p { (NOT_ENABLED) }
+                    p class="muted" {
+                        "Search, watching and Twitch pages work without signing in: "
+                        "use the search box above to get started."
+                    }
                 },
             )
             .into_string(),

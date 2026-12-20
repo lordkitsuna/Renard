@@ -160,6 +160,27 @@ upstream bugs block the Piped API and no release fixes them yet:
    in `video_item.rs` (`lockup_members_only_badge_is_read`,
    `video_renderer_members_only_badge_is_read`).
 
+15. `metadata part keys` (ux-1, 2026-12-20): `MetadataPart` was an
+   externally tagged enum, so a part with sibling keys next to `text`
+   (`enableTruncation` on the channel handle, `accessibilityLabel` on the
+   subscriber count) failed to parse and `VecSkipError` dropped it. The
+   channel header then read `[[], ["407 videos"]]` and reported the video
+   count as subscribers. The part now deserializes through
+   `MetadataPartFields` (`text` or `avatarStack`, other keys ignored).
+   Covered by `net_channel_subscriber_count_is_not_the_video_count`
+   in `crates/extractor/tests/live_channel.rs`.
+
+16. `collaboration owner` (ux-1, 2026-12-20): on a collaboration video the
+   `videoOwnerRenderer` has no `title`/`thumbnail`, only an
+   `attributedTitle` ("A and B", whose tap dialog lists each collaborator)
+   and an `avatarStack`. The renderer failed to parse, so the watch page
+   ended in `InvalidData("could not find secondary_info")`. `title` and
+   `thumbnail` are now optional; without a title the owner is the whole
+   `attributedTitle` text linked to the first collaborator's channel, and
+   the avatar is the first of the stack. Covered by
+   `net_streams_collaboration_video_names_its_uploader` in
+   `crates/extractor/tests/live_streams.rs`.
+
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
 
@@ -227,3 +248,6 @@ once a release contains them.
   `navigation/resolve_url`).
 - `src/client/response/video_item.rs`, `src/client/response/mod.rs`,
   `src/model/mod.rs` — patch 14 (members-only badge, `PhMetadataRow.badges`).
+- `src/client/response/mod.rs` — patch 15 (`MetadataPartFields`).
+- `src/client/response/video_details.rs`, `src/client/video_details.rs` — patch 16
+  (`collab_owner`, `collab_avatar`).

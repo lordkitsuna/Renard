@@ -112,7 +112,7 @@ pub fn playlist_header(playlist: &Playlist, id: &str) -> Markup {
     let videos: Option<Markup> = (playlist.videos > 0).then(|| {
         html! {
             span class="playlist-count" {
-                (crate::format::format_count(playlist.videos as u64)) " videos"
+                (crate::format::format_count_noun(playlist.videos as u64, "video", "videos"))
             }
         }
     });

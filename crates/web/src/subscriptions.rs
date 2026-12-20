@@ -97,7 +97,7 @@ pub fn subscriptions_body(rows: Vec<SubscriptionRow>, csrf: &str) -> Markup {
         return html! {
             h1 { "Subscriptions" }
             p class="sub-empty" {
-                "You are not subscribed to any channel yet."
+                "You are not subscribed to any channel yet. "
                 a href="/ui/search" { "Search for channels" }
             }
         };

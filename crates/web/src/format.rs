@@ -23,6 +23,12 @@ pub fn format_count(count: u64) -> String {
     }
 }
 
+/// A compact count with its noun: `1 video`, `12 videos`, `1.2K videos`.
+pub fn format_count_noun(count: u64, singular: &str, plural: &str) -> String {
+    let noun = if count == 1 { singular } else { plural };
+    format!("{} {noun}", format_count(count))
+}
+
 /// A readable upload date: an ISO date or timestamp (`2009-10-25` or
 /// `2009-10-25T00:00:00Z`) becomes `Oct 25, 2009`; any other text (such as
 /// `2 years ago`) is kept as it is.

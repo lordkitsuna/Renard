@@ -160,3 +160,21 @@ async fn net_channel_live_tab_marks_live_streams() {
         "live streams have no length"
     );
 }
+
+/// Kurzgesagt: a large channel whose header carries both a subscriber and a
+/// video count (it once read the video count, 407, as the subscribers).
+const KURZGESAGT: &str = "UCsXVk37bltHxD1rDPwtNM8Q";
+
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn net_channel_subscriber_count_is_not_the_video_count() {
+    let channel = extractor()
+        .channel(KURZGESAGT)
+        .await
+        .expect("channel loads");
+    assert!(
+        channel.subscriber_count > 1_000_000,
+        "subscriber count {} is the subscriber figure, not the video count",
+        channel.subscriber_count
+    );
+}

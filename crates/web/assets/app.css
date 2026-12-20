@@ -314,6 +314,7 @@ button:disabled {
 .site-search button,
 .logout-form button,
 .player-extras button,
+button.quiet,
 button.danger {
   border-color: var(--line);
   background: transparent;
@@ -324,6 +325,7 @@ button.danger {
 .site-search button:hover,
 .logout-form button:hover,
 .player-extras button:hover,
+button.quiet:hover,
 button.danger:hover {
   background: var(--bg-hover);
   filter: none;
@@ -1738,3 +1740,68 @@ button.danger:hover {
   order: -1;
 }
 
+
+/* Secondary text (ux-1) */
+.muted { color: var(--text-muted); }
+
+/* Watch history page (ux-1) */
+.history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.history-controls p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.inline-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.history-item .card {
+  flex: 1;
+}
+
+.history-remove {
+  align-self: flex-end;
+}
+
+.history-remove button {
+  padding: 0.3rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+.history-more {
+  text-align: center;
+  margin: 1.5rem 0;
+}
+
+.button-link {
+  display: inline-block;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.button-link:hover {
+  background: var(--bg-hover);
+}
+
+.error-actions a {
+  font-weight: 600;
+}

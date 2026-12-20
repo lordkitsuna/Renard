@@ -63,7 +63,7 @@ pub fn feed_body(
         }
         return html! {
             div class="feed" {
-                p class="feed-empty" { "You are not subscribed to any channel yet."
+                p class="feed-empty" { "You are not subscribed to any channel yet. "
                     a href="/ui/search" { "Search for channels" }
                 }
             }

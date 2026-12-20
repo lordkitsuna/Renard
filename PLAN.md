@@ -88,6 +88,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Rebrand to Renard (rebrand-1, 12-19): the name everywhere (binary `renard`, unit,
   paths, docs, `RENARD_*` test variables) and the web UI on the Ember theme of the
   Foxden family, with a warm light variant; new mark and favicon.
+- UX pass 1 (ux-1, 12-20): watch history page, channel subscriber counts and
+  collaboration videos fixed (vendored rustypipe patches 15, 16), clearer error and
+  no-accounts pages, small text fixes. Further passes: see PROGRESS Next.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

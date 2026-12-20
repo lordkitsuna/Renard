@@ -1,6 +1,6 @@
 //! Unit tests of the duration and count formatters.
 
-use crate::format::{format_count, format_duration};
+use crate::format::{format_count, format_count_noun, format_duration};
 
 #[test]
 fn format_duration_short_and_long() {
@@ -35,4 +35,12 @@ fn upload_dates_read_like_dates() {
     ] {
         assert_eq!(format_upload_date(kept), kept);
     }
+}
+
+#[test]
+fn count_noun_is_singular_only_for_one() {
+    assert_eq!(format_count_noun(1, "video", "videos"), "1 video");
+    assert_eq!(format_count_noun(0, "video", "videos"), "0 videos");
+    assert_eq!(format_count_noun(12, "video", "videos"), "12 videos");
+    assert_eq!(format_count_noun(1_200, "video", "videos"), "1.2K videos");
 }

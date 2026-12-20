@@ -317,7 +317,8 @@ async fn save_from_the_watch_page_then_manage_the_playlist() {
     .await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let (_, _, body) = get(&router, page, Some(&cookie)).await;
-    assert!(body.contains("1 videos"), "{body}");
+    assert!(body.contains("1 video"), "{body}");
+    assert!(!body.contains("1 videos"), "one video is singular: {body}");
 
     // Delete needs the confirmation box.
     let (status, _, body) = post(

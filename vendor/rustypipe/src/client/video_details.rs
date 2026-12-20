@@ -214,7 +214,7 @@ impl MapResponse<VideoDetails> for response::VideoDetails {
                 .into_token()
         });
 
-        let (owner, description, is_ccommons) = match secondary_info {
+        let (mut owner, description, is_ccommons) = match secondary_info {
             Some(response::video_details::VideoResultsItem::VideoSecondaryInfoRenderer {
                 owner,
                 description,
@@ -242,7 +242,11 @@ impl MapResponse<VideoDetails> for response::VideoDetails {
                     .unwrap_or_default()
                     .into();
 
-                (owner.video_owner_renderer, desc, is_ccommons)
+                let mut owner = owner.video_owner_renderer;
+                if owner.thumbnail.thumbnails.is_empty() {
+                    owner.thumbnail = collab_avatar(owner.avatar_stack.as_ref());
+                }
+                (owner, desc, is_ccommons)
             }
             _ => {
                 return Err(ExtractionError::InvalidData(
@@ -251,7 +255,12 @@ impl MapResponse<VideoDetails> for response::VideoDetails {
             }
         };
 
-        let (channel_id, channel_name) = match owner.title {
+        let owner_title = match owner.title.take() {
+            Some(owner_title) => owner_title,
+            None => collab_owner(owner.attributed_title.as_ref())
+                .ok_or_else(|| ExtractionError::InvalidData("invalid channel link".into()))?,
+        };
+        let (channel_id, channel_name) = match owner_title {
             crate::serializer::text::TextComponent::Browse {
                 text,
                 page_type,
@@ -763,4 +772,51 @@ mod tests {
             ".items[].publish_date" => "[date]",
         });
     }
+}
+
+/// rustpiped patch: the uploader of a collaboration video. YouTube sends no
+/// `title` then, only an `attributedTitle` ("A and B") whose tap opens a
+/// dialog listing each collaborator; the first one is the uploader link,
+/// the whole text the name shown.
+fn collab_owner(
+    attributed_title: Option<&serde_json::Value>,
+) -> Option<crate::serializer::text::TextComponent> {
+    let title = attributed_title?;
+    let text = title.get("content")?.as_str()?.to_owned();
+    let first = title
+        .get("commandRuns")?
+        .get(0)?
+        .pointer("/onTap/innertubeCommand/showDialogCommand/panelLoadingStrategy/inlineContent/dialogViewModel/customContent/listViewModel/listItems/0/listItemViewModel/title")?;
+    let browse_id = first
+        .pointer("/commandRuns/0/onTap/innertubeCommand/browseEndpoint/browseId")?
+        .as_str()?
+        .to_owned();
+    Some(crate::serializer::text::TextComponent::Browse {
+        text,
+        page_type: response::url_endpoint::PageType::Channel,
+        browse_id,
+        verification: Verification::None,
+    })
+}
+
+/// rustpiped patch: the first avatar of a collaboration video's avatar
+/// stack (the uploader's), for the channel thumbnail.
+fn collab_avatar(avatar_stack: Option<&serde_json::Value>) -> response::Thumbnails {
+    let thumbnails = avatar_stack
+        .and_then(|stack| stack.pointer("/avatarStackViewModel/avatars/0/avatarViewModel/image/sources"))
+        .and_then(serde_json::Value::as_array)
+        .map(|sources| {
+            sources
+                .iter()
+                .filter_map(|source| {
+                    Some(response::Thumbnail {
+                        url: source.get("url")?.as_str()?.to_owned(),
+                        width: source.get("width").and_then(serde_json::Value::as_u64).and_then(|w| u32::try_from(w).ok()).unwrap_or(0),
+                        height: source.get("height").and_then(serde_json::Value::as_u64).and_then(|h| u32::try_from(h).ok()).unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    response::Thumbnails { thumbnails }
 }

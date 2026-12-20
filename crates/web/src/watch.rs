@@ -485,6 +485,31 @@ fn error_page(
         .into_response()
 }
 
+/// The page of a watch that failed upstream (network, rate limit, or a
+/// YouTube answer the extractor could not read): it says it may pass, and
+/// offers a retry and the video on YouTube.
+fn retry_page(video_id: &str, session: Option<&SessionView>) -> Response {
+    let body = html! {
+        h1 { "Video is temporarily unavailable" }
+        p {
+            "YouTube's answer for this video could not be loaded or read. "
+            "This usually passes within a minute; if it keeps happening, the "
+            "video may use a page layout Renard cannot read yet."
+        }
+        p class="error-actions" {
+            a href=(format!("/ui/watch?v={video_id}")) { "Try again" }
+            " · "
+            a href=(format!("https://www.youtube.com/watch?v={video_id}"))
+                rel="noreferrer noopener" { "Open on YouTube" }
+        }
+    };
+    (
+        StatusCode::BAD_GATEWAY,
+        Html(layout("Video unavailable", session, "", body).into_string()),
+    )
+        .into_response()
+}
+
 /// The page for an age-restricted video: Renard cannot play these (YouTube
 /// refuses the stream even with the viewer's account cookies), so it says
 /// so and links to the video on YouTube.
@@ -641,12 +666,7 @@ where
                 reason,
                 view.as_ref(),
             ),
-            _ => error_page(
-                StatusCode::BAD_GATEWAY,
-                "Video is temporarily unavailable",
-                "The extractor could not answer. Please try again in a minute.",
-                view.as_ref(),
-            ),
+            _ => retry_page(video_id.as_str(), view.as_ref()),
         },
     }
 }

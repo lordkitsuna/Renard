@@ -52,12 +52,18 @@ pub fn comment_item(comment: &Comment, video_id: &str) -> Markup {
         }
     });
     let container_id = format!("replies-{}", comment.comment_id);
+    // YouTube sends an empty name for some channels without a handle.
+    let name = if comment.author.trim().is_empty() {
+        "Unnamed channel"
+    } else {
+        comment.author.as_str()
+    };
     let author: Markup = match author_url(&comment.commentor_url) {
         Some(href) => html! {
-            a href=(href) { (comment.author.clone()) }
+            a href=(href) { (name) }
         },
         None => html! {
-            (comment.author.clone())
+            (name)
         },
     };
     html! {

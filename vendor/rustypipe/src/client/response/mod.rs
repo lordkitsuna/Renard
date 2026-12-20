@@ -682,15 +682,49 @@ pub(crate) struct RowBadgeViewModel {
     pub badge_style: String,
 }
 
-#[serde_as]
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(try_from = "MetadataPartFields")]
 pub(crate) enum MetadataPart {
-    Text(#[serde_as(as = "AttributedText")] TextComponent),
-    #[serde(rename_all = "camelCase")]
+    Text(TextComponent),
     AvatarStack {
         avatar_stack_view_model: TextComponentBox,
     },
+}
+
+/// rustpiped patch: the fields of a metadata part. YouTube now sends parts
+/// with sibling keys next to `text` (`enableTruncation`,
+/// `accessibilityLabel`), which an externally tagged enum rejects, so the
+/// channel header lost its handle and subscriber count.
+#[serde_as]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MetadataPartFields {
+    #[serde(default)]
+    #[serde_as(as = "Option<AttributedText>")]
+    text: Option<TextComponent>,
+    #[serde(default)]
+    avatar_stack: Option<AvatarStackPart>,
+}
+
+/// rustpiped patch: the `avatarStack` value of a metadata part.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AvatarStackPart {
+    avatar_stack_view_model: TextComponentBox,
+}
+
+impl TryFrom<MetadataPartFields> for MetadataPart {
+    type Error = &'static str;
+
+    fn try_from(fields: MetadataPartFields) -> Result<Self, Self::Error> {
+        match (fields.text, fields.avatar_stack) {
+            (Some(text), _) => Ok(MetadataPart::Text(text)),
+            (None, Some(stack)) => Ok(MetadataPart::AvatarStack {
+                avatar_stack_view_model: stack.avatar_stack_view_model,
+            }),
+            (None, None) => Err("a metadata part has neither text nor an avatar stack"),
+        }
+    }
 }
 
 impl MetadataPart {

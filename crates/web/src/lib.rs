@@ -109,3 +109,8 @@ mod urlenc_tests;
 mod watch_tests;
 
 mod history;
+mod history_page;
+
+#[cfg(test)]
+#[path = "history_page_tests.rs"]
+mod history_page_tests;

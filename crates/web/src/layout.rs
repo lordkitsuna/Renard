@@ -53,6 +53,7 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
                 a href="/ui/feed" { "Feed" }
                 a href="/ui/subscriptions" { "Subscriptions" }
                 a href="/ui/playlists" { "Playlists" }
+                a href="/ui/history" { "History" }
                 a href="/ui/settings" { "Settings" }
                 span class="nav-user" { (view.username) }
                 form class="logout-form" method="post" action="/ui/logout" hx-boost="false" {

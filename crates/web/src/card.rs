@@ -258,7 +258,7 @@ pub fn playlist_card(item: &PlaylistCard) -> Markup {
     };
     let videos: Option<Markup> = (item.videos > 0).then(|| {
         html! {
-            span { (crate::format::format_count(item.videos as u64)) " videos" }
+            span { (crate::format::format_count_noun(item.videos as u64, "video", "videos")) }
         }
     });
     html! {
