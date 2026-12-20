@@ -255,9 +255,11 @@ the `dash` field of `streams.rs`.
 - **Format selection** (`sabr_input_from_streams`): adaptive itags only
   (`itag > SABR_MIN_ADAPTIVE_ITAG = 18`; progressive formats stall a
   SABR session — measured live), video-only first, then highest bitrate,
-  capped at `SABR_MAX_REQUESTED_VIDEO_FORMATS = 3` /
-  `SABR_MAX_REQUESTED_AUDIO_FORMATS = 2`. Requesting the player
-  response's whole ~27-format list made YouTube deliver nothing live.
+  capped at `SABR_MAX_REQUESTED_VIDEO_FORMATS` /
+  `SABR_MAX_REQUESTED_AUDIO_FORMATS` (3/2 at first, 16/5 now). Requesting
+  the player response's whole ~27-format list made YouTube deliver
+  nothing live. Over the cap the pick is round-robin over heights
+  (sabr-ladder-1), so extra codecs go before whole rungs.
 - **Manifest** (`build_sabr_mpd`, static-on-demand MPD, `type="static"`):
   one video + one audio `AdaptationSet`, one `Representation` per
   described format that has an init and ≥1 measured segment;
@@ -700,3 +702,64 @@ visible to the Rust-side tests:
   now parks until the consumer steers (seek or drive).
 - The 502 body of a failed SABR segment names the failure kind (e.g.
   `session:stalled`) — a label only, never upstream text.
+
+## Full ladder, seeding and steering (sabr-ladder-1, 2026-12-19)
+
+Live on the owner's desktop (mweb + desktop with botguard, and IOS with it
+off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
+- **Index seeding** (`api::sabr_index_seed`): after the session opens, each
+  format with a URL and an index behind its init (`initRange` 0..,
+  `indexRange` after it) gets one range GET `bytes=0-{indexEnd}` (5 s
+  budget, all formats concurrently) and `SabrStream::seed_init_and_index`
+  stores the init and the whole timeline (sidx or WebM Cues). The manifest
+  then lists every requested format at once (about 3 s, was 15–19 s for
+  the few formats YouTube pushed). Web-client streams have empty URLs:
+  the URL comes from the plain (IOS/TV) answer's stream with the same
+  itag AND `lastModified` (`seed_urls`). Empty URLs are never used as init
+  fallbacks either.
+- **Readiness**: seeded inits are not an answer. `SabrStream::readiness`
+  is `Pending` until the session delivered a segment or a FIM itself,
+  `Ended` once it finished. The manifest waits for `Answered` and falls
+  back to the plain manifest on `Ended` or timeout: a stream YouTube
+  refuses (Big Buck Bunny `aqz-KE-bpKQ`, "protected" after rn 0) now gets
+  the plain manifest in about 2.5 s instead of a SABR manifest whose
+  segments all 502.
+- **Manifest**: one AdaptationSet per mime type (`video/mp4`,
+  `video/webm`, …): MP4 AV1 inside a `video/webm` set stalled Shaka.
+  Bandwidth = the player response's nominal bitrate (a pushed header
+  measured 36 kb/s for 243).
+- **Controls apply once**: the session's control watch keeps its last
+  value, and the driver re-applied a `Seek` at every loop top, so each
+  request after one seek restarted at the old target with an empty buffer
+  report (audio/video seek ping-pong). Seeks and drive targets now apply
+  only when new; a wake from parking or from a policy backoff counts as
+  new (those waits already marked the value seen; the backoff wait used to
+  drop it, which lost seeks on IOS, whose late answers carry a backoff).
+- **Drive targets**: a drive re-posts from `min(demanded segment start,
+  session frontier)`; the target is applied when the request is built
+  (media still arriving on the abandoned response cannot raise it). The
+  frontier is the max over ALL formats, so after a quality switch it could
+  sit at the video's end and a drive from there never brought the new
+  format's segment. A format with no media of its own whose estimate lies
+  behind the frontier (or beyond the drive window) seeks instead.
+- **Steerable header wait**: at the end of a video YouTube may hold a
+  request without sending headers (IOS client, which pushes the whole
+  video in seconds). The POST await now also watches the controls: a seek
+  abandons it at once, a drive after `DRIVE_QUIET`. Before, a quality
+  switch there waited until Shaka's 30 s timeout (error 1003), and the web
+  player dropped Shaka.
+- **Network retries**: a `request`, `body` or `read-timeout` transport
+  error re-posts (up to `MAX_TRANSPORT_RETRIES` = 3 in a row without
+  media, waits 0.5/1/1.5 s, steerable); an HTTP status stays fatal. One
+  such error used to end the session (every later segment 502,
+  `session:transport`, seen live once on a cold start).
+- **Detached open**: the manifest handler runs the SABR open in its own
+  task. The web player drops a manifest request after 10 s and asks again;
+  on a fresh data dir the first open (first botguard / player fetch) takes
+  ~15 s, and each dropped request cancelled its open, so a fresh install
+  never played its first SABR video (also on the previous commit). The
+  retry now waits on the table gate and gets the finished stream (~16 s).
+- **Identity**: `SabrServe` takes the player client from the extractor
+  (`Extractor::sabr_player_client`): IOS while botguard is off or
+  unusable, whatever `[proxy.sabr] player_client` says.
+

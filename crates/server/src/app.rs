@@ -121,6 +121,10 @@ where
     }
     let twitch_source = Arc::new(api::TwitchSource::web());
     let twitch_send = twitch_chat_sender(config, database.as_ref(), &twitch_source);
+    // What the extractor really uses: IOS while botguard is off or
+    // unusable, whatever the config names (the session identity must
+    // match the player response, sabr-ladder-1).
+    let sabr_client = extractor.sabr_player_client();
     ApiState {
         extractor: Arc::new(extractor),
         public_url_proxy_base: config.public_url.proxy_base(),
@@ -151,7 +155,7 @@ where
         sabr: Arc::new(api::SabrServe::new(
             config.proxy.sabr.table_limits(),
             config.proxy.sabr.prefer,
-            config.sabr_player_client(),
+            sabr_client,
         )),
     }
     .with_db(database)

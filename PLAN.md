@@ -82,6 +82,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Web UI images through the proxy + popular-image cache (owner 12-14, web-images-1).
 - Clippy 1.100 clean (`result_large_err` in `api` and `web`; clippy-1100, 12-19).
 - `[proxy] hash_secret` required; nginx `authToken` logging documented (secret-required-1, 12-19).
+- SABR full ladder (sabr-ladder-1, 12-19): every rung from the start (index seeding),
+  quality switches up/down and seeks on mweb, desktop and IOS; refused streams fall back
+  to the plain manifest. Details: `docs/inventory/sabr-wire.md`.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

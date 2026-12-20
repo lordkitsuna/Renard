@@ -1,6 +1,20 @@
 # PROGRESS
 
 ## State
+sabr-ladder-1 (12-19): SABR plays the full ladder (144p–2160p, AV1/VP9/AVC)
+from the start, switches quality up and down and seeks, on mweb + desktop
+(botguard) and IOS (botguard off); checked live on this desktop with
+`tests/browser/sabr_quality.cjs` (new net test `net_sabr_browser_ladder`).
+Fixed on the way: a seek was re-applied on every later request (ping-pong);
+drives re-posted from the session frontier (a switched-to format hung);
+a request YouTube held without headers blocked every seek; the SABR
+identity named mweb while the IOS answer fed it (botguard off); refused
+streams (Big Buck Bunny "protected") now get the plain manifest in ~2.5 s;
+a fresh install's first SABR video never played (first open ~15 s, the
+player cancels the manifest after 10 s; pre-existing): the open now runs
+detached; network errors re-post instead of ending the session.
+YouTube bot-walls this address for most videos after heavy testing
+("Sign in to confirm you're not a bot"); dQw4w9WgXcQ still loads.
 secret-required-1 (12-19): `[proxy] hash_secret` is required; the server
 (and every CLI subcommand, `check-config`) refuses to start without a
 non-blank value. Both example configs set a placeholder to replace.
@@ -165,6 +179,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
+SABR: watch it in daily use (the owner's config needs `[proxy.sabr] prefer
+= true` and botguard to use it); then decide the `prefer_sabr` default.
 Media-server extensions complete and answered. Optional later: a
 long-poll on `/x/live` (the media server's one wish if push is ever added). Pre-existing: the vendored rustypipe
 test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before

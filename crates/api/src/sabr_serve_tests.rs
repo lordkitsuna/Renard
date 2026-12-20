@@ -277,3 +277,50 @@ fn pot_parameter_uses_the_right_separator() {
         "https://video.invalid/init?pot=t"
     );
 }
+
+/// A 4K ladder with three codecs (AV1, VP9, AVC) has more formats than
+/// the cap: every height keeps at least one format, the extra codecs go.
+#[test]
+fn the_requested_ladder_keeps_every_height_over_the_cap() {
+    let heights = [144, 240, 360, 480, 720, 1080, 1440, 2160];
+    let mut video = Vec::new();
+    let mut itag = 100;
+    for (codec, scale) in [("av01", 3), ("vp9", 2), ("avc1", 1)] {
+        for height in heights {
+            if codec == "avc1" && height > 1080 {
+                continue;
+            }
+            itag += 1;
+            video.push(PipedStream {
+                itag,
+                video_only: true,
+                height,
+                bitrate: height * 1000 * scale,
+                codec: Some(codec.to_string()),
+                ..Default::default()
+            });
+        }
+    }
+    assert!(video.len() > SABR_MAX_REQUESTED_VIDEO_FORMATS);
+    let picked = requested_streams(&video, SABR_MAX_REQUESTED_VIDEO_FORMATS);
+    assert_eq!(picked.len(), SABR_MAX_REQUESTED_VIDEO_FORMATS);
+    for height in heights {
+        assert!(
+            picked.iter().any(|stream| stream.height == height),
+            "height {height} must stay in the request"
+        );
+    }
+    let bitrates: Vec<i32> = picked.iter().map(|stream| stream.bitrate).collect();
+    let mut sorted = bitrates.clone();
+    sorted.sort_by(|a, b| b.cmp(a));
+    assert_eq!(
+        bitrates, sorted,
+        "the request order stays highest bitrate first"
+    );
+    // Under the cap nothing is dropped.
+    let few = &video[..4];
+    assert_eq!(
+        requested_streams(few, SABR_MAX_REQUESTED_VIDEO_FORMATS).len(),
+        4
+    );
+}

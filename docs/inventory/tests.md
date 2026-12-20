@@ -535,6 +535,38 @@ headers are not attributes and are not counted).
 - vendored rustypipe: `t_shared_deobfuscator_is_reused_per_player`.
 - `net_sabr_http.rs` reads the init URL from `<Initialization sourceURL>`.
 
+## SABR ladder (sabr-ladder-1, 12-19)
+- `tests/browser/sabr_quality.cjs <base> [videoId]`: plays, turns ABR off,
+  takes one variant per height (the playing audio codec, video codecs may
+  mix), switches to the top, the bottom and the top again (each switch
+  needs the new `videoHeight` and 5 s more playback), then seeks to 150 s
+  on the top rung. Shaka `error` events are logged to the console (the web
+  player drops Shaka on any of them). JSON lines, exit 1 on failure.
+- `crates/server/tests/browser_sabr.rs` `net_sabr_browser_ladder`
+  (ignored, network + browser): spawns the binary with `[proxy.sabr]
+  prefer = true` (botguard + mweb when `RUSTPIPED_BOTGUARD_BIN` is set,
+  else IOS) and runs `sabr_watch.cjs` and `sabr_quality.cjs` on
+  dQw4w9WgXcQ.
+- `stream_tests.rs`: seeded init + index (`seeded_init_and_index_describe_a_format_without_a_push`),
+  `readiness_follows_the_session`, drives behind the frontier re-post from
+  the demanded segment, a fresh format behind the frontier seeks.
+- `session_tests.rs`: `a_seek_applies_to_one_request_only` (failed with the
+  old loop top: 5000 on every request), `a_drive_target_wakes_a_parked_driver_at_that_position`,
+  `a_seek_interrupts_a_request_still_waiting_for_its_headers` (new
+  `ScriptResponse::held`), `a_seek_during_a_backoff_is_applied` (failed
+  before the fix: the request after the backoff went out at 4000),
+  `network_failures_are_retried_and_http_statuses_are_not`,
+  `network_retries_are_bounded` (new `ScriptResponse::failed`).
+- `sabr_manifest_tests.rs`: one AdaptationSet per container, nominal bandwidth.
+- `sabr_index_seed_tests.rs`: seed selection and `seed_urls`.
+- `sabr_serve_tests.rs`: `the_requested_ladder_keeps_every_height_over_the_cap`.
+- `crates/server/tests/sabr_open_detached.rs`: a manifest request dropped
+  mid-open leaves its open running; the retry reuses it (one fresh fetch;
+  two before the fix).
+- `sabr_watch.cjs` reports requested-but-unanswered manifests and the
+  page state when playback never starts; `browser_sabr.rs` keeps the
+  server log in its temp dir (path printed).
+
 ## clips-1 (12-06)
 - `crates/extractor/tests/live_clips.rs` (network): upstream's test clip
   resolves to `9bBRJM7ZaaU`; an unknown clip is `NotFound`.

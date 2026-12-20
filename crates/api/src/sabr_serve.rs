@@ -13,7 +13,9 @@
 //! IPv6 /64 network, never the full address — so one household shares a
 //! quota and one noisy client cannot open the whole table.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -40,6 +42,7 @@ use sabr::SabrStreamTable;
 use sabr::SabrTableError;
 use sabr::StreamError;
 use sabr::StreamLimits;
+use sabr::StreamReadiness;
 use sabr::TableLimits;
 
 use crate::api_error::ApiError;
@@ -76,6 +79,12 @@ pub trait SabrSegmentSource: Send + Sync + 'static {
     fn formats(&self) -> Vec<FormatDescription>;
     /// Whether no request has touched this source for `idle_timeout`.
     fn is_idle(&self, idle_timeout: Duration, now: Instant) -> bool;
+    /// How far the upstream session got; the manifest waits for an answer
+    /// and falls back when the session ended. Sources without a session
+    /// (test fakes) are always answered.
+    fn readiness(&self) -> StreamReadiness {
+        StreamReadiness::Answered
+    }
 }
 
 /// The (owner, video) key of the stream table.
@@ -355,8 +364,22 @@ impl SabrServe {
                 let stream = SabrStream::open(input, transport, StreamLimits::default())
                     .map(Arc::new)
                     .map_err(|_| SabrServeError::Unavailable)?;
+                let fallback_map = init_fallbacks(&fresh);
+                // The whole ladder up front: every format's init + index
+                // from its plain URL (sabr-ladder-1).
+                // Web-client formats are often SABR-only (empty URLs); the
+                // plain (IOS/TV, usually cached) answer has URLs for the
+                // same files.
+                let fresh_urls: HashMap<i32, String> = fallback_map
+                    .iter()
+                    .map(|(itag, fallback)| (*itag, fallback.url.clone()))
+                    .collect();
+                let plain = extractor.streams(&id).await.ok();
+                let urls = crate::sabr_index_seed::seed_urls(&fresh, &fresh_urls, plain.as_ref());
+                let seeds = crate::sabr_index_seed::index_seeds(&fresh, &stream.formats(), &urls);
+                crate::sabr_index_seed::seed_stream(&stream, seeds).await;
                 if let Ok(mut map) = fallbacks.lock() {
-                    *map = init_fallbacks(&fresh);
+                    *map = fallback_map;
                 }
                 Ok::<Arc<SabrStream>, SabrServeError>(stream)
             })
@@ -508,6 +531,45 @@ fn adaptive_streams(streams: &[PipedStream]) -> Vec<&PipedStream> {
     picked
 }
 
+/// The adaptive streams of one media kind a session asks for, at most
+/// `cap`, in [`adaptive_streams`] order. Over the cap, the pick goes
+/// round-robin over heights (best bitrate first within a height), so the
+/// cap drops extra codecs of a rung, never a whole rung: the plain
+/// "highest `cap` bitrates" cut 144p and 240p from a 4K ladder, the rungs
+/// YouTube starts at and a player switches down to (measured 2026-12-19).
+fn requested_streams(streams: &[PipedStream], cap: usize) -> Vec<&PipedStream> {
+    let ordered = adaptive_streams(streams);
+    if ordered.len() <= cap {
+        return ordered;
+    }
+    let mut by_height: BTreeMap<i32, VecDeque<&PipedStream>> = BTreeMap::new();
+    for stream in &ordered {
+        by_height
+            .entry(stream.height)
+            .or_default()
+            .push_back(stream);
+    }
+    let mut picked: Vec<&PipedStream> = Vec::with_capacity(cap);
+    while picked.len() < cap {
+        let before = picked.len();
+        for queue in by_height.values_mut() {
+            if picked.len() == cap {
+                break;
+            }
+            if let Some(stream) = queue.pop_front() {
+                picked.push(stream);
+            }
+        }
+        if picked.len() == before {
+            break;
+        }
+    }
+    ordered
+        .into_iter()
+        .filter(|stream| picked.iter().any(|kept| std::ptr::eq(*kept, *stream)))
+        .collect()
+}
+
 /// The SABR start input a fresh player response implies, or `None` when
 /// the response carries no SABR URL or no adaptive format at all. Only
 /// adaptive formats qualify (progressive ones cannot be SABR-streamed),
@@ -519,16 +581,16 @@ pub fn sabr_input_from_streams(
     client: extractor::SabrPlayerClient,
 ) -> Option<SabrStartInput> {
     let url = streams.server_abr_streaming_url.clone()?;
-    let video_formats: Vec<SabrFormat> = adaptive_streams(&streams.video_streams)
-        .into_iter()
-        .take(SABR_MAX_REQUESTED_VIDEO_FORMATS)
-        .filter_map(sabr_format)
-        .collect();
-    let audio_formats: Vec<SabrFormat> = adaptive_streams(&streams.audio_streams)
-        .into_iter()
-        .take(SABR_MAX_REQUESTED_AUDIO_FORMATS)
-        .filter_map(sabr_format)
-        .collect();
+    let video_formats: Vec<SabrFormat> =
+        requested_streams(&streams.video_streams, SABR_MAX_REQUESTED_VIDEO_FORMATS)
+            .into_iter()
+            .filter_map(sabr_format)
+            .collect();
+    let audio_formats: Vec<SabrFormat> =
+        requested_streams(&streams.audio_streams, SABR_MAX_REQUESTED_AUDIO_FORMATS)
+            .into_iter()
+            .filter_map(sabr_format)
+            .collect();
     if video_formats.is_empty() && audio_formats.is_empty() {
         return None;
     }
@@ -617,7 +679,8 @@ fn init_fallbacks(streams: &Streams) -> InitFallbacks {
         .map(|token| format!("pot={}", url_encode_component(token.expose())));
     let mut fallbacks = InitFallbacks::new();
     let mut record = |stream: &PipedStream| {
-        if let Some(url) = stream.url.clone() {
+        // An empty URL is a SABR-only format: no fallback.
+        if let Some(url) = stream.url.clone().filter(|url| !url.is_empty()) {
             let url = match &pot {
                 Some(pot) => {
                     let sep = if url.contains('?') { '&' } else { '?' };
@@ -634,16 +697,10 @@ fn init_fallbacks(streams: &Streams) -> InitFallbacks {
             );
         }
     };
-    for stream in adaptive_streams(&streams.video_streams)
-        .into_iter()
-        .take(SABR_MAX_REQUESTED_VIDEO_FORMATS)
-    {
+    for stream in requested_streams(&streams.video_streams, SABR_MAX_REQUESTED_VIDEO_FORMATS) {
         record(stream);
     }
-    for stream in adaptive_streams(&streams.audio_streams)
-        .into_iter()
-        .take(SABR_MAX_REQUESTED_AUDIO_FORMATS)
-    {
+    for stream in requested_streams(&streams.audio_streams, SABR_MAX_REQUESTED_AUDIO_FORMATS) {
         record(stream);
     }
     fallbacks
@@ -775,6 +832,10 @@ impl SabrSegmentSource for StreamSource {
 
     fn is_idle(&self, idle_timeout: Duration, now: Instant) -> bool {
         self.stream.is_idle(idle_timeout, now)
+    }
+
+    fn readiness(&self) -> StreamReadiness {
+        self.stream.readiness()
     }
 }
 

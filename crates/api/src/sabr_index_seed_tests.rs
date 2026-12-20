@@ -1,0 +1,160 @@
+use std::collections::HashMap;
+
+use model::streams::PipedStream;
+use model::streams::Streams;
+use sabr::FormatDescription;
+use sabr::FormatId;
+use sabr::FormatKey;
+
+use super::IndexSeed;
+use super::index_seeds;
+use super::seed_urls;
+
+fn stream(itag: i32, init_end: i32, index_start: i32, index_end: i32) -> PipedStream {
+    PipedStream {
+        itag,
+        init_start: 0,
+        init_end,
+        index_start,
+        index_end,
+        ..Default::default()
+    }
+}
+
+fn described(itag: i32) -> FormatDescription {
+    FormatDescription {
+        key: FormatKey {
+            itag,
+            last_modified: 17,
+        },
+        xtags: "xt".to_string(),
+        mime_type: None,
+        bitrate_bps: None,
+        has_init: false,
+        init_segment: None,
+        timeline: Vec::new(),
+    }
+}
+
+#[test]
+fn seeds_every_format_with_a_url_and_an_index_behind_the_init() {
+    let streams = Streams {
+        video_streams: vec![stream(248, 219, 220, 874)],
+        audio_streams: vec![stream(251, 258, 259, 900)],
+        ..Streams::default()
+    };
+    let urls = HashMap::from([
+        (248, "https://v.invalid/248".to_string()),
+        (251, "https://v.invalid/251".to_string()),
+    ]);
+    let seeds = index_seeds(&streams, &[described(248), described(251)], &urls);
+    assert_eq!(
+        seeds,
+        vec![
+            IndexSeed {
+                format: FormatId {
+                    itag: 248,
+                    last_modified: 17,
+                    xtags: "xt".to_string(),
+                },
+                url: "https://v.invalid/248".to_string(),
+                init_len: 220,
+                index_end: 874,
+            },
+            IndexSeed {
+                format: FormatId {
+                    itag: 251,
+                    last_modified: 17,
+                    xtags: "xt".to_string(),
+                },
+                url: "https://v.invalid/251".to_string(),
+                init_len: 259,
+                index_end: 900,
+            },
+        ],
+        "one seed per format, the init length and the index end from the player"
+    );
+}
+
+#[test]
+fn skips_formats_without_url_metadata_or_a_usable_index() {
+    let streams = Streams {
+        video_streams: vec![
+            // No URL below.
+            stream(137, 700, 701, 1200),
+            // Index not behind the init.
+            stream(247, 219, 0, 0),
+            // Init not at byte 0.
+            PipedStream {
+                init_start: 5,
+                ..stream(244, 219, 220, 800)
+            },
+        ],
+        ..Streams::default()
+    };
+    let urls = HashMap::from([
+        (247, "https://v.invalid/247".to_string()),
+        (244, "https://v.invalid/244".to_string()),
+        (313, "https://v.invalid/313".to_string()),
+    ]);
+    let formats = [
+        described(137),
+        described(247),
+        described(244),
+        // In the stream but not in the player metadata.
+        described(313),
+    ];
+    let seeds = index_seeds(&streams, &formats, &urls);
+    assert!(seeds.is_empty(), "nothing is seedable: {seeds:?}");
+}
+
+fn with_url(itag: i32, last_modified: Option<&str>, url: Option<&str>) -> PipedStream {
+    PipedStream {
+        itag,
+        last_modified: last_modified.map(str::to_string),
+        url: url.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn seed_urls_prefer_the_fresh_url_then_the_same_file_from_the_plain_answer() {
+    let fresh = Streams {
+        video_streams: vec![
+            with_url(1, Some("10"), None),
+            with_url(2, Some("20"), None),
+            with_url(3, Some("30"), None),
+            with_url(4, None, None),
+        ],
+        audio_streams: vec![with_url(5, Some("50"), None), with_url(6, Some("60"), None)],
+        ..Default::default()
+    };
+    let fresh_urls = HashMap::from([(1, "fresh-1".to_string())]);
+    let plain = Streams {
+        video_streams: vec![
+            with_url(1, Some("10"), Some("plain-1")),
+            with_url(2, Some("20"), Some("plain-2")),
+            // Another encode of itag 3: its byte ranges differ.
+            with_url(3, Some("31"), Some("plain-3")),
+            // No last-modified on either side: never assumed equal.
+            with_url(4, None, Some("plain-4")),
+        ],
+        audio_streams: vec![
+            with_url(5, Some("50"), Some("")),
+            with_url(6, Some("60"), Some("plain-6")),
+        ],
+        ..Default::default()
+    };
+    let urls = seed_urls(&fresh, &fresh_urls, Some(&plain));
+    let expected = HashMap::from([
+        (1, "fresh-1".to_string()),
+        (2, "plain-2".to_string()),
+        (6, "plain-6".to_string()),
+    ]);
+    assert_eq!(urls, expected);
+    assert_eq!(
+        seed_urls(&fresh, &fresh_urls, None),
+        HashMap::from([(1, "fresh-1".to_string())]),
+        "without a plain answer only the fresh URLs remain"
+    );
+}

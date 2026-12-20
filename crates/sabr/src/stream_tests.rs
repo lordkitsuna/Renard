@@ -1261,3 +1261,161 @@ async fn a_waiter_woken_early_keeps_yielding_until_its_segment_arrives() {
         started.elapsed()
     );
 }
+
+// ── Seeded ladders, readiness, demands across formats (sabr-ladder-1) ──
+
+/// `ftyp ‖ moov` of a tiny MP4 init, and the same bytes followed by a
+/// `sidx` with `entries` (size, duration in 1 ms ticks).
+fn seed_bytes(entries: &[(u32, u32)]) -> (Vec<u8>, Vec<u8>) {
+    let mut init = mp4_box(b"ftyp", b"dashiso6");
+    init.extend_from_slice(&mp4_box(b"moov", b"the-moov-payload"));
+    let mut seed = init.clone();
+    seed.extend_from_slice(&sidx_box(1000, entries));
+    (init, seed)
+}
+
+#[tokio::test]
+async fn seeded_init_and_index_describe_a_format_without_a_push() {
+    let (stream, _log) = open(vec![parked()], StreamLimits::default());
+    let (init, seed) = seed_bytes(&[(1000, 5000), (1200, 5000), (900, 4000)]);
+    stream.seed_init_and_index(&video_format(), Bytes::from(seed), init.len());
+    let desc = video_desc(&stream);
+    assert!(desc.has_init, "the seeded init counts as the format's init");
+    assert_eq!(
+        desc.init_segment.as_deref(),
+        Some(&init[..]),
+        "only the init bytes are kept"
+    );
+    let rows: Vec<(i64, i64, i64)> = desc
+        .timeline
+        .iter()
+        .map(|row| (row.sequence, row.start_ms, row.duration_ms))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![(1, 0, 5000), (2, 5000, 5000), (3, 10_000, 4000)],
+        "the whole timeline comes from the index"
+    );
+    assert_eq!(
+        stream.readiness(),
+        StreamReadiness::Pending,
+        "seeded bytes are not an answer from YouTube"
+    );
+    // A second seed of the same format, an unknown format and an init
+    // length beyond the bytes change nothing.
+    stream.seed_init_and_index(&video_format(), Bytes::from_static(b"other bytes"), 5);
+    assert_eq!(video_desc(&stream).init_segment.as_deref(), Some(&init[..]));
+    let unknown = FormatId {
+        itag: 999,
+        last_modified: 1,
+        xtags: String::new(),
+    };
+    stream.seed_init_and_index(&unknown, Bytes::from_static(b"abc"), 1);
+    stream.seed_init_and_index(&audio_format(), Bytes::from_static(b"abc"), 4);
+    let audio = stream
+        .formats()
+        .into_iter()
+        .find(|format| format.key.itag == AUDIO_ITAG)
+        .expect("the audio format is described");
+    assert!(!audio.has_init, "an init length past the bytes is refused");
+    assert!(
+        stream.formats().iter().all(|format| format.key.itag != 999),
+        "an unknown format is not added"
+    );
+}
+
+#[tokio::test]
+async fn readiness_follows_the_session() {
+    let (stream, _log) = open(
+        vec![script_response_open(0, 0), parked()],
+        StreamLimits::default(),
+    );
+    wait_until("the first push", || {
+        stream.readiness() == StreamReadiness::Answered
+    })
+    .await;
+
+    let mut script = Vec::new();
+    for _ in 0..5 {
+        script.push(ScriptResponse::ump(vec![protection_part(3, 5)]));
+    }
+    script.push(parked());
+    let (protected, _log) = open(script, StreamLimits::default());
+    let _ = protected.get_segment(&video_format(), 0).await;
+    assert_eq!(
+        protected.readiness(),
+        StreamReadiness::Ended,
+        "a session YouTube refused has ended"
+    );
+}
+
+#[tokio::test]
+async fn drive_behind_the_frontier_reposts_from_the_demanded_segment() {
+    // Video ran ahead to 35 s while audio stopped at 10 s (the shape of a
+    // quality switch after the session pushed far ahead, 2026-12-19). The
+    // next audio segment is within its own drive window, so it is driven,
+    // but from its own start time: re-posting from the 35 s frontier never
+    // brings 10 s again.
+    let mut body = init_parts(VIDEO_ITAG, VIDEO_LAST_MODIFIED, 100, b"INIT-VIDEO-SEGMENT");
+    body.extend_from_slice(&init_parts(AUDIO_ITAG, 0, 101, b"INIT-AUDIO"));
+    for sequence in 0..=6 {
+        body.extend_from_slice(&video_seg(sequence));
+    }
+    for sequence in 0..=1 {
+        body.extend_from_slice(&audio_seg(sequence));
+    }
+    let limits = StreamLimits {
+        request_wait: Duration::from_millis(1_000),
+        ..StreamLimits::default()
+    };
+    let (stream, log) = open(vec![ScriptResponse::ump_open(vec![body]), parked()], limits);
+    assert!(stream.get_segment(&audio_format(), 1).await.is_ok());
+    let error = stream
+        .get_segment(&audio_format(), 2)
+        .await
+        .expect_err("the parked push cannot deliver");
+    assert!(
+        matches!(error, StreamError::Timeout),
+        "expected a timeout, got {error:?}"
+    );
+    let starts = media_starts(&log);
+    assert!(
+        starts.contains(&10_000),
+        "the drive must re-post from the demanded segment at 10000 ms, got {starts:?}"
+    );
+    assert!(
+        !starts.contains(&35_000),
+        "the drive must not re-post from the 35000 ms frontier, got {starts:?}"
+    );
+}
+
+#[tokio::test]
+async fn fresh_format_behind_the_frontier_seeks_to_its_segment() {
+    // Video streamed to 25 s; audio has only its seeded index, no media.
+    // A demand for audio at 5 s lies behind the session's frontier, so a
+    // drive (which re-posts from there) cannot bring it: it seeks.
+    let limits = StreamLimits {
+        request_wait: Duration::from_millis(1_000),
+        ..StreamLimits::default()
+    };
+    let (stream, log) = open(
+        vec![ScriptResponse::ump_open(vec![video_body(0, 4)]), parked()],
+        limits,
+    );
+    assert!(stream.get_segment(&video_format(), 4).await.is_ok());
+    let (init, seed) = seed_bytes(&[(100, 5000), (100, 5000), (100, 5000), (100, 5000)]);
+    stream.seed_init_and_index(&audio_format(), Bytes::from(seed), init.len());
+    let error = stream
+        .get_segment(&audio_format(), 2)
+        .await
+        .expect_err("the parked push cannot deliver");
+    assert!(
+        matches!(error, StreamError::Timeout),
+        "expected a timeout, got {error:?}"
+    );
+    let starts = media_starts(&log);
+    assert!(
+        starts.contains(&5_000),
+        "a fresh format behind the frontier must seek to its segment (5000 ms), got {starts:?}"
+    );
+}

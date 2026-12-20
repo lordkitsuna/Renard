@@ -35,6 +35,7 @@ mod playlists;
 mod playlists_public;
 mod preferences;
 pub mod proxy_images;
+mod sabr_index_seed;
 mod sabr_manifest;
 mod sabr_proxy;
 mod sabr_serve;

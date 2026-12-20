@@ -554,6 +554,10 @@ impl Extractor for RustyPipeExtractor {
         };
         VideoId::try_new(&id).map_err(|_| ExtractError::NotFound)
     }
+
+    fn sabr_player_client(&self) -> SabrPlayerClient {
+        self.sabr_player_client
+    }
 }
 
 /// The Innertube client identity whose player response feeds a SABR

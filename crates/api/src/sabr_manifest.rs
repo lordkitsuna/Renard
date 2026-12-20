@@ -24,6 +24,8 @@
 //! [`SABR_MAX_MANIFEST_SEGMENTS`] URLs, so very long videos get a
 //! manifest that ends early.
 
+use std::collections::BTreeMap;
+
 use sabr::FormatDescription;
 
 use model::streams::PipedStream;
@@ -127,27 +129,34 @@ pub fn build_sabr_mpd(
          type=\"static\" minBufferTime=\"PT1.5S\"{duration_attr}>\n\
          <Period>\n"
     );
-    for (reps, content_type) in [(&mut video, "video"), (&mut audio, "audio")] {
-        if reps.is_empty() {
-            continue;
+    for (reps, content_type) in [(video, "video"), (audio, "audio")] {
+        // One AdaptationSet per container (mime), like YouTube's own DASH:
+        // a set's segments must all parse with the set's mimeType.
+        let mut by_mime: BTreeMap<String, Vec<SabrRepresentation>> = BTreeMap::new();
+        for representation in reps {
+            by_mime
+                .entry(representation.mime.clone())
+                .or_default()
+                .push(representation);
         }
-        reps.sort_by_key(|representation| representation.bandwidth);
-        let mime = reps[0].mime.clone();
-        xml.push_str(&format!(
-            "<AdaptationSet contentType=\"{content_type}\" mimeType=\"{mime}\">\n"
-        ));
-        for representation in reps.iter() {
-            xml.push_str(&representation_xml(
-                representation,
-                content_type,
-                sid,
-                proxy_base,
-                hash_secret,
-                now_secs,
+        for (mime, mut set) in by_mime {
+            set.sort_by_key(|representation| representation.bandwidth);
+            xml.push_str(&format!(
+                "<AdaptationSet contentType=\"{content_type}\" mimeType=\"{mime}\">\n"
             ));
-            xml.push('\n');
+            for representation in &set {
+                xml.push_str(&representation_xml(
+                    representation,
+                    content_type,
+                    sid,
+                    proxy_base,
+                    hash_secret,
+                    now_secs,
+                ));
+                xml.push('\n');
+            }
+            xml.push_str("</AdaptationSet>\n");
         }
-        xml.push_str("</AdaptationSet>\n");
     }
     xml.push_str("</Period>\n</MPD>\n");
     Some(xml)
@@ -197,7 +206,14 @@ fn representation(
         .next()?
         .trim()
         .to_string();
-    let bandwidth = format.bitrate_bps.unwrap_or(i64::from(meta.bitrate.max(0)));
+    // The player response's bitrate is the format's nominal rate; a pushed
+    // media header's value is only a fallback (measured 2026-12-19: 36 kb/s
+    // for a 360p VP9 format whose nominal rate is ~250 kb/s, which skews ABR).
+    let bandwidth = if meta.bitrate > 0 {
+        i64::from(meta.bitrate)
+    } else {
+        format.bitrate_bps.unwrap_or(0)
+    };
     // The server often omits a segment's duration; the next segment's
     // start time then measures the current one. Entries whose duration
     // is neither given nor derivable (the unbounded last entry until a

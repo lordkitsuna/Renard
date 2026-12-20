@@ -16,6 +16,7 @@ use model::video_id::VideoId;
 
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
+use crate::rusty_pipe_extractor::SabrPlayerClient;
 
 impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
     /// Fetches the `GET /streams/{videoId}` payload for `video_id`.
@@ -163,6 +164,10 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
         clip_id: &str,
     ) -> impl Future<Output = Result<VideoId, ExtractError>> + Send {
         (**self).resolve_clip(clip_id)
+    }
+
+    fn sabr_player_client(&self) -> SabrPlayerClient {
+        (**self).sabr_player_client()
     }
 }
 

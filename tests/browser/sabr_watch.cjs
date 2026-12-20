@@ -33,6 +33,14 @@ function record(check, ok, detail) {
   });
   const sabr = { ok: 0, bad: [] };
   let manifest = null;
+  // Requested (not yet answered) manifests: tells a manifest the server
+  // never answered from one the page never asked for.
+  let manifestRequested = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/x/dash/")) {
+      manifestRequested += 1;
+    }
+  });
   page.on("response", (r) => {
     const url = new URL(r.url());
     if (url.pathname.startsWith("/proxy/sabr/")) {
@@ -83,7 +91,7 @@ function record(check, ok, detail) {
     v.play().catch(() => {});
     return v.readyState >= 2 && !v.paused ? true : null;
   }, 90000);
-  let mpdInfo = "no /x/dash request seen";
+  let mpdInfo = "no /x/dash answer seen (" + manifestRequested + " requested)";
   if (manifest) {
     const text = await manifest.text().catch(() => "");
     const segments = (text.match(/\/proxy\/sabr\//g) || []).length;
@@ -100,6 +108,24 @@ function record(check, ok, detail) {
     },
     45000
   );
+  // What the page shows when playback never started (slot contents).
+  const pageState =
+    playing === true
+      ? ""
+      : "; page=" +
+        (await page
+          .evaluate(() => {
+            const v = document.querySelector("video");
+            const shaka = window.rpPlayer && window.rpPlayer.currentShaka();
+            const slot = document.querySelector(".player-slot, #player");
+            return JSON.stringify({
+              video: !!v,
+              src: v ? String(v.currentSrc).slice(0, 40) : null,
+              shaka: !!shaka,
+              slot: slot ? slot.textContent.trim().slice(0, 120) : null,
+            });
+          })
+          .catch((e) => "evaluate failed: " + String(e).slice(0, 80)));
   record(
     "sabr_watch_plays",
     playing === true && advanced !== null && sabr.ok > 0 && /\/proxy\/sabr\//.test(mpdInfo) &&
@@ -107,7 +133,8 @@ function record(check, ok, detail) {
     "playing=" + playing + " start=" + start + " reached=" + advanced +
       "; " + mpdInfo + "; sabr segments ok=" + sabr.ok +
       " bad=" + JSON.stringify(sabr.bad.slice(0, 5)) +
-      "; errors=" + JSON.stringify(errors.slice(0, 5))
+      "; errors=" + JSON.stringify(errors.slice(0, 5)) +
+      pageState
   );
 
   errors.length = 0;

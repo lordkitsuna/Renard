@@ -228,6 +228,17 @@ pub struct TimelineEntry {
     pub byte_len: Option<usize>,
 }
 
+/// How far a stream's upstream session got (see [`SabrStream::readiness`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamReadiness {
+    /// No answer from YouTube yet.
+    Pending,
+    /// YouTube delivered a segment or a format announcement.
+    Answered,
+    /// The session ended (cleanly or with an error).
+    Ended,
+}
+
 /// What one format of this stream looks like: enough for a manifest
 /// builder (yt-sabr-3b) to emit SegmentTemplate/SegmentURL entries.
 #[derive(Debug, Clone)]
@@ -421,6 +432,9 @@ struct Shared {
     terminal: Option<Option<SabrSessionError>>,
     /// Wall time of the last caller request (idle accounting).
     last_request: tokio::time::Instant,
+    /// True once the session delivered anything itself (a segment or a
+    /// format announcement); seeded inits do not count.
+    answered: bool,
 }
 
 // ── The stream ───────────────────────────────────────────────────────
@@ -465,7 +479,17 @@ struct Controls {
     pins: SabrPinHandle,
     close_tx: watch::Sender<()>,
     seek_tx: watch::Sender<i64>,
-    drive_tx: watch::Sender<u64>,
+    drive_tx: watch::Sender<DriveSignal>,
+}
+
+/// One forward re-drive request on the drive watch.
+#[derive(Debug, Clone, Copy, Default)]
+struct DriveSignal {
+    /// Bumped on every signal, so the pump sees each one.
+    count: u64,
+    /// Where the re-posted request reports the player: the demanded
+    /// segment's start, or `None` for the serving frontier.
+    target_ms: Option<i64>,
 }
 
 impl Controls {
@@ -473,12 +497,11 @@ impl Controls {
         let _ = self.seek_tx.send(milliseconds);
     }
 
-    /// Signal one forward re-drive (a fresh request from the current
-    /// serving frontier). The value only exists to bump the watch
-    /// version so the pump sees every signal.
-    fn send_drive(&self) {
-        let next = self.drive_tx.borrow().wrapping_add(1);
-        let _ = self.drive_tx.send(next);
+    /// Signal one forward re-drive: a fresh request reporting
+    /// `target_ms` as the position (`None`: the serving frontier).
+    fn send_drive(&self, target_ms: Option<i64>) {
+        let count = self.drive_tx.borrow().count.wrapping_add(1);
+        let _ = self.drive_tx.send(DriveSignal { count, target_ms });
     }
 }
 
@@ -524,7 +547,7 @@ impl SabrStream {
         let session = SabrSession::start(input, transport).map_err(StreamError::SessionFailed)?;
         let (close_tx, close_rx) = watch::channel(());
         let (seek_tx, seek_rx) = watch::channel::<i64>(0);
-        let (drive_tx, drive_rx) = watch::channel::<u64>(0);
+        let (drive_tx, drive_rx) = watch::channel(DriveSignal::default());
         let notify = Arc::new(Notify::new());
         let shared = Arc::new(Mutex::new(Shared {
             limits,
@@ -534,6 +557,7 @@ impl SabrStream {
             lru: VecDeque::new(),
             terminal: None,
             last_request: tokio::time::Instant::now(),
+            answered: false,
         }));
         let protection_statuses = session.protection_status_handle();
         let pins = session.pin_handle();
@@ -628,6 +652,53 @@ impl SabrStream {
             .await
     }
 
+    /// Seed one format from its init and container index fetched outside
+    /// the session (a plain range GET of `init ‖ index`, the first
+    /// `init_len` bytes being the init): the init is stored and the whole
+    /// timeline seeded exactly as if YouTube had pushed the init, so the
+    /// manifest can list formats YouTube never pushes on its own. A format
+    /// the stream does not know, one that already has its init, or bytes
+    /// that do not hold `init_len` are left alone.
+    pub fn seed_init_and_index(&self, format: &FormatId, init_and_index: Bytes, init_len: usize) {
+        if init_len == 0 || init_len > init_and_index.len() {
+            return;
+        }
+        let key = FormatKey::from_format_id(format);
+        {
+            let Ok(mut shared) = self.shared.lock() else {
+                return;
+            };
+            let Some(state) = shared.formats.get_mut(&key) else {
+                return;
+            };
+            if state.init.is_some() {
+                return;
+            }
+            seed_timeline_from_index(state, &init_and_index);
+            state.media_base_bytes = i64::try_from(init_and_index.len()).ok();
+            state.init = Some(init_and_index.slice(..init_len));
+        }
+        self.notify.notify_waiters();
+    }
+
+    /// How far the upstream session got: [`StreamReadiness::Ended`] once
+    /// it finished (cleanly or not), [`StreamReadiness::Answered`] once it
+    /// delivered anything itself, else [`StreamReadiness::Pending`].
+    /// Seeded inits never count as an answer: a session YouTube refuses
+    /// (e.g. a protected stream) must not look ready.
+    pub fn readiness(&self) -> StreamReadiness {
+        let Ok(shared) = self.shared.lock() else {
+            return StreamReadiness::Ended;
+        };
+        if shared.terminal.is_some() {
+            StreamReadiness::Ended
+        } else if shared.answered {
+            StreamReadiness::Answered
+        } else {
+            StreamReadiness::Pending
+        }
+    }
+
     /// Wall time of the most recent caller request; the table uses this
     /// for idle expiry.
     fn last_request(&self) -> tokio::time::Instant {
@@ -692,7 +763,7 @@ impl SabrStream {
                 // Deliberately outside the lock: `watch::send` never
                 // blocks, and the pump's driver reacts on its own task.
                 Some(Demand::Seek(milliseconds)) => self.controls.send_seek(milliseconds),
-                Some(Demand::Drive) => self.controls.send_drive(),
+                Some(Demand::Drive(target_ms)) => self.controls.send_drive(target_ms),
                 None => {}
             }
             let now = tokio::time::Instant::now();
@@ -731,9 +802,10 @@ impl SabrStream {
 enum Demand {
     /// Restart delivery at the given time (a player position change).
     Seek(i64),
-    /// Re-post the next request from the serving frontier, keeping the
-    /// buffer report (a playing client asking for more).
-    Drive,
+    /// Re-post the next request, keeping the buffer report (a playing
+    /// client asking for more): from the demanded segment's start time
+    /// when known, else from the serving frontier (the cold start).
+    Drive(Option<i64>),
 }
 
 /// The one-shot answer of a `wait_for` probe.
@@ -804,6 +876,15 @@ fn segment_lookup(shared: &mut Shared, format: &FormatId, sequence: i64) -> Look
         shared.lru.push_back(entry);
         return Lookup::Found(data);
     }
+    // The session's media frontier: the latest segment end any format
+    // received, which is where a drive re-posts from.
+    let session_position_ms = shared
+        .formats
+        .values()
+        .filter_map(FormatState::position_ms)
+        .max();
+    let forward_limit_ms =
+        i64::try_from(shared.limits.forward_drive_limit.as_millis()).unwrap_or(i64::MAX);
     let Some(state) = shared.formats.get_mut(&key) else {
         return Lookup::Fatal(StreamError::NotFound);
     };
@@ -842,12 +923,18 @@ fn segment_lookup(shared: &mut Shared, format: &FormatId, sequence: i64) -> Look
         // carried just init and index, and only a request from time 0
         // asks for media.
         (Some(estimate), Some(position)) => {
-            let forward_limit_ms =
-                i64::try_from(shared.limits.forward_drive_limit.as_millis()).unwrap_or(i64::MAX);
             let far_forward = estimate > position.saturating_add(forward_limit_ms);
             estimate < position || far_forward
         }
-        (Some(_), None) => false,
+        // A format with no media of its own yet (a quality switch, or a
+        // new viewer of a reused session) is judged against the session's
+        // frontier: a drive would re-post from there, so a segment behind
+        // it or far ahead of it needs a seek (measured 2026-12-19: a
+        // second viewing drove from the video's end and hung). With no
+        // media anywhere this is the cold start, which drives from 0.
+        (Some(estimate), None) => session_position_ms.is_some_and(|position| {
+            estimate < position || estimate > position.saturating_add(forward_limit_ms)
+        }),
         (None, _) => return Lookup::Awaiting { demand: None },
     };
     if seek {
@@ -877,7 +964,18 @@ fn segment_lookup(shared: &mut Shared, format: &FormatId, sequence: i64) -> Look
             .is_some_and(|seen| state.segments.len() == seen);
         if !suppressed {
             state.pending_drive_seen = Some(state.segments.len());
-            demand = Some(Demand::Drive);
+            // Re-post from the serving frontier, or from the demanded
+            // segment when that lies behind it: the frontier may have run
+            // far ahead on another format (measured 2026-12-19: it sat at
+            // the video's end after a quality switch, and a re-post from
+            // there never brought the segment). A demand ahead of the
+            // frontier still re-posts from the frontier (no gap, 3b2b).
+            // The cold start (no media anywhere) keeps the plain re-post.
+            let target_ms = match (session_position_ms, estimate_ms) {
+                (Some(frontier), Some(start)) => Some(start.min(frontier).max(0)),
+                _ => None,
+            };
+            demand = Some(Demand::Drive(target_ms));
         }
     }
     Lookup::Awaiting { demand }
@@ -894,7 +992,7 @@ async fn run_pump(
     notify: Arc<Notify>,
     mut close_rx: watch::Receiver<()>,
     mut seek_rx: watch::Receiver<i64>,
-    mut drive_rx: watch::Receiver<u64>,
+    mut drive_rx: watch::Receiver<DriveSignal>,
 ) {
     loop {
         tokio::select! {
@@ -914,7 +1012,11 @@ async fn run_pump(
                 if changed.is_err() {
                     break; // drive sender (same Controls) dropped
                 }
-                session.drive();
+                let target_ms = drive_rx.borrow_and_update().target_ms;
+                match target_ms {
+                    Some(milliseconds) => session.drive_from(milliseconds),
+                    None => session.drive(),
+                }
             }
             item = session.next_item() => match item {
                 None => break, // queue closed: the driver is gone
@@ -950,6 +1052,7 @@ fn deliver(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, segment: SabrSegme
         Ok(shared) => shared,
         Err(poisoned) => poisoned.into_inner(),
     };
+    shared.answered = true;
     let key = FormatKey::from_format_id(&segment.format);
     if !shared.formats.contains_key(&key) {
         // Media for a format we never selected: a server oddity; ignore.
@@ -1175,6 +1278,7 @@ fn record_format_initialization(
         Ok(shared) => shared,
         Err(poisoned) => poisoned.into_inner(),
     };
+    shared.answered = true;
     if let Some(format) = &meta.format {
         let key = FormatKey::from_format_id(format);
         if let Some(state) = shared.formats.get_mut(&key) {

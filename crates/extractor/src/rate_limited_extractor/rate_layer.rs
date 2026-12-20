@@ -21,6 +21,7 @@ use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
 use crate::rate_limited_extractor::rate_config::RateLimitConfig;
 use crate::rate_limited_extractor::throttle::is_throttle;
+use crate::rusty_pipe_extractor::SabrPlayerClient;
 
 /// The circuit breaker: while open, outbound calls fail fast.
 struct Breaker {
@@ -308,5 +309,9 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let clip_id = clip_id.to_owned();
         let inner = self.inner.clone();
         self.guarded(Box::pin(async move { inner.resolve_clip(&clip_id).await }))
+    }
+
+    fn sabr_player_client(&self) -> SabrPlayerClient {
+        self.inner.sabr_player_client()
     }
 }

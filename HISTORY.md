@@ -1587,3 +1587,16 @@ qhash check; `pages.rs` always passes the chat proxy base.
 Expectation updated to the owner decision (equally strict): `cli_tests`
 `check_config(None)` now must fail and name `hash_secret` (it asserted the
 secret-less defaults were valid).
+sabr-ladder-1 (12-19): `api::sabr_index_seed` range-GETs init + index per
+format (URL from the plain answer, same itag and lastModified) and
+`SabrStream::seed_init_and_index` fills the timeline; manifest in ~3 s with
+the whole ladder, one AdaptationSet per mime, nominal bandwidth; requested
+formats round-robin over heights. `StreamReadiness`: the manifest waits for
+a real answer and falls back on a refused session. Driver: controls apply
+once (a seek was re-applied on every request; a backoff wake dropped
+one), drive targets (`min(segment start, frontier)`, applied at request
+build), parked wakes and the response-header wait are steerable; network
+errors re-post up to 3 times instead of ending the session. The manifest's
+SABR open runs in a spawned task (a fresh install's first open took ~15 s,
+past the player's 10 s manifest timeout, and each retry cancelled it). SABR identity from
+`Extractor::sabr_player_client` (IOS when botguard is off).

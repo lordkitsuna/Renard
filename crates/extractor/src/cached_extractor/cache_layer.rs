@@ -13,6 +13,7 @@ use crate::cached_extractor::cache_keys::{ChannelNextKey, ChannelTabKey, SearchK
 use crate::cached_extractor::cache_store::CachedExtractor;
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
+use crate::rusty_pipe_extractor::SabrPlayerClient;
 
 impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
     /// Fetches `GET /streams/{videoId}`, cached per video id.
@@ -379,5 +380,9 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         clip_id: &str,
     ) -> impl Future<Output = Result<VideoId, ExtractError>> + Send {
         self.inner.resolve_clip(clip_id)
+    }
+
+    fn sabr_player_client(&self) -> SabrPlayerClient {
+        self.inner.sabr_player_client()
     }
 }

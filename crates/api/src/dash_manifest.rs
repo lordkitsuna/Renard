@@ -3,6 +3,7 @@
 //! with every media URL pointing at the local proxy (phase 5d-2a).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Path;
@@ -19,6 +20,7 @@ use model::streams::Streams;
 use model::video_id::VideoId;
 use sabr::FormatDescription;
 use sabr::FormatId;
+use sabr::StreamReadiness;
 
 use crate::api_error::ApiError;
 use crate::client_addr::PeerAddr;
@@ -28,6 +30,7 @@ use crate::sabr_manifest::SABR_MANIFEST_POLL;
 use crate::sabr_manifest::SABR_MANIFEST_WAIT;
 use crate::sabr_manifest::build_sabr_mpd;
 use crate::sabr_serve::SabrSegmentSource;
+use crate::sabr_serve::SabrServeError;
 use crate::stream_urls::proxy_streams;
 
 /// One representation collected from a usable adaptive stream.
@@ -141,11 +144,19 @@ where
 {
     let plain_exist = !streams.video_streams.is_empty() || !streams.audio_streams.is_empty();
     let owner = crate::sabr_proxy::owner_for(state, headers, peer.0).await;
-    let open = match state
-        .sabr
-        .open_stream_signed_in(&state.extractor, video_id, owner, credentials)
-        .await
-    {
+    // The open runs in its own task: a client that gives up (the player
+    // retries a manifest after 10 s) must not cancel it. On a fresh data
+    // dir the first open takes ~15 s, and every cancelled attempt started
+    // over, so the first SABR video never played (2026-12-19). A retry
+    // waits on the same table gate and gets the finished stream.
+    let sabr = Arc::clone(&state.sabr);
+    let extractor = Arc::clone(&state.extractor);
+    let id = video_id.clone();
+    let opening = tokio::spawn(async move {
+        sabr.open_stream_signed_in(&extractor, &id, owner, credentials)
+            .await
+    });
+    let open = match opening.await.unwrap_or(Err(SabrServeError::Unavailable)) {
         Ok(open) => open,
         Err(error) => {
             let full = crate::sabr_proxy::serve_full_response(&error);
@@ -156,7 +167,16 @@ where
             };
         }
     };
-    let formats = wait_for_timeline(&open.source).await;
+    let Some(formats) = wait_for_timeline(&open.source).await else {
+        // The session ended or never answered (e.g. YouTube marked the
+        // stream protected): the plain manifest, when there is one.
+        if plain_exist {
+            return None;
+        }
+        return Some(Err(ApiError::service_unavailable(
+            "the stream is not ready yet; retry shortly",
+        )));
+    };
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -187,16 +207,17 @@ where
 /// Poll the stream until every format YouTube has announced (a
 /// `FORMAT_INITIALIZATION_METADATA` part arrived) can carry a
 /// Representation (init received and a measured segment duration), or the
-/// wait budget runs out. Returns the final format snapshot. A fresh SABR
+/// wait budget runs out. Returns the final format snapshot, or `None`
+/// when the session ended or gave no answer at all within the budget
+/// (formats seeded from the index alone do not make a session usable:
+/// YouTube may still refuse it, sabr-ladder-1). A fresh SABR
 /// session is passive — YouTube only pushes media for formats it has
 /// selected — so this drives formats whose timeline already exists but
 /// are not usable yet (one `get_segment`/`get_init` each, capped by
 /// [`SABR_MANIFEST_DRIVE`]); formats still waiting for their init push
 /// are only polled. A failed drive is not the caller's problem, the loop
 /// simply moves on.
-async fn wait_for_timeline(
-    source: &std::sync::Arc<dyn SabrSegmentSource>,
-) -> Vec<FormatDescription> {
+async fn wait_for_timeline(source: &Arc<dyn SabrSegmentSource>) -> Option<Vec<FormatDescription>> {
     /// The stream-layer id for one described format.
     fn format_id(format: &FormatDescription) -> FormatId {
         FormatId {
@@ -222,6 +243,18 @@ async fn wait_for_timeline(
     let deadline = tokio::time::Instant::now() + SABR_MANIFEST_WAIT;
     let mut driven: Vec<i32> = Vec::new();
     loop {
+        let readiness = source.readiness();
+        if readiness == StreamReadiness::Ended {
+            return None;
+        }
+        if readiness == StreamReadiness::Pending {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            tokio::time::sleep(SABR_MANIFEST_POLL.min(remaining)).await;
+            continue;
+        }
         let formats = source.formats();
         // The plan is settled once every ANNOUNCED format can carry a
         // Representation and at least one can. YouTube sends
@@ -239,11 +272,11 @@ async fn wait_for_timeline(
             .iter()
             .all(|format| format.mime_type.is_none() || usable(format));
         if any_usable && announced_settled {
-            return formats;
+            return Some(formats);
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return formats;
+            return Some(formats);
         }
         // An announced format with no timeline yet cannot be steered:
         // its init push is in flight and a segment request on an empty

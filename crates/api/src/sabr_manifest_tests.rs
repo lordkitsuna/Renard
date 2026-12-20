@@ -428,3 +428,66 @@ fn durations_come_from_start_deltas_when_headers_omit_them() {
     );
     assert!(has(140, 1_600, 2), "the extrapolated tail segment");
 }
+
+/// A full ladder mixes containers: each mime gets its own AdaptationSet
+/// (a set's segments must parse with its mimeType; one `video/webm` set
+/// holding MP4 AV1 stalled playback, 2026-12-19), and the bandwidth is
+/// the player response's nominal bitrate, not a pushed header's value.
+#[test]
+fn each_container_gets_its_own_adaptation_set_and_nominal_bandwidth() {
+    let mut streams = streams();
+    streams.video_streams.push(PipedStream {
+        mime_type: Some("video/webm".into()),
+        codec: Some("vp09.00.21.08".into()),
+        video_only: true,
+        itag: 243,
+        bitrate: 250_000,
+        width: 640,
+        height: 360,
+        fps: 25,
+        ..Default::default()
+    });
+    streams.audio_streams.push(PipedStream {
+        mime_type: Some("audio/webm".into()),
+        codec: Some("opus".into()),
+        itag: 251,
+        bitrate: 140_000,
+        ..Default::default()
+    });
+    let mut formats = formats();
+    formats.push(format(243, 1_900, "video/webm", 36_000, &[5_000, 5_000]));
+    formats.push(format(251, 2_000, "audio/webm", 17_000, &[5_000, 5_000]));
+    let xml = build_sabr_mpd(&formats, &streams, SID, PROXY_BASE, Some(SECRET), NOW)
+        .expect("the streams carry video and audio");
+    let sets: Vec<&str> = xml
+        .lines()
+        .filter(|line| line.starts_with("<AdaptationSet"))
+        .collect();
+    assert_eq!(
+        sets,
+        vec![
+            "<AdaptationSet contentType=\"video\" mimeType=\"video/mp4\">",
+            "<AdaptationSet contentType=\"video\" mimeType=\"video/webm\">",
+            "<AdaptationSet contentType=\"audio\" mimeType=\"audio/mp4\">",
+            "<AdaptationSet contentType=\"audio\" mimeType=\"audio/webm\">",
+        ],
+        "one set per container: {xml}"
+    );
+    let sections: Vec<&str> = xml.split("<AdaptationSet").skip(1).collect();
+    assert!(
+        sections[0].contains("id=\"137\"") && !sections[0].contains("id=\"243\""),
+        "the MP4 video set holds only MP4: {xml}"
+    );
+    assert!(
+        sections[1].contains("id=\"243\"") && !sections[1].contains("id=\"137\""),
+        "the WebM video set holds only WebM: {xml}"
+    );
+    assert!(
+        sections[3].contains("id=\"251\"") && !sections[3].contains("id=\"140\""),
+        "the WebM audio set holds only WebM: {xml}"
+    );
+    assert!(
+        xml.contains("<Representation id=\"243\" codecs=\"vp09.00.21.08\" bandwidth=\"250000\""),
+        "the nominal bitrate wins over the pushed header's: {xml}"
+    );
+}

@@ -409,7 +409,9 @@ async fn net_sabr_http_end_to_end() {
                 &init[..init.len().min(8)]
             )
         });
-        if rep.content_type == video.content_type {
+        // The container of the Representation the seek below uses (the
+        // MPD lists several video containers since sabr-ladder-1).
+        if rep.init_url == video.init_url {
             video_container = container;
         }
         println!(

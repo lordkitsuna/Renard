@@ -27,6 +27,9 @@ pub(crate) struct ScriptResponse {
     /// If set, each chunk after the first arrives this long after the
     /// previous one (a response still downloading).
     pace: Option<std::time::Duration>,
+    /// If set, the response headers never arrive (YouTube holding a
+    /// request without answering).
+    held: bool,
 }
 
 impl ScriptResponse {
@@ -37,6 +40,7 @@ impl ScriptResponse {
             fail: None,
             endless: false,
             pace: None,
+            held: false,
         }
     }
 
@@ -47,6 +51,7 @@ impl ScriptResponse {
             fail: None,
             endless: true,
             pace: None,
+            held: false,
         }
     }
 
@@ -61,6 +66,22 @@ impl ScriptResponse {
         }
     }
 
+    /// A request that fails at the transport level with `kind`.
+    pub(crate) fn failed(kind: &'static str) -> Self {
+        Self {
+            fail: Some(kind),
+            ..Self::ump(Vec::new())
+        }
+    }
+
+    /// A request whose headers never arrive; only a steer ends the wait.
+    pub(crate) fn held() -> Self {
+        Self {
+            held: true,
+            ..Self::endless()
+        }
+    }
+
     pub(crate) fn ump_open(chunks: Vec<Vec<u8>>) -> Self {
         Self {
             content_type: Some("application/vnd.yt-ump".to_string()),
@@ -68,6 +89,7 @@ impl ScriptResponse {
             fail: None,
             endless: true,
             pace: None,
+            held: false,
         }
     }
 }
@@ -125,6 +147,9 @@ impl SabrTransport for ScriptedTransport {
             Some(script) => {
                 if let Some(kind) = script.fail {
                     return Err(TransportError::new(kind, &"scripted transport failure"));
+                }
+                if script.held {
+                    std::future::pending::<()>().await;
                 }
                 let chunks: Vec<Result<Bytes, TransportError>> = script
                     .chunks
@@ -1506,4 +1531,202 @@ async fn empty_answers_park_the_driver_until_the_consumer_steers() {
     session.seek(0);
     let items = drain(&mut session).await;
     assert!(!segments(&items).is_empty(), "the seek resumes delivery");
+}
+
+/// A seek applies once: the request after the seek's own answer goes on
+/// from where delivery got to. Re-applying the last seek on every request
+/// restarted delivery at the old target and dropped the buffer report
+/// each time (seek ping-pong, measured 2026-12-19).
+#[tokio::test]
+async fn a_seek_applies_to_one_request_only() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"A", 0, 4000)]),
+        // The driver parks in this body; the seek must interrupt it.
+        ScriptResponse::endless(),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"B", 5_000, 1_000)]),
+        ScriptResponse::ump(vec![segment_parts(1, 137, b"C", 6_000, 1_000)]),
+    ]);
+    let first = session.next_item().await;
+    assert!(matches!(first, Some(SabrItem::Segment(_))));
+    session.seek(5_000);
+    drain(&mut session).await;
+    let starts: Vec<i64> = requests(&log)
+        .iter()
+        .skip(1)
+        .filter_map(|entry| request_int64(&entry.body, 4)) // mediaStartTimeMs
+        .collect();
+    let seek_at = starts
+        .iter()
+        .position(|start| *start == 5_000)
+        .unwrap_or_else(|| panic!("the seek request is missing: {starts:?}"));
+    assert_eq!(
+        starts.get(seek_at + 1),
+        Some(&6_000),
+        "the request after the seek's answer continues at 6000 ms, got {starts:?}"
+    );
+}
+
+/// A drive with a target that wakes a parked driver reports that target:
+/// the wait already marked the control as seen, and the target was lost
+/// (the request went out from the 213 s frontier, measured 2026-12-19).
+#[tokio::test]
+async fn a_drive_target_wakes_a_parked_driver_at_that_position() {
+    let mut script = vec![ScriptResponse::ump(vec![segment_parts(
+        0, 137, b"A", 0, 5_000,
+    )])];
+    script.extend((0..3).map(|_| ScriptResponse::ump(vec![])));
+    script.push(ScriptResponse::ump(vec![segment_parts(
+        1, 137, b"B", 2_000, 1_000,
+    )]));
+    let (mut session, log) = start(script);
+    let first = session.next_item().await;
+    assert!(matches!(first, Some(SabrItem::Segment(_))));
+    for _ in 0..100 {
+        if log.lock().expect("test lock").len() >= 4 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(
+        log.lock().expect("test lock").len(),
+        4,
+        "parked after three empty answers"
+    );
+    session.drive_from(2_000);
+    drain(&mut session).await;
+    // Request 0 is the preparation (no start); 1..=3 the empty answers.
+    let starts: Vec<Option<i64>> = requests(&log)
+        .iter()
+        .map(|entry| request_int64(&entry.body, 4))
+        .collect();
+    assert_eq!(
+        starts.get(4),
+        Some(&Some(2_000)),
+        "the woken request starts at the drive target, got {starts:?}"
+    );
+}
+
+/// A seek reaches a request whose headers never arrive: YouTube may hold
+/// a request at the end of a video, and a seek back (a quality switch)
+/// then waited forever (measured 2026-12-19, IOS client).
+#[tokio::test]
+async fn a_seek_interrupts_a_request_still_waiting_for_its_headers() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"A", 0, 4000)]),
+        ScriptResponse::held(),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"B", 5_000, 1_000)]),
+    ]);
+    let first = session.next_item().await;
+    assert!(matches!(first, Some(SabrItem::Segment(_))));
+    for _ in 0..100 {
+        if log.lock().expect("test lock").len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    session.seek(5_000);
+    let items = drain(&mut session).await;
+    assert!(
+        segments(&items)
+            .iter()
+            .any(|segment| segment.start_ms == 5_000),
+        "the seek gets through and delivers the segment at 5000 ms"
+    );
+    let starts: Vec<Option<i64>> = requests(&log)
+        .iter()
+        .map(|entry| request_int64(&entry.body, 4))
+        .collect();
+    assert_eq!(
+        starts.get(2),
+        Some(&Some(5_000)),
+        "the request after the held one seeks, got {starts:?}"
+    );
+}
+
+/// A seek that ends a policy backoff early is applied: the backoff wait
+/// marked it seen and dropped it, and the next request went out from the
+/// old position (IOS answers near the end of a video, 2026-12-19).
+#[tokio::test(start_paused = true)]
+async fn a_seek_during_a_backoff_is_applied() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![
+            segment_parts(0, 137, b"A", 0, 4000),
+            policy_part(5_000, b""),
+        ]),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"B", 20_000, 1_000)]),
+    ]);
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        log.lock().expect("test lock").len(),
+        1,
+        "the driver sits in the backoff"
+    );
+    session.seek(20_000);
+    let items = drain(&mut session).await;
+    assert!(
+        segments(&items)
+            .iter()
+            .any(|segment| segment.start_ms == 20_000),
+        "the seek's answer is delivered"
+    );
+    let starts: Vec<Option<i64>> = requests(&log)
+        .iter()
+        .map(|entry| request_int64(&entry.body, 4))
+        .collect();
+    assert_eq!(
+        starts.get(1),
+        Some(&Some(20_000)),
+        "the request after the backoff seeks, got {starts:?}"
+    );
+}
+
+/// A dropped connection is re-posted, not the end of the session: one
+/// network error ended it and every later segment answered 502 (live
+/// 2026-12-19). An HTTP status stays fatal.
+#[tokio::test(start_paused = true)]
+async fn network_failures_are_retried_and_http_statuses_are_not() {
+    let (mut session, log) = start(vec![
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"A", 0, 4000)]),
+        ScriptResponse::failed("request"),
+        ScriptResponse::failed("body"),
+        ScriptResponse::ump(vec![segment_parts(1, 137, b"B", 4000, 4000)]),
+        ScriptResponse::failed("http-status"),
+    ]);
+    let items = drain(&mut session).await;
+    assert_eq!(
+        segments(&items).len(),
+        2,
+        "the segment after two network failures is delivered"
+    );
+    assert_eq!(requests(&log).len(), 5, "every scripted request was posted");
+    assert!(
+        matches!(session.terminal_error(), Some(SabrError::Transport(ref message)) if message.starts_with("http-status")),
+        "an HTTP status ends the session, got {:?}",
+        session.terminal_error()
+    );
+}
+
+/// The retries are bounded: a connection that keeps failing ends the
+/// session after [`MAX_TRANSPORT_RETRIES`] re-posts.
+#[tokio::test(start_paused = true)]
+async fn network_retries_are_bounded() {
+    let mut script = vec![ScriptResponse::ump(vec![segment_parts(
+        0, 137, b"A", 0, 4000,
+    )])];
+    script.extend((0..10).map(|_| ScriptResponse::failed("request")));
+    let (mut session, log) = start(script);
+    let _ = drain(&mut session).await;
+    assert_eq!(
+        requests(&log).len(),
+        2 + MAX_TRANSPORT_RETRIES as usize,
+        "the first request, the failing one and its retries"
+    );
+    assert!(
+        matches!(session.terminal_error(), Some(SabrError::Transport(_))),
+        "the session ends as a transport failure, got {:?}",
+        session.terminal_error()
+    );
 }

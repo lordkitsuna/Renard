@@ -76,6 +76,19 @@ const MAX_QUEUED_ITEMS: usize = 64;
 /// steers (see `run_driver`).
 const MAX_EMPTY_ANSWERS_BEFORE_PARKING: u32 = 3;
 
+/// Network failures in a row (no media in between) the driver re-posts
+/// through before the session fails: a dropped connection or a body that
+/// went silent is not the end of the stream, but one such error ended the
+/// session and every later segment answered 502 (live 2026-12-19).
+const MAX_TRANSPORT_RETRIES: u32 = 3;
+
+/// The wait before transport retry `attempt` (1-based).
+const TRANSPORT_RETRY_STEP: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Transport error kinds worth a retry: the connection or the body failed.
+/// An HTTP status (e.g. an expired URL) stays fatal.
+const RETRYABLE_TRANSPORT_KINDS: [&str; 3] = ["request", "body", "read-timeout"];
+
 /// A drive waits while the current response is still delivering: it
 /// abandons the response only after this long without a chunk. Cutting
 /// a response mid-segment makes YouTube resend that segment from its
@@ -440,6 +453,16 @@ impl std::fmt::Display for SabrError {
 
 impl std::error::Error for SabrError {}
 
+/// Whether a driver error is a network failure worth a re-post.
+fn is_retryable(error: &SabrError) -> bool {
+    let SabrError::Transport(message) = error else {
+        return false;
+    };
+    RETRYABLE_TRANSPORT_KINDS
+        .iter()
+        .any(|kind| message.starts_with(&format!("{kind}: ")))
+}
+
 fn transport_error(error: &TransportError) -> SabrError {
     // `kind` is a fixed tag and `message` is reqwest-style text; neither
     // carries the URL.
@@ -461,11 +484,12 @@ fn proto_error(error: &ProtoError) -> SabrError {
 enum Control {
     Idle,
     Seek(i64),
-    /// Re-issue the next request from the current serving frontier, as a
-    /// playing client re-requests: the response is abandoned but buffer
-    /// bookkeeping and the reported position are KEPT (unlike `Seek`,
-    /// which restarts delivery and clears both).
-    Drive,
+    /// Re-issue the next request, as a playing client re-requests: the
+    /// response is abandoned but buffer bookkeeping is KEPT (unlike
+    /// `Seek`, which restarts delivery and clears it). With a time, the
+    /// reported position moves there first (applied once); without one
+    /// the request goes out from the current serving frontier.
+    Drive(Option<i64>),
     Close,
 }
 
@@ -531,6 +555,16 @@ struct DriverVars {
     ustreamer_config: Vec<u8>,
     /// A seek target for the next request, if one is pending.
     requested_start_ms: Option<i64>,
+    /// A drive's reported position for the next request, if one is
+    /// pending: applied when that request is built, so media still
+    /// arriving on the abandoned response cannot raise it again.
+    drive_target_ms: Option<i64>,
+    /// Set when a wait (parking, a backoff) woke on a control and so
+    /// already marked it seen: the loop top must still apply it.
+    control_woke: bool,
+    /// Transport failures in a row without media (see
+    /// [`MAX_TRANSPORT_RETRIES`]).
+    transport_retries: u32,
     /// furthest known media end time (our view of player time).
     player_time_ms: i64,
     /// Buffered segments per format (the ranges we advertise), keyed by
@@ -674,6 +708,9 @@ impl DriverVars {
             protection_statuses,
             ustreamer_config: config,
             requested_start_ms: None,
+            drive_target_ms: None,
+            control_woke: false,
+            transport_retries: 0,
             player_time_ms: 0,
             buffered: BTreeMap::new(),
             assembling: HashMap::new(),
@@ -693,6 +730,7 @@ impl DriverVars {
     /// player keeps them across a seek.
     fn apply_seek(&mut self, milliseconds: i64) {
         self.requested_start_ms = Some(milliseconds.max(0));
+        self.drive_target_ms = None;
         self.player_time_ms = milliseconds.max(0);
         self.buffered.clear();
         self.assembling.clear();
@@ -803,6 +841,9 @@ fn preferred(pinned: bool, active: &Option<FormatId>, all: &[FormatId]) -> Vec<F
 
 fn build_request(vars: &mut DriverVars) -> Vec<u8> {
     vars.apply_pins();
+    if let Some(target_ms) = vars.drive_target_ms.take() {
+        vars.player_time_ms = target_ms;
+    }
     // A request without `media_start_time_ms` is a PREPARATION: it is the
     // only shape measured to make YouTube push FORMAT_INITIALIZATION_
     // METADATA + the init segment (live captures 2026-12-02; sending the
@@ -940,21 +981,42 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
     };
     let mut vars = DriverVars::new(&input, config, protection_statuses, pins);
     loop {
-        // Consumer steering takes priority over everything else.
+        // Consumer steering takes priority over everything else. A seek or
+        // a drive applies once, when it is new: the watch keeps the last
+        // value, and re-applying a seek on every request restarted
+        // delivery at the old target and dropped the buffer report each
+        // time (seek ping-pong, measured 2026-12-19).
+        let fresh_control =
+            std::mem::take(&mut vars.control_woke) || control_rx.has_changed().unwrap_or(false);
         match *control_rx.borrow_and_update() {
             Control::Close => break,
-            Control::Seek(ms) => vars.apply_seek(ms),
-            // A pending drive needs no bookkeeping: this very iteration
-            // of the loop re-posts the request from the current frontier.
-            Control::Idle | Control::Drive => {}
+            Control::Seek(ms) if fresh_control => vars.apply_seek(ms),
+            Control::Drive(Some(ms)) if fresh_control => vars.drive_target_ms = Some(ms.max(0)),
+            // A pending drive needs no other bookkeeping: this very
+            // iteration of the loop re-posts the request.
+            Control::Idle | Control::Seek(_) | Control::Drive(_) => {}
         }
         vars.response = ResponseOutcome::default();
         let outcome = stream_one_response(&transport, &mut vars, &mut control_rx, &tx).await;
         if let Err(error) = outcome {
-            finish(&tx, &terminal, Some(error));
-            return;
+            if !is_retryable(&error) || vars.transport_retries >= MAX_TRANSPORT_RETRIES {
+                finish(&tx, &terminal, Some(error));
+                return;
+            }
+            vars.transport_retries += 1;
+            // Wait a little (longer each time) before re-posting; a steer
+            // ends the wait and the loop top applies it.
+            tokio::select! {
+                () = tokio::time::sleep(TRANSPORT_RETRY_STEP * vars.transport_retries) => {}
+                changed = control_rx.changed() => vars.control_woke = changed.is_ok(),
+            }
+            if tx.is_closed() {
+                break;
+            }
+            continue;
         }
         if vars.response.delivered_media {
+            vars.transport_retries = 0;
             vars.redirects_without_media = 0;
             vars.empty_answers = 0;
         } else if vars.response.steered {
@@ -981,6 +1043,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
                 if control_rx.changed().await.is_err() {
                     break; // the session handle is gone
                 }
+                vars.control_woke = true;
             }
         }
         if tx.is_closed() {
@@ -1026,10 +1089,44 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
 ) -> Result<(), SabrError> {
     let body = build_request(vars);
     let query = SabrQuery::new(vars.cpn.clone(), vars.next_rn());
-    let response = transport
-        .post(vars.url.clone(), &query, body)
-        .await
-        .map_err(|e| transport_error(&e))?;
+    let post = transport.post(vars.url.clone(), &query, body);
+    tokio::pin!(post);
+    // The wait for the response headers is steerable too: at the end of a
+    // video YouTube may hold a request without answering, and a seek back
+    // (a quality switch) then never got through (measured 2026-12-19,
+    // IOS client: Shaka timed out after 30 s).
+    let posted_at = tokio::time::Instant::now();
+    let mut drive_waiting = false;
+    let response = loop {
+        tokio::select! {
+            response = &mut post => break response.map_err(|e| transport_error(&e))?,
+            () = tokio::time::sleep_until(posted_at + DRIVE_QUIET), if drive_waiting => {
+                vars.response.steered = true;
+                return Ok(());
+            }
+            changed = control_rx.changed() => {
+                if changed.is_err() {
+                    // The session handle is gone; nobody to steer.
+                    return Ok(());
+                }
+                match *control_rx.borrow_and_update() {
+                    Control::Seek(ms) => {
+                        vars.apply_seek(ms);
+                        vars.response.steered = true;
+                        return Ok(());
+                    }
+                    Control::Drive(target_ms) => {
+                        if let Some(milliseconds) = target_ms {
+                            vars.drive_target_ms = Some(milliseconds.max(0));
+                        }
+                        drive_waiting = true;
+                    }
+                    Control::Close => return Ok(()),
+                    Control::Idle => {}
+                }
+            }
+        }
+    };
     if !is_ump_content_type(response.content_type.as_deref()) {
         return Err(SabrError::WrongContentType(
             response.content_type.unwrap_or_default(),
@@ -1060,7 +1157,10 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
                         vars.response.steered = true;
                         return Ok(());
                     }
-                    Control::Drive => {
+                    Control::Drive(target_ms) => {
+                        if let Some(milliseconds) = target_ms {
+                            vars.drive_target_ms = Some(milliseconds.max(0));
+                        }
                         // Abandon this response once it is silent and
                         // re-post from the frontier: buffer report and
                         // position stay, so the next request looks like
@@ -1139,9 +1239,9 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
         tokio::select! {
             _ = tokio::time::sleep(std::time::Duration::from_millis(ms as u64)) => {}
             changed = control_rx.changed() => {
-                if changed.is_ok() {
-                    let _ = control_rx.borrow_and_update();
-                }
+                // The loop top applies it: a seek dropped here was lost
+                // (IOS answers carry a backoff near the end, 2026-12-19).
+                vars.control_woke = changed.is_ok();
             }
         }
     }
@@ -1582,7 +1682,15 @@ impl SabrSession {
     /// position and the buffer ranges are kept, so YouTube is asked to
     /// continue streaming from where we actually are.
     pub fn drive(&self) {
-        let _ = self.control_tx.send(Control::Drive);
+        let _ = self.control_tx.send(Control::Drive(None));
+    }
+
+    /// Like [`SabrSession::drive`], but the re-posted request reports
+    /// `milliseconds` as the player position (the start of the segment the
+    /// consumer is waiting for), as reference clients do per request. The
+    /// buffer report is kept.
+    pub fn drive_from(&self, milliseconds: i64) {
+        let _ = self.control_tx.send(Control::Drive(Some(milliseconds)));
     }
 
     /// Why the session ended, once [`SabrItem::EndOfStream`] was seen.

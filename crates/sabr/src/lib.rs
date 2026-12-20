@@ -37,8 +37,8 @@ pub use stream::{
     DEFAULT_FORWARD_DRIVE_LIMIT, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_CACHED_BYTES,
     DEFAULT_MAX_SEGMENT_BYTES, DEFAULT_MAX_STREAMS_PER_USER, DEFAULT_MAX_STREAMS_TOTAL,
     DEFAULT_MIN_SEEK_DISTANCE, DEFAULT_REQUEST_WAIT, FormatDescription, FormatKey, SabrStream,
-    SabrStreamKey, SabrStreamTable, SabrTableError, StreamError, StreamLimits, TableLimits,
-    TimelineEntry,
+    SabrStreamKey, SabrStreamTable, SabrTableError, StreamError, StreamLimits, StreamReadiness,
+    TableLimits, TimelineEntry,
 };
 pub use transport::{HttpSabrTransport, SabrQuery, SabrTransport, TransportResponse};
 pub use ump::{

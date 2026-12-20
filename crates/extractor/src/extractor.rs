@@ -12,6 +12,7 @@ use model::streams::Streams;
 use model::video_id::VideoId;
 
 use crate::extract_error::ExtractError;
+use crate::rusty_pipe_extractor::SabrPlayerClient;
 
 /// A source of stream metadata for YouTube videos.
 pub trait Extractor {
@@ -148,5 +149,13 @@ pub trait Extractor {
     ) -> impl Future<Output = Result<VideoId, ExtractError>> + Send {
         let _ = clip_id;
         async { Err(ExtractError::NotFound) }
+    }
+
+    /// The Innertube client whose player response feeds SABR sessions:
+    /// the SABR session identity must name the same client, or YouTube
+    /// refuses the stream. The default is the IOS client (what an
+    /// extractor without botguard uses).
+    fn sabr_player_client(&self) -> SabrPlayerClient {
+        SabrPlayerClient::Ios
     }
 }
