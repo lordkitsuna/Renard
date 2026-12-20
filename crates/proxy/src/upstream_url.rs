@@ -54,7 +54,9 @@ pub fn upstream_url(
     if url.host_str() != Some(host.as_str()) {
         return Err(ProxyError::HostNotAllowed(host));
     }
-    if let Some(secret) = &config.hash_secret {
+    if let Some(secret) = &config.hash_secret
+        && !is_unsigned_twitch_emote(&host, path, query)
+    {
         let expected = query_hash(query, path, secret);
         let qhash = query
             .iter()
@@ -64,6 +66,26 @@ pub fn upstream_url(
         }
     }
     Ok(url)
+}
+
+/// Twitch's own chat emotes: the chat page builds these image URLs in the
+/// browser, which cannot sign them, so exactly this public image shape
+/// (`static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/1.0`, a plain id,
+/// no other query pairs) is served without a `qhash` (owner 12-19: the
+/// secret is required, emotes must still load).
+fn is_unsigned_twitch_emote(host: &str, path: &str, query: &[(String, String)]) -> bool {
+    const MAX_EMOTE_ID_LEN: usize = 64;
+    let id = path
+        .strip_prefix("/emoticons/v2/")
+        .and_then(|rest| rest.strip_suffix("/default/dark/1.0"));
+    let plain_id = id.is_some_and(|id| {
+        !id.is_empty()
+            && id.len() <= MAX_EMOTE_ID_LEN
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    });
+    host == "static-cdn.jtvnw.net" && plain_id && query.iter().all(|(key, _)| key == "host")
 }
 
 #[cfg(test)]
@@ -200,5 +222,67 @@ mod tests {
         let error = upstream_url("/videoplayback", &pairs, &secreted_config())
             .expect_err("missing qhash rejected");
         assert!(matches!(error, ProxyError::BadQueryHash), "got {error:?}");
+    }
+
+    fn owned(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn serves_a_twitch_emote_unsigned_with_a_secret() {
+        let pairs = owned(&[("host", "static-cdn.jtvnw.net")]);
+        let url = upstream_url(
+            "/emoticons/v2/emotesv2_ab12-CD_3/default/dark/1.0",
+            &pairs,
+            &secreted_config(),
+        )
+        .expect("the emote shape needs no qhash");
+        assert_eq!(
+            url.as_str(),
+            "https://static-cdn.jtvnw.net/emoticons/v2/emotesv2_ab12-CD_3/default/dark/1.0"
+        );
+    }
+
+    #[test]
+    fn other_unsigned_urls_stay_refused_with_a_secret() {
+        let cases: [(&str, Vec<(String, String)>); 6] = [
+            // Another path on the emote host.
+            (
+                "/emoticons/v2/25/default/light/1.0",
+                owned(&[("host", "static-cdn.jtvnw.net")]),
+            ),
+            // An extra query pair.
+            (
+                "/emoticons/v2/25/default/dark/1.0",
+                owned(&[("host", "static-cdn.jtvnw.net"), ("x", "1")]),
+            ),
+            // An id that is not plain.
+            (
+                "/emoticons/v2/../x/default/dark/1.0",
+                owned(&[("host", "static-cdn.jtvnw.net")]),
+            ),
+            // An empty id.
+            (
+                "/emoticons/v2//default/dark/1.0",
+                owned(&[("host", "static-cdn.jtvnw.net")]),
+            ),
+            // The emote path on another allowed host.
+            (
+                "/emoticons/v2/25/default/dark/1.0",
+                owned(&[("host", "i.ytimg.com")]),
+            ),
+            // A media URL.
+            ("/videoplayback", owned(&[("host", "googlevideo.com")])),
+        ];
+        for (path, pairs) in cases {
+            let result = upstream_url(path, &pairs, &secreted_config());
+            assert!(
+                matches!(result, Err(ProxyError::BadQueryHash)),
+                "{path} {pairs:?} must need a qhash, got {result:?}"
+            );
+        }
     }
 }

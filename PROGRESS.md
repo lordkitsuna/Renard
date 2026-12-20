@@ -1,6 +1,15 @@
 # PROGRESS
 
 ## State
+secret-required-1 (12-19): `[proxy] hash_secret` is required; the server
+(and every CLI subcommand, `check-config`) refuses to start without a
+non-blank value. Both example configs set a placeholder to replace.
+INSTALL.md documents the secret and a query-free nginx log format for
+`authToken`. AGENTS.md smoke command fixed (no `--ignored`, `--nocapture`).
+Twitch native chat emotes keep loading: the proxy serves exactly the
+emote image URL shape unsigned, and the page always emits the proxy base.
+Owner 12-19: LibreTube fork work and translated subtitles parked; SABR is
+the priority (fully functional, on this desktop with botguard).
 clippy-1100 (12-19): new desktop environment (rustc/clippy 1.100.1, no
 pinned toolchain). Newer clippy flagged `result_large_err` twice: `api`
 `x_youtube_cookies::caller` now returns `ApiError` (the callers convert
@@ -8,7 +17,7 @@ it), `web` `sub_groups::page_user` returns `Box<Response>` like the other
 helpers in that file. Baseline here: all suites, the `net_*` tests
 (botguard v0.1.2 set) and the browser smoke (16/16) pass. Note:
 `net_browser_ui_smoke` has no `#[ignore]`, so it runs in the regular suite
-and `-- --ignored net_browser_ui_smoke` filters it out.
+(AGENTS.md now has the right command).
 audit-1 (12-14): security audit of routes, tokens, CSRF, proxies, storage;
 no access-control hole found. Fixed: `qhash` compared in constant time
 (`proxy::qhash_matches`). New guard: `server/tests/auth_sweep_routes.rs`

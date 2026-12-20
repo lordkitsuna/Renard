@@ -320,9 +320,33 @@ impl ServerConfig {
         Ok(())
     }
 
+    /// Refuses a config without a usable `[proxy] hash_secret`: without it
+    /// the media and image proxy would serve anyone (owner decision 12-19).
+    pub fn require_hash_secret(&self) -> Result<(), ConfigError> {
+        let usable = self
+            .proxy
+            .hash_secret
+            .as_deref()
+            .is_some_and(|secret| !secret.trim().is_empty());
+        if usable {
+            return Ok(());
+        }
+        Err(ConfigError::Validation {
+            message: "[proxy] hash_secret is required and must not be empty \
+                      (for example the output of `openssl rand -hex 32`)"
+                .to_string(),
+        })
+    }
+
     /// Loads the config from `path`, or returns the defaults when `path`
-    /// is `None`.
+    /// is `None`; either way a `[proxy] hash_secret` is required.
     pub fn load(path: Option<&Path>) -> Result<Self, ConfigError> {
+        let config = Self::load_unchecked(path)?;
+        config.require_hash_secret()?;
+        Ok(config)
+    }
+
+    fn load_unchecked(path: Option<&Path>) -> Result<Self, ConfigError> {
         match path {
             None => Ok(Self::default()),
             Some(path) => {
@@ -516,6 +540,45 @@ hash_secret = "secret"
                 "zero or inconsistent rate limit values are rejected: {text}"
             );
         }
+    }
+
+    #[test]
+    fn hash_secret_is_required() {
+        for text in [
+            "",
+            "[proxy]\nhash_secret = \"\"\n",
+            "[proxy]\nhash_secret = \"  \"\n",
+        ] {
+            let config: ServerConfig = toml::from_str(text).expect("parses");
+            assert!(
+                config.require_hash_secret().is_err(),
+                "a missing or blank hash_secret is refused: {text:?}"
+            );
+        }
+        let config: ServerConfig =
+            toml::from_str("[proxy]\nhash_secret = \"s3cret\"\n").expect("parses");
+        assert!(
+            config.require_hash_secret().is_ok(),
+            "a non-empty hash_secret is accepted"
+        );
+    }
+
+    #[test]
+    fn load_refuses_a_config_without_hash_secret() {
+        let dir = std::env::temp_dir().join(format!("rustpiped-config-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the temp dir is created");
+        let path = dir.join("no-secret.toml");
+        fs::write(&path, "data_dir = \"data\"\n").expect("the config is written");
+        let result = ServerConfig::load(Some(&path));
+        let _ = fs::remove_file(&path);
+        assert!(
+            matches!(result, Err(ConfigError::Validation { .. })),
+            "load refuses a config without [proxy] hash_secret"
+        );
+        assert!(
+            ServerConfig::load(None).is_err(),
+            "the built-in defaults have no hash_secret, so load(None) is refused"
+        );
     }
 
     #[test]

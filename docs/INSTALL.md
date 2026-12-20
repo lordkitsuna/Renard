@@ -41,6 +41,11 @@ Edit `/etc/rustpiped/config.toml`:
 - `public_url`: the origin users' browsers will use, e.g.
   `https://rustpiped.example.com`. The API embeds `<public_url>/proxy`
   into media URLs, so this must be reachable by your users.
+- `[proxy] hash_secret`: **required**. rustpiped refuses to start when it
+  is missing or empty. It signs every `/proxy` URL (`qhash`), so the media
+  and image proxy serves only URLs this server handed out. Use a long
+  random value, e.g. `openssl rand -hex 32`; changing it later breaks
+  proxied URLs that clients still hold.
 - `listen`: `unix:/run/rustpiped/rustpiped.sock` — a Unix socket behind
   nginx on the same host, the recommended variant and the one
   `deploy/nginx.example.conf` is written for (then uncomment the
@@ -175,6 +180,26 @@ Key points the example encodes:
   connection or a loopback TCP peer always counts; a non-loopback TCP
   peer needs `trust_forwarded_for = true` in the rustpiped config.
   Run nginx on the same host.
+
+Access logs and session tokens: Piped clients (LibreTube and others) send
+the session token in the query string, `?authToken=<token>`, on `/feed`
+and `/feed/rss`, and rustpiped also accepts it on `/x/feed`,
+`/x/feed/items` and `/x/live`. nginx's default `combined` log format
+writes `$request`, which includes the query string, so those tokens end
+up in the access log. Configuring nginx is up to you; to keep tokens out
+of the log, log the path without the query string, for example:
+
+```nginx
+log_format rustpiped_noquery '$remote_addr - $remote_user [$time_local] '
+                             '"$request_method $uri $server_protocol" '
+                             '$status $body_bytes_sent "$http_referer" '
+                             '"$http_user_agent"';
+access_log /var/log/nginx/rustpiped.access.log rustpiped_noquery;
+```
+
+(`log_format` belongs in the `http` block; `access_log` in the `server`
+block.) Treat existing logs that contain `authToken=` as secrets, or
+delete them.
 
 ## Backups
 

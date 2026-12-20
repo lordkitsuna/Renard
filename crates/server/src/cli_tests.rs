@@ -272,7 +272,9 @@ impl Drop for TempConfig {
 fn check_config_accepts_a_valid_file_and_reports_a_broken_one() {
     // A fake credential: an error message that repeats it is a bug.
     const FAKE_URL: &str = "postgres://user:fakepassword@localhost/fakedb";
-    let good = TempConfig::with_text(&format!("[db]\ndatabase_url = \"{FAKE_URL}\"\n"));
+    let good = TempConfig::with_text(&format!(
+        "[db]\ndatabase_url = \"{FAKE_URL}\"\n[proxy]\nhash_secret = \"test-secret\"\n"
+    ));
     assert!(
         cli::check_config(Some(&good.path)).is_ok(),
         "a valid config passes the check"
@@ -297,8 +299,13 @@ fn check_config_accepts_a_valid_file_and_reports_a_broken_one() {
     .expect_err("a missing file fails the check")
     .to_string();
     assert!(missing.contains("config file"), "the error names the file");
+    // Owner 12-19: `[proxy] hash_secret` is required, and the built-in
+    // defaults have none, so running without a config file is refused.
+    let defaults = cli::check_config(None)
+        .expect_err("no --config means the defaults, which lack the required hash_secret")
+        .to_string();
     assert!(
-        cli::check_config(None).is_ok(),
-        "no --config means the defaults, which are valid"
+        defaults.contains("hash_secret"),
+        "the error names the missing key: {defaults}"
     );
 }

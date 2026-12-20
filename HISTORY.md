@@ -1577,3 +1577,13 @@ bogus and other-user credentials.
 clippy-1100 (12-19): clippy 1.100.1 `result_large_err`:
 `x_youtube_cookies::caller` returns `ApiError` instead of `Response`;
 `sub_groups::page_user` returns `Box<Response>`. No behaviour change.
+secret-required-1 (12-19): `ServerConfig::load` calls the new
+`require_hash_secret` (missing or blank `[proxy] hash_secret` = config error,
+exit 2); example configs carry a placeholder; binary-spawning tests write a
+secret. INSTALL.md: required secret + nginx `$uri` log format for `authToken`.
+Twitch emotes: `proxy::upstream_url` exempts `static-cdn.jtvnw.net`
+`/emoticons/v2/{id}/default/dark/1.0` (plain id, no other pairs) from the
+qhash check; `pages.rs` always passes the chat proxy base.
+Expectation updated to the owner decision (equally strict): `cli_tests`
+`check_config(None)` now must fail and name `hash_secret` (it asserted the
+secret-less defaults were valid).

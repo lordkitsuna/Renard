@@ -233,3 +233,16 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   cap): a restart simply costs the in-flight sign-ins; no table was worth it.
 - All chat-send routes are session-only: an API key is 401 (chat posting
   must follow a logged-in viewer), no database is 404 NOT_ENABLED.
+
+## Proxy secret and access logs (owner 12-19)
+- `[proxy] hash_secret` is required: `ServerConfig::load` (startup, CLI
+  subcommands, `check-config`) refuses a missing or blank value, so the
+  media/image proxy never serves unsigned URLs.
+- `?authToken=` in query strings stays accepted (Piped clients need it on
+  `/feed`, `/feed/rss`; also `/x/feed`, `/x/feed/items`, `/x/live`). Keeping
+  it out of nginx access logs is the operator's job; `docs/INSTALL.md`
+  documents a `$uri` log format.
+- `qhash` stays 32 bits (Piped's format).
+- One unsigned exception: Twitch's own chat emotes, which the browser builds
+  itself (`static-cdn.jtvnw.net/emoticons/v2/{plain id}/default/dark/1.0`, no
+  other query pairs; `proxy::upstream_url`). Everything else needs `qhash`.

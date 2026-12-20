@@ -154,7 +154,8 @@ With builders, run these in parallel as split above; in solo mode, in this order
    the change touches `crates/extractor`, `crates/proxy`, `crates/relay` or `vendor/`.
    Name every new network test `net_<what>`.
 6. Any change under `crates/web/assets/` (JavaScript, CSS): run the browser smoke test
-   (`cargo test -p server --test browser_smoke -- --ignored net_browser_ui_smoke`) and
+   (`cargo test -p server --test browser_smoke -- net_browser_ui_smoke --nocapture`; not
+   `--ignored`: the test is not ignored, and `--nocapture` shows the JSON lines) and
    `node --check` on each changed file. Report the JSON lines.
 Report totals per check by summing all `test result:` lines (passed/failed/ignored, number of
 binaries). Name any failing test even if a rerun passes.

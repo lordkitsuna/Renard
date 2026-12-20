@@ -79,6 +79,7 @@ async fn net_browser_ui_smoke() {
     writeln!(file, "public_url = \"http://127.0.0.1:{port}\"")
         .expect("the public_url line is written");
     writeln!(file, "data_dir = \"{}\"", data_dir.display()).expect("the data_dir line is written");
+    writeln!(file, "[proxy]\nhash_secret = \"test-secret\"").expect("the proxy section is written");
     drop(file);
 
     let child = Command::new(env!("CARGO_BIN_EXE_rustpiped"))

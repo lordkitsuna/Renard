@@ -129,9 +129,9 @@ never byte indices. PING is returned to the client layer (not as an event).
   with `Array.from`, so astral code points (emoji) count once. The `<img>`
   src is `proxyBase + /emoticons/v2/{id}/default/dark/1.0?host=static-cdn.jtvnw.net`
   (`jtvnw.net` is already in the proxy allow-list). `proxyBase` comes from
-  `data-chat-proxy-base`, which the page emits **only when no `hash_secret`
-  is configured** — signed URLs cannot be built client-side, so with
-  signing on, emotes render as their text.
+  `data-chat-proxy-base`, which the page always emits (12-19). Signed URLs
+  cannot be built client-side, so the proxy serves exactly this emote URL
+  shape without a `qhash` (`proxy::upstream_url`, `is_unsigned_twitch_emote`).
 - Event handling (camelCase externally-tagged JSON): Connected → status
   "connected"; Disconnected → "disconnected"; EventSource error →
   "reconnecting…" (EventSource reconnects itself). RoomState tags

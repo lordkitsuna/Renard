@@ -81,6 +81,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   list artwork, `docs/openapi.json`). Design: `docs/design-library-extensions.md`.
 - Web UI images through the proxy + popular-image cache (owner 12-14, web-images-1).
 - Clippy 1.100 clean (`result_large_err` in `api` and `web`; clippy-1100, 12-19).
+- `[proxy] hash_secret` required; nginx `authToken` logging documented (secret-required-1, 12-19).
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
@@ -95,17 +96,15 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   botguard content token as `pot` (with and without `c=WEB`) on the
   caption URL `/streams` returns; untried: a caption URL from a WEB-client player
   response.
-- Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work.
+- Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work (parked
+  12-19: the fork is not ready).
 - Admin health/metrics (done: admin-metrics-1, 12-07 — `/ui/admin` +
   `/x/admin/overview`). Server-side SABR only if the canary test fires.
 
 ## Known gaps
-- Security audit 12-14 (owner to decide): (1) nginx's default log format
-  writes query strings, and Piped clients send `?authToken=<session>` to
-  `/feed`, `/feed/rss` (also accepted on `/x/feed`, `/x/feed/items`, `/x/live`):
-  log `$uri` instead of `$request`, or stop accepting it on `/x/*`. (2) Without
-  `[proxy] hash_secret` the media/image proxy serves anyone (YouTube/Twitch
-  hosts only). (3) `qhash` is 32 bits by Piped's design.
+- Security audit 12-14, decided 12-19 (docs/DECISIONS.md): `?authToken=` in nginx
+  logs is the operator's to configure (INSTALL.md); `hash_secret` is required
+  (secret-required-1); `qhash` stays 32 bits.
 - Age-restricted videos cannot play, even signed in (12-08): the cookies unlock them
   (desktop WEB client only), but YouTube answers their SABR session with protection
   status 2 → 3 for tokens from automated environments; a headless browser fails the same

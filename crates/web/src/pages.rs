@@ -212,12 +212,9 @@ where
     let live = live_twitch_channel(&state, signed_in, &login).await;
     let vods = past_broadcasts(&state, &login, query.get("cursor").map(String::as_str)).await;
     let view = signed_in.map(SessionView::from_session);
-    // Emote images are proxied client-side from this base; that only works
-    // while the proxy accepts unsigned URLs.
-    let emote_base = state
-        .hash_secret
-        .is_none()
-        .then(|| state.public_url_proxy_base.as_str());
+    // Emote images are proxied client-side from this base; the proxy
+    // serves exactly that emote URL shape unsigned (owner 12-19).
+    let emote_base = Some(state.public_url_proxy_base.as_str());
     let send = match signed_in {
         Some(session) => crate::twitch_link::page_send_box(&state, session, &login).await,
         None => None,

@@ -38,10 +38,11 @@ data_dir = "data"
 # log_level = "info"
 
 [proxy]
-# Optional secret: when set, /proxy URLs must carry a matching qhash
-# parameter, which prevents other sites from hot-linking through your
-# proxy. Leave unset for a simple single-host deployment.
-# hash_secret = "some-long-random-string"
+# Required secret: /proxy URLs must carry a matching qhash parameter, so
+# the proxy serves only URLs this server handed out. rustpiped refuses to
+# start when it is missing or empty. Replace the value with a long random
+# string, e.g. the output of `openssl rand -hex 32`.
+hash_secret = "REPLACE-with-openssl-rand-hex-32"
 
 # Memory (MB) for the cache of popular proxied images (thumbnails, avatars,
 # Twitch previews): an image is kept after its second request within an hour,
