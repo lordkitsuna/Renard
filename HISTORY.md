@@ -1600,3 +1600,12 @@ errors re-post up to 3 times instead of ending the session. The manifest's
 SABR open runs in a spawned task (a fresh install's first open took ~15 s,
 past the player's 10 s manifest timeout, and each retry cancelled it). SABR identity from
 `Extractor::sabr_player_client` (IOS when botguard is off).
+
+rebrand-1 (12-19): the project is Renard. Binary, CLI, logs, unit
+(`deploy/renard.service`), example paths and docs renamed; `RUSTPIPED_*` test
+variables are `RENARD_*`. The key-derivation and CSRF labels keep the old name
+(stored secrets). The web UI takes the Foxden family's Ember theme (warm
+near-black, cream text, fox-orange/amber gradient with dark text, Inter 15px,
+8/10px radii) plus a warm light variant; the header carries the new mark, a fox
+head in profile shaped like a play button (`crates/web/assets/renard-mark.svg`),
+also the favicon as a `data:` URI. INSTALL.md says how to move an install.

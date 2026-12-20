@@ -380,7 +380,7 @@ mod tests {
     fn full_example_parses() {
         let config: ServerConfig = toml::from_str(
             r#"
-listen = "unix:/run/rustpiped/rustpiped.sock"
+listen = "unix:/run/renard/renard.sock"
 socket_mode = 0o660
 [proxy]
 hash_secret = "secret"
@@ -389,7 +389,7 @@ hash_secret = "secret"
         .expect("parses");
         assert_eq!(
             config.listen,
-            ListenAddr::Unix(PathBuf::from("/run/rustpiped/rustpiped.sock")),
+            ListenAddr::Unix(PathBuf::from("/run/renard/renard.sock")),
             "unix listen address parses"
         );
         assert_eq!(config.socket_mode, 0o660, "socket mode parses");
@@ -414,8 +414,8 @@ hash_secret = "secret"
     #[test]
     fn data_dir_defaults_and_parses() {
         assert_eq!(ServerConfig::default().data_dir, "data");
-        let config: ServerConfig = toml::from_str(r#"data_dir = "var/rustpiped""#).expect("parses");
-        assert_eq!(config.data_dir, "var/rustpiped");
+        let config: ServerConfig = toml::from_str(r#"data_dir = "var/renard""#).expect("parses");
+        assert_eq!(config.data_dir, "var/renard");
     }
 
     #[test]
@@ -509,7 +509,7 @@ hash_secret = "secret"
         );
         assert_eq!(
             config.db.database_url.as_deref(),
-            Some("postgres://rustpiped:change-me@example.com:5432/rustpiped"),
+            Some("postgres://renard:change-me@example.com:5432/renard"),
             "example [db] database_url is set"
         );
     }
@@ -565,7 +565,7 @@ hash_secret = "secret"
 
     #[test]
     fn load_refuses_a_config_without_hash_secret() {
-        let dir = std::env::temp_dir().join(format!("rustpiped-config-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("renard-config-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("the temp dir is created");
         let path = dir.join("no-secret.toml");
         fs::write(&path, "data_dir = \"data\"\n").expect("the config is written");

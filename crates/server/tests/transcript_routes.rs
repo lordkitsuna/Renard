@@ -67,7 +67,7 @@ async fn videos_without_captions_are_404() {
 #[ignore = "requires network access to YouTube"]
 async fn net_transcript_reads_a_real_caption_track() {
     let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-transcript-{}", std::process::id()));
+        std::env::temp_dir().join(format!("renard-transcript-{}", std::process::id()));
     let extractor =
         extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let router = app(&ServerConfig::default(), extractor, RelayConfig::default());

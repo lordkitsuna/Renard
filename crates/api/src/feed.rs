@@ -332,7 +332,7 @@ where
     if entries.is_empty() {
         return Err(ApiError::invalid_request("No valid channel IDs provided").user_facing());
     }
-    let title = format!("rustpiped feed for {}", user.username);
+    let title = format!("Renard feed for {}", user.username);
     let mut response = atom_feed(title, entries, &state.public_url).into_response();
     response
         .headers_mut()
@@ -413,7 +413,7 @@ where
     if entries.is_empty() {
         return Err(ApiError::invalid_request("No valid channel IDs provided").user_facing());
     }
-    let mut response = atom_feed("rustpiped feed".to_owned(), entries, &state.public_url);
+    let mut response = atom_feed("Renard feed".to_owned(), entries, &state.public_url);
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, s-maxage=120"),

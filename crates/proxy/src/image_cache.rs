@@ -251,7 +251,7 @@ fn cached_response(body: Bytes, content_type: HeaderValue, remaining: Duration) 
     if let Ok(value) = HeaderValue::from_str(&format!("public, max-age={}", remaining.as_secs())) {
         headers.insert(header::CACHE_CONTROL, value);
     }
-    headers.insert("x-rustpiped-cache", HeaderValue::from_static("hit"));
+    headers.insert("x-renard-cache", HeaderValue::from_static("hit"));
     response
 }
 

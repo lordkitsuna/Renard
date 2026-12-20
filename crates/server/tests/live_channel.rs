@@ -16,7 +16,7 @@ const GOOGLE_DEVS: &str = "UC_x5XG1OV2P6uZZ5FSM9Ttw";
 #[ignore = "requires network access to YouTube"]
 async fn net_channel_is_proxied_and_pages_work() {
     let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-live-channel-{}", std::process::id()));
+        std::env::temp_dir().join(format!("renard-live-channel-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
     let router = app(&config, extractor, RelayConfig::default());
@@ -77,7 +77,7 @@ async fn net_channel_is_proxied_and_pages_work() {
 #[ignore = "requires network access to YouTube"]
 async fn net_channel_playlists_tab_is_proxied() {
     let storage_dir = std::env::temp_dir().join(format!(
-        "rustpiped-live-channel-playlists-{}",
+        "renard-live-channel-playlists-{}",
         std::process::id()
     ));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");

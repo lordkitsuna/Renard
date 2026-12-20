@@ -619,7 +619,7 @@ pub fn sabr_input_from_streams(
 
 /// The SABR client identity: the Innertube client whose player response
 /// carries `serverAbrStreamingUrl` + `videoPlaybackUstreamerConfig`.
-/// Without botguard rustpiped's extraction fetches the player through
+/// Without botguard Renard's extraction fetches the player through
 /// rustypipe's `player_client_order` (IOS first, botguard explicitly off),
 /// so the identity is the IOS client. With botguard the SABR player
 /// response comes from the configured web-family client (MWEB or desktop

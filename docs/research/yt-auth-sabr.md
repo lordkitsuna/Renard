@@ -101,7 +101,7 @@ Reference read: PipePipeExtractor (GPL-3.0), package
 `extractor/src/main/java/org/schabi/newpipe/extractor/services/youtube/sabr`
 (24 files, ~235 KB Java incl. two generated classes), plus its docs at
 priveetee.github.io/Docs-PipePipe. **Nothing was ported in this step.**
-License note: PipePipe is GPL-3.0, rustpiped is AGPL-3.0-or-later —
+License note: PipePipe is GPL-3.0, Renard is AGPL-3.0-or-later —
 compatible; any port must keep the notices and credit PipePipe.
 
 ### 2.1 Session flow
@@ -525,7 +525,7 @@ codec (hand-written, PipePipe precedent), session driver, DASH/proxy serving
 
 ## 5. Licensing note
 
-PipePipe / PipePipeExtractor are GPL-3.0 (repo `LICENSE`). rustpiped is
+PipePipe / PipePipeExtractor are GPL-3.0 (repo `LICENSE`). Renard is
 AGPL-3.0-or-later, which is compatible for downstream use. Nothing from
 PipePipe is included in this repo (research-only reading). If a later step
 ports code from PipePipe's SABR package, the ported files must retain their

@@ -51,7 +51,7 @@ Schema creation: `hibernate.hbm2ddl.auto=validate` (`reference/Piped-Backend/src
 | refresh_token_blob | bytea NULL | AES-256-GCM envelope |
 | expires_at / updated_at | timestamptz | access-token expiry; row touch time |
 
-One linked Twitch account per rustpiped user. The blobs are never plaintext;
+One linked Twitch account per Renard user. The blobs are never plaintext;
 reading them needs the instance token key (`token_key` or the `hash_secret`
 fallback). db API: `upsert_twitch_account`, `twitch_account`,
 `twitch_credential`, `update_twitch_tokens`, `delete_twitch_account`

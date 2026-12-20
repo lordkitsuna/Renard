@@ -315,7 +315,7 @@ headers are not attributes and are not counted).
   mint + cache-until-valid_until + snapshot-path passed, per-video
   tokens, missing binary / failing binary / hang -> hard timeout, all
   typed, none leaking stdout); extractor ignored binary `net_botguard.rs`
-  +3 (`net_botguard_*`, fail loudly without `RUSTPIPED_BOTGUARD_BIN` —
+  +3 (`net_botguard_*`, fail loudly without `RENARD_BOTGUARD_BIN` —
   yt-sabr-4b); sabr lib `session_tests` +1 (token under f2 in EVERY
   request body, never in the URL; absent token -> no marker); api
   `sabr_serve_tests` +3 (token flows into `SabrStartInput` + identity
@@ -374,12 +374,12 @@ headers are not attributes and are not counted).
 
 ## yt-sabr-4b (12-06, cloud session)
 - New live test `crates/extractor/tests/net_botguard.rs::net_botguard_plain_streams_still_work`
-  (ignored; needs `RUSTPIPED_BOTGUARD_BIN`): plain `/streams` extraction must
+  (ignored; needs `RENARD_BOTGUARD_BIN`): plain `/streams` extraction must
   keep working with botguard configured. Failed before the fix
   (`Deobfuscation("could not extract sig fn name")`), passes after.
 - `crates/server/tests/net_sabr_http.rs`: `live_extractor()` builds the
-  extractor with botguard when `RUSTPIPED_BOTGUARD_BIN` is set
-  (`RUSTPIPED_SABR_PLAYER_CLIENT` = mweb|desktop, default mweb); otherwise
+  extractor with botguard when `RENARD_BOTGUARD_BIN` is set
+  (`RENARD_SABR_PLAYER_CLIENT` = mweb|desktop, default mweb); otherwise
   unchanged (anonymous IOS).
 - Live botguard results: `net_botguard_version_probe` pass,
   `net_botguard_mints_a_content_token` pass,
@@ -387,7 +387,7 @@ headers are not attributes and are not counted).
   sabr-wire.md "Live botguard runs"), `net_botguard_plain_streams_still_work`
   pass.
 - Cloud-session runs: the browser runner is set with
-  `RUSTPIPED_BROWSER_RUNNER` (node + global playwright), the test database
+  `RENARD_BROWSER_RUNNER` (node + global playwright), the test database
   is a local throwaway Postgres; counts match the desktop baseline.
 
 ## yt-sabr-4c (12-06)
@@ -429,7 +429,7 @@ headers are not attributes and are not counted).
   `idle_timeout_wakes_a_waiting_reader_by_itself` (paused clock; the error
   must come at the 30 s idle mark, not at the outer timeout).
 - `net_sabr_http_end_to_end`: passes live (MacBook VM, cross-built) with
-  `RUSTPIPED_SABR_PLAYER_CLIENT=mweb` and `=desktop`.
+  `RENARD_SABR_PLAYER_CLIENT=mweb` and `=desktop`.
 
 ## yt-patch-1 (12-06)
 - vendored rustypipe `client::tests`: six offline per-call-credential
@@ -544,7 +544,7 @@ headers are not attributes and are not counted).
   player drops Shaka on any of them). JSON lines, exit 1 on failure.
 - `crates/server/tests/browser_sabr.rs` `net_sabr_browser_ladder`
   (ignored, network + browser): spawns the binary with `[proxy.sabr]
-  prefer = true` (botguard + mweb when `RUSTPIPED_BOTGUARD_BIN` is set,
+  prefer = true` (botguard + mweb when `RENARD_BOTGUARD_BIN` is set,
   else IOS) and runs `sabr_watch.cjs` and `sabr_quality.cjs` on
   dQw4w9WgXcQ.
 - `stream_tests.rs`: seeded init + index (`seeded_init_and_index_describe_a_format_without_a_push`),

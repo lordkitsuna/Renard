@@ -33,7 +33,7 @@ pub struct YoutubeLiveRow {
     pub viewers: Option<i64>,
     /// The stream's thumbnail (upstream).
     pub thumbnail_url: Option<String>,
-    /// When rustpiped first saw the stream live, epoch milliseconds.
+    /// When Renard first saw the stream live, epoch milliseconds.
     pub started_ms: i64,
     /// The channel's display name (subscription or `channel_meta`); only
     /// filled by [`Db::youtube_live_for_user`].

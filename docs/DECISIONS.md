@@ -26,7 +26,7 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
 
 ## Accounts and data
 - Accounts are optional (`[db] database_url` unset = no accounts). Registration is a
-  config flag, default off; the first account is made with `rustpiped create-user`.
+  config flag, default off; the first account is made with `renard create-user`.
 - Sessions: random opaque tokens, stored as sha256 hashes, with expiry; no JWT.
   Passwords: argon2id (default parameters), hashed off the async runtime.
 - Web UI login: HttpOnly SameSite=Lax cookie on `/ui`, CSRF token, Origin check.
@@ -137,7 +137,7 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   live playback; (4) VODs and clips; (5) chat incl. read-only YouTube live chat.
 
 ## jellyfin-rs backend extensions (owner 11-20)
-rustpiped is the only backend of jellyfin-rs's "remote channels" library (another owner
+Renard is the only backend of jellyfin-rs's "remote channels" library (another owner
 project). All additions are under `/x/`; the Piped API stays untouched. Order (interleaved
 with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscriptions`) →
 **api-keys** → Twitch live playback → Twitch VODs.
@@ -174,7 +174,7 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
 - Polling (`/x/feed` 10-15 min, `/x/live` 2 min) is fine; no push. If ever, a
   long-poll on `/x/live` is the useful one.
 - Members-only hidden by default; age-restricted shown with an adult rating
-  (they play nowhere through rustpiped: `reason: age_restricted`). `null` is
+  (they play nowhere through Renard: `reason: age_restricted`). `null` is
   treated as "probably fine", so `[feed] check_new_items` stays off by default.
 - OpenAPI: `docs/openapi.json`, served at `GET /x/openapi.json`; they check
   their client models against it in a test, so keep it in step with the routes
@@ -222,7 +222,7 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   requested. Helix `POST /chat/channels` sends; the device code stays
   server-side (the page polls our own link id instead).
 - Token encryption key (owner decision for this step): new optional config
-  `[twitch] token_key` (≥ 32 chars). Sub-key = SHA-256("rustpiped:twitch-
+  `[twitch] token_key` (≥ 32 chars). Sub-key = SHA-256("renard:twitch-
   tokens:v1\n" || token_key); with no token_key but a `[proxy] hash_secret`,
   the fallback uses the label "rustpiped:twitch-tokens-from-hash-secret:v1"
   (weaker: the same secret as the proxy hashes); with neither, linking and
@@ -246,3 +246,19 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
 - One unsigned exception: Twitch's own chat emotes, which the browser builds
   itself (`static-cdn.jtvnw.net/emoticons/v2/{plain id}/default/dark/1.0`, no
   other query pairs; `proxy::upstream_url`). Everything else needs `qhash`.
+
+## Name and look (owner 12-19)
+- The project is **Renard** (was rustpiped). Program, packages, paths and the
+  service user are `renard`; prose says Renard.
+- Labels that derive keys or tokens keep `rustpiped` (`db::token_crypto`
+  domains, the CSRF label): renaming them would void stored secrets.
+- The web UI follows the Foxden family's Ember theme ("not a perfect match,
+  same colours and styles"): warm near-black surfaces, cream text, fox orange
+  `#f2762e` → amber `#f6a33b`, always dark text on orange, Inter at 15px, 8px
+  controls / 10px cards, amber 2px focus. Ember is dark only; Renard keeps
+  its light theme preference with a warm light variant (orange text there is
+  `#a94a0e` for contrast).
+- The mark follows the family's construction (gradient shape, cream accent,
+  dark marks on a dark rounded square): a fox head in profile that reads as
+  a play button.
+

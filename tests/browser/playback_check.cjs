@@ -2,7 +2,7 @@
 // Default (non-SABR) playback path check — step yt-sabr-3c.
 //
 // Drives a real headless Chromium (Playwright) plus plain HTTP fetches against
-// a running rustpiped and proves the path real clients use:
+// a running Renard and proves the path real clients use:
 //   * /ui/watch?v=<id> actually plays (Shaka + /x/dash), seeks, and the muted
 //     autoplay-retry ends in playback under the browser's default policy;
 //   * /x/dash/<id>.mpd is structurally valid DASH and every Representation's

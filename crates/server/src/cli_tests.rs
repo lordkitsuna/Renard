@@ -22,7 +22,7 @@ fn assert_create_user(command: cli::Command, username: &str, admin: bool) {
 
 #[test]
 fn no_arguments_serves() {
-    let command = cli::parse_args(&argv(&["rustpiped"])).expect("no arguments is valid");
+    let command = cli::parse_args(&argv(&["renard"])).expect("no arguments is valid");
     assert!(
         matches!(command, cli::Command::Serve { .. }),
         "no arguments means serve"
@@ -31,40 +31,39 @@ fn no_arguments_serves() {
 
 #[test]
 fn create_user_positional_only() {
-    let command = cli::parse_args(&argv(&["rustpiped", "create-user", "alice"]))
+    let command = cli::parse_args(&argv(&["renard", "create-user", "alice"]))
         .expect("create-user alice is valid");
     assert_create_user(command, "alice", false);
 }
 
 #[test]
 fn create_user_admin_flag() {
-    let command = cli::parse_args(&argv(&["rustpiped", "create-user", "alice", "--admin"]))
+    let command = cli::parse_args(&argv(&["renard", "create-user", "alice", "--admin"]))
         .expect("create-user alice --admin is valid");
     assert_create_user(command, "alice", true);
 }
 
 #[test]
 fn create_user_without_username_fails() {
-    let err =
-        cli::parse_args(&argv(&["rustpiped", "create-user"])).expect_err("username is required");
+    let err = cli::parse_args(&argv(&["renard", "create-user"])).expect_err("username is required");
     assert!(err.contains("create-user"), "usage names the subcommand");
 }
 
 #[test]
 fn unknown_flag_fails() {
-    cli::parse_args(&argv(&["rustpiped", "--bogus"])).expect_err("unknown flags are rejected");
+    cli::parse_args(&argv(&["renard", "--bogus"])).expect_err("unknown flags are rejected");
 }
 
 #[test]
 fn unknown_command_fails() {
-    cli::parse_args(&argv(&["rustpiped", "frobnicate"]))
+    cli::parse_args(&argv(&["renard", "frobnicate"]))
         .expect_err("unknown subcommands are rejected");
 }
 
 #[test]
 fn config_flag_before_subcommand() {
     let command = cli::parse_args(&argv(&[
-        "rustpiped",
+        "renard",
         "--config",
         "site.toml",
         "create-user",
@@ -82,7 +81,7 @@ fn config_flag_before_subcommand() {
 #[test]
 fn config_flag_after_subcommand() {
     let command = cli::parse_args(&argv(&[
-        "rustpiped",
+        "renard",
         "create-user",
         "alice",
         "--config",
@@ -99,7 +98,7 @@ fn config_flag_after_subcommand() {
 
 #[test]
 fn config_flag_alone_serves() {
-    let command = cli::parse_args(&argv(&["rustpiped", "--config", "site.toml"]))
+    let command = cli::parse_args(&argv(&["renard", "--config", "site.toml"]))
         .expect("config alone is valid");
     match command {
         cli::Command::Serve { config } => {
@@ -191,7 +190,7 @@ async fn create_user_rejects_short_password() {
 
 #[test]
 fn version_flag_is_a_command_of_its_own() {
-    let command = cli::parse_args(&argv(&["rustpiped", "--version"])).expect("--version is valid");
+    let command = cli::parse_args(&argv(&["renard", "--version"])).expect("--version is valid");
     assert!(
         matches!(command, cli::Command::Version),
         "--version means the version command"
@@ -203,7 +202,7 @@ fn version_flag_is_a_command_of_its_own() {
     );
     let version = cli::version_line();
     assert!(
-        version.starts_with("rustpiped ") && version.len() > "rustpiped ".len(),
+        version.starts_with("renard ") && version.len() > "renard ".len(),
         "the version line names the program and a version: {version}"
     );
     assert!(
@@ -214,25 +213,25 @@ fn version_flag_is_a_command_of_its_own() {
 
 #[test]
 fn check_config_command_keeps_the_config_path() {
-    let command = cli::parse_args(&argv(&["rustpiped", "check-config"])).expect("check-config");
+    let command = cli::parse_args(&argv(&["renard", "check-config"])).expect("check-config");
     match command {
         cli::Command::CheckConfig { config } => assert_eq!(config, None, "no --config given"),
         other => panic!("expected check-config, got {other:?}"),
     }
     let command = cli::parse_args(&argv(&[
-        "rustpiped",
+        "renard",
         "--config",
-        "/etc/rustpiped/config.toml",
+        "/etc/renard/config.toml",
         "check-config",
     ]))
     .expect("--config before check-config");
     assert_eq!(
         command.config_path().map(|path| path.display().to_string()),
-        Some("/etc/rustpiped/config.toml".to_string()),
+        Some("/etc/renard/config.toml".to_string()),
         "the --config path is kept"
     );
     let command = cli::parse_args(&argv(&[
-        "rustpiped",
+        "renard",
         "check-config",
         "--config",
         "/tmp/c.toml",
@@ -253,7 +252,7 @@ struct TempConfig {
 impl TempConfig {
     fn with_text(text: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "rustpiped-check-config-{}-{}.toml",
+            "renard-check-config-{}-{}.toml",
             std::process::id(),
             text.len()
         ));
@@ -294,7 +293,7 @@ fn check_config_accepts_a_valid_file_and_reports_a_broken_one() {
         "the error never repeats the database URL: {error}"
     );
     let missing = cli::check_config(Some(std::path::Path::new(
-        "/nonexistent/rustpiped-check-config.toml",
+        "/nonexistent/renard-check-config.toml",
     )))
     .expect_err("a missing file fails the check")
     .to_string();

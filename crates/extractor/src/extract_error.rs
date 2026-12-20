@@ -62,7 +62,7 @@ pub enum ExtractError {
 /// Why YouTube refused to play a video, as far as its answer says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnavailableKind {
-    /// Age-restricted: rustpiped cannot play these, even signed in.
+    /// Age-restricted: Renard cannot play these, even signed in.
     AgeRestricted,
     /// Only for channel members.
     MembersOnly,
@@ -148,7 +148,7 @@ impl ExtractError {
             .any(|marker| reason.contains(marker))
     }
 
-    /// Whether YouTube refused this as age-restricted. rustpiped cannot
+    /// Whether YouTube refused this as age-restricted. Renard cannot
     /// play these even signed in (YouTube refuses the SABR stream; see
     /// PLAN.md, Known gaps), so callers show a clear message instead of a
     /// generic failure.

@@ -1,6 +1,6 @@
 # Architecture
 
-One binary, `rustpiped`, plus PostgreSQL (optional: without it the server runs with no
+One binary, `renard`, plus PostgreSQL (optional: without it the server runs with no
 accounts, feed store or persistent cache). nginx terminates TLS in front of it and talks
 to it over TCP or a unix socket.
 

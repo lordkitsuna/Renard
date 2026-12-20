@@ -10,7 +10,7 @@ code was changed by this audit.
 ## Blockers
 
 1. **`docs/INSTALL.md` "First user" creates a non-admin.** *(fixed in readiness-2)* The documented command
-   `./rustpiped create-user <name>` omits `--admin`, so the household's first
+   `./renard create-user <name>` omits `--admin`, so the household's first
    account has no admin rights; `crates/server/src/cli.rs` only grants admin via
    `create-user <NAME> --admin`. Repro: follow INSTALL.md §First user, then check
    the `users` row — `is_admin` false. Fix: add `--admin` to the example. (Docs-only
@@ -101,13 +101,13 @@ code was changed by this audit.
    where Piped returns 404 (observed on live streams: 500
    `{"error":"unavailable","message":"This live stream recording is not available."}`).
 5. **No logging beyond startup/shutdown.** *(fixed in readiness-2: access log + warnings, `log_level`/`RUST_LOG`)* The server prints only a few lines
-   (`rustpiped database ready`, `rustpiped listening on …`, `rustpiped shutting
+   (`renard database ready`, `renard listening on …`, `renard shutting
    down (SIGTERM)`) and installs no `tracing` subscriber: no request log, no
    error/warning output, no log level. After a bad extraction or proxy failure
    the journal is silent. Biggest operational gap for a self-hosted first deploy.
 6. **No `--version` and no config-check.** *(fixed in readiness-2: `--version` and `check-config`)* `crates/server/src/cli.rs` has no
-   `.version()`, so `rustpiped --version` fails; there is no
-   `rustpiped check-config` — a bad config only surfaces as a startup panic in
+   `.version()`, so `renard --version` fails; there is no
+   `renard check-config` — a bad config only surfaces as a startup panic in
    the journal. Version reporting also means `/version` (below) stays unanswerable.
 7. **`/ui/watch` autoplay path shows a transient `AbortError`** in the console
    *(not reproducible as of yt-sabr-3c, 12-03)*. The new playback check
@@ -211,7 +211,7 @@ chapters, comments + replies pages, related), `/ui/channel/{id}`, `/ui/feed`
 download page), `/ui/playlist/{id}`, `/ui/settings`, `/ui/login`,
 `/ui/tw/{login}`, `/ui/tw/v/{id}` (Twitch live/VOD).
 
-| Piped frontend feature | rustpiped status |
+| Piped frontend feature | Renard status |
 |---|---|
 | Home/Trending grid | Feed-based home; no trending page (upstream feed dead) |
 | Search + filters + suggestions + history | Search + filters + load-more ✓; no search history |
@@ -230,7 +230,7 @@ download page), `/ui/playlist/{id}`, `/ui/settings`, `/ui/login`,
 
 | Fact | Result |
 |---|---|
-| Release build | 0 warnings; `target/release/rustpiped` 39.7 MB |
+| Release build | 0 warnings; `target/release/renard` 39.7 MB |
 | Idle memory | ~13 MB RSS; ~32 MB after search/watch/proxy traffic + restart cycle |
 | DB growth | smoke schema (1 user, 1 sub, 30 feed items, sessions, history): 848 kB |
 | Restart | SIGTERM → clean "shutting down"; token + feed survive restart (sessions in DB); refresher resumes |

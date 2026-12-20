@@ -97,7 +97,7 @@ fn init_selects_which_levels_are_emitted() {
     assert!(!enabled(Level::Warn), "warnings are silent at error level");
     init(Level::Info);
     assert!(enabled(Level::Info), "everything is emitted at info");
-    log(Level::Info, "rustpiped logger test line");
+    log(Level::Info, "renard logger test line");
     assert!(
         enabled(Level::Info),
         "logging a line does not change the level"

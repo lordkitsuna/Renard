@@ -1,4 +1,4 @@
-//! What rustpiped has learned about each video's playability (lib-1):
+//! What Renard has learned about each video's playability (lib-1):
 //! `members_only` and `age_restricted`, `None` while unknown.
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use crate::DbError;
 pub struct ItemFlags {
     /// Only for channel members.
     pub members_only: Option<bool>,
-    /// Age-restricted (unplayable through rustpiped).
+    /// Age-restricted (unplayable through Renard).
     pub age_restricted: Option<bool>,
 }
 

@@ -340,7 +340,7 @@ async fn unauthenticated_rss_returns_atom_feed() {
         "the unauthenticated rss is public"
     );
     assert!(body.contains("<entry>"));
-    assert!(body.contains("<title>rustpiped feed</title>"));
+    assert!(body.contains("<title>Renard feed</title>"));
 }
 
 #[tokio::test]
@@ -512,7 +512,7 @@ async fn feed_rss_authenticated_contains_entries() {
         .expect("the body reads");
     let body = String::from_utf8_lossy(&bytes).into_owned();
     assert!(body.contains("<entry>"));
-    assert!(body.contains("<title>rustpiped feed for alice</title>"));
+    assert!(body.contains("<title>Renard feed for alice</title>"));
     test_db.drop_schema().await;
 }
 

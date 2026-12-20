@@ -18,7 +18,7 @@ use crate::token_crypto;
 /// Everything about a stored token that is safe to show its owner.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct TwitchSession {
-    /// The owning rustpiped user.
+    /// The owning Renard user.
     pub user_id: Uuid,
     /// The Twitch login the token belonged to when stored.
     pub login: String,

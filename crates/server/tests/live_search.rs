@@ -14,7 +14,7 @@ use tower::ServiceExt;
 #[ignore = "requires network access to YouTube"]
 async fn net_search_is_proxied_and_pages_work() {
     let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-live-search-{}", std::process::id()));
+        std::env::temp_dir().join(format!("renard-live-search-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
     let router = app(&config, extractor, RelayConfig::default());
@@ -53,7 +53,7 @@ async fn net_search_is_proxied_and_pages_work() {
 #[ignore = "requires network access to YouTube"]
 async fn net_music_album_search_returns_album_playlists() {
     let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-live-music-{}", std::process::id()));
+        std::env::temp_dir().join(format!("renard-live-music-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
     let router = app(&config, extractor, RelayConfig::default());

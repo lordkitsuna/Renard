@@ -1,6 +1,12 @@
 # PROGRESS
 
 ## State
+rebrand-1 (12-19): the project is now Renard (binary `renard`, `deploy/renard.service`,
+`RENARD_*` test variables; the key-derivation and CSRF labels keep the old name on
+purpose). The web UI uses the Foxden family's Ember theme with a warm light
+variant and the new mark. The owner renames the GitHub repository next; the
+pull/push URLs in AGENTS.md already name `renard.git`.
+
 sabr-ladder-1 (12-19): SABR plays the full ladder (144p–2160p, AV1/VP9/AVC)
 from the start, switches quality up and down and seeks, on mweb + desktop
 (botguard) and IOS (botguard off); checked live on this desktop with
@@ -181,8 +187,7 @@ delete and remove videos on the playlist page.
 ## Next
 SABR: watch it in daily use (the owner's config needs `[proxy.sabr] prefer
 = true` and botguard to use it); then decide the `prefer_sabr` default.
-Media-server extensions complete and answered. Optional later: a
-long-poll on `/x/live` (the media server's one wish if push is ever added). Pre-existing: the vendored rustypipe
+Media-server extensions complete and answered. Pre-existing: the vendored rustypipe
 test `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
 lib-2; vendor tests are outside the suites).
 Twitch live checks deferred by the owner (12-09). The cloud address was

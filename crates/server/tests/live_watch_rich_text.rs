@@ -14,8 +14,7 @@ use tower::ServiceExt;
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
 async fn net_watch_description_renders_breaks_and_links() {
-    let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-rich-text-{}", std::process::id()));
+    let storage_dir = std::env::temp_dir().join(format!("renard-rich-text-{}", std::process::id()));
     let extractor =
         extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let router = app(&ServerConfig::default(), extractor, RelayConfig::default());

@@ -1,12 +1,12 @@
-# rustpiped systemd unit
+# Renard systemd unit
 #
 # Install:
-#   install -Dm755 target/release/rustpiped /usr/local/bin/rustpiped
-#   install -Dm600 deploy/config.example.toml /etc/rustpiped/config.toml
-#   # edit /etc/rustpiped/config.toml (public_url, [db] database_url, ...)
-#   install -Dm644 deploy/rustpiped.service /etc/systemd/system/rustpiped.service
+#   install -Dm755 target/release/renard /usr/local/bin/renard
+#   install -Dm600 deploy/config.example.toml /etc/renard/config.toml
+#   # edit /etc/renard/config.toml (public_url, [db] database_url, ...)
+#   install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
 #   systemctl daemon-reload
-#   systemctl enable --now rustpiped
+#   systemctl enable --now renard
 #
 # Config is read only from the --config file; there is no environment
 # variable support, so the database URL lives in the config file, which
@@ -20,19 +20,19 @@
 # the worker stack is large and some sandboxes are stricter than others.
 
 [Unit]
-Description=rustpiped - Piped-compatible YouTube frontend
+Description=renard - Piped-compatible YouTube frontend
 After=network-online.target postgresql.service
 Wants=network-online.target
 
 [Service]
 # Dedicated unprivileged user; create it with:
-#   useradd --system --home-dir /var/lib/rustpiped --no-create-home rustpiped
-User=rustpiped
-ExecStart=/usr/local/bin/rustpiped --config /etc/rustpiped/config.toml
-StateDirectory=rustpiped
+#   useradd --system --home-dir /var/lib/renard --no-create-home renard
+User=renard
+ExecStart=/usr/local/bin/renard --config /etc/renard/config.toml
+StateDirectory=renard
 # data_dir in the config points here; it holds only rustypipe cache
 # (persistent cache and feeds live in the database).
-WorkingDirectory=/var/lib/rustpiped
+WorkingDirectory=/var/lib/renard
 Restart=on-failure
 RestartSec=3
 KillSignal=SIGTERM
@@ -52,9 +52,9 @@ MemoryDenyWriteExecute=true
 SystemCallFilter=@system-service
 SystemCallArchitectures=native
 # Uncomment and point at the socket file if the config uses
-# listen = "unix:/run/rustpiped/rustpiped.sock" (then run nginx on the
+# listen = "unix:/run/renard/renard.sock" (then run nginx on the
 # same host; the deploy/nginx.example.conf unix-socket variant shows it).
-# RuntimeDirectory=rustpiped
+# RuntimeDirectory=renard
 # RuntimeDirectoryMode=0750
 
 [Install]

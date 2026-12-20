@@ -188,7 +188,7 @@ impl From<RelayError> for ApiError {
 }
 
 /// What API clients (and the web UI) are told about an age-restricted
-/// video: YouTube refuses to stream these to rustpiped even signed in.
+/// video: YouTube refuses to stream these to Renard even signed in.
 pub const AGE_RESTRICTED_MESSAGE: &str = "This video is age-restricted. YouTube does not allow \
      age-restricted videos to be played through this server.";
 

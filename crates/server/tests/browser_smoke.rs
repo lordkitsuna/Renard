@@ -1,9 +1,9 @@
-//! Live browser smoke test for the web UI (step 5k): spawns `rustpiped`
+//! Live browser smoke test for the web UI (step 5k): spawns `renard`
 //! with a temporary no-database config on a free local port, waits for
 //! the healthcheck, then drives a headless browser through the real web
 //! pages via `tests/browser/ui_smoke.cjs`. The runner script
 //! (Playwright launcher) defaults to `/work/.browser-tools/run.sh` and is
-//! overridable with the `RUSTPIPED_BROWSER_RUNNER` environment variable.
+//! overridable with the `RENARD_BROWSER_RUNNER` environment variable.
 
 use std::io::Write;
 use std::net::TcpListener;
@@ -70,7 +70,7 @@ async fn net_browser_ui_smoke() {
     let deadline = Duration::from_secs(240);
 
     let port = free_port();
-    let root = std::env::temp_dir().join(format!("rustpiped-browser-smoke-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("renard-browser-smoke-{}", std::process::id()));
     let data_dir = root.join("data");
     std::fs::create_dir_all(&data_dir).expect("the data dir is created");
     let config_path = root.join("config.toml");
@@ -82,22 +82,22 @@ async fn net_browser_ui_smoke() {
     writeln!(file, "[proxy]\nhash_secret = \"test-secret\"").expect("the proxy section is written");
     drop(file);
 
-    let child = Command::new(env!("CARGO_BIN_EXE_rustpiped"))
+    let child = Command::new(env!("CARGO_BIN_EXE_renard"))
         .arg("--config")
         .arg(&config_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("the rustpiped binary is spawned");
+        .expect("the renard binary is spawned");
     let mut guard = Guard { child: Some(child) };
     let base = format!("http://127.0.0.1:{port}");
 
-    let runner = std::env::var("RUSTPIPED_BROWSER_RUNNER")
+    let runner = std::env::var("RENARD_BROWSER_RUNNER")
         .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
     assert!(
         std::path::Path::new(&runner).exists(),
-        "browser runner not found at {runner} (set RUSTPIPED_BROWSER_RUNNER to override)"
+        "browser runner not found at {runner} (set RENARD_BROWSER_RUNNER to override)"
     );
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),

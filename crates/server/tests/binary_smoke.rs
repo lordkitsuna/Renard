@@ -1,4 +1,4 @@
-//! Live smoke test for the compiled binary: spawns `rustpiped` with a
+//! Live smoke test for the compiled binary: spawns `renard` with a
 //! temporary no-database config on a free local port and hits the request
 //! handlers that used to overflow the worker stack in debug builds.
 
@@ -70,7 +70,7 @@ async fn wait_for_healthcheck(base: &str) {
 #[ignore = "live: runs the real binary against YouTube"]
 async fn net_binary_serves_watch_streams_and_dash_without_crashing() {
     let port = free_port();
-    let root = std::env::temp_dir().join(format!("rustpiped-binary-smoke-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("renard-binary-smoke-{}", std::process::id()));
     let data_dir = root.join("data");
     std::fs::create_dir_all(&data_dir).expect("the data dir is created");
     let config_path = root.join("config.toml");
@@ -82,14 +82,14 @@ async fn net_binary_serves_watch_streams_and_dash_without_crashing() {
     writeln!(file, "[proxy]\nhash_secret = \"test-secret\"").expect("the proxy section is written");
     drop(file);
 
-    let child = Command::new(env!("CARGO_BIN_EXE_rustpiped"))
+    let child = Command::new(env!("CARGO_BIN_EXE_renard"))
         .arg("--config")
         .arg(&config_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("the rustpiped binary is spawned");
+        .expect("the renard binary is spawned");
     let mut guard = Guard { child: Some(child) };
     let base = format!("http://127.0.0.1:{port}");
 

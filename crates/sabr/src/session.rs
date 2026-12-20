@@ -152,7 +152,7 @@ fn new_content_playback_nonce() -> String {
 /// player response seeded the session: a session echoes that response's
 /// ustreamer config, so client values from a different client are
 /// inconsistent. Build it with [`SabrClientIdentity::from_innertube`]
-/// from that client's constants (rustpiped: `extractor::sabr_client_identity`),
+/// from that client's constants (Renard: `extractor::sabr_client_identity`),
 /// never from a private copy.
 #[derive(Debug, Clone)]
 pub struct SabrClientIdentity {
@@ -181,7 +181,7 @@ pub struct SabrInnertubeClient<'a> {
 
 impl SabrClientIdentity {
     /// The identity of an Innertube client. SABR sessions report `hl`
-    /// `"en"`: rustpiped's extraction runs with the default en/US
+    /// `"en"`: Renard's extraction runs with the default en/US
     /// localization and the SABR `ClientInfo` carries no country field
     /// (verified: googlevideo 5.0.1 `streamer_context.proto`).
     pub fn from_innertube(client: SabrInnertubeClient<'_>) -> Self {

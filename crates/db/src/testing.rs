@@ -1,6 +1,6 @@
 //! Test helper: a throwaway Postgres schema per test.
 //!
-//! The connection URL is read from the file named by the `RUSTPIPED_TEST_DB_FILE`
+//! The connection URL is read from the file named by the `RENARD_TEST_DB_FILE`
 //! environment variable, else `.agent-db-url` found by walking up from this
 //! crate's directory. The URL is never printed (neither in panics nor logs).
 
@@ -83,13 +83,13 @@ impl TestDb {
 }
 
 fn read_url() -> String {
-    let path = std::env::var_os("RUSTPIPED_TEST_DB_FILE")
+    let path = std::env::var_os("RENARD_TEST_DB_FILE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(find_db_url_file);
     let url = std::fs::read_to_string(&path).unwrap_or_else(|_| {
         panic!(
             "test database URL file is missing at {}; \
-             create it (it is gitignored) or set RUSTPIPED_TEST_DB_FILE",
+             create it (it is gitignored) or set RENARD_TEST_DB_FILE",
             path.display()
         )
     });

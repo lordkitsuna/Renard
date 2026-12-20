@@ -1,4 +1,4 @@
-//! The `rustpiped` binary: config, wiring, startup.
+//! The `renard` binary: config, wiring, startup.
 
 use std::fs;
 use std::net::SocketAddr;
@@ -79,7 +79,7 @@ fn main() {
     let command = match cli::parse_args(&args) {
         Ok(command) => command,
         Err(message) => {
-            eprintln!("rustpiped: {message}");
+            eprintln!("renard: {message}");
             std::process::exit(2);
         }
     };
@@ -93,13 +93,13 @@ fn main() {
         cli::Command::CheckConfig { config } => {
             match cli::check_config(config.as_deref()) {
                 Ok(config) => {
-                    println!("rustpiped: config OK");
+                    println!("renard: config OK");
                     for line in cli::botguard_report_lines(&config) {
-                        println!("rustpiped: {line}");
+                        println!("renard: {line}");
                     }
                 }
                 Err(err) => {
-                    eprintln!("rustpiped: {err}");
+                    eprintln!("renard: {err}");
                     std::process::exit(1);
                 }
             }
@@ -125,7 +125,7 @@ async fn main_inner(command: cli::Command) {
     let config = match ServerConfig::load(command.config_path().map(|p| p.as_path())) {
         Ok(config) => config,
         Err(err) => {
-            eprintln!("rustpiped: {err}");
+            eprintln!("renard: {err}");
             std::process::exit(2);
         }
     };
@@ -136,7 +136,7 @@ async fn main_inner(command: cli::Command) {
     match command {
         cli::Command::Serve { .. } => {
             if let Err(err) = run(config).await {
-                eprintln!("rustpiped: {err}");
+                eprintln!("renard: {err}");
                 std::process::exit(1);
             }
         }
@@ -144,7 +144,7 @@ async fn main_inner(command: cli::Command) {
             username, admin, ..
         } => {
             if let Err(err) = create_user_command(&config, &username, admin).await {
-                eprintln!("rustpiped: {err}");
+                eprintln!("renard: {err}");
                 std::process::exit(1);
             }
         }
@@ -181,9 +181,9 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         .await
         .map_err(|message| ServerError::Database { message })?;
     if database.is_some() {
-        logging::info("rustpiped database ready");
+        logging::info("renard database ready");
     } else {
-        logging::info("rustpiped accounts disabled (no database configured)");
+        logging::info("renard accounts disabled (no database configured)");
     }
     if let Some(db) = database.as_ref() {
         server::cache_sweep::spawn_cache_sweep(db.clone());
@@ -238,7 +238,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                     listen: ListenAddr::Tcp(addr),
                     source,
                 })?;
-            logging::info(&format!("rustpiped listening on {addr}"));
+            logging::info(&format!("renard listening on {addr}"));
             axum::serve(
                 listener,
                 router.into_make_service_with_connect_info::<SocketAddr>(),
@@ -256,7 +256,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                 })?;
             fs::set_permissions(&path, fs::Permissions::from_mode(config.socket_mode))
                 .map_err(|source| ServerError::SetPermissions { source })?;
-            logging::info(&format!("rustpiped listening on {}", path.display()));
+            logging::info(&format!("renard listening on {}", path.display()));
             // A unix-socket connection has no connect info of its own; the
             // marker tells the api's client-address rule
             // (`api::client_addr`) that a local proxy is in front, so its
@@ -267,10 +267,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                 .await
                 .map_err(|source| ServerError::Serve { source })?;
             if let Err(err) = fs::remove_file(&path) {
-                eprintln!(
-                    "rustpiped: failed to remove socket {}: {err}",
-                    path.display()
-                );
+                eprintln!("renard: failed to remove socket {}: {err}", path.display());
             }
         }
     }
@@ -360,13 +357,13 @@ async fn shutdown_signal() {
     tokio::select! {
         ctrl_c = tokio::signal::ctrl_c() => {
             if let Err(err) = ctrl_c {
-                eprintln!("rustpiped: failed to wait for Ctrl-C: {err}");
+                eprintln!("renard: failed to wait for Ctrl-C: {err}");
             } else {
-                logging::info("rustpiped shutting down (SIGINT)");
+                logging::info("renard shutting down (SIGINT)");
             }
         }
         Some(()) = terminate.recv() => {
-            logging::info("rustpiped shutting down (SIGTERM)");
+            logging::info("renard shutting down (SIGTERM)");
         }
     }
 }

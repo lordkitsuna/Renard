@@ -2,8 +2,8 @@
 //! check): serves the app in-process with the test database and the stub
 //! extractor, registers a user with one saved playlist, then runs
 //! `tests/browser/screenshots.cjs --set account`. The PNGs go to
-//! `RUSTPIPED_SHOTS_DIR` (default: a temp folder, printed);
-//! `RUSTPIPED_SHOTS_SCHEME=dark` shoots the dark scheme. Run it on
+//! `RENARD_SHOTS_DIR` (default: a temp folder, printed);
+//! `RENARD_SHOTS_SCHEME=dark` shoots the dark scheme. Run it on
 //! purpose:
 //! `cargo test -p server --test browser_screenshots -- --ignored --nocapture`.
 
@@ -57,17 +57,17 @@ async fn net_browser_screenshots_account() {
         .expect("the server runs");
     });
 
-    let root = std::env::temp_dir().join(format!("rustpiped-shots-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("renard-shots-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("the temp dir is created");
     let password_file = root.join("password");
     std::fs::write(&password_file, "correct horse battery").expect("the password file");
-    let out = std::env::var("RUSTPIPED_SHOTS_DIR")
+    let out = std::env::var("RENARD_SHOTS_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| root.join("shots"));
     eprintln!("screenshots go to {}", out.display());
-    let scheme = std::env::var("RUSTPIPED_SHOTS_SCHEME").unwrap_or_else(|_| "light".to_owned());
+    let scheme = std::env::var("RENARD_SHOTS_SCHEME").unwrap_or_else(|_| "light".to_owned());
 
-    let runner = std::env::var("RUSTPIPED_BROWSER_RUNNER")
+    let runner = std::env::var("RENARD_BROWSER_RUNNER")
         .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),

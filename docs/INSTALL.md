@@ -1,6 +1,6 @@
-# Installing rustpiped
+# Installing Renard
 
-rustpiped is a single Rust binary that talks to one PostgreSQL database.
+Renard is a single Rust binary that talks to one PostgreSQL database.
 Configuration comes from a single file passed with `--config`; there are
 no environment variables and no per-option command-line flags.
 
@@ -16,40 +16,40 @@ no environment variables and no per-option command-line flags.
 cargo build --release
 ```
 
-The binary is `target/release/rustpiped`. As measured on the build machine: a cold release build of the whole workspace took about 1.5 minutes and produced a ~35 MB binary; yours will differ.
+The binary is `target/release/renard`. As measured on the build machine: a cold release build of the whole workspace took about 1.5 minutes and produced a ~35 MB binary; yours will differ.
 
 ## Install
 
 ```sh
 # Binary
-install -Dm755 target/release/rustpiped /usr/local/bin/rustpiped
+install -Dm755 target/release/renard /usr/local/bin/renard
 
-# Service account. The service runs with StateDirectory=rustpiped, so
-# its home/data directory is /var/lib/rustpiped.
-useradd --system --home-dir /var/lib/rustpiped --no-create-home rustpiped
+# Service account. The service runs with StateDirectory=renard, so
+# its home/data directory is /var/lib/renard.
+useradd --system --home-dir /var/lib/renard --no-create-home renard
 
 # Config: start from the example, then edit. Mode 0600: the [db]
-# database_url in the file is a secret, and rustpiped reads the whole
+# database_url in the file is a secret, and renard reads the whole
 # config only from this file.
-install -Dm600 deploy/config.example.toml /etc/rustpiped/config.toml
-chown rustpiped /etc/rustpiped/config.toml
-chmod 600 /etc/rustpiped/config.toml
+install -Dm600 deploy/config.example.toml /etc/renard/config.toml
+chown renard /etc/renard/config.toml
+chmod 600 /etc/renard/config.toml
 ```
 
-Edit `/etc/rustpiped/config.toml`:
+Edit `/etc/renard/config.toml`:
 
 - `public_url`: the origin users' browsers will use, e.g.
-  `https://rustpiped.example.com`. The API embeds `<public_url>/proxy`
+  `https://renard.example.com`. The API embeds `<public_url>/proxy`
   into media URLs, so this must be reachable by your users.
-- `[proxy] hash_secret`: **required**. rustpiped refuses to start when it
+- `[proxy] hash_secret`: **required**. Renard refuses to start when it
   is missing or empty. It signs every `/proxy` URL (`qhash`), so the media
   and image proxy serves only URLs this server handed out. Use a long
   random value, e.g. `openssl rand -hex 32`; changing it later breaks
   proxied URLs that clients still hold.
-- `listen`: `unix:/run/rustpiped/rustpiped.sock` — a Unix socket behind
+- `listen`: `unix:/run/renard/renard.sock` — a Unix socket behind
   nginx on the same host, the recommended variant and the one
   `deploy/nginx.example.conf` is written for (then uncomment the
-  `RuntimeDirectory=` lines in the unit, which create `/run/rustpiped`).
+  `RuntimeDirectory=` lines in the unit, which create `/run/renard`).
   `127.0.0.1:8080` is the alternative for a same-host TCP upstream: set it
   here and switch to the commented `server 127.0.0.1:8080` line in the
   nginx example. A loopback peer is trusted like the socket, so neither
@@ -58,29 +58,29 @@ Edit `/etc/rustpiped/config.toml`:
   database and user first, e.g.:
 
   ```sql
-  CREATE USER rustpiped WITH PASSWORD 'change-me';
-  CREATE DATABASE rustpiped OWNER rustpiped;
+  CREATE USER Renard WITH PASSWORD 'change-me';
+  CREATE DATABASE Renard OWNER Renard;
   ```
 
 - `data_dir`: leave the default; the unit sets the working directory to
-  `/var/lib/rustpiped`, so the cache lands there.
+  `/var/lib/renard`, so the cache lands there.
 - `[limits] trust_forwarded_for`: only takes effect for requests coming
   from a loopback or private proxy address, so a client that reaches
-  rustpiped directly cannot spoof its address.
+  Renard directly cannot spoof its address.
 
 ```sh
 # Systemd unit
-install -Dm644 deploy/rustpiped.service /etc/systemd/system/rustpiped.service
+install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
 systemctl daemon-reload
-systemctl enable --now rustpiped
+systemctl enable --now renard
 ```
 
-Check: `journalctl -u rustpiped` should show `rustpiped database ready`
+Check: `journalctl -u renard` should show `renard database ready`
 (if `[db]` is set) and then the listen line. `curl
 http://127.0.0.1:8080/healthcheck` returns `200 OK` when healthy. Before
 starting the service you can validate the file without touching the
-database or a port: `rustpiped --config /etc/rustpiped/config.toml
-check-config` prints `config OK` or the exact error. `rustpiped
+database or a port: `renard --config /etc/renard/config.toml
+check-config` prints `config OK` or the exact error. `renard
 --version` prints the version the binary was built with. Logging is at
 info level by default (`log_level` in the config, or `RUST_LOG` for a
 one-off override); access lines, warnings for upstream failures and the
@@ -110,9 +110,9 @@ about plain `/streams` playback changes when it is off.
 
    ```toml
    [youtube.botguard]
-   bin = "/opt/rustpiped/rustypipe-botguard"
+   bin = "/opt/renard/rustypipe-botguard"
    # Optional; defaults to <data_dir>/rustypipe/bg_snapshot.bin
-   # snapshot_file = "/var/lib/rustpiped/bg_snapshot.bin"
+   # snapshot_file = "/var/lib/renard/bg_snapshot.bin"
 
    [proxy.sabr]
    # Which client fetches the SABR player response while botguard is on:
@@ -120,7 +120,7 @@ about plain `/streams` playback changes when it is off.
    player_client = "mweb"
    ```
 
-3. Check it: `./rustpiped check-config` prints the SABR player client and, when
+3. Check it: `./renard check-config` prints the SABR player client and, when
    botguard is configured, probes the binary once and reports its version — or a
    clear "configured but unusable" line. The same probe runs at startup.
    The snapshot file is created inside the data directory (never `$HOME`).
@@ -137,8 +137,8 @@ very first account must be created with the CLI — use `--admin` so it
 can create or remove other users:
 
 ```sh
-sudo -u rustpiped /usr/local/bin/rustpiped \
-  --config /etc/rustpiped/config.toml \
+sudo -u renard /usr/local/bin/renard \
+  --config /etc/renard/config.toml \
   create-user admin --admin
 ```
 
@@ -156,45 +156,45 @@ stored rows and the database size. The same figures are JSON at
 Copy `deploy/nginx.example.conf`, point `server_name`, the certificate
 paths and the upstream at your setup, then validate with
 `nginx -t`. The example passes every route at the site root (API, web
-UI, media proxy) straight through. If you serve rustpiped from a path
+UI, media proxy) straight through. If you serve Renard from a path
 prefix instead of the site root, also set `public_url` to that prefix.
 
 The example uses a Unix-socket upstream, matching
-`listen = "unix:/run/rustpiped/rustpiped.sock"` in the rustpiped config
+`listen = "unix:/run/renard/renard.sock"` in the Renard config
 (the recommended variant); the commented `server 127.0.0.1:8080` line is
 the TCP alternative.
 
 Key points the example encodes:
 
-- `client_max_body_size 2000k` — rustpiped's largest accepted body is
+- `client_max_body_size 2000k` — Renard's largest accepted body is
   the subscription import (~2 MB); web forms are 4 KB.
 - `proxy_buffering off` on the video route — playback must stream, not
   buffer; nginx caches only the image paths under `/proxy/`
-  (`proxy_cache rustpiped_images`), never `videoplayback` or the
+  (`proxy_cache renard_images`), never `videoplayback` or the
   rewritten manifests. The SSE route `/x/chat/twitch/{login}` carries
   `X-Accel-Buffering: no` itself, so nginx passes it through unbuffered
   without extra location blocks.
 - The forwarded headers (`X-Real-IP`, `X-Forwarded-For`,
   `X-Forwarded-Proto`, `X-Forwarded-Host`) name the real client and are
-  trusted by rustpiped only from a local proxy: a Unix-socket
+  trusted by Renard only from a local proxy: a Unix-socket
   connection or a loopback TCP peer always counts; a non-loopback TCP
-  peer needs `trust_forwarded_for = true` in the rustpiped config.
+  peer needs `trust_forwarded_for = true` in the Renard config.
   Run nginx on the same host.
 
 Access logs and session tokens: Piped clients (LibreTube and others) send
 the session token in the query string, `?authToken=<token>`, on `/feed`
-and `/feed/rss`, and rustpiped also accepts it on `/x/feed`,
+and `/feed/rss`, and Renard also accepts it on `/x/feed`,
 `/x/feed/items` and `/x/live`. nginx's default `combined` log format
 writes `$request`, which includes the query string, so those tokens end
 up in the access log. Configuring nginx is up to you; to keep tokens out
 of the log, log the path without the query string, for example:
 
 ```nginx
-log_format rustpiped_noquery '$remote_addr - $remote_user [$time_local] '
+log_format renard_noquery '$remote_addr - $remote_user [$time_local] '
                              '"$request_method $uri $server_protocol" '
                              '$status $body_bytes_sent "$http_referer" '
                              '"$http_user_agent"';
-access_log /var/log/nginx/rustpiped.access.log rustpiped_noquery;
+access_log /var/log/nginx/renard.access.log renard_noquery;
 ```
 
 (`log_format` belongs in the `http` block; `access_log` in the `server`
@@ -208,12 +208,12 @@ the config file. `data_dir` holds only the rustypipe storage cache and
 can be recreated.
 
 ```sh
-# Back up (run as a role that can read the rustpiped database):
-sudo -u postgres pg_dump rustpiped | gzip > /backup/rustpiped-$(date +%F).sql.gz
+# Back up (run as a role that can read the renard database):
+sudo -u postgres pg_dump renard | gzip > /backup/renard-$(date +%F).sql.gz
 
 # Restore into an empty database (drop and re-create it first):
-gunzip -c /backup/rustpiped-2026-11-30.sql.gz | \
-  sudo -u postgres psql -d rustpiped
+gunzip -c /backup/renard-2026-11-30.sql.gz | \
+  sudo -u postgres psql -d renard
 ```
 
 The database URL the app uses is in `[db] database_url` in the config;
@@ -224,15 +224,43 @@ host from the binary alone.
 ## Upgrade / rollback
 
 Migrations apply automatically at startup, in order. Upgrading is
-replacing the binary and restarting: `systemctl restart rustpiped`.
+replacing the binary and restarting: `systemctl restart renard`.
 Migrations are forward-only, so a rollback means taking the two steps
 back together: stop the service, restore the dump taken before the
 upgrade, and start the previous binary. Take the dump before every
 upgrade.
 
+### Moving an install from the old name (rustpiped → Renard)
+
+The project was called rustpiped until 12-19. The binary, unit, paths and
+service user now carry the name `renard`; the database, its contents and
+the config format are unchanged, and stored Twitch tokens, YouTube cookies
+and sessions keep working. An existing install keeps running under the old
+names until you move it; to move it:
+
+```sh
+systemctl disable --now rustpiped
+install -Dm755 target/release/renard /usr/local/bin/renard
+install -d -m700 /etc/renard
+mv /etc/rustpiped/config.toml /etc/renard/config.toml
+# In the config: data_dir and a unix: listen path that name rustpiped
+# (e.g. /var/lib/rustpiped, /run/rustpiped/rustpiped.sock) → renard.
+mv /var/lib/rustpiped /var/lib/renard
+useradd --system --home-dir /var/lib/renard --no-create-home renard
+chown -R renard: /var/lib/renard /etc/renard
+install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
+systemctl daemon-reload && systemctl enable --now renard
+# nginx: point the upstream at the new socket (/run/renard/renard.sock),
+# then reload nginx.
+```
+
+Keep the database name and role as they are (the `database_url` in the
+config names them); renaming them is optional and not needed. Remove the
+old unit, binary and user once the new service runs.
+
 ## Graceful stop / restart
 
-The binary handles SIGTERM and SIGINT; `systemctl restart rustpiped` is
+The binary handles SIGTERM and SIGINT; `systemctl restart renard` is
 safe at any time.
 
 ## Troubleshooting
@@ -241,7 +269,7 @@ safe at any time.
   config's `[db]` URL is wrong or PostgreSQL is not up. The unit orders
   after `network-online.target` and `postgresql.service`; check the
   journal for which one failed. The error never contains the URL.
-- **Upstream throttling** — rustpiped has an outbound rate-limit
+- **Upstream throttling** — Renard has an outbound rate-limit
   breaker: on upstream 429/503 responses it backs off, doubling from
   `[rate_limit] backoff_initial_secs` (default 30 s) up to
   `backoff_max_secs` (default 900 s). If your deployment is throttled
@@ -267,5 +295,5 @@ later):
 - Feed refresh and cache sweep only run when `[db]` is configured.
 - The web UI assumes the site root (or a `public_url` path prefix); no
   subpath rewrites inside the binary.
-- SponsorBlock/DeArrow/RYD relays run inside rustpiped (outbound);
+- SponsorBlock/DeArrow/RYD relays run inside Renard (outbound);
   there is no option to proxy them to external instances.

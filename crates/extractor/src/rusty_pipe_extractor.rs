@@ -669,7 +669,7 @@ mod tests {
     #[test]
     fn botguard_is_explicit_config_only() {
         let dir =
-            std::env::temp_dir().join(format!("rustpiped-botguard-config-{}", std::process::id()));
+            std::env::temp_dir().join(format!("renard-botguard-config-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let plain = RustyPipeExtractor::new(&dir).expect("plain builds");
         assert!(plain.botguard().is_none(), "new() must not enable botguard");

@@ -34,7 +34,7 @@ use server::feed_rss::RSS_BASE_URL;
 async fn feed_refresh_task_runs_on_default_worker_stack() {
     let test_db = TestDb::new().await;
     let db = test_db.db().clone();
-    let storage_dir = Path::new(&std::env::temp_dir()).join("rustpiped-test-extractor");
+    let storage_dir = Path::new(&std::env::temp_dir()).join("renard-test-extractor");
     let inner = RustyPipeExtractor::new(&storage_dir).expect("real extractor for the frame size");
     let rate_limited = RateLimitedExtractor::new(inner, RateLimitConfig::default());
     let extractor = Arc::new(CachedExtractor::new(rate_limited, CacheConfig::default()));

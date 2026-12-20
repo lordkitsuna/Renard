@@ -570,7 +570,7 @@ protection-status values.
 - Offline proof: fixture `crates/extractor/tests/fixtures/fake-botguard`
   (API-1 CLI double with FAIL/HANG modes) drives the version/cache/timeout/
   typed-error/redaction tests; `crates/extractor/tests/net_botguard.rs` are the
-  ignored live tests (fail loudly when `RUSTPIPED_BOTGUARD_BIN` is unset).
+  ignored live tests (fail loudly when `RENARD_BOTGUARD_BIN` is unset).
   Live validation (MWEB then desktop, with `prefer` on): yt-sabr-4b.
 
 ## Live botguard runs (yt-sabr-4b, 2026-12-06)
@@ -595,7 +595,7 @@ Run in a cloud session (the desktop was offline) with the pinned
   `PLAIN_PLAYER_CLIENTS = [Ios, Tv]` (rustypipe's botguard-off order);
   live regression test `net_botguard_plain_streams_still_work`.
 - `net_sabr_http_end_to_end` can now run with botguard: set
-  `RUSTPIPED_BOTGUARD_BIN` (and `RUSTPIPED_SABR_PLAYER_CLIENT=mweb|desktop`,
+  `RENARD_BOTGUARD_BIN` (and `RENARD_SABR_PLAYER_CLIENT=mweb|desktop`,
   default mweb); without it the test keeps the anonymous IOS path.
 - Blocker / next: a maintained player-JS challenge solver (n + sig) for the
   web-family clients. Candidate: yt-dlp's `yt-dlp-ejs` solver bundle

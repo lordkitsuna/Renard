@@ -16,7 +16,7 @@ const VIDEO: &str = "dQw4w9WgXcQ";
 #[ignore = "requires network access to YouTube"]
 async fn net_comments_are_proxied_and_page_works() {
     let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-live-comments-{}", std::process::id()));
+        std::env::temp_dir().join(format!("renard-live-comments-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
     let router = app(&config, extractor, RelayConfig::default());

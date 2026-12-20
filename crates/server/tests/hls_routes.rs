@@ -330,8 +330,7 @@ async fn hls_media_invalid_suffix_is_400() {
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
 async fn net_hls_master_and_media_playlist() {
-    let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-live-hls-{}", std::process::id()));
+    let storage_dir = std::env::temp_dir().join(format!("renard-live-hls-{}", std::process::id()));
     let extractor =
         extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();

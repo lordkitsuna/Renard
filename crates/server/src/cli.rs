@@ -54,7 +54,7 @@ impl Command {
 /// The `--version` output: the name and the crate version. The git commit is
 /// not included: reading it in would need a build script or a new crate.
 pub fn version_line() -> &'static str {
-    concat!("rustpiped ", env!("CARGO_PKG_VERSION"))
+    concat!("renard ", env!("CARGO_PKG_VERSION"))
 }
 
 /// Loads and validates the config file, the same code path startup uses,
@@ -95,9 +95,9 @@ pub fn botguard_report_lines(config: &ServerConfig) -> Vec<String> {
 
 /// The usage string shown for a command line that does not parse.
 fn usage() -> &'static str {
-    "usage: rustpiped [--config <PATH>] | rustpiped --version | \
-     rustpiped [--config <PATH>] check-config | \
-     rustpiped [--config <PATH>] create-user <USERNAME> [--admin]"
+    "usage: renard [--config <PATH>] | renard --version | \
+     renard [--config <PATH>] check-config | \
+     renard [--config <PATH>] create-user <USERNAME> [--admin]"
 }
 
 /// Parse a full argv (program name first). The error is the usage string.
@@ -106,7 +106,7 @@ fn usage() -> &'static str {
 /// Never in practice: the `expect`s only read arguments that the clap
 /// definition above declares as required.
 pub fn parse_args(args: &[String]) -> Result<Command, String> {
-    let matches = clap::Command::new("rustpiped")
+    let matches = clap::Command::new("renard")
         .about("A Piped-compatible YouTube frontend")
         .arg(
             clap::Arg::new("config")

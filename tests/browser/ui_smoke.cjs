@@ -1,5 +1,5 @@
 "use strict";
-/* Headless-browser smoke test for the rustpiped web UI (step 5k).
+/* Headless-browser smoke test for the Renard web UI (step 5k).
  *
  * Usage:
  *   run.sh tests/browser/ui_smoke.cjs <base-url> \

@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "rustpiped media-server API",
+    "title": "Renard media-server API",
     "version": "2026-12-11",
     "description": "The /x routes a media server uses to show YouTube and Twitch subscriptions as a library. Times are Unix milliseconds, durations and positions seconds; image and media URLs are proxied. See the integration guide for behaviour."
   },

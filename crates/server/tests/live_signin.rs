@@ -1,6 +1,6 @@
 //! Live sign-in checks with real (throwaway) accounts, run on a trusted
 //! machine — never in CI or the cloud. They read the secrets from files in
-//! `RUSTPIPED_SIGNIN_DIR` and skip (pass with a note) when it is not set:
+//! `RENARD_SIGNIN_DIR` and skip (pass with a note) when it is not set:
 //!
 //! - `youtube-cookies.txt`: a cookies.txt export or a `Cookie` header of a
 //!   signed-in YouTube account (the same text Settings accepts);
@@ -8,7 +8,7 @@
 //!
 //! Nothing here prints a secret: results are `SIGNIN` lines naming the
 //! check, its outcome and non-secret detail (video ids, the Twitch login).
-//! YouTube needs `RUSTPIPED_BOTGUARD_BIN` (signed-in fetches go through
+//! YouTube needs `RENARD_BOTGUARD_BIN` (signed-in fetches go through
 //! botguard, as in production).
 
 use std::path::PathBuf;
@@ -38,7 +38,7 @@ fn report(check: &str, ok: bool, detail: &str) {
 
 /// The secrets folder, or `None` (the check skips).
 fn signin_dir() -> Option<PathBuf> {
-    std::env::var_os("RUSTPIPED_SIGNIN_DIR")
+    std::env::var_os("RENARD_SIGNIN_DIR")
         .map(PathBuf::from)
         .filter(|dir| dir.is_dir())
 }
@@ -51,7 +51,7 @@ fn secret(name: &str) -> Option<String> {
 }
 
 #[tokio::test]
-#[ignore = "network + a real YouTube account (RUSTPIPED_SIGNIN_DIR)"]
+#[ignore = "network + a real YouTube account (RENARD_SIGNIN_DIR)"]
 async fn net_signin_youtube_cookies_unlock_age_walled_videos() {
     let Some(raw) = secret("youtube-cookies.txt") else {
         report("youtube_cookies", true, "skipped: no youtube-cookies.txt");
@@ -76,10 +76,10 @@ async fn net_signin_youtube_cookies_unlock_age_walled_videos() {
         }
     };
     let credentials = Credentials::from_cookie_header(header.clone()).expect("a cookie header");
-    let bin = std::env::var_os("RUSTPIPED_BOTGUARD_BIN")
+    let bin = std::env::var_os("RENARD_BOTGUARD_BIN")
         .map(PathBuf::from)
-        .expect("RUSTPIPED_BOTGUARD_BIN points at rustypipe-botguard");
-    let storage = std::env::temp_dir().join(format!("rustpiped-signin-{}", std::process::id()));
+        .expect("RENARD_BOTGUARD_BIN points at rustypipe-botguard");
+    let storage = std::env::temp_dir().join(format!("renard-signin-{}", std::process::id()));
     std::fs::create_dir_all(&storage).expect("storage dir");
 
     youtube_session_check(&storage, &header).await;
@@ -170,7 +170,7 @@ async fn net_signin_youtube_cookies_unlock_age_walled_videos() {
     // through the signed-in client. Tells "signed-in sessions are refused"
     // apart from "SABR is broken for everyone right now".
     let control_config = extractor::BotguardConfig {
-        bin: std::env::var_os("RUSTPIPED_BOTGUARD_BIN")
+        bin: std::env::var_os("RENARD_BOTGUARD_BIN")
             .map(PathBuf::from)
             .expect("botguard bin"),
         snapshot_file: storage.join("bg_snapshot_control.bin"),
@@ -321,7 +321,7 @@ async fn youtube_session_check(storage: &std::path::Path, header: &str) {
 }
 
 #[tokio::test]
-#[ignore = "network + a real Twitch account (RUSTPIPED_SIGNIN_DIR)"]
+#[ignore = "network + a real Twitch account (RENARD_SIGNIN_DIR)"]
 async fn net_signin_twitch_token_is_accepted() {
     let Some(raw) = secret("twitch-auth-token.txt") else {
         report("twitch_token", true, "skipped: no twitch-auth-token.txt");

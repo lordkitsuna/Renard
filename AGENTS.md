@@ -1,4 +1,4 @@
-# rustpiped — agent rules
+# Renard — agent rules
 
 ## What we are building
 A self-hosted, single-binary server for **easy viewing of YouTube and Twitch, and tracking
@@ -8,7 +8,7 @@ front (TLS, HTTP/2, caching); the app never does TLS itself. PostgreSQL is the o
 service.
 
 ## Read first (every session)
-1. Update main: `git pull --ff-only https://github.com/lordkitsuna/rustpiped.git main` (the
+1. Update main: `git pull --ff-only https://github.com/lordkitsuna/renard.git main` (the
    `origin` remote does not resolve inside the container; always use this URL). If it fails,
    STOP and report: never work on a stale checkout.
 2. `PROGRESS.md` (state, next step, gotchas). It is not loaded automatically.
@@ -179,7 +179,7 @@ config/deploy, secrets, other modules' logic).
 - Never touch `/work/.browser-tools` (use its `run.sh` only) or install anything.
 - Only open local URLs (127.0.0.1) in the browser; never sign in to real external accounts.
 - Git: commit as the configured identity. After a commit whose checks passed, push `main`:
-  `git push https://github.com/lordkitsuna/rustpiped.git main`. If the push is rejected
+  `git push https://github.com/lordkitsuna/renard.git main`. If the push is rejected
   because main moved, `git pull --no-rebase` from the same URL, rerun nothing unless files
   overlap, then push again. Never force-push, never push
   other branches or tags, never delete branches.

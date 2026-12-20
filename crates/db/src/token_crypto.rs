@@ -23,6 +23,11 @@ const NONCE_LEN: usize = 12;
 /// The AES-GCM tag length.
 const TAG_LEN: usize = 16;
 
+// The domain labels below keep the project's old name on purpose (the
+// Renard rename, rebrand-1): they derive the keys of secrets already
+// stored, and a new label would make every stored token and cookie
+// undecryptable.
+
 /// The domain label for the Twitch token sub-key derived from `token_key`.
 pub const TOKEN_KEY_DOMAIN: &str = "rustpiped:twitch-tokens:v1";
 

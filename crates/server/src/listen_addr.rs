@@ -81,12 +81,10 @@ mod tests {
 
     #[test]
     fn parses_unix_socket_paths() {
-        let parsed: ListenAddr = "unix:/run/rustpiped/rustpiped.sock"
-            .parse()
-            .expect("parses");
+        let parsed: ListenAddr = "unix:/run/renard/renard.sock".parse().expect("parses");
         assert_eq!(
             parsed,
-            ListenAddr::Unix(PathBuf::from("/run/rustpiped/rustpiped.sock")),
+            ListenAddr::Unix(PathBuf::from("/run/renard/renard.sock")),
             "unix: prefix yields the path"
         );
     }
@@ -105,9 +103,7 @@ mod tests {
 
     #[test]
     fn display_round_trips() {
-        let parsed: ListenAddr = "unix:/run/rustpiped/rustpiped.sock"
-            .parse()
-            .expect("parses");
+        let parsed: ListenAddr = "unix:/run/renard/renard.sock".parse().expect("parses");
         assert_eq!(
             parsed
                 .to_string()

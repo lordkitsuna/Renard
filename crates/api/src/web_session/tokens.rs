@@ -8,7 +8,9 @@ use super::session::{COOKIE_NAME, WebSession};
 use crate::client_addr::{self, PeerAddr};
 
 /// The per-session CSRF token: the hex of
-/// `sha256("rustpiped-csrf-v1:" + session_token)`.
+/// `sha256("rustpiped-csrf-v1:" + session_token)`. The label keeps the
+/// project's old name on purpose (rebrand-1): a new one would void the
+/// CSRF token of every open form at the upgrade.
 pub fn csrf_token(session_token: &str) -> String {
     let digest = auth::hash_token(&format!("rustpiped-csrf-v1:{session_token}"));
     hex_encode(&digest)

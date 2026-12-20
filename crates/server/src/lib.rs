@@ -1,4 +1,4 @@
-//! The rustpiped server: config, router, startup.
+//! The Renard server: config, router, startup.
 
 pub mod accounts_config;
 pub mod app;

@@ -1,4 +1,4 @@
-# rustpiped — roadmap
+# Renard — roadmap
 
 Short and current. What we are building and why: `docs/DECISIONS.md`. How it fits
 together: `docs/ARCHITECTURE.md`. Reference tables (Piped routes, fields, DB, player…):
@@ -85,6 +85,9 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - SABR full ladder (sabr-ladder-1, 12-19): every rung from the start (index seeding),
   quality switches up/down and seeks on mweb, desktop and IOS; refused streams fall back
   to the plain manifest. Details: `docs/inventory/sabr-wire.md`.
+- Rebrand to Renard (rebrand-1, 12-19): the name everywhere (binary `renard`, unit,
+  paths, docs, `RENARD_*` test variables) and the web UI on the Ember theme of the
+  Foxden family, with a warm light variant; new mark and favicon.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
@@ -119,7 +122,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Browser smoke `net_browser_ui_smoke` (16 checks) needs YouTube: from the cloud address
   every YouTube check fails while YouTube answers it 403. The owner's desktop runs it
   (16/16, 12-19). `autoplay_next` failed once in three helper runs (12-11). It has no
-  `#[ignore]`, so it runs in the regular suite (needs `RUSTPIPED_BROWSER_RUNNER`).
+  `#[ignore]`, so it runs in the regular suite (needs `RENARD_BROWSER_RUNNER`).
   The mini_player window suppresses only Chromium's single-use-MSE-blob
   `ERR_FILE_NOT_FOUND` on `blob:` URLs during a boosted swap (playback verified).
 - Live badges: search, channel and related-video cards show LIVE from rustypipe's

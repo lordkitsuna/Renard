@@ -57,8 +57,7 @@ async fn unknown_videos_and_missing_audio_are_404() {
 }
 
 fn live_app() -> Router {
-    let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-audio-dl-{}", std::process::id()));
+    let storage_dir = std::env::temp_dir().join(format!("renard-audio-dl-{}", std::process::id()));
     let extractor =
         extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     app(&ServerConfig::default(), extractor, RelayConfig::default())

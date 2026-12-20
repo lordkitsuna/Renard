@@ -60,7 +60,7 @@ fn a_stored_image_is_served_until_it_expires() {
         response.headers()[header::CACHE_CONTROL],
         "public, max-age=50"
     );
-    assert_eq!(response.headers()["x-rustpiped-cache"], "hit");
+    assert_eq!(response.headers()["x-renard-cache"], "hit");
     assert!(admit(&cache, "a", now + Duration::from_secs(61)).is_some());
     let stats = cache.stats();
     assert_eq!(

@@ -49,20 +49,20 @@ const REFETCH_WAIT_SECS: u64 = 10;
 const MAX_PLAIN_RESPONSE_ATTEMPTS: usize = 3;
 
 /// The live run's player client: botguard off (the default) keeps the
-/// anonymous IOS path; with `RUSTPIPED_BOTGUARD_BIN` set (yt-sabr-4b) the
+/// anonymous IOS path; with `RENARD_BOTGUARD_BIN` set (yt-sabr-4b) the
 /// extractor mints PO tokens and fetches the SABR player response with
-/// `RUSTPIPED_SABR_PLAYER_CLIENT` (`mweb`, the default, or `desktop`).
+/// `RENARD_SABR_PLAYER_CLIENT` (`mweb`, the default, or `desktop`).
 fn live_extractor() -> (RustyPipeExtractor, extractor::SabrPlayerClient) {
     let storage = std::path::Path::new(".agent-tmp/rp-storage");
-    let Some(bin) = std::env::var_os("RUSTPIPED_BOTGUARD_BIN") else {
+    let Some(bin) = std::env::var_os("RENARD_BOTGUARD_BIN") else {
         let extractor = RustyPipeExtractor::new(storage).expect("rustypipe client builds");
         return (extractor, extractor::SabrPlayerClient::Ios);
     };
-    let name = std::env::var("RUSTPIPED_SABR_PLAYER_CLIENT").unwrap_or_else(|_| "mweb".into());
+    let name = std::env::var("RENARD_SABR_PLAYER_CLIENT").unwrap_or_else(|_| "mweb".into());
     let client = match name.as_str() {
         "mweb" => extractor::SabrPlayerClient::Mweb,
         "desktop" => extractor::SabrPlayerClient::Desktop,
-        other => panic!("RUSTPIPED_SABR_PLAYER_CLIENT must be mweb or desktop, got {other:?}"),
+        other => panic!("RENARD_SABR_PLAYER_CLIENT must be mweb or desktop, got {other:?}"),
     };
     let config = extractor::BotguardConfig {
         bin: bin.into(),
@@ -250,7 +250,7 @@ fn parse_representations(mpd: &str) -> Vec<Representation> {
 }
 
 #[tokio::test]
-#[ignore = "requires network + rustypipe-botguard (RUSTPIPED_BOTGUARD_BIN; RUSTPIPED_SABR_PLAYER_CLIENT=mweb|desktop, default mweb) and an egress IP googlevideo accepts; passes for both web clients (live 2026-12-06, MacBook). Without botguard (IOS) YouTube now usually returns no SABR url at all."]
+#[ignore = "requires network + rustypipe-botguard (RENARD_BOTGUARD_BIN; RENARD_SABR_PLAYER_CLIENT=mweb|desktop, default mweb) and an egress IP googlevideo accepts; passes for both web clients (live 2026-12-06, MacBook). Without botguard (IOS) YouTube now usually returns no SABR url at all."]
 async fn net_sabr_http_end_to_end() {
     let state = state();
     let router = api::router(state.clone());

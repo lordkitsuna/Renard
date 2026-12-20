@@ -7,4 +7,4 @@ Piped's error body is a single JSON field `error` (String), serialized from an `
 - (a) video unavailable/private/age-restricted: `ContentNotAvailableException` is returned as-is (utils/ExceptionHandler.java:25) — status code for this case UNVERIFIED (handler-dependent `ErrorResponse(code, content)`, utils/ExceptionHandler.java:53-59).
 - (b) not found: UNVERIFIED (no 404 seen in utils/ or server/).
 - (c) any other error: 500 via `SimpleErrorMessage` (utils/resp/SimpleErrorMessage.java:9).
-- rustpiped mapping (3.3): invalid video ID → 400, not found → 404, unavailable → 500 (body message = the reason), upstream → 502; body `{"error": <kind>, "message": <text>}` (Piped's body is `{"error": <text>}` only).
+- Renard mapping (3.3): invalid video ID → 400, not found → 404, unavailable → 500 (body message = the reason), upstream → 502; body `{"error": <kind>, "message": <text>}` (Piped's body is `{"error": <text>}` only).

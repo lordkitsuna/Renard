@@ -6,6 +6,7 @@
 mod admin;
 mod api_keys;
 mod assets;
+mod brand;
 mod card;
 mod channel;
 mod comments;
@@ -54,6 +55,10 @@ mod api_keys_tests;
 #[cfg(test)]
 #[path = "assets_tests.rs"]
 mod assets_tests;
+
+#[cfg(test)]
+#[path = "brand_tests.rs"]
+mod brand_tests;
 
 #[cfg(test)]
 #[path = "card_tests.rs"]

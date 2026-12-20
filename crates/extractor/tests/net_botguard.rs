@@ -1,11 +1,11 @@
 //! Live botguard tests (yt-sabr-4b runs these; kept `#[ignore]` here).
 //!
 //! They need the real `rustypipe-botguard` binary, which is NEVER down-
-//! loaded or installed by the test suite. Point `RUSTPIPED_BOTGUARD_BIN`
+//! loaded or installed by the test suite. Point `RENARD_BOTGUARD_BIN`
 //! at it to run; without it these tests FAIL loudly on purpose — an
 //! ignored test that quietly passes without the binary would prove
 //! nothing. Run with:
-//!   RUSTPIPED_BOTGUARD_BIN=/path/to/rustypipe-botguard \
+//!   RENARD_BOTGUARD_BIN=/path/to/rustypipe-botguard \
 //!     cargo test -p extractor --test net_botguard -- --ignored
 
 use std::path::PathBuf;
@@ -14,10 +14,8 @@ use extractor::{BotguardClient, BotguardConfig, ExtractError, Extractor};
 
 /// The configured binary, or a loud failure naming the env var.
 fn botguard() -> (BotguardClient, tempfile_shim::Dir) {
-    let Some(bin) = std::env::var_os("RUSTPIPED_BOTGUARD_BIN").map(PathBuf::from) else {
-        panic!(
-            "botguard not configured: set RUSTPIPED_BOTGUARD_BIN to the rustypipe-botguard binary"
-        );
+    let Some(bin) = std::env::var_os("RENARD_BOTGUARD_BIN").map(PathBuf::from) else {
+        panic!("botguard not configured: set RENARD_BOTGUARD_BIN to the rustypipe-botguard binary");
     };
     if !bin.exists() {
         panic!("botguard not configured: {bin:?} does not exist");
@@ -37,8 +35,7 @@ mod tempfile_shim {
     }
     impl Dir {
         pub fn new(name: &str) -> Self {
-            let path =
-                std::env::temp_dir().join(format!("rustpiped-{}-{}", name, std::process::id()));
+            let path = std::env::temp_dir().join(format!("renard-{}-{}", name, std::process::id()));
             std::fs::create_dir_all(&path).expect("scratch dir");
             Self { path }
         }
@@ -86,11 +83,9 @@ async fn net_botguard_mints_a_content_token() {
 async fn net_botguard_sabr_player_path_mints_a_token() {
     // End-to-end: the extractor with botguard on produces Streams whose
     // po_token is set (needs network for the player response too).
-    let bin = std::env::var_os("RUSTPIPED_BOTGUARD_BIN").map(PathBuf::from);
+    let bin = std::env::var_os("RENARD_BOTGUARD_BIN").map(PathBuf::from);
     let Some(bin) = bin else {
-        panic!(
-            "botguard not configured: set RUSTPIPED_BOTGUARD_BIN to the rustypipe-botguard binary"
-        );
+        panic!("botguard not configured: set RENARD_BOTGUARD_BIN to the rustypipe-botguard binary");
     };
     let dir = tempfile_shim::Dir::new("net-botguard-extractor");
     let extractor = extractor::RustyPipeExtractor::with_botguard(
@@ -131,10 +126,8 @@ async fn net_botguard_sabr_player_path_mints_a_token() {
 async fn net_botguard_plain_streams_still_work() {
     // Turning botguard on must never break the ordinary /streams path
     // (rustypipe reorders its player clients when botguard is present).
-    let Some(bin) = std::env::var_os("RUSTPIPED_BOTGUARD_BIN").map(PathBuf::from) else {
-        panic!(
-            "botguard not configured: set RUSTPIPED_BOTGUARD_BIN to the rustypipe-botguard binary"
-        );
+    let Some(bin) = std::env::var_os("RENARD_BOTGUARD_BIN").map(PathBuf::from) else {
+        panic!("botguard not configured: set RENARD_BOTGUARD_BIN to the rustypipe-botguard binary");
     };
     let dir = tempfile_shim::Dir::new("net-botguard-plain");
     let extractor = extractor::RustyPipeExtractor::with_botguard(

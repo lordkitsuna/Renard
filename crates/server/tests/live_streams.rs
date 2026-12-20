@@ -13,7 +13,7 @@ use tower::ServiceExt;
 #[ignore = "requires network access to YouTube"]
 async fn net_streams_are_proxied() {
     let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-live-streams-{}", std::process::id()));
+        std::env::temp_dir().join(format!("renard-live-streams-{}", std::process::id()));
     let extractor = RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let config = ServerConfig::default();
     let router = app(&config, extractor, RelayConfig::default());

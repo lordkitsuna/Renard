@@ -6,7 +6,7 @@
 //! pages and a subscription group. No YouTube traffic: the stub answers
 //! the watch page. The Playwright runner defaults to
 //! `/work/.browser-tools/run.sh` and is overridable with
-//! `RUSTPIPED_BROWSER_RUNNER`.
+//! `RENARD_BROWSER_RUNNER`.
 
 mod common;
 
@@ -46,16 +46,16 @@ async fn net_browser_signed_in_flows() {
         .expect("the server runs");
     });
 
-    let root = std::env::temp_dir().join(format!("rustpiped-signed-in-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("renard-signed-in-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("the temp dir is created");
     let password_file = root.join("password");
     std::fs::write(&password_file, "correct horse battery").expect("the password file");
 
-    let runner = std::env::var("RUSTPIPED_BROWSER_RUNNER")
+    let runner = std::env::var("RENARD_BROWSER_RUNNER")
         .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
     assert!(
         std::path::Path::new(&runner).exists(),
-        "browser runner not found at {runner} (set RUSTPIPED_BROWSER_RUNNER to override)"
+        "browser runner not found at {runner} (set RENARD_BROWSER_RUNNER to override)"
     );
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),

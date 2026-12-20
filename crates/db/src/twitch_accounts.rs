@@ -16,7 +16,7 @@ use crate::token_crypto;
 /// user. The token envelopes are deliberately not fields.
 #[derive(Debug, Clone, FromRow)]
 pub struct TwitchAccount {
-    /// The owning rustpiped user.
+    /// The owning Renard user.
     pub user_id: Uuid,
     /// The Twitch user id (the `sub` of the token).
     pub twitch_user_id: String,

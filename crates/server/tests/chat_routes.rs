@@ -313,8 +313,7 @@ async fn config_advertises_youtube_chat() {
 /// no duration).
 async fn live_video_ids() -> Vec<String> {
     use extractor::Extractor;
-    let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-yt-chat-{}", std::process::id()));
+    let storage_dir = std::env::temp_dir().join(format!("renard-yt-chat-{}", std::process::id()));
     let extractor =
         extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let Ok(result) = extractor
@@ -387,8 +386,7 @@ async fn net_youtube_chat_route_relays_a_live_chat() {
 #[ignore = "network: reads a YouTube chat replay"]
 async fn net_youtube_chat_replay_route_pages() {
     use extractor::Extractor;
-    let storage_dir =
-        std::env::temp_dir().join(format!("rustpiped-yt-replay-{}", std::process::id()));
+    let storage_dir = std::env::temp_dir().join(format!("renard-yt-replay-{}", std::process::id()));
     let extractor =
         extractor::RustyPipeExtractor::new(&storage_dir).expect("the extractor is created");
     let ids: Vec<String> = match extractor

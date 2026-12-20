@@ -1,11 +1,11 @@
-//! Live SABR playback in a real browser (sabr-ladder-1): spawns `rustpiped`
+//! Live SABR playback in a real browser (sabr-ladder-1): spawns `renard`
 //! with `[proxy.sabr] prefer = true` on a free local port, then runs
 //! `tests/browser/sabr_watch.cjs` (play, seek) and
 //! `tests/browser/sabr_quality.cjs` (every rung of the ladder, switches up,
 //! down and up again, a seek on the top rung) in headless Chromium. With
-//! `RUSTPIPED_BOTGUARD_BIN` set the server uses botguard and the mweb
+//! `RENARD_BOTGUARD_BIN` set the server uses botguard and the mweb
 //! client; without it, the IOS client. The Playwright runner defaults to
-//! `/work/.browser-tools/run.sh` (override: `RUSTPIPED_BROWSER_RUNNER`).
+//! `/work/.browser-tools/run.sh` (override: `RENARD_BROWSER_RUNNER`).
 
 use std::io::Write;
 use std::net::TcpListener;
@@ -101,7 +101,7 @@ fn run_script(runner: &str, script: &str, base: &str) {
 async fn net_sabr_browser_ladder() {
     let deadline = Duration::from_secs(900);
     let port = free_port();
-    let root = std::env::temp_dir().join(format!("rustpiped-sabr-browser-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("renard-sabr-browser-{}", std::process::id()));
     let data_dir = root.join("data");
     std::fs::create_dir_all(&data_dir).expect("the data dir is created");
     let config_path = root.join("config.toml");
@@ -116,7 +116,7 @@ async fn net_sabr_browser_ladder() {
         "[proxy.sabr]\nprefer = true\nplayer_client = \"mweb\""
     )
     .expect("the sabr section is written");
-    if let Some(bin) = std::env::var_os("RUSTPIPED_BOTGUARD_BIN") {
+    if let Some(bin) = std::env::var_os("RENARD_BOTGUARD_BIN") {
         let bin = bin
             .to_string_lossy()
             .replace('\\', "\\\\")
@@ -129,21 +129,21 @@ async fn net_sabr_browser_ladder() {
     // The server log stays in the temp dir when the test fails.
     let log_path = root.join("server.log");
     let log = std::fs::File::create(&log_path).expect("the server log is created");
-    let child = Command::new(env!("CARGO_BIN_EXE_rustpiped"))
+    let child = Command::new(env!("CARGO_BIN_EXE_renard"))
         .arg("--config")
         .arg(&config_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log)
         .spawn()
-        .expect("the rustpiped binary is spawned");
+        .expect("the renard binary is spawned");
     let _guard = Guard { child: Some(child) };
     let base = format!("http://127.0.0.1:{port}");
-    let runner = std::env::var("RUSTPIPED_BROWSER_RUNNER")
+    let runner = std::env::var("RENARD_BROWSER_RUNNER")
         .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
     assert!(
         std::path::Path::new(&runner).exists(),
-        "browser runner not found at {runner} (set RUSTPIPED_BROWSER_RUNNER to override)"
+        "browser runner not found at {runner} (set RENARD_BROWSER_RUNNER to override)"
     );
 
     tokio::time::timeout(deadline, async {

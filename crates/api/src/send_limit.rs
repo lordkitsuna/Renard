@@ -1,4 +1,4 @@
-//! In-memory rate limiting of Twitch chat sends, per rustpiped user. Like
+//! In-memory rate limiting of Twitch chat sends, per Renard user. Like
 //! the login limiter, time is passed in by the caller, so the limiter
 //! never blocks and tests never sleep. Successful sends count here (the
 //! point is capping message volume, not failures).

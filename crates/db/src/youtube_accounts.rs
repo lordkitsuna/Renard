@@ -62,7 +62,7 @@ impl FromStr for YouTubeCookieTest {
 /// envelope is deliberately not a field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YouTubeAccount {
-    /// The owning rustpiped user.
+    /// The owning Renard user.
     pub user_id: Uuid,
     /// When the cookie was last stored.
     pub updated_at: OffsetDateTime,

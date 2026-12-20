@@ -1,6 +1,6 @@
 //! The page shell every web page renders into.
 
-use maud::{DOCTYPE, Markup, html};
+use maud::{DOCTYPE, Markup, PreEscaped, html};
 
 use api::{Theme, WebSession};
 
@@ -74,6 +74,8 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
                 meta charset="utf-8" ;
                 meta name="viewport" content="width=device-width, initial-scale=1" ;
                 meta name="color-scheme" content=(color_scheme(session)) ;
+                meta name="theme-color" content=(crate::brand::THEME_COLOR) ;
+                link rel="icon" type="image/svg+xml" href=(crate::brand::favicon_href()) ;
                 link rel="stylesheet"
                     href=(format!(
                         "/ui/static/app.css?v={}",
@@ -94,7 +96,10 @@ pub fn layout(title: &str, session: Option<&SessionView>, search_q: &str, body: 
             body hx-boost="true" {
                 a class="skip-link" href="#content" { "Skip to content" }
                 header class="site-header" {
-                    a class="site-name" href="/ui/" { "rustpiped" }
+                    a class="site-name" href="/ui/" aria-label=(crate::brand::NAME) {
+                        span class="site-mark" aria-hidden="true" { (PreEscaped(crate::brand::MARK_SVG)) }
+                        span class="site-name-text" { (crate::brand::NAME) }
+                    }
                     form class="site-search" method="get" action="/ui/search" {
                         label class="visually-hidden" for="site-search" { "Search" }
                         input id="site-search" type="search" name="q"

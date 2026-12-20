@@ -1,4 +1,4 @@
-# rustpiped example config. Copy it and pass with `--config /path/to/file`.
+# Renard example config. Copy it and pass with `--config /path/to/file`.
 # Every key is optional; the shown values are the defaults.
 
 # Address to listen on: "host:port" (TCP), or a Unix socket path with the
@@ -9,7 +9,7 @@ listen = "127.0.0.1:8080"
 # behind a reverse proxy.
 public_url = "http://127.0.0.1:8080"
 # Unix socket example (socket file created at this path):
-# listen = "unix:/run/rustpiped/rustpiped.sock"
+# listen = "unix:/run/renard/renard.sock"
 
 # Permissions of the Unix socket file, octal.
 socket_mode = 0o660
@@ -20,7 +20,7 @@ data_dir = "data"
 
 [proxy]
 # Required shared secret for `qhash` verification of proxy requests;
-# rustpiped refuses to start when it is missing or empty. Replace it with
+# Renard refuses to start when it is missing or empty. Replace it with
 # a long random string (`openssl rand -hex 32`).
 hash_secret = "REPLACE-with-openssl-rand-hex-32"
 

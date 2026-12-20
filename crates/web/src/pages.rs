@@ -432,7 +432,7 @@ async fn home(session: Result<WebSession, WebSessionRejection>) -> Response {
                 p { "Your feed will appear here." }
             },
             session,
-            "rustpiped",
+            crate::brand::NAME,
         ),
         Err(WebSessionRejection::NotEnabled) => not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => redirect("/ui/login"),

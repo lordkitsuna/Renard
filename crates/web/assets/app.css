@@ -1,48 +1,85 @@
-/* rustpiped web UI — embedded stylesheet.
-   Dark-first via custom properties; light theme via prefers-color-scheme,
-   or fixed by the user's theme preference (data-theme on <html>). */
+/* Renard web UI — embedded stylesheet. Theme "Ember" (shared with the
+   Foxden family): fox orange and amber on a warm near-black, cream text.
+   Dark is the default; a warm light variant follows the system or the
+   user's theme preference (data-theme on <html>). Every surface and grey
+   leans brown; orange marks only what is chosen, playing or clickable.
+   Text on orange is always dark (--accent-text), never white. */
 
 :root {
   color-scheme: dark light;
-  --bg: #101418;
-  --bg-raised: #1a2027;
-  --bg-hover: #232b34;
-  --text: #e8edf2;
-  --text-muted: #9aa7b4;
-  --accent: #4da3ff;
-  --accent-text: #0b1520;
-  --live: #ff5c5c;
-  --outline: #8ec9ff;
-  --radius: 8px;
+  --bg: #120e0b;
+  --bg-raised: #1c1612;
+  --bg-hover: #271e18;
+  --bg-sunken: #17120e;
+  --line: #3a2d24;
+  --text: #f6eee5;
+  --text-muted: #b8a796;
+  /* Fills: the same in both themes, always with --accent-text on top. */
+  --accent: #f2762e;
+  --accent-2: #f6a33b;
+  --accent-text: #1c0f06;
+  --gradient: linear-gradient(135deg, var(--accent), var(--accent-2));
+  --accent-wash: rgb(242 118 46 / 0.16);
+  --accent-tint: rgb(242 118 46 / 0.28);
+  --accent-tint-ink: #ffc08f;
+  /* Orange as text (links, small marks) on the page's surfaces. */
+  --link: #f2762e;
+  --live: #c0392b;
+  --live-text: #ffffff;
+  --error-ink: #ff7a7a;
+  --outline: #f6a33b;
+  --header-bg: rgb(18 14 11 / 0.85);
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-pill: 999px;
+  --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  --shadow-card: 0 2px 8px rgb(0 0 0 / 0.35);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* Light: the system's choice unless the user fixed a theme (prefs-2 puts
-   data-theme on <html> for a fixed choice). */
+/* The warm light variant: the system's choice unless the user fixed a
+   theme (prefs-2 puts data-theme on <html> for a fixed choice). */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --bg: #f6f8fa;
+    --bg: #faf6f1;
     --bg-raised: #ffffff;
-    --bg-hover: #eaeef2;
-    --text: #1c232b;
-    --text-muted: #55616d;
-    --accent: #0f62b0;
-    --accent-text: #ffffff;
+    --bg-hover: #f1e7dc;
+    --bg-sunken: #ffffff;
+    --line: #e2d4c5;
+    --text: #2b2118;
+    --text-muted: #6e5b4b;
+    --accent-wash: rgb(242 118 46 / 0.14);
+    --accent-tint: rgb(242 118 46 / 0.22);
+    --accent-tint-ink: #8a3a0a;
+    --link: #a94a0e;
     --live: #b3261e;
-    --outline: #0f4d8c;
+    --error-ink: #b3261e;
+    --outline: #a94a0e;
+    --header-bg: rgb(250 246 241 / 0.88);
+    --shadow: 0 10px 30px rgb(60 35 15 / 0.18);
+    --shadow-card: 0 2px 8px rgb(60 35 15 / 0.12);
   }
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f8fa;
+  --bg: #faf6f1;
   --bg-raised: #ffffff;
-  --bg-hover: #eaeef2;
-  --text: #1c232b;
-  --text-muted: #55616d;
-  --accent: #0f62b0;
-  --accent-text: #ffffff;
+  --bg-hover: #f1e7dc;
+  --bg-sunken: #ffffff;
+  --line: #e2d4c5;
+  --text: #2b2118;
+  --text-muted: #6e5b4b;
+  --accent-wash: rgb(242 118 46 / 0.14);
+  --accent-tint: rgb(242 118 46 / 0.22);
+  --accent-tint-ink: #8a3a0a;
+  --link: #a94a0e;
   --live: #b3261e;
-  --outline: #0f4d8c;
+  --error-ink: #b3261e;
+  --outline: #a94a0e;
+  --header-bg: rgb(250 246 241 / 0.88);
+  --shadow: 0 10px 30px rgb(60 35 15 / 0.18);
+  --shadow-card: 0 2px 8px rgb(60 35 15 / 0.12);
 }
 
 :root[data-theme="dark"] {
@@ -61,18 +98,18 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
-    Arial, sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
 }
 
 a {
-  color: var(--accent);
+  color: var(--link);
 }
 
 :focus-visible {
-  outline: 3px solid var(--outline);
+  outline: 2px solid var(--outline);
   outline-offset: 2px;
 }
 
@@ -83,7 +120,7 @@ a {
   z-index: 10;
   padding: 0.5rem 1rem;
   background: var(--bg-raised);
-  color: var(--accent);
+  color: var(--link);
 }
 
 .skip-link:focus {
@@ -91,17 +128,59 @@ a {
 }
 
 .site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 1rem;
-  padding: 0.6rem 1rem;
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--bg-hover);
+  min-height: 60px;
+  padding: 0.6rem 1.5rem;
+  background: var(--header-bg);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
 }
 
 .site-name {
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  font-size: 16.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
   text-decoration: none;
+  color: var(--text);
+}
+
+.site-mark {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+}
+
+.site-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.site-header nav a {
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.site-header nav a:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.site-header nav a[aria-current="page"] {
+  background: var(--accent-wash);
   color: var(--text);
 }
 
@@ -126,6 +205,9 @@ a {
     gap: 0.5rem;
     padding: 0.4rem 0.5rem;
   }
+  .site-name-text {
+    display: none;
+  }
   .site-search {
     min-width: 0;
   }
@@ -141,12 +223,19 @@ main {
 }
 
 h1 {
-  font-size: 1.5rem;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   margin: 0.5rem 0 1rem;
 }
 
+h2 {
+  font-size: 18px;
+  font-weight: 650;
+}
+
 .form-error {
-  color: var(--live);
+  color: var(--error-ink);
   font-weight: 600;
 }
 
@@ -167,26 +256,77 @@ input {
   display: block;
   width: 100%;
   margin-top: 0.25rem;
-  padding: 0.5rem;
-  border: 1px solid var(--text-muted);
-  border-radius: var(--radius);
-  background: var(--bg);
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
   color: var(--text);
+  font: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgb(242 118 46 / 0.25);
+}
+
+textarea,
+select {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font: inherit;
+}
+
+/* Buttons are the glow: the gradient with dark text. Quiet contexts
+   (search, log out, toggles, small row actions) override this below. */
 button {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--accent);
+  padding: 0.55rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--gradient);
   color: var(--accent-text);
   font: inherit;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
+  transition: filter 0.15s, transform 0.15s var(--ease), background 0.15s;
 }
 
 button:hover {
+  filter: brightness(1.1);
+}
+
+button:active {
+  transform: scale(0.98);
+}
+
+button:disabled {
+  cursor: default;
+  filter: none;
+  opacity: 0.55;
+}
+
+/* Quiet buttons: transparent with a warm line. */
+.site-search button,
+.logout-form button,
+.player-extras button,
+button.danger {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--text);
+  font-weight: 550;
+}
+
+.site-search button:hover,
+.logout-form button:hover,
+.player-extras button:hover,
+button.danger:hover {
   background: var(--bg-hover);
+  filter: none;
 }
 
 .grid {
@@ -205,9 +345,15 @@ button:hover {
   display: flex;
   flex-direction: column;
   background: var(--bg-raised);
-  border: 1px solid var(--bg-hover);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
+  transition: transform 0.25s var(--ease), box-shadow 0.25s;
+}
+
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow);
 }
 
 .card a {
@@ -232,7 +378,8 @@ button:hover {
 }
 
 .card-title {
-  font-size: 1rem;
+  font-size: 15px;
+  font-weight: 550;
   margin: 0;
 }
 
@@ -246,9 +393,9 @@ button:hover {
 }
 
 .badge {
-  padding: 0.05rem 0.45rem;
-  border-radius: 4px;
-  font-size: 0.75rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
   font-weight: 700;
   background: var(--bg-hover);
   color: var(--text);
@@ -256,7 +403,7 @@ button:hover {
 
 .badge-live {
   background: var(--live);
-  color: #ffffff;
+  color: var(--live-text);
 }
 
 /* Search */
@@ -312,22 +459,33 @@ button:hover {
 }
 
 .feed-toggle a {
-  padding: 0.4rem 0.9rem;
-  border-radius: var(--radius);
-  background: var(--bg-raised);
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text-muted);
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.feed-toggle a:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .feed-toggle a.active {
-  background: var(--accent);
-  color: var(--accent-text);
+  border-color: transparent;
+  background: var(--accent-tint);
+  color: var(--accent-tint-ink);
 }
 
 .feed-group {
   margin: 1.5rem 0 0.75rem;
   padding-bottom: 0.35rem;
-  border-bottom: 1px solid var(--bg-hover);
-  font-size: 1.1rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 18px;
+  font-weight: 650;
 }
 
 .feed-empty {
@@ -411,6 +569,10 @@ button:hover {
   * {
     animation: none !important;
     transition: none !important;
+  }
+  .card:hover,
+  button:active {
+    transform: none;
   }
 }
 
@@ -505,19 +667,18 @@ button:hover {
 }
 .player-retry {
   padding: 6px 16px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--gradient);
   color: var(--accent-text);
   font-size: 0.9rem;
   cursor: pointer;
+  box-shadow: 0 6px 18px rgb(242 118 46 / 0.35);
 }
 .player-retry:hover {
-  background: var(--bg-hover);
-  border-color: var(--bg-hover);
-  color: var(--text);
+  filter: brightness(1.1);
 }
-.watch-title { margin: 16px 0 8px; font-size: 1.4rem; }
+.watch-title { margin: 16px 0 8px; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
 .watch-uploader-row {
   display: flex;
   align-items: center;
@@ -531,13 +692,13 @@ button:hover {
   border-radius: 50%;
   object-fit: cover;
 }
-.watch-uploader { font-weight: 600; }
-.watch-subscribers { color: #888; font-size: 0.9rem; }
+.watch-uploader { font-weight: 650; }
+.watch-subscribers { color: var(--text-muted); font-size: 0.9rem; }
 .watch-stats {
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
-  color: #888;
+  color: var(--text-muted);
   font-size: 0.9rem;
 }
 .watch-desc, .watch-desc-full, .comment-text {
@@ -546,8 +707,8 @@ button:hover {
 }
 .watch-desc { margin-top: 16px; }
 .watch-desc details { margin-top: 8px; }
-.watch-desc summary { cursor: pointer; color: #444; }
-.watch-desc-full { margin-top: 8px; color: #444; }
+.watch-desc summary { cursor: pointer; color: var(--text-muted); }
+.watch-desc-full { margin-top: 8px; color: var(--text); }
 .chapters { margin-top: 16px; }
 .chapter-list { list-style: none; padding: 0; margin: 0; }
 .chapter-list li {
@@ -566,7 +727,7 @@ button:hover {
   min-height: 0;
 }
 .comments { margin-top: 24px; }
-.comment { padding: 12px 0; border-bottom: 1px solid #eee; }
+.comment { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .comment-header {
   display: flex;
   align-items: center;
@@ -574,13 +735,13 @@ button:hover {
   flex-wrap: wrap;
   font-size: 0.9rem;
 }
-.comment-time { color: #888; }
+.comment-time { color: var(--text-muted); }
 .comment-mark { font-size: 0.85rem; }
 .comment-text { margin: 6px 0; }
 .comment-meta {
   display: flex;
   gap: 12px;
-  color: #888;
+  color: var(--text-muted);
   font-size: 0.85rem;
 }
 .show-replies { margin-top: 8px; }
@@ -732,19 +893,21 @@ button:hover {
 .mini-bar button {
   flex: 0 0 auto;
   padding: 3px 10px;
-  border: 1px solid var(--bg-hover);
-  border-radius: 6px;
-  background: var(--bg-hover);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text);
   font-size: 0.8rem;
+  font-weight: 550;
   text-decoration: none;
   cursor: pointer;
 }
 .mini-bar a:hover,
 .mini-bar button:hover {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-text);
+  border-color: transparent;
+  background: var(--accent-tint);
+  color: var(--accent-tint-ink);
+  filter: none;
 }
 .mini-player .player-segbar,
 .mini-player .player-settings {
@@ -796,20 +959,22 @@ button:hover {
 
 .sub-unsub button,
 .channel-sub button {
-  padding: 3px 10px;
-  border: 1px solid var(--bg-hover);
-  border-radius: 6px;
-  background: var(--bg-hover);
+  padding: 3px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text);
   font-size: 0.8rem;
+  font-weight: 550;
   cursor: pointer;
 }
 
 .sub-unsub button:hover,
 .channel-sub button:hover {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-text);
+  border-color: transparent;
+  background: var(--accent-tint);
+  color: var(--accent-tint-ink);
+  filter: none;
 }
 
 .sub-notice {
@@ -859,7 +1024,7 @@ button:hover {
   padding: 1px 6px;
   border-radius: 6px;
   background: var(--live);
-  color: #fff;
+  color: var(--live-text);
   font-size: 0.75rem;
   font-weight: 700;
 }
@@ -1083,7 +1248,7 @@ button:hover {
 .chat-toggle {
   font-size: 0.75rem;
   background: none;
-  color: var(--accent);
+  color: var(--link);
   border: none;
   cursor: pointer;
   padding: 0.1rem 0.3rem;
@@ -1174,10 +1339,10 @@ button:hover {
   left: 50%;
   bottom: 10px;
   transform: translateX(-50%);
-  background: var(--accent);
+  background: var(--gradient);
   color: var(--accent-text);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 0.25rem 0.75rem;
   font-size: 0.8rem;
   cursor: pointer;
@@ -1261,7 +1426,7 @@ button:hover {
 }
 
 .user-playlist-manage button.danger {
-  color: var(--live);
+  color: var(--error-ink);
 }
 
 /* Twitch chat sending: the settings section and the send box under a
@@ -1363,8 +1528,11 @@ button:hover {
 }
 
 .feed-groups a.active {
-  font-weight: 600;
+  font-weight: 650;
+  color: var(--text);
   text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 4px;
 }
 
 .feed-groups-manage {
@@ -1400,7 +1568,7 @@ button:hover {
 }
 
 .sub-group-delete button.danger {
-  color: var(--live);
+  color: var(--error-ink);
 }
 
 /* Player extras (player-extras-1): the sleep timer / audio-only row, and
@@ -1426,15 +1594,16 @@ button:hover {
 }
 .player-extras select {
   padding: 0.3rem 0.4rem;
-  border: 1px solid var(--bg-hover);
-  border-radius: 6px;
-  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
   color: var(--text);
 }
 
 .player-extras button[aria-pressed="true"] {
-  font-weight: 600;
-  text-decoration: underline;
+  border-color: transparent;
+  background: var(--accent-tint);
+  color: var(--accent-tint-ink);
 }
 
 .player-extras-status {

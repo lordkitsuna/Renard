@@ -485,7 +485,7 @@ fn error_page(
         .into_response()
 }
 
-/// The page for an age-restricted video: rustpiped cannot play these (YouTube
+/// The page for an age-restricted video: Renard cannot play these (YouTube
 /// refuses the stream even with the viewer's account cookies), so it says
 /// so and links to the video on YouTube.
 fn age_restricted_page(video_id: &str, session: Option<&SessionView>) -> Response {
@@ -538,7 +538,7 @@ where
 
 /// `GET /ui/watch?v=<id>`: the full watch page. A missing or invalid ID is a
 /// friendly 400, a missing video a friendly 404, an age-restricted one a 403
-/// that says rustpiped cannot play it, another lasting refusal a 404 with
+/// that says Renard cannot play it, another lasting refusal a 404 with
 /// YouTube's reason, and any other extractor failure a friendly 502, none
 /// with internals; a failed comments fetch only
 /// swaps the comments section for a placeholder.

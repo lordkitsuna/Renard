@@ -1,6 +1,6 @@
-# rustpiped example configuration.
+# Renard example configuration.
 #
-# Copy to /etc/rustpiped/config.toml (mode 0600, owned by the service
+# Copy to /etc/renard/config.toml (mode 0600, owned by the service
 # user) and edit. Every section and key below is optional; omitted keys
 # keep the defaults shown here. Unknown keys are rejected.
 #
@@ -13,12 +13,12 @@
 # Unix domain socket (socket_mode then controls the file permissions).
 # Behind nginx on the same host the Unix socket is the recommended
 # variant; keep the TCP form only if the proxy runs elsewhere.
-listen = "unix:/run/rustpiped/rustpiped.sock"
+listen = "unix:/run/renard/renard.sock"
 # listen = "127.0.0.1:8080"   # TCP alternative
 
 # Public origin of the site, as users' browsers will reach it.
 # http:// or https:// only; no query or fragment; a trailing slash is
-# stripped; a path prefix (e.g. http://host.example.com/rustpiped/) is
+# stripped; a path prefix (e.g. http://host.example.com/renard/) is
 # allowed. The API embeds <public_url>/proxy into media URLs.
 public_url = "http://127.0.0.1:8080"
 
@@ -39,7 +39,7 @@ data_dir = "data"
 
 [proxy]
 # Required secret: /proxy URLs must carry a matching qhash parameter, so
-# the proxy serves only URLs this server handed out. rustpiped refuses to
+# the proxy serves only URLs this server handed out. Renard refuses to
 # start when it is missing or empty. Replace the value with a long random
 # string, e.g. the output of `openssl rand -hex 32`.
 hash_secret = "REPLACE-with-openssl-rand-hex-32"
@@ -135,7 +135,7 @@ session_ttl_days = 90
 # Leave this section out (or database_url unset) to run without
 # accounts, feeds and persistent cache. Migrations run automatically
 # at startup. Keep the file containing this URL mode 0600.
-database_url = "postgres://rustpiped:change-me@example.com:5432/rustpiped"
+database_url = "postgres://renard:change-me@example.com:5432/renard"
 # Pool size (1..=100).
 max_connections = 10
 
