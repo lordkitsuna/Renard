@@ -17,6 +17,7 @@ use api::{
 };
 
 use crate::layout::{SessionView, layout};
+use crate::twitch_public::PublicChannel;
 
 /// The router of the web UI: `GET /ui/`, `GET /ui/login`, and the embedded
 /// stylesheet, with the same security headers as the session routes.
@@ -224,6 +225,15 @@ where
     let send = match signed_in {
         Some(session) => crate::twitch_link::page_send_box(&state, session, &login).await,
         None => None,
+    };
+    // Followed channels come from the live table; any other channel is
+    // asked from Twitch (ux-2), so every live channel plays.
+    let live = match live {
+        Some(live) => Some(live),
+        None => match crate::twitch_public::public_channel(&state, &login).await {
+            PublicChannel::Live(live) => Some(live),
+            PublicChannel::Offline | PublicChannel::Unanswered => None,
+        },
     };
     let page = match live {
         Some(live) => crate::twitch::render_with_send(

@@ -1,5 +1,7 @@
 //! Small pure formatters for the durations and counts shown on cards.
 
+use time::OffsetDateTime;
+
 /// The badge text of a duration in seconds: `M:SS` or `H:MM:SS`.
 pub fn format_duration(secs: u64) -> String {
     let hours = secs / 3600;
@@ -63,5 +65,25 @@ pub fn format_upload_date(text: &str) -> String {
     match MONTHS.get(month.wrapping_sub(1)) {
         Some(name) if (1..=31).contains(&day) => format!("{name} {day}, {year}"),
         _ => text.to_owned(),
+    }
+}
+
+/// How long ago `then` was, in words: `just now`, `5 minutes ago`,
+/// `3 hours ago`, `2 days ago`, or the date for anything older than a week.
+pub fn time_ago(then: OffsetDateTime, now: OffsetDateTime) -> String {
+    let secs = (now - then).whole_seconds().max(0);
+    let plural = |n: i64, unit: &str| {
+        if n == 1 {
+            format!("1 {unit} ago")
+        } else {
+            format!("{n} {unit}s ago")
+        }
+    };
+    match secs {
+        0..60 => "just now".to_string(),
+        60..3_600 => plural(secs / 60, "minute"),
+        3_600..86_400 => plural(secs / 3_600, "hour"),
+        86_400..604_800 => plural(secs / 86_400, "day"),
+        _ => format_upload_date(&then.date().to_string()),
     }
 }

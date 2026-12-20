@@ -91,6 +91,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - UX pass 1 (ux-1, 12-20): watch history page, channel subscriber counts and
   collaboration videos fixed (vendored rustypipe patches 15, 16), clearer error and
   no-accounts pages, small text fixes. Further passes: see PROGRESS Next.
+- UX pass 2 (ux-2, 12-20): every live Twitch channel plays (not only followed ones),
+  live playback fixed for Twitch's new token `params`; past broadcasts as cards.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

@@ -1,9 +1,10 @@
 # PROGRESS
 
 ## State
-ux-1 (12-20): first UX pass from a headless-browser review (history page,
-subscriber counts, collaboration videos, error and no-accounts pages, text
-fixes). The rest of the review list is the next steps (see Next).
+ux-2 (12-20): any live Twitch channel plays (asked from Twitch when not
+followed); live playback fixed (Twitch's new token `params`); past broadcasts
+as cards. ux-1 (12-20): history page, subscriber counts, collaboration videos,
+error and no-accounts pages, text fixes. The rest of the review list: Next.
 
 rebrand-1 (12-19): the project is now Renard (binary `renard`, `deploy/renard.service`,
 `RENARD_*` test variables; the key-derivation and CSRF labels keep the old name on
@@ -189,9 +190,7 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-UX review follow-ups, in order: ux-2 Twitch (any live channel plays, not only
-followed ones; past broadcasts as cards, relative dates; no empty chat box while
-offline); ux-3 search type filters, playlist "Play all", the playlist queue on
+UX review follow-ups, in order: ux-3 search type filters, playlist "Play all", the playlist queue on
 the watch page; ux-4 channel page (subscribe button, tabs, dates and views);
 ux-5 polish (SponsorBlock labels and legend, quiet "Show replies", mobile header
 and "Up next" placement, settings order and subtitle picker, Twitch import label,

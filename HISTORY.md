@@ -1618,3 +1618,12 @@ collaboration videos ("A and B") failed with "could not find secondary_info"
 (patch 16). The no-accounts page explains itself, `/ui/<anything>` is "Page not
 found", a failed watch offers Try again / Open on YouTube, "1 video", a space
 after "yet.", and a fallback name for commenters YouTube sends without one.
+
+ux-2 (12-20): Twitch. `/ui/tw/{login}` asks Twitch directly (one GQL user
+lookup, `web/src/twitch_public.rs`) when the channel is not in the signed-in
+user's live table, so any live channel gets the player, also without an
+account. Live playback was broken for every channel: Twitch now requires
+`streamPlaybackAccessToken(params: {platform, playerBackend, playerType})`;
+`net_twitch_live_playback` had skipped it as "nobody live" and now fails on
+any error other than offline/throttled. Past broadcasts are cards with
+relative dates; offline, they come before the chat; "Open on Twitch".

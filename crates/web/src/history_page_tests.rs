@@ -4,7 +4,8 @@ use api::HistoryRow;
 use time::Duration;
 use time::macros::datetime;
 
-use crate::history_page::{HistoryPage, PAGE_SIZE, Recording, history_body, watched_ago};
+use crate::format::time_ago;
+use crate::history_page::{HistoryPage, PAGE_SIZE, Recording, history_body};
 
 fn row(id: &str, position: i64, duration: Option<i64>) -> HistoryRow {
     HistoryRow {
@@ -23,12 +24,12 @@ fn row(id: &str, position: i64, duration: Option<i64>) -> HistoryRow {
 #[test]
 fn watched_ago_reads_like_a_person() {
     let now = datetime!(2026-12-20 12:00 UTC);
-    assert_eq!(watched_ago(now - Duration::seconds(20), now), "just now");
-    assert_eq!(watched_ago(now - Duration::minutes(1), now), "1 minute ago");
-    assert_eq!(watched_ago(now - Duration::hours(3), now), "3 hours ago");
-    assert_eq!(watched_ago(now - Duration::days(2), now), "2 days ago");
+    assert_eq!(time_ago(now - Duration::seconds(20), now), "just now");
+    assert_eq!(time_ago(now - Duration::minutes(1), now), "1 minute ago");
+    assert_eq!(time_ago(now - Duration::hours(3), now), "3 hours ago");
+    assert_eq!(time_ago(now - Duration::days(2), now), "2 days ago");
     assert_eq!(
-        watched_ago(datetime!(2026-10-25 08:00 UTC), now),
+        time_ago(datetime!(2026-10-25 08:00 UTC), now),
         "Oct 25, 2026",
         "older than a week shows the date"
     );

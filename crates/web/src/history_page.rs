@@ -13,6 +13,7 @@ use axum::response::Response;
 use extractor::Extractor;
 use maud::{Markup, html};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use api::{ApiState, HistoryRow, PeerAddr, WebSession, WebSessionRejection, parse_form};
 
@@ -25,26 +26,6 @@ const PAGE: &str = "/ui/history";
 pub(crate) const PAGE_SIZE: usize = 30;
 /// The largest button-form post (CSRF plus one short field).
 const MAX_FORM_BODY: usize = 4096;
-
-/// How long ago `then` was, in words: `just now`, `5 minutes ago`,
-/// `3 hours ago`, `2 days ago`, or the date for anything older than a week.
-pub(crate) fn watched_ago(then: OffsetDateTime, now: OffsetDateTime) -> String {
-    let secs = (now - then).whole_seconds().max(0);
-    let plural = |n: i64, unit: &str| {
-        if n == 1 {
-            format!("1 {unit} ago")
-        } else {
-            format!("{n} {unit}s ago")
-        }
-    };
-    match secs {
-        0..60 => "just now".to_string(),
-        60..3_600 => plural(secs / 60, "minute"),
-        3_600..86_400 => plural(secs / 3_600, "hour"),
-        86_400..604_800 => plural(secs / 86_400, "day"),
-        _ => crate::format::format_upload_date(&then.date().to_string()),
-    }
-}
 
 /// The channel page of a stored uploader URL (`/channel/<id>` from the
 /// extractor, or an already-local `/ui/...` path).
@@ -101,7 +82,7 @@ fn watch_card(row: &HistoryRow, now: OffsetDateTime) -> CardItem {
         views: None,
         published_text: Some(format!(
             "Watched {}{progress}",
-            watched_ago(row.watched_at, now)
+            crate::format::time_ago(row.watched_at, now)
         )),
         live_viewers: None,
     }
@@ -273,7 +254,7 @@ async fn checked<E>(
     headers: &HeaderMap,
     body: &Bytes,
     fields: &HashMap<String, String>,
-) -> Result<(WebSession, uuid::Uuid), Box<Response>>
+) -> Result<(WebSession, Uuid), Box<Response>>
 where
     E: Extractor + Send + Sync + 'static,
 {

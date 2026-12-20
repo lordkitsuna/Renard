@@ -47,9 +47,20 @@ async fn net_twitch_live_playback() {
     ];
     let mut live = None;
     for login in candidates {
-        if let Ok(playback) = source.playback(login).await {
-            live = Some((login, playback));
-            break;
+        match source.playback(login).await {
+            Ok(playback) => {
+                live = Some((login, playback));
+                break;
+            }
+            // Offline (or gone) is a reason to try the next candidate; any
+            // other answer means the request itself is broken (12-20: a GQL
+            // schema change hid behind "nobody is live").
+            Err(SourceError::Unavailable { .. } | SourceError::NotFound) => {}
+            Err(SourceError::Throttled) => {
+                eprintln!("Twitch is throttling this address, skipping");
+                return;
+            }
+            Err(other) => panic!("the playback request for {login} failed: {other}"),
         }
     }
     let Some((login, playback)) = live else {

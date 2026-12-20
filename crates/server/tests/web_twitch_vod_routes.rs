@@ -478,3 +478,34 @@ async fn channel_page_fills_the_real_twitch_thumbnail_template() {
     );
     assert!(!page.contains("{width}"), "no unfilled template: {page}");
 }
+
+/// ux-2: a live channel the visitor does not follow (or a visitor without an
+/// account) gets the live page with the player, from Twitch's own answer.
+#[tokio::test]
+async fn channel_page_plays_a_live_channel_nobody_follows() {
+    let live_user = json!({ "data": { "users": [{
+        "id": "10",
+        "login": "caedrel",
+        "displayName": "Caedrel",
+        "stream": {
+            "id": "1",
+            "title": "Climbing today",
+            "viewersCount": 4200,
+            "createdAt": "2026-12-20T06:38:51Z",
+            "type": "live"
+        }
+    }] }, "errors": [] });
+    let stub = StubTwitch::start(vec![list_body(1), json_body(200, &live_user)]).await;
+    let (status, body) = get_text(web_app_with_stub(&stub), "/ui/tw/caedrel").await;
+    stub.shutdown();
+    assert_eq!(status, StatusCode::OK, "the live page renders");
+    assert!(
+        body.contains(r#"id="player-slot""#),
+        "a live channel gets the player: {body}"
+    );
+    assert!(
+        body.contains("Climbing today") && body.contains("Caedrel"),
+        "the stream title and display name are shown: {body}"
+    );
+    assert!(!body.contains("not live"), "no offline notice: {body}");
+}

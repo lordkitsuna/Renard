@@ -197,30 +197,39 @@ fn length_text(seconds: Option<i64>) -> Option<String> {
 /// Nothing at all is rendered when the list could not be loaded: the page
 /// degrades to its old self rather than showing a broken list.
 fn render_vods(login: &str, vods: &TwitchVodsView) -> Markup {
+    let now = OffsetDateTime::now_utc();
     let items: Vec<Markup> = vods
         .rows
         .iter()
         .map(|row| {
             let url = format!("/ui/tw/v/{}", url_encode(&row.id));
             let thumbnail: Option<Markup> = row.thumbnail.as_deref().map(|src| {
-                html! { img class="vod-thumb" src=(src) alt="" loading="lazy" width="320" height="180" ; }
+                html! {
+                    a class="card-thumb" href=(url) tabindex="-1" aria-hidden="true" {
+                        img class="vod-thumb" src=(src) alt="" loading="lazy" width="320" height="180" ;
+                    }
+                }
             });
-            let date: Option<Markup> = row
-                .created_ms
-                .and_then(date_text)
-                .map(|date| html! { span class="vod-date" { (date) } });
+            let when: Option<Markup> = row.created_ms.and_then(|ms| {
+                let nanos = i128::from(ms).saturating_mul(1_000_000);
+                let moment = OffsetDateTime::from_unix_timestamp_nanos(nanos).ok()?;
+                let exact = date_text(ms).unwrap_or_default();
+                Some(html! {
+                    span class="vod-date" title=(exact) { (crate::format::time_ago(moment, now)) }
+                })
+            });
             let length: Option<Markup> = length_text(row.length_seconds)
-                .map(|length| html! { span class="vod-length" { (length) } });
+                .map(|length| html! { span class="badge vod-length" { (length) } });
             let views: Option<Markup> =
                 row.views.map(|views| html! { span { (format_viewers(views)) " views" } });
             html! {
-                li class="vod-item" {
+                article class="card vod-item" {
                     @if let Some(thumbnail) = thumbnail { (thumbnail) }
-                    div class="vod-info" {
-                        a class="vod-title" href=(url) { (row.title) }
-                        p class="vod-meta" {
-                            @if let Some(date) = date { (date) " · " }
-                            @if let Some(length) = length { (length) " · " }
+                    div class="card-body" {
+                        h3 class="card-title" { a class="vod-title" href=(url) { (row.title) } }
+                        div class="card-meta" {
+                            @if let Some(length) = length { (length) }
+                            @if let Some(when) = when { (when) }
                             @if let Some(views) = views { (views) }
                         }
                     }
@@ -230,12 +239,12 @@ fn render_vods(login: &str, vods: &TwitchVodsView) -> Markup {
         .collect();
     let load_more: Option<Markup> = vods.next_cursor.as_deref().map(|cursor| {
         let url = format!("/ui/tw/{}?cursor={}", url_encode(login), url_encode(cursor));
-        html! { p class="vod-load-more" { a href=(url) { "Load more" } } }
+        html! { p class="vod-load-more" { a class="button-link" href=(url) { "Load more" } } }
     });
     html! {
         section class="twitch-vods" {
             h2 { "Past broadcasts" }
-            ul class="vod-list" {
+            div class="results vod-list" {
                 @for item in &items { (item) }
             }
             @if let Some(load_more) = load_more { (load_more) }
@@ -289,14 +298,17 @@ fn render_offline(
             h1 { (login) }
             p class="twitch-watch-meta" {
                 "This channel is not live right now. "
-                a href=(format!("/ui/search?q={}", url_encode(login))) {
-                    "Search for it"
+                a href=(format!("https://www.twitch.tv/{}", url_encode(login)))
+                    rel="noreferrer noopener" {
+                    "Open on Twitch"
                 }
             }
-            div class="twitch-live-row" {
+            // Offline, the past broadcasts come first; the chat (still
+            // useful between streams) follows them (ux-2).
+            (vods_section(login, vods))
+            div class="twitch-live-row twitch-offline-chat" {
                 (chat_section(login, emote_base, send))
             }
-            (vods_section(login, vods))
         }
     }
 }

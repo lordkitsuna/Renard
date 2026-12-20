@@ -1154,37 +1154,26 @@ button.danger:hover {
   margin-top: 1.5rem;
 }
 
+/* Past broadcasts are cards in the results grid (ux-2). */
 .vod-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+  margin-top: 0.75rem;
 }
 
-.vod-item {
-  display: flex;
-  gap: 0.75rem;
-  padding: 0.5rem 0;
+.card-thumb {
+  display: block;
 }
 
-.vod-thumb {
-  width: 160px;
-  height: 90px;
-  object-fit: cover;
-  border-radius: 4px;
-}
-
-.vod-info .vod-title {
-  font-weight: 600;
-}
-
-.vod-meta {
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  margin: 0.15rem 0 0;
+.vod-item .card-title {
+  font-size: 0.95rem;
 }
 
 .vod-load-more {
-  margin-top: 0.75rem;
+  margin-top: 1.25rem;
+  text-align: center;
+}
+
+.twitch-offline-chat {
+  margin-top: 1.5rem;
 }
 
 .vod-expires,

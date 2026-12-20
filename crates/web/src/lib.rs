@@ -29,6 +29,11 @@ mod transcript;
 mod twitch;
 mod twitch_adfree;
 mod twitch_link;
+mod twitch_public;
+
+#[cfg(test)]
+#[path = "twitch_public_tests.rs"]
+mod twitch_public_tests;
 mod urlenc;
 mod user_playlists;
 mod watch;

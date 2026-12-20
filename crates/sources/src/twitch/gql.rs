@@ -37,9 +37,12 @@ pub const BATCH_SIZE: usize = 100;
 /// (a `value`/`signature` pair the usher playlist endpoint requires) plus
 /// the channel's current stream metadata in the same request. A channel that
 /// is offline comes back with `streamPlaybackAccessToken` and `stream` both
-/// `null`; an unknown login with `user` itself `null`.
+/// `null`; an unknown login with `user` itself `null`. Since 12-2026 Twitch
+/// requires the `params` object (it rejected the old `platform` argument
+/// with "params is required on field: streamPlaybackAccessToken").
 pub const PLAYBACK_QUERY: &str = "query PlaybackAccessToken($name: String!) { \
-     streamPlaybackAccessToken(channelName: $name, platform: \"web\") { value signature } \
+     streamPlaybackAccessToken(channelName: $name, params: { platform: \"web\", \
+     playerBackend: \"mediaplayer\", playerType: \"site\" }) { value signature } \
      user(login: $name) { id login displayName stream { id title viewersCount createdAt \
      type game { displayName } } } }";
 
