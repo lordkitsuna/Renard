@@ -528,6 +528,18 @@ button.danger:hover {
   margin-top: 0.75rem;
 }
 
+/* The verified mark after the channel name (ux-4: it touched the name). */
+.channel-name .card-verified {
+  margin-left: 0.4rem;
+  font-size: 0.7em;
+  color: var(--text-muted);
+  vertical-align: middle;
+}
+
+.channel-tabs {
+  margin-top: 1rem;
+}
+
 .channel-subscribers {
   color: var(--text-muted);
 }

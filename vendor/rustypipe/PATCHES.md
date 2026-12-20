@@ -180,6 +180,19 @@ upstream bugs block the Piped API and no release fixes them yet:
    the avatar is the first of the stack. Covered by
    `net_streams_collaboration_video_names_its_uploader` in
    `crates/extractor/tests/live_streams.rs`.
+17. `channel video stats row` (ux-4, 2026-12-20): on a channel's own
+   Videos tab the `lockupViewModel` has a single metadata row ("8.6M views
+   · 5 days ago"; the channel is implicit). It was read as the channel row,
+   leaving views and date empty. A single row whose first part parses as a
+   count is now the stats row, and the page's channel fills in. Covered by
+   `net_channel_uploads_have_views_and_dates` in
+   `crates/extractor/tests/live_channel.rs`.
+18. `shorts lockup fields` (ux-4, 2026-12-20): `shortsLockupViewModel` lost
+   `thumbnail` (now `thumbnailViewModel.thumbnailViewModel.image`) and
+   `overlayMetadata.secondaryText` (now `secondRow.metadataParts`). Every
+   item failed to parse, so the Shorts tab was empty. Both forms are read.
+   Covered by `net_channel_shorts_tab_lists_shorts` in
+   `crates/extractor/tests/live_channel.rs`.
 
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
@@ -251,3 +264,5 @@ once a release contains them.
 - `src/client/response/mod.rs` — patch 15 (`MetadataPartFields`).
 - `src/client/response/video_details.rs`, `src/client/video_details.rs` — patch 16
   (`collab_owner`, `collab_avatar`).
+- `src/client/response/video_item.rs` — patches 17 (single stats row in
+  `LockupContentTypeVideo`) and 18 (`ShortsThumbnailWrap`, `second_row`).

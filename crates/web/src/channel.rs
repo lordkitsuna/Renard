@@ -17,6 +17,9 @@ use api::valid_channel_id;
 use api::{ApiState, WebSession, WebSessionRejection, is_subscribed};
 
 use crate::card::item_card;
+use crate::channel_tabs::{
+    MAX_TAB_DATA, TabKind, tab_cards, tab_data, tab_nav, tab_results, tab_unavailable,
+};
 use crate::layout::{SessionView, layout};
 use crate::search::stream_card;
 use crate::urlenc::url_encode;
@@ -142,12 +145,42 @@ pub fn channel_body(
 ) -> Markup {
     html! {
         (channel_header(channel, actions))
+        (tab_nav(id, channel, TabKind::Videos))
         div class="results" {
             @for card in cards { (card) }
         }
         @if let Some(token) = nextpage {
             (load_more(id, token))
         }
+    }
+}
+
+/// The body of a channel page showing the section `tab` (ux-4): the
+/// header, the section pills and the section's first page.
+async fn section_body<E>(
+    state: &ApiState<E>,
+    channel: &Channel,
+    id: &str,
+    (tab, data): (TabKind, &str),
+    actions: &Markup,
+) -> Markup
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let content = match Box::pin(state.extractor.channel_tab(data, None)).await {
+        Ok(page) => tab_results(
+            id,
+            tab,
+            data,
+            &tab_cards(&page.content),
+            page.nextpage.as_deref(),
+        ),
+        Err(_) => tab_unavailable(),
+    };
+    html! {
+        (channel_header(channel, actions))
+        (tab_nav(id, channel, tab))
+        (content)
     }
 }
 
@@ -219,13 +252,15 @@ where
     crate::subscriptions::channel_actions(true, Some(&view), id, subscribed)
 }
 
-/// `GET /ui/channel/<id>`: the full channel page. An invalid ID is a
-/// friendly 400, a missing channel a friendly 404 and any other extractor
-/// failure a friendly 502, none with internals.
+/// `GET /ui/channel/<id>[?tab=shorts|live|playlists]`: the full channel
+/// page, the uploads or the named section. An invalid ID is a friendly 400,
+/// a missing channel a friendly 404 and any other extractor failure a
+/// friendly 502, none with internals.
 pub async fn channel_page<E>(
     state: State<ApiState<E>>,
     session: Result<WebSession, WebSessionRejection>,
     Path(id): Path<String>,
+    query: Query<HashMap<String, String>>,
 ) -> Response
 where
     E: Extractor + Send + Sync + 'static,
@@ -244,16 +279,14 @@ where
             let cards = upload_cards(&channel.related_streams);
             let title = channel.name.clone().unwrap_or_else(|| id.clone());
             let actions = page_actions(&state.0, &session, &id).await;
-            Html(
-                layout(
-                    &title,
-                    view.as_ref(),
-                    "",
-                    channel_body(&channel, &id, &cards, channel.nextpage.as_deref(), &actions),
-                )
-                .into_string(),
-            )
-            .into_response()
+            let tab = TabKind::parse(query.get("tab").map(String::as_str));
+            let body = match tab_data(&channel, tab).filter(|_| tab != TabKind::Videos) {
+                Some(data) => {
+                    Box::pin(section_body(&state.0, &channel, &id, (tab, data), &actions)).await
+                }
+                None => channel_body(&channel, &id, &cards, channel.nextpage.as_deref(), &actions),
+            };
+            Html(layout(&title, view.as_ref(), "", body).into_string()).into_response()
         }
         Err(ExtractError::NotFound) => error_page(
             StatusCode::NOT_FOUND,
@@ -289,6 +322,27 @@ where
         .to_string();
     if !valid_channel_id(&id) || page.is_empty() {
         return fragment_error();
+    }
+    let tab = TabKind::parse(query.get("tab").map(String::as_str));
+    if tab != TabKind::Videos {
+        let data = query.get("data").map(String::as_str).unwrap_or("");
+        if data.is_empty() || data.len() > MAX_TAB_DATA {
+            return fragment_error();
+        }
+        return match Box::pin(state.0.extractor.channel_tab(data, Some(&page))).await {
+            Ok(result) => Html(
+                tab_results(
+                    &id,
+                    tab,
+                    data,
+                    &tab_cards(&result.content),
+                    result.nextpage.as_deref(),
+                )
+                .into_string(),
+            )
+            .into_response(),
+            Err(_) => fragment_error(),
+        };
     }
     match state.0.extractor.channel_next(&id, &page).await {
         Ok(result) => {

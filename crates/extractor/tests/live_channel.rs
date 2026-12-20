@@ -178,3 +178,71 @@ async fn net_channel_subscriber_count_is_not_the_video_count() {
         channel.subscriber_count
     );
 }
+
+/// The uploads carry views and a date (vendor patch 17: the channel's own
+/// tab sends only the "views · date" row, once misread as the channel).
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn net_channel_uploads_have_views_and_dates() {
+    let channel = extractor()
+        .channel(KURZGESAGT)
+        .await
+        .expect("channel loads");
+    let streams: Vec<_> = channel
+        .related_streams
+        .iter()
+        .filter_map(|item| match item {
+            ContentItem::Stream(stream) => Some(stream),
+            _ => None,
+        })
+        .collect();
+    assert!(!streams.is_empty(), "the channel has uploads");
+    for stream in streams.iter().take(5) {
+        assert!(
+            stream.views > 0,
+            "views of {:?}: {}",
+            stream.title,
+            stream.views
+        );
+        assert!(
+            stream
+                .uploaded_date
+                .as_deref()
+                .is_some_and(|date| !date.is_empty()),
+            "date of {:?}",
+            stream.title
+        );
+    }
+}
+
+/// The Shorts tab lists shorts with thumbnails and views (vendor patch 18:
+/// the 12-2026 `thumbnailViewModel` and `secondRow` fields).
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn net_channel_shorts_tab_lists_shorts() {
+    let extractor = extractor();
+    let channel = extractor.channel(KURZGESAGT).await.expect("channel loads");
+    let data = tab_name(&channel, "shorts");
+    let page = extractor
+        .channel_tab(&data, None)
+        .await
+        .expect("shorts tab loads");
+    let shorts: Vec<_> = page
+        .content
+        .iter()
+        .filter_map(|item| match item {
+            ContentItem::Stream(stream) => Some(stream),
+            _ => None,
+        })
+        .collect();
+    assert!(!shorts.is_empty(), "the shorts tab has items");
+    let first = shorts[0];
+    assert!(
+        first
+            .thumbnail
+            .as_deref()
+            .is_some_and(|url| !url.is_empty()),
+        "a thumbnail: {first:?}"
+    );
+    assert!(first.views > 0, "views: {first:?}");
+}

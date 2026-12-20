@@ -9,6 +9,11 @@ mod assets;
 mod brand;
 mod card;
 mod channel;
+mod channel_tabs;
+
+#[cfg(test)]
+#[path = "channel_tabs_tests.rs"]
+mod channel_tabs_tests;
 mod comments;
 mod feed;
 mod feed_filter;

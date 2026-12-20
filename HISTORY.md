@@ -1634,3 +1634,10 @@ links, `search::filter_tabs`). YouTube and local playlists get "Play all"
 once per watch page; it feeds both the queue panel (`.watch-side` column,
 above "Up next") and autoplay (`watch_next::next_watch_url` is now sync over
 the queue, no second playlist fetch). Playlist byline separator.
+
+ux-4 (12-20): Channel pages get section pills (Videos, Shorts, Live,
+Playlists; only those the channel has) via `?tab=`, rendered from the
+extractor's `channel_tab` (`web/src/channel_tabs.rs`); load-more carries the
+tab data. Two YouTube format changes fixed in vendor rustypipe: channel
+uploads lacked views/dates (patch 17), the Shorts tab was empty (patch 18).
+The subscribe button already existed (absent only without accounts).

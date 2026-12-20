@@ -158,8 +158,21 @@ pub(crate) struct ReelItemRenderer {
 pub(crate) struct ShortsLockupViewModel {
     /// `shorts-shelf-item-[video_id]`
     pub entity_id: String,
+    /// rustpiped patch 18: absent since 12-2026, see `thumbnail_view_model`.
+    #[serde(default)]
     pub thumbnail: Thumbnails,
+    /// rustpiped patch 18: the thumbnail as
+    /// `thumbnailViewModel.thumbnailViewModel.image.sources` (12-2026).
+    #[serde(default)]
+    pub thumbnail_view_model: Option<ShortsThumbnailWrap>,
     pub overlay_metadata: ShortsOverlayMetadata,
+}
+
+/// rustpiped patch 18: `{"thumbnailViewModel": {"image": {...}}}`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ShortsThumbnailWrap {
+    pub thumbnail_view_model: super::ImageView,
 }
 
 #[serde_as]
@@ -170,8 +183,13 @@ pub(crate) struct ShortsOverlayMetadata {
     #[serde_as(as = "AttributedText")]
     pub primary_text: String,
     /// View count
+    #[serde(default)]
     #[serde_as(as = "Option<AttributedText>")]
     pub secondary_text: Option<String>,
+    /// rustpiped patch 18: the view count as `secondRow.metadataParts`
+    /// (12-2026, replaces `secondaryText`).
+    #[serde(default)]
+    pub second_row: Option<super::PhMetadataRow>,
 }
 
 /// Generalized list item, currently only used for channel playlists and YTM items
@@ -658,15 +676,27 @@ impl<T> YouTubeListMapper<T> {
 
     fn map_short_video2(&mut self, video: ShortsLockupViewModel) -> Option<VideoItem> {
         if let Some(video_id) = video.entity_id.strip_prefix("shorts-shelf-item-") {
+            // rustpiped patch 18: the 12-2026 field names first.
+            let thumbnail = match video.thumbnail_view_model {
+                Some(wrap) => wrap.thumbnail_view_model.image,
+                None => video.thumbnail,
+            };
+            let views_txt = video.overlay_metadata.secondary_text.or_else(|| {
+                video
+                    .overlay_metadata
+                    .second_row
+                    .and_then(|row| row.metadata_parts.into_iter().next())
+                    .map(|part| part.as_str().to_owned())
+            });
             Some(VideoItem {
                 id: video_id.to_owned(),
                 name: video.overlay_metadata.primary_text,
                 duration: None,
-                thumbnail: video.thumbnail.into(),
+                thumbnail: thumbnail.into(),
                 channel: self.channel.clone(),
                 publish_date: None,
                 publish_date_txt: None,
-                view_count: video.overlay_metadata.secondary_text.and_then(|txt| {
+                view_count: views_txt.and_then(|txt| {
                     util::parse_large_numstr_or_warn(&txt, self.lang, &mut self.warnings)
                 }),
                 is_live: false,
@@ -820,17 +850,31 @@ impl<T> YouTubeListMapper<T> {
                     .iter()
                     .flat_map(|row| row.badges.iter())
                     .any(|badge| badge.badge_view_model.badge_style == "BADGE_MEMBERS_ONLY");
-                let mut mdr = md
-                    .metadata
-                    .content_metadata_view_model
-                    .metadata_rows
-                    .into_iter();
-                let channel = mdr
-                    .next()
-                    .and_then(|r| r.metadata_parts.into_iter().next())
-                    .and_then(|p| ChannelTag::try_from(p.into_text_component()).ok());
-                let (view_count, publish_date_txt) = mdr
-                    .next()
+                let mut rows = md.metadata.content_metadata_view_model.metadata_rows;
+                // rustpiped patch 17: on a channel's own Videos tab the
+                // lockup has only the "views · date" row (the channel is
+                // implicit), which used to be read as the channel row and
+                // left views and date empty. A single row whose first part
+                // is a count is that row; the page's channel fills in.
+                let stats_only = rows.len() == 1
+                    && rows[0].metadata_parts.first().is_some_and(|p| {
+                        util::parse_large_numstr::<u64>(p.as_str(), self.lang).is_some()
+                    });
+                let (channel_row, stats_row) = if stats_only {
+                    (None, rows.pop())
+                } else {
+                    let mut mdr = rows.into_iter();
+                    (mdr.next(), mdr.next())
+                };
+                let channel = match channel_row {
+                    Some(row) => row
+                        .metadata_parts
+                        .into_iter()
+                        .next()
+                        .and_then(|p| ChannelTag::try_from(p.into_text_component()).ok()),
+                    None => self.channel.clone(),
+                };
+                let (view_count, publish_date_txt) = stats_row
                     .map(|metadata_row| {
                         let mut parts = metadata_row.metadata_parts.into_iter();
                         let p1 = parts.next();
