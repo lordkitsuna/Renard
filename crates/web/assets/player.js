@@ -577,21 +577,41 @@
     if (url.indexOf("/") === 0 && url.indexOf("//") !== 0) {
       return true; // a same-origin relative path
     }
-    if (url.indexOf("https://") === 0) {
-      try {
-        return url.indexOf(window.location.origin + "/") === 0;
-      } catch (err) {
-        return false;
-      }
+    /* An absolute URL only on this page's own origin (https on a real
+       install; plain http on a LAN or local test install). */
+    try {
+      return url.indexOf(window.location.origin + "/") === 0;
+    } catch (err) {
+      return false;
     }
-    return false;
   }
   function shakaSource(payload, id) {
-    if (payload.livestream === true) {
+    if (payload.livestream === true || hlsOnly(payload)) {
       var hls = payload.hls;
       return safeHlsUrl(hls) ? hls : null;
     }
     return "/x/dash/" + id + ".mpd";
+  }
+
+  /* fix-2: some videos come with segmented formats that have no byte
+     index (ranges of -1), so no DASH manifest can be built for them; their
+     HLS playlist plays instead. True when no adaptive stream has an index
+     and the payload carries a safe HLS URL. */
+  function hlsOnly(payload) {
+    if (!safeHlsUrl(payload.hls)) {
+      return false;
+    }
+    var lists = [payload.videoStreams, payload.audioStreams];
+    for (var i = 0; i < lists.length; i++) {
+      var list = Array.isArray(lists[i]) ? lists[i] : [];
+      for (var j = 0; j < list.length; j++) {
+        var entry = list[j];
+        if (entry && typeof entry.indexEnd === "number" && entry.indexEnd > 0) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   /* True when the vendored Shaka is present and this browser can play it.

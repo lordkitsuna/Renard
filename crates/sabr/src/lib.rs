@@ -31,7 +31,7 @@ pub use messages::{
 pub use proto::{ProtoError, Reader, Value, WireType, Writer};
 pub use session::{
     SabrClientIdentity, SabrError as SabrSessionError, SabrFormat, SabrInnertubeClient, SabrItem,
-    SabrSegment, SabrSession, SabrStartInput,
+    SabrSegment, SabrSession, SabrStartInput, po_token_bytes,
 };
 pub use stream::{
     DEFAULT_FORWARD_DRIVE_LIMIT, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_CACHED_BYTES,

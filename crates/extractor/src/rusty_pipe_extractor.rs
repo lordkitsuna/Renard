@@ -45,7 +45,28 @@ pub struct RustyPipeExtractor {
 /// deobfuscator can no longer do (yt-sabr-4b, 2026-12-06: "could not
 /// extract sig fn name"); a deobfuscation error does not fall through to
 /// the next client, so botguard would otherwise break every `/streams`.
+///
+/// Tried after [`PREFERRED_PLAIN_PLAYER_CLIENTS`] fails.
 const PLAIN_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
+    rustypipe::client::ClientType::Ios,
+    rustypipe::client::ClientType::Tv,
+];
+
+/// Tried first for plain stream URLs (fix-2, 2026-12-21): YouTube serves
+/// IOS stream URLs for only about the first minute without a PO token
+/// (later byte ranges answer 403, so seeking and long playback die), while
+/// the VISIONOS client's URLs serve the whole file without one. Some
+/// videos come back unusable from VISIONOS (e.g. audio formats without a
+/// size, seen on an hour-long video), and rustypipe does not move on to
+/// the next client after such an answer, so any failure here falls back
+/// to [`PLAIN_PLAYER_CLIENTS`] in a separate call.
+const PREFERRED_PLAIN_PLAYER_CLIENTS: &[rustypipe::client::ClientType] =
+    &[rustypipe::client::ClientType::VisionOs];
+
+/// The clients of the SABR path without botguard: the response must come
+/// from the IOS client, because that is the identity the SABR session
+/// presents ([`sabr_client_identity`] of [`SabrPlayerClient::Ios`]).
+const SABR_PLAIN_PLAYER_CLIENTS: &[rustypipe::client::ClientType] = &[
     rustypipe::client::ClientType::Ios,
     rustypipe::client::ClientType::Tv,
 ];
@@ -216,12 +237,17 @@ impl RustyPipeExtractor {
     }
 }
 
-impl Extractor for RustyPipeExtractor {
-    async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
+impl RustyPipeExtractor {
+    /// Player (from the first of `clients` that answers) and details.
+    async fn streams_from_clients(
+        &self,
+        video_id: &VideoId,
+        clients: &[rustypipe::client::ClientType],
+    ) -> Result<Streams, ExtractError> {
         let query = self.client.query();
         let (player, details) = Box::pin(async {
             try_join!(
-                query.player_from_clients(video_id.as_str(), PLAIN_PLAYER_CLIENTS),
+                query.player_from_clients(video_id.as_str(), clients),
                 query.video_details(video_id.as_str()),
             )
         })
@@ -230,6 +256,21 @@ impl Extractor for RustyPipeExtractor {
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
         Ok(streams)
+    }
+}
+
+impl Extractor for RustyPipeExtractor {
+    async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
+        match self
+            .streams_from_clients(video_id, PREFERRED_PLAIN_PLAYER_CLIENTS)
+            .await
+        {
+            Ok(streams) => Ok(streams),
+            Err(_) => {
+                self.streams_from_clients(video_id, PLAIN_PLAYER_CLIENTS)
+                    .await
+            }
+        }
     }
 
     /// Player and details fetched as the user (rustypipe patch 11: the
@@ -282,7 +323,9 @@ impl Extractor for RustyPipeExtractor {
     /// SABR session degrades to the no-token path, warned about once.
     async fn streams_fresh(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
         let Some(botguard) = &self.botguard else {
-            return self.streams(video_id).await;
+            return self
+                .streams_from_clients(video_id, SABR_PLAIN_PLAYER_CLIENTS)
+                .await;
         };
         let query = self.client.query();
         let player = Box::pin(
@@ -594,6 +637,26 @@ mod tests {
         );
         let other = map_credentialed_error(Error::Other("x".into()));
         assert!(matches!(other, ExtractError::Upstream(_)), "{other:?}");
+    }
+
+    /// Plain stream URLs come from VISIONOS first (IOS URLs stop after
+    /// about a minute without a PO token); the botguard-less SABR path
+    /// stays on IOS, the identity its session presents.
+    #[test]
+    fn plain_streams_prefer_visionos_and_sabr_stays_on_ios() {
+        assert_eq!(
+            PREFERRED_PLAIN_PLAYER_CLIENTS,
+            &[rustypipe::client::ClientType::VisionOs]
+        );
+        assert_eq!(
+            PLAIN_PLAYER_CLIENTS.first(),
+            Some(&rustypipe::client::ClientType::Ios),
+            "the fallback keeps the old order"
+        );
+        assert_eq!(
+            SABR_PLAIN_PLAYER_CLIENTS.first(),
+            Some(&rustypipe::client::ClientType::Ios)
+        );
     }
 
     /// Signed-in fetches always use the desktop web client: cookies only

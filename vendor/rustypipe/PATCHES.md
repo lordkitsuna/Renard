@@ -193,6 +193,19 @@ upstream bugs block the Piped API and no release fixes them yet:
    item failed to parse, so the Shorts tab was empty. Both forms are read.
    Covered by `net_channel_shorts_tab_lists_shorts` in
    `crates/extractor/tests/live_channel.rs`.
+19. `visionos client` (fix-2, 2026-12-21): new `ClientType::VisionOs`
+   (Innertube `VISIONOS`, clientName 101, version 1.02, the values
+   YouTube.js uses) on `www.youtube.com/youtubei/v1`, with plain stream
+   URLs (no deobfuscation). YouTube now serves `IOS` stream URLs for only
+   about the first minute without a PO token; `VISIONOS` URLs serve the
+   whole file. `ClientInfo` gains `deviceMake`; `platform` is left out
+   when empty (YouTube rejects `""`; every older client sets one).
+   Covered by `net_plain_stream_urls_serve_the_whole_file` in
+   `crates/extractor/tests/live_streams_ranges.rs`.
+20. `audio size optional` (fix-2, 2026-12-21): an audio format without
+   `contentLength` failed the whole player response ("no audio content
+   length"); seen on an hour-long video from every client. The size is now
+   0 with a warning; players use the index range.
 
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
@@ -266,3 +279,7 @@ once a release contains them.
   (`collab_owner`, `collab_avatar`).
 - `src/client/response/video_item.rs` — patches 17 (single stats row in
   `LockupContentTypeVideo`) and 18 (`ShortsThumbnailWrap`, `second_row`).
+- `src/client/player.rs` — patch 20 (`map_audio_stream` size).
+- `src/client/mod.rs` — patch 19 (`ClientType::VisionOs`, its identity,
+  context and request builder; `ClientInfo.device_make`; empty `platform`
+  skipped).

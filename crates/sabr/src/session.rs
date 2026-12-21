@@ -342,6 +342,20 @@ fn decode_ustreamer_config(encoded: &str) -> Result<Vec<u8>, SabrError> {
         .map_err(|e| SabrError::InvalidInput(format!("ustreamer config did not decode: {e}")))
 }
 
+/// The bytes of a PO token for `streamerContext.poToken`. Minters hand
+/// out the token as websafe base64 text; the protobuf field carries the
+/// DECODED bytes (googlevideo and YouTube.js decode it; the text's own
+/// UTF-8 bytes make YouTube answer "attestation pending"). Text that is
+/// not base64 is passed through unchanged.
+#[must_use]
+pub fn po_token_bytes(token: &str) -> Vec<u8> {
+    let trimmed = token.trim().trim_end_matches('=');
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(trimmed)
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(trimmed))
+        .unwrap_or_else(|_| token.as_bytes().to_vec())
+}
+
 // ── Public output types ──────────────────────────────────────────────
 
 /// One fully-assembled media segment, init segment or not.

@@ -1684,3 +1684,18 @@ Role main, dubs Role dub (SABR requests only original audio). Botguard:
 startup and check-config request a real test token (MemoryDenyWriteExecute
 crashes V8 while --version passes); INSTALL and the unit say to override
 that rule. /x/dash logs a WARN line naming why SABR fell back.
+
+fix-2 (12-21): seeking fixed. Plain stream URLs now come from a new
+VISIONOS client first (vendor patch 19; clientName 101, as in googlevideo's
+Shaka example and YouTube.js): its URLs serve the whole file without a PO
+token, where IOS URLs 403 past ~1 minute. The botguard-less SABR path keeps
+IOS (its session identity). SABR tokens go into streamerContext.poToken as
+decoded bytes (`sabr::po_token_bytes`; before: the base64 text's bytes).
+Web-client SABR still ends on protection status 2 for some videos; googlevideo
+re-mints and continues on 2/3, not done here (the fallback is plain links).
+Also: VISIONOS falls back to IOS/TV in a second call (rustypipe does not
+move on after a mapping error); audio formats without contentLength no
+longer fail the player (vendor patch 20); formats without byte ranges
+(-1) stay out of the MPD, and the player plays such a video (a former live
+broadcast) from its HLS playlist; the manifest proxy's rewritten URLs keep
+the /proxy mount and carry a qhash (YouTube HLS was 404/400 before).

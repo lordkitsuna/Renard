@@ -89,6 +89,12 @@ pub enum ClientType {
     ///
     /// - no obfuscated stream URLs
     Ios,
+    /// Client used by the YouTube app on Apple Vision Pro (renard patch 19)
+    ///
+    /// - no obfuscated stream URLs
+    /// - its stream URLs serve the whole file without a PO token (the IOS
+    ///   client's stop after about a minute, 2026-12)
+    VisionOs,
 }
 
 /// The Innertube `context.client` identity values a player request sends
@@ -175,6 +181,15 @@ pub fn innertube_client_identity(ctype: ClientType) -> InnertubeClientIdentity {
                 ANDROID_CLIENT_VERSION, ANDROID_VERSION
             )),
         },
+        ClientType::VisionOs => InnertubeClientIdentity {
+            name: "VISIONOS",
+            client_name: 101,
+            client_version: VISIONOS_CLIENT_VERSION,
+            os_name: VISIONOS_OS_NAME,
+            os_version: VISIONOS_OS_VERSION,
+            device_model: VISIONOS_DEVICE_MODEL,
+            user_agent: Cow::Borrowed(VISIONOS_UA),
+        },
         ClientType::Ios => InnertubeClientIdentity {
             name: "IOS",
             client_name: 5,
@@ -199,7 +214,7 @@ impl ClientType {
     }
 
     fn needs_deobf(self) -> bool {
-        !matches!(self, ClientType::Ios)
+        !matches!(self, ClientType::Ios | ClientType::VisionOs)
     }
 
     fn needs_po_token(self) -> bool {
@@ -232,6 +247,8 @@ struct ClientInfo<'a> {
     #[serde(skip_serializing_if = "str::is_empty")]
     client_screen: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
+    device_make: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
     device_model: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     os_name: &'a str,
@@ -239,6 +256,7 @@ struct ClientInfo<'a> {
     os_version: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     android_sdk_version: Option<u8>,
+    #[serde(skip_serializing_if = "str::is_empty")]
     platform: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     original_url: &'a str,
@@ -255,6 +273,7 @@ impl Default for ClientInfo<'_> {
             client_name: "",
             client_version: Cow::default(),
             client_screen: "",
+            device_make: "",
             device_model: "",
             os_name: "",
             os_version: "",
@@ -514,6 +533,14 @@ const IOS_CLIENT_VERSION: &str = "20.03.02";
 const IOS_VERSION: &str = "18_2_1";
 const IOS_VERSION_BUILD: &str = "18.2.1.22C161";
 const IOS_DEVICE_MODEL: &str = "iPhone16,2";
+// The VISIONOS values YouTube.js sends (src/utils/Constants.ts, 2026-12).
+const VISIONOS_CLIENT_VERSION: &str = "1.02";
+const VISIONOS_DEVICE_MAKE: &str = "Apple";
+const VISIONOS_DEVICE_MODEL: &str = "RealityDevice17,1";
+const VISIONOS_OS_NAME: &str = "visionOS";
+const VISIONOS_OS_VERSION: &str = "26.5.23O471";
+const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 \
+(KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 const ANDROID_CLIENT_VERSION: &str = "19.44.38";
 const ANDROID_VERSION: &str = "11";
 
@@ -2213,6 +2240,25 @@ impl RustyPipeQuery {
                 user: User::default(),
                 third_party: None,
             },
+            ClientType::VisionOs => YTContext {
+                client: ClientInfo {
+                    client_name: "VISIONOS",
+                    client_version: VISIONOS_CLIENT_VERSION.into(),
+                    device_make: VISIONOS_DEVICE_MAKE,
+                    device_model: VISIONOS_DEVICE_MODEL,
+                    os_name: VISIONOS_OS_NAME,
+                    os_version: VISIONOS_OS_VERSION,
+                    visitor_data,
+                    hl,
+                    gl,
+                    time_zone,
+                    utc_offset_minutes,
+                    ..Default::default()
+                },
+                request: None,
+                user: User::default(),
+                third_party: None,
+            },
             ClientType::Ios => YTContext {
                 client: ClientInfo {
                     client_name: "IOS",
@@ -2327,6 +2373,16 @@ impl RustyPipeQuery {
                 ))
                 .header("X-YouTube-Client-Name", "5")
                 .header("X-Goog-Api-Format-Version", "2"),
+            ClientType::VisionOs => self
+                .client
+                .inner
+                .http
+                .post(format!(
+                    "{YOUTUBEI_V1_URL}{endpoint}?{DISABLE_PRETTY_PRINT_PARAMETER}"
+                ))
+                .header(header::ORIGIN, YOUTUBE_HOME_URL)
+                .header("X-YouTube-Client-Name", "101")
+                .header("X-YouTube-Client-Version", VISIONOS_CLIENT_VERSION),
         };
         r = r
             .header(header::CONTENT_TYPE, "application/json")

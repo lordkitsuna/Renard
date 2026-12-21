@@ -420,3 +420,22 @@ fn mpd_single_audio_track_has_no_role() {
     let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
     assert!(!xml.contains("<Role"), "{xml}");
 }
+
+#[test]
+fn mpd_skips_formats_without_byte_ranges() {
+    let unknown = |mut stream: PipedStream| {
+        stream.init_start = -1;
+        stream.init_end = -1;
+        stream.index_start = -1;
+        stream.index_end = -1;
+        stream
+    };
+    let streams = vod_streams(
+        vec![unknown(video_stream(137, 2_500_000))],
+        vec![unknown(audio_stream(140, None))],
+    );
+    assert!(
+        build_mpd(&streams, PROXY_BASE).is_none(),
+        "no byte ranges anywhere: no MPD, the player takes its native path"
+    );
+}

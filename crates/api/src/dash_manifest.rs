@@ -460,7 +460,9 @@ fn representation(stream: &PipedStream, proxy_base: &str) -> Option<(SetKey, Rep
     if stream.bitrate <= 0 || stream.init_start > stream.init_end {
         return None;
     }
-    if stream.index_start > stream.index_end {
+    // Unknown ranges arrive as -1 (segmented formats YouTube serves
+    // without a byte index); an MPD with indexRange="-1--1" stalls Shaka.
+    if stream.index_start > stream.index_end || stream.init_start < 0 || stream.index_start < 0 {
         return None;
     }
     let codecs = stream.codec.clone()?;

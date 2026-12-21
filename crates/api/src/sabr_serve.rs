@@ -633,7 +633,7 @@ pub fn sabr_input_from_streams(
         po_token: streams
             .po_token
             .as_ref()
-            .map(|token| token.expose().as_bytes().to_vec()),
+            .map(|token| sabr::po_token_bytes(token.expose())),
     })
 }
 

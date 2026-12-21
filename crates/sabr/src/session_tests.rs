@@ -1730,3 +1730,16 @@ async fn network_retries_are_bounded() {
         session.terminal_error()
     );
 }
+
+/// The protobuf carries the decoded token: websafe base64 text (padded or
+/// not) decodes to its bytes; text that is not base64 passes through.
+#[test]
+fn po_token_bytes_decodes_websafe_base64() {
+    assert_eq!(super::po_token_bytes("AQID_-8"), vec![1, 2, 3, 255, 239]);
+    assert_eq!(super::po_token_bytes("AQID_-8="), vec![1, 2, 3, 255, 239]);
+    assert_eq!(super::po_token_bytes("AQID/+8="), vec![1, 2, 3, 255, 239]);
+    assert_eq!(
+        super::po_token_bytes("not base64!"),
+        b"not base64!".to_vec()
+    );
+}

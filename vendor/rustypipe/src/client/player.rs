@@ -836,17 +836,22 @@ impl<'a> StreamsMapper<'a> {
             ExtractionError::InvalidData(format!("invalid audio format. itag: {}", f.itag).into())
         })?;
         let map_res = self.map_url(&f.url, &f.signature_cipher)?;
+        // renard patch 20: some videos (seen 2026-12-21 on an hour-long
+        // one, every client) carry audio formats without `contentLength`.
+        // Failing here made the whole video unplayable; the size is only
+        // informational (players read the index range), so it is 0.
+        let size = f.content_length.unwrap_or_else(|| {
+            self.warnings
+                .push(format!("no audio content length. itag: {}", f.itag));
+            0
+        });
 
         Ok(AudioStream {
             url: map_res.url,
             itag: f.itag,
             bitrate: f.bitrate,
             average_bitrate: f.average_bitrate.unwrap_or(f.bitrate),
-            size: f.content_length.ok_or_else(|| {
-                ExtractionError::InvalidData(
-                    format!("no audio content length. itag: {}", f.itag).into(),
-                )
-            })?,
+            size,
             index_range: f.index_range,
             init_range: f.init_range,
             duration_ms: f.approx_duration_ms,

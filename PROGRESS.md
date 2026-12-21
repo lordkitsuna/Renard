@@ -1,10 +1,13 @@
 # PROGRESS
 
 ## State
+fix-2 (12-21): seeking and long playback work again (VISIONOS client for
+plain stream URLs, vendor patch 19); HLS-only videos play (manifest proxy
+URLs signed and under /proxy); SABR tokens sent as decoded bytes.
 fix-1 (12-21): original audio instead of a dub; botguard test token at
-startup/check-config; SABR fallback logged. OPEN, important: plain stream
-URLs (IOS) stop after ~1 minute without a GVS PO token, so seeking and long
-playback fail for unprotected-SABR videos too; see HISTORY fix-1. install-1/2 (12-20, 12-21): docs/INSTALL.md rewritten as a step-by-step
+startup/check-config; SABR fallback logged. Open: web-client SABR with
+botguard still refused for some videos (status 2/3); googlevideo re-mints
+and continues, see HISTORY fix-2. install-1/2 (12-20, 12-21): docs/INSTALL.md rewritten as a step-by-step
 Debian/Ubuntu and Arch guide with a "Try it out" walk; README.md; deploy/Containerfile,
 deploy/compose.yaml, deploy/config.container.toml, .dockerignore; the unit
 now creates /run/renard. Not run on a real machine yet: the owner installs
