@@ -1,0 +1,48 @@
+# Renard + PostgreSQL with Docker Compose (or podman-compose).
+# Run from this folder (deploy/). See docs/INSTALL.md, "Container".
+#
+# Before the first start:
+#   1. cp config.container.toml config.toml and fill in the secrets;
+#      the password in [db] database_url must match RENARD_DB_PASSWORD.
+#   2. Put RENARD_DB_PASSWORD=<the same password> in a file named .env
+#      next to this file (git ignores both config.toml and .env).
+#   3. sudo chown 10001 config.toml && sudo chmod 600 config.toml
+#      (rootless podman: podman unshare chown 10001 config.toml)
+#
+# Renard listens on 127.0.0.1:8080 on the host only; nginx on the host
+# serves it to the world (docs/INSTALL.md, "nginx and HTTPS").
+
+services:
+  db:
+    image: docker.io/library/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: renard
+      POSTGRES_DB: renard
+      POSTGRES_PASSWORD: ${RENARD_DB_PASSWORD:?set RENARD_DB_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U renard -d renard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  renard:
+    build:
+      context: ..
+      dockerfile: deploy/Containerfile
+    image: renard:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./config.toml:/etc/renard/config.toml:ro
+      - renard-data:/var/lib/renard
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:
+  renard-data:

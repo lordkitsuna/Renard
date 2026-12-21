@@ -1,0 +1,32 @@
+# Renard config for deploy/compose.yaml. Copy to deploy/config.toml and
+# replace every REPLACE value. All other settings keep their defaults;
+# deploy/config.example.toml lists every key with an explanation.
+
+# Inside the container: listen on all its interfaces. compose.yaml
+# publishes the port on the host's 127.0.0.1 only.
+listen = "0.0.0.0:8080"
+
+# The address people type in their browser (your nginx site).
+public_url = "https://REPLACE.example.com"
+
+data_dir = "/var/lib/renard/data"
+
+[proxy]
+# openssl rand -hex 32
+hash_secret = "REPLACE-with-openssl-rand-hex-32"
+
+[limits]
+# nginx reaches the container through the container network, not
+# loopback, so its X-Forwarded-For / X-Real-IP headers must be trusted
+# explicitly to see real client addresses.
+trust_forwarded_for = true
+
+[db]
+# "db" is the PostgreSQL service in compose.yaml. The password must match
+# RENARD_DB_PASSWORD in deploy/.env.
+database_url = "postgres://renard:REPLACE-db-password@db:5432/renard"
+
+[twitch]
+# openssl rand -hex 32 (a different value from hash_secret). Encrypts
+# linked Twitch accounts and saved YouTube cookies.
+token_key = "REPLACE-with-another-openssl-rand-hex-32"

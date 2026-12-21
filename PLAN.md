@@ -101,6 +101,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   targets, settings order and subtitle picker, Twitch import wording.
 - UX pass 6 (ux-6, 12-20): readable SponsorBlock names with a colour legend,
   "Wide player" mode on the watch page.
+- Install guide (install-1, 12-20): step-by-step Debian/Ubuntu guide, README,
+  container setup (Containerfile + Compose with PostgreSQL).
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

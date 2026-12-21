@@ -1,90 +1,347 @@
 # Installing Renard
 
-Renard is a single Rust binary that talks to one PostgreSQL database.
-Configuration comes from a single file passed with `--config`; there are
-no environment variables and no per-option command-line flags.
+Renard is one program (`renard`) plus one PostgreSQL database. nginx sits
+in front of it for HTTPS. This guide installs all three on one Debian 12
+or Ubuntu 22.04/24.04 machine, step by step. A container setup (Docker or
+Podman with Compose) is described further down, under
+[Container](#container).
 
-## Prerequisites
+Commands that start with `sudo` change the system; everything else runs
+as your normal user. Lines in `ALL_CAPS` such as `RENARD_HOST` are values
+you choose.
 
-- Rust toolchain (or use a prebuilt release binary)
-- PostgreSQL 15 or newer
-- nginx (optional, for serving over HTTPS and the media proxy)
+## What you need
 
-## Build
+- A Debian 12 or Ubuntu 22.04/24.04 machine (x86-64 or arm64) with
+  `sudo`. About 4 GB of RAM and 5 GB of disk for the build; running needs
+  much less (a few hundred MB).
+- A domain name pointing at that machine, for example
+  `renard.example.com`, with ports 80 and 443 reachable from the
+  internet (Let's Encrypt checks port 80 when it issues the certificate).
+- About 30 minutes.
 
-```sh
-cargo build --release
-```
+Throughout this guide, replace `renard.example.com` with your domain.
 
-The binary is `target/release/renard`. As measured on the build machine: a cold release build of the whole workspace took about 1.5 minutes and produced a ~35 MB binary; yours will differ.
-
-## Install
-
-```sh
-# Binary
-install -Dm755 target/release/renard /usr/local/bin/renard
-
-# Service account. The service runs with StateDirectory=renard, so
-# its home/data directory is /var/lib/renard.
-useradd --system --home-dir /var/lib/renard --no-create-home renard
-
-# Config: start from the example, then edit. Mode 0600: the [db]
-# database_url in the file is a secret, and renard reads the whole
-# config only from this file.
-install -Dm600 deploy/config.example.toml /etc/renard/config.toml
-chown renard /etc/renard/config.toml
-chmod 600 /etc/renard/config.toml
-```
-
-Edit `/etc/renard/config.toml`:
-
-- `public_url`: the origin users' browsers will use, e.g.
-  `https://renard.example.com`. The API embeds `<public_url>/proxy`
-  into media URLs, so this must be reachable by your users.
-- `[proxy] hash_secret`: **required**. Renard refuses to start when it
-  is missing or empty. It signs every `/proxy` URL (`qhash`), so the media
-  and image proxy serves only URLs this server handed out. Use a long
-  random value, e.g. `openssl rand -hex 32`; changing it later breaks
-  proxied URLs that clients still hold.
-- `listen`: `unix:/run/renard/renard.sock` — a Unix socket behind
-  nginx on the same host, the recommended variant and the one
-  `deploy/nginx.example.conf` is written for (then uncomment the
-  `RuntimeDirectory=` lines in the unit, which create `/run/renard`).
-  `127.0.0.1:8080` is the alternative for a same-host TCP upstream: set it
-  here and switch to the commented `server 127.0.0.1:8080` line in the
-  nginx example. A loopback peer is trusted like the socket, so neither
-  variant needs `trust_forwarded_for`.
-- `[db] database_url`: your PostgreSQL connection string. Create the
-  database and user first, e.g.:
-
-  ```sql
-  CREATE USER Renard WITH PASSWORD 'change-me';
-  CREATE DATABASE Renard OWNER Renard;
-  ```
-
-- `data_dir`: leave the default; the unit sets the working directory to
-  `/var/lib/renard`, so the cache lands there.
-- `[limits] trust_forwarded_for`: only takes effect for requests coming
-  from a loopback or private proxy address, so a client that reaches
-  Renard directly cannot spoof its address.
+## 1. Install the packages
 
 ```sh
-# Systemd unit
-install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
-systemctl daemon-reload
-systemctl enable --now renard
+sudo apt update
+sudo apt install -y build-essential pkg-config libssl-dev git curl \
+    postgresql nginx certbot
 ```
 
-Check: `journalctl -u renard` should show `renard database ready`
-(if `[db]` is set) and then the listen line. `curl
-http://127.0.0.1:8080/healthcheck` returns `200 OK` when healthy. Before
-starting the service you can validate the file without touching the
-database or a port: `renard --config /etc/renard/config.toml
-check-config` prints `config OK` or the exact error. `renard
---version` prints the version the binary was built with. Logging is at
-info level by default (`log_level` in the config, or `RUST_LOG` for a
-one-off override); access lines, warnings for upstream failures and the
-startup lines go to stderr, which the journal captures.
+Renard needs a recent Rust compiler (the one in Debian's packages is too
+old). Install it with rustup, as your normal user, and accept the
+defaults:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+```
+
+## 2. Download and build Renard
+
+```sh
+git clone https://github.com/lordkitsuna/renard.git
+cd renard
+cargo build --release --locked -p server
+```
+
+The build takes a few minutes. The result is `target/release/renard`.
+Install it:
+
+```sh
+sudo install -Dm755 target/release/renard /usr/local/bin/renard
+renard --version
+```
+
+Stay in the `renard` folder for the next steps: they copy files from it.
+
+## 3. Create the database
+
+Make a random password for the database (hex only, so it needs no
+escaping inside the connection URL) and keep it for step 4:
+
+```sh
+openssl rand -hex 24
+```
+
+Create the database user and the database. `sudo -u postgres psql` opens
+the PostgreSQL prompt; paste the two lines, with your password in place of
+`DB_PASSWORD`, then type `\q` to leave:
+
+```sh
+sudo -u postgres psql
+```
+
+```sql
+CREATE USER renard WITH PASSWORD 'DB_PASSWORD';
+CREATE DATABASE renard OWNER renard;
+```
+
+Renard creates its tables itself when it first starts.
+
+## 4. Create the service user and the config file
+
+```sh
+sudo useradd --system --home-dir /var/lib/renard --no-create-home renard
+```
+
+Make two more random values, one for each secret below:
+
+```sh
+openssl rand -hex 32
+openssl rand -hex 32
+```
+
+Write the config file. It holds the database password, so only the
+`renard` user may read it:
+
+```sh
+sudo install -d -m 700 -o renard /etc/renard
+sudo -u renard nano /etc/renard/config.toml
+```
+
+Paste this, then fill in your domain and the three values:
+
+```toml
+# Renard talks to nginx over this socket file.
+listen = "unix:/run/renard/renard.sock"
+
+# The address people type in their browser.
+public_url = "https://renard.example.com"
+
+[proxy]
+# The first `openssl rand -hex 32` value. Signs the video and image links
+# Renard hands out; changing it later breaks links that apps still hold.
+hash_secret = "FIRST_RANDOM_VALUE"
+
+[db]
+database_url = "postgres://renard:DB_PASSWORD@localhost:5432/renard"
+
+[twitch]
+# The second `openssl rand -hex 32` value. Encrypts linked Twitch
+# accounts and saved YouTube cookies; changing it later means everyone
+# has to link them again.
+token_key = "SECOND_RANDOM_VALUE"
+```
+
+Every other setting has a sensible default. `deploy/config.example.toml`
+lists them all with an explanation (cache times, rate limits, session
+length and so on); copy any line you want to change into your file.
+
+Check the file:
+
+```sh
+sudo chmod 600 /etc/renard/config.toml
+sudo -u renard renard --config /etc/renard/config.toml check-config
+```
+
+It prints `config OK`, or names the line that is wrong. It does not touch
+the database yet.
+
+## 5. Start the service
+
+```sh
+sudo install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now renard
+```
+
+nginx runs as the `www-data` user and has to reach Renard's socket, which
+belongs to the `renard` group:
+
+```sh
+sudo usermod -aG renard www-data
+```
+
+Check that Renard is up:
+
+```sh
+sudo systemctl status renard
+sudo journalctl -u renard -n 20
+sudo curl --unix-socket /run/renard/renard.sock http://localhost/healthcheck
+```
+
+The log should show `renard database ready` and `renard listening on
+/run/renard/renard.sock`; the
+last command prints `OK`. If the service keeps restarting, the log says
+why (see [Troubleshooting](#troubleshooting)).
+
+## 6. HTTPS and nginx
+
+Get a certificate from Let's Encrypt. certbot needs port 80 for a moment,
+so nginx is stopped while it runs (also on each automatic renewal):
+
+```sh
+sudo systemctl stop nginx
+sudo certbot certonly --standalone -d renard.example.com \
+    --pre-hook "systemctl stop nginx" --post-hook "systemctl start nginx"
+sudo systemctl start nginx
+```
+
+Install the site, with your domain in place of `renard.example.com`:
+
+```sh
+sudo cp deploy/nginx.example.conf /etc/nginx/sites-available/renard
+sudo sed -i 's/renard\.example\.com/YOUR_DOMAIN/g' /etc/nginx/sites-available/renard
+sudo ln -s /etc/nginx/sites-available/renard /etc/nginx/sites-enabled/renard
+sudo nginx -t
+sudo systemctl restart nginx
+```
+
+`nginx -t` must say `syntax is ok` and `test is successful`. A restart
+(not a reload) is needed once, so nginx picks up its new `renard` group.
+
+Open `https://renard.example.com` in a browser: you should see Renard's
+home page with a search box.
+
+Optional, recommended: keep sign-in tokens out of nginx's access log. Some
+apps (LibreTube and other Piped apps) put the token in the address
+(`?authToken=…`), and nginx logs full addresses by default. To log
+addresses without the part after `?`, add this to the `http { }` block of
+`/etc/nginx/nginx.conf`:
+
+```nginx
+log_format renard_noquery '$remote_addr - $remote_user [$time_local] '
+                          '"$request_method $uri $server_protocol" '
+                          '$status $body_bytes_sent "$http_referer" '
+                          '"$http_user_agent"';
+```
+
+and this inside the `server { }` block that has `listen 443` in
+`/etc/nginx/sites-available/renard`:
+
+```nginx
+access_log /var/log/nginx/renard.access.log renard_noquery;
+```
+
+Then `sudo nginx -t && sudo systemctl reload nginx`. Treat older logs that
+contain `authToken=` as secrets, or delete them.
+
+## 7. Create the accounts
+
+There is no sign-up page: you create an account for each person with the
+`create-user` command. Make yourself an admin (admins also get an
+"Instance overview" link in Settings, with memory use, database size and
+so on):
+
+```sh
+read -rs PW && printf '%s\n' "$PW" | sudo -u renard renard \
+    --config /etc/renard/config.toml create-user YOUR_NAME --admin; unset PW
+```
+
+Type the password (it is not shown) and press Enter. For everyone else,
+the same without `--admin`:
+
+```sh
+read -rs PW && printf '%s\n' "$PW" | sudo -u renard renard \
+    --config /etc/renard/config.toml create-user THEIR_NAME; unset PW
+```
+
+People can then sign in at `https://renard.example.com/ui/login`.
+
+Anyone with an account in a Piped app such as LibreTube can also register
+from the app if you set `registration_enabled = true` under `[accounts]`
+in the config and restart Renard. It is off by default; leave it off
+unless you want strangers to be able to sign up.
+
+## 8. Try it out
+
+A short walk through the main features, to check the install works:
+
+1. **Without signing in:** search for a video, open it, let it play for
+   a minute and seek forward. Open a channel and switch between its
+   Videos, Shorts and Live sections. Open a playlist and press Play all.
+2. **Sign in** at `/ui/login`. Subscribe to two or three channels (the
+   button under a video or on the channel page). The Feed page fills with
+   their newest videos within a few minutes.
+3. **Watch history:** watch part of a video, then open History; it
+   should be there, and reopening the video continues where you stopped.
+4. **Settings:** set the default quality and subtitle language, and in
+   Skip settings under a video choose what happens with sponsor segments.
+5. **Twitch:** open `https://renard.example.com/ui/tw/CHANNEL_NAME`. A live channel
+   plays with chat; an offline one shows its past broadcasts. Twitch
+   channels you add under Subscriptions appear in "Live now" at the top of
+   the Feed while they are on air.
+6. **Phone:** open the site on a phone and repeat a search and a video.
+7. **LibreTube** (Android, optional): Settings → Instance → add an
+   instance, with your `https://renard.example.com` as the API URL; pick
+   it, then sign in with your Renard account under Settings → Instance →
+   Login/Register. Search, play, subscribe.
+
+Note anything that is slow, confusing or broken, with the page address and
+what you did; `sudo journalctl -u renard --since "10 min ago"` shows the
+server's side.
+
+## Optional extras
+
+- **Twitch account:** in Settings, "Twitch chat" links a person's Twitch
+  account so they can write in chat, and "Twitch ad-free viewing" plays
+  streams without ads when their account has Turbo or subscribes to the
+  channel.
+- **YouTube account:** in Settings, "YouTube account" lets a person paste
+  their YouTube cookies so requests are made as them. YouTube may limit or
+  block an account used this way; the page says so, and recommends a
+  spare account. Cookies are stored encrypted with `token_key`.
+- **Botguard for SABR** (advanced): see [Botguard for
+  SABR](#botguard-for-sabr-optional) below.
+
+## Container
+
+The same setup with Docker (or Podman) and Compose: one container for
+Renard, one for PostgreSQL. nginx and HTTPS stay on the host, as in
+step 6. You need Docker with the Compose plugin (`docker compose`) or
+Podman with `podman-compose`, plus `git`, `nginx` and `certbot` on the
+host. The image is built on your machine (about 4 GB of RAM, a few
+minutes).
+
+```sh
+git clone https://github.com/lordkitsuna/renard.git
+cd renard/deploy
+cp config.container.toml config.toml
+```
+
+Make three random values: `openssl rand -hex 24` for the database
+password, and `openssl rand -hex 32` twice for the two secrets. Edit
+`config.toml` and replace every `REPLACE` value: your domain in
+`public_url`, the two secrets, and the database password inside
+`database_url`. Then put the same database password in a file named
+`.env` next to it, and give the config file to the container's user
+(uid 10001):
+
+```sh
+printf 'RENARD_DB_PASSWORD=%s\n' 'DB_PASSWORD' > .env
+chmod 600 .env
+sudo chown 10001 config.toml && sudo chmod 600 config.toml
+# rootless Podman instead: podman unshare chown 10001 config.toml
+```
+
+Build and start:
+
+```sh
+docker compose up -d --build
+docker compose logs renard
+curl http://127.0.0.1:8080/healthcheck
+```
+
+The log shows `renard database ready`; the last command prints `OK`.
+Renard is reachable on the host at `127.0.0.1:8080` only. For nginx,
+follow step 6 with one change: in `/etc/nginx/sites-available/renard`,
+in the `upstream renard { }` block, comment out the
+`server unix:/run/renard/renard.sock;` line and uncomment
+`server 127.0.0.1:8080;`. (Skip the `usermod` line from step 5.)
+
+Create accounts (step 7) with:
+
+```sh
+read -rs PW && printf '%s\n' "$PW" | docker compose exec -T renard \
+    renard --config /etc/renard/config.toml create-user YOUR_NAME --admin; unset PW
+```
+
+Backups: `docker compose exec -T db pg_dump -U renard renard | gzip >
+renard-$(date +%F).sql.gz`. Updates: `git pull`, then `docker compose up
+-d --build`. Botguard is not included in the image.
 
 ## Botguard for SABR (optional)
 
@@ -118,182 +375,123 @@ about plain `/streams` playback changes when it is off.
    # Which client fetches the SABR player response while botguard is on:
    # "mweb" (default) or "desktop". Ignored while botguard is off.
    player_client = "mweb"
+   # Prefer SABR for web playback.
+   # prefer = true
    ```
 
-3. Check it: `./renard check-config` prints the SABR player client and, when
-   botguard is configured, probes the binary once and reports its version — or a
-   clear "configured but unusable" line. The same probe runs at startup.
-   The snapshot file is created inside the data directory (never `$HOME`).
+3. Check it: `renard --config /etc/renard/config.toml check-config` prints the
+   SABR player client and, when botguard is configured, probes the binary once
+   and reports its version — or a clear "configured but unusable" line. The same
+   probe runs at startup. The snapshot file is created inside the data directory
+   (never `$HOME`).
 
 Tokens are secrets: they appear only inside SABR requests to Google, never in
 logs, API JSON, or error messages. If the sidecar is missing, hangs or fails,
 the server warns once and SABR keeps working exactly as before (no-token IOS
 path); plain streaming is never affected.
 
-## First user
-
-Accounts need the database. Registration is disabled by default, so the
-very first account must be created with the CLI — use `--admin` so it
-can create or remove other users:
-
-```sh
-sudo -u renard /usr/local/bin/renard \
-  --config /etc/renard/config.toml \
-  create-user admin --admin
-```
-
-The password is read from stdin (one line); pipe it in, e.g.
-`echo 'secret' | ...`. Registration stays disabled until you set
-`[accounts] registration_enabled = true` in the config and restart.
-
-Admin accounts also see an instance overview at `/ui/admin` (linked from
-Settings): version, uptime, memory, open chat relays and SABR sessions,
-stored rows and the database size. The same figures are JSON at
-`GET /x/admin/overview` (admin credentials; 404 for anyone else).
-
-## Reverse proxy (nginx)
-
-Copy `deploy/nginx.example.conf`, point `server_name`, the certificate
-paths and the upstream at your setup, then validate with
-`nginx -t`. The example passes every route at the site root (API, web
-UI, media proxy) straight through. If you serve Renard from a path
-prefix instead of the site root, also set `public_url` to that prefix.
-
-The example uses a Unix-socket upstream, matching
-`listen = "unix:/run/renard/renard.sock"` in the Renard config
-(the recommended variant); the commented `server 127.0.0.1:8080` line is
-the TCP alternative.
-
-Key points the example encodes:
-
-- `client_max_body_size 2000k` — Renard's largest accepted body is
-  the subscription import (~2 MB); web forms are 4 KB.
-- `proxy_buffering off` on the video route — playback must stream, not
-  buffer; nginx caches only the image paths under `/proxy/`
-  (`proxy_cache renard_images`), never `videoplayback` or the
-  rewritten manifests. The SSE route `/x/chat/twitch/{login}` carries
-  `X-Accel-Buffering: no` itself, so nginx passes it through unbuffered
-  without extra location blocks.
-- The forwarded headers (`X-Real-IP`, `X-Forwarded-For`,
-  `X-Forwarded-Proto`, `X-Forwarded-Host`) name the real client and are
-  trusted by Renard only from a local proxy: a Unix-socket
-  connection or a loopback TCP peer always counts; a non-loopback TCP
-  peer needs `trust_forwarded_for = true` in the Renard config.
-  Run nginx on the same host.
-
-Access logs and session tokens: Piped clients (LibreTube and others) send
-the session token in the query string, `?authToken=<token>`, on `/feed`
-and `/feed/rss`, and Renard also accepts it on `/x/feed`,
-`/x/feed/items` and `/x/live`. nginx's default `combined` log format
-writes `$request`, which includes the query string, so those tokens end
-up in the access log. Configuring nginx is up to you; to keep tokens out
-of the log, log the path without the query string, for example:
-
-```nginx
-log_format renard_noquery '$remote_addr - $remote_user [$time_local] '
-                             '"$request_method $uri $server_protocol" '
-                             '$status $body_bytes_sent "$http_referer" '
-                             '"$http_user_agent"';
-access_log /var/log/nginx/renard.access.log renard_noquery;
-```
-
-(`log_format` belongs in the `http` block; `access_log` in the `server`
-block.) Treat existing logs that contain `authToken=` as secrets, or
-delete them.
-
 ## Backups
 
-Back up the database (accounts, persistent extractor cache, feeds) and
-the config file. `data_dir` holds only the rustypipe storage cache and
-can be recreated.
+Back up the database (accounts, subscriptions, history, playlists, feeds)
+and the config file. The data folder (`/var/lib/renard`) holds only a
+cache and can be recreated.
 
 ```sh
-# Back up (run as a role that can read the renard database):
-sudo -u postgres pg_dump renard | gzip > /backup/renard-$(date +%F).sql.gz
+# Back up:
+sudo -u postgres pg_dump renard | gzip > renard-$(date +%F).sql.gz
 
-# Restore into an empty database (drop and re-create it first):
-gunzip -c /backup/renard-2026-11-30.sql.gz | \
-  sudo -u postgres psql -d renard
+# Restore into an empty database (drop and re-create it first, step 3):
+gunzip -c renard-2026-12-20.sql.gz | sudo -u postgres psql -d renard
 ```
 
-The database URL the app uses is in `[db] database_url` in the config;
-the dump only needs read access, the restore needs a role that can
-create tables. Keep one dump plus the config file and you can rebuild a
-host from the binary alone.
+Keep one dump plus the config file and you can rebuild the machine from
+this guide.
 
-## Upgrade / rollback
+## Updating
 
-Migrations apply automatically at startup, in order. Upgrading is
-replacing the binary and restarting: `systemctl restart renard`.
-Migrations are forward-only, so a rollback means taking the two steps
-back together: stop the service, restore the dump taken before the
-upgrade, and start the previous binary. Take the dump before every
-upgrade.
+Take a backup first, then, in the `renard` folder:
+
+```sh
+git pull
+cargo build --release --locked -p server
+sudo install -Dm755 target/release/renard /usr/local/bin/renard
+sudo systemctl restart renard
+```
+
+Database changes apply automatically at startup. They only go forward, so
+going back to an older version means restoring the backup taken before the
+update together with the older binary. `systemctl restart renard` is safe
+at any time: Renard stops cleanly.
 
 ### Moving an install from the old name (rustpiped → Renard)
 
-The project was called rustpiped until 12-19. The binary, unit, paths and
-service user now carry the name `renard`; the database, its contents and
-the config format are unchanged, and stored Twitch tokens, YouTube cookies
-and sessions keep working. An existing install keeps running under the old
-names until you move it; to move it:
+The project was called rustpiped until 2026-12-19. The binary, unit, paths
+and service user now carry the name `renard`; the database, its contents
+and the config format are unchanged, and stored Twitch tokens, YouTube
+cookies and sessions keep working. An existing install keeps running under
+the old names until you move it; to move it:
 
 ```sh
-systemctl disable --now rustpiped
-install -Dm755 target/release/renard /usr/local/bin/renard
-install -d -m700 /etc/renard
-mv /etc/rustpiped/config.toml /etc/renard/config.toml
+sudo systemctl disable --now rustpiped
+sudo install -Dm755 target/release/renard /usr/local/bin/renard
+sudo install -d -m700 /etc/renard
+sudo mv /etc/rustpiped/config.toml /etc/renard/config.toml
 # In the config: data_dir and a unix: listen path that name rustpiped
 # (e.g. /var/lib/rustpiped, /run/rustpiped/rustpiped.sock) → renard.
-mv /var/lib/rustpiped /var/lib/renard
-useradd --system --home-dir /var/lib/renard --no-create-home renard
-chown -R renard: /var/lib/renard /etc/renard
-install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
-systemctl daemon-reload && systemctl enable --now renard
+sudo mv /var/lib/rustpiped /var/lib/renard
+sudo useradd --system --home-dir /var/lib/renard --no-create-home renard
+sudo chown -R renard: /var/lib/renard /etc/renard
+sudo install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
+sudo systemctl daemon-reload && sudo systemctl enable --now renard
+sudo usermod -aG renard www-data
 # nginx: point the upstream at the new socket (/run/renard/renard.sock),
-# then reload nginx.
+# then restart nginx.
 ```
 
 Keep the database name and role as they are (the `database_url` in the
-config names them); renaming them is optional and not needed. Remove the
-old unit, binary and user once the new service runs.
-
-## Graceful stop / restart
-
-The binary handles SIGTERM and SIGINT; `systemctl restart renard` is
-safe at any time.
+config names them). Remove the old unit, binary and user once the new
+service runs.
 
 ## Troubleshooting
 
-- **Service fails at start with "database connection failed"** — the
-  config's `[db]` URL is wrong or PostgreSQL is not up. The unit orders
-  after `network-online.target` and `postgresql.service`; check the
-  journal for which one failed. The error never contains the URL.
-- **Upstream throttling** — Renard has an outbound rate-limit
-  breaker: on upstream 429/503 responses it backs off, doubling from
-  `[rate_limit] backoff_initial_secs` (default 30 s) up to
-  `backoff_max_secs` (default 900 s). If your deployment is throttled
-  persistently, lower `requests_per_second`/`burst`.
-- **Stale results after an extractor update** — in-memory extractor
-  cache entries live up to their stale TTLs (streams 5.5 h, most others
-  24 h). Restarting the service clears them; `[cache]` TTLs in the
-  config control how long entries are kept.
-- **Service fails under hardening** — if the journal shows permission
-  errors, relax `MemoryDenyWriteExecute` or
-  `SystemCallFilter=@system-service` in the unit first; the HTTP worker
-  threads use large stacks (`LimitSTACK=infinity` is already set).
+- **`check-config` names a line:** fix that line. Secrets
+  (`hash_secret`, `token_key`) must be at least 32 characters; use the
+  `openssl rand -hex 32` values.
+- **The service keeps restarting with "database connection failed":**
+  the password or database name in `database_url` does not match step 3,
+  or PostgreSQL is not running (`sudo systemctl status postgresql`). The
+  error never prints the URL.
+- **The browser shows "502 Bad Gateway":** nginx cannot reach Renard.
+  Check that Renard runs (`sudo systemctl status renard`), that
+  `www-data` is in the `renard` group (`id www-data`) and that nginx was
+  restarted after the `usermod`. In the container setup, check
+  `docker compose ps` and the `server 127.0.0.1:8080;` upstream line.
+- **certbot fails:** the domain must point at this machine and port 80
+  must be reachable from the internet (router port forwarding, firewall).
+- **Videos stop loading after a while ("throttled"):** YouTube is slowing
+  this server's address down. Renard backs off on its own (from
+  `[rate_limit] backoff_initial_secs`, 30 s, up to `backoff_max_secs`,
+  15 min). If it happens often, lower `requests_per_second` and `burst`
+  under `[rate_limit]`.
+- **Old results after an update:** cached pages live for up to a day;
+  `sudo systemctl restart renard` clears them.
+- **The service fails with permission errors under systemd:** relax
+  `MemoryDenyWriteExecute` or `SystemCallFilter=@system-service` in
+  `/etc/systemd/system/renard.service`, then `sudo systemctl
+  daemon-reload && sudo systemctl restart renard`.
 
-## Limits and what is not included
+Logs: `sudo journalctl -u renard -f` shows each request (path only) and
+every upstream failure. Query strings, passwords and tokens are never
+logged.
 
-This is the Phase 6 deployment surface. Not included yet (Phase 7 and
-later):
+## Limits
 
-- No automatic TLS termination inside the binary; use a reverse proxy
-  for HTTPS.
-- No horizontal scaling story: the in-memory cache and feed loop assume
-  one process.
-- Feed refresh and cache sweep only run when `[db]` is configured.
-- The web UI assumes the site root (or a `public_url` path prefix); no
-  subpath rewrites inside the binary.
-- SponsorBlock/DeArrow/RYD relays run inside Renard (outbound);
-  there is no option to proxy them to external instances.
+- Renard does not do HTTPS itself; nginx does.
+- One Renard process per database: the cache and the feed refresh assume
+  a single process.
+- Without a `[db]` section Renard still serves search and playback, but
+  there are no accounts, subscriptions or feeds.
+- Serving from a sub-path (`https://example.com/renard/`) needs that path
+  in `public_url` as well.
+- SponsorBlock, DeArrow and Return YouTube Dislike are fetched by Renard
+  itself; it cannot hand them off to other instances.

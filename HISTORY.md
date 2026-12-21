@@ -1658,3 +1658,11 @@ after `#player-controls` lists the categories this video has (off ones are
 no longer drawn) and the chapter tick. "Wide player" (player-extras.js,
 `rp:wide`) adds `.watch-wide` to the grid: the one-column order of narrow
 screens, player capped at the window height; the button hides at ≤900px.
+
+install-1 (12-20): INSTALL.md is a numbered Debian/Ubuntu walk (rustup,
+psql user/db, a five-key config checked with `check-config`, socket +
+`usermod -aG renard www-data`, certbot standalone with stop/start hooks,
+`read -rs` for create-user passwords). Fixed claims: admins cannot manage
+users (only the overview); secrets need 32+ characters. Container: two-stage
+Debian image (uid 10001), Compose with postgres:17, port on host loopback,
+`trust_forwarded_for = true` since nginx is not a loopback peer there.

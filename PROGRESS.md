@@ -1,7 +1,11 @@
 # PROGRESS
 
 ## State
-ux-6 (12-20): SponsorBlock settings and toasts use readable names with a
+install-1 (12-20): docs/INSTALL.md rewritten as a step-by-step Debian/Ubuntu
+guide with a "Try it out" walk; README.md; deploy/Containerfile,
+deploy/compose.yaml, deploy/config.container.toml, .dockerignore; the unit
+now creates /run/renard. Not run on a real machine yet: the owner installs
+it on another machine and reports back. ux-6 (12-20): SponsorBlock settings and toasts use readable names with a
 short note and colour swatch; a legend under the player names what the bar
 shows; "Wide player" (remembered) gives the player the page width. ux-5 (12-20): quiet "Show replies", mobile header (search on its own row)
 and watch order (queue and Up next before comments), tap targets, settings
@@ -197,7 +201,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-UX review list done. Not done: SponsorBlock segments drawn on the seek bar
+Owner test-installs from docs/INSTALL.md on a separate machine; fix what
+they report. UX review list done. Not done: SponsorBlock segments drawn on the seek bar
 itself (the player uses the browser's native controls, which can't be
 drawn on; the bar under the video plus the legend stands in). Not done: hiding
 "Sign in" on a no-accounts instance; `layout()` has no state and 32 call

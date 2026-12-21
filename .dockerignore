@@ -1,0 +1,11 @@
+# Build context for deploy/Containerfile: only what the build needs.
+# Never send local configs or secrets to the image build.
+.git
+target
+data
+reference
+.agent-tmp
+.agent-db-url
+config.toml
+deploy/config.toml
+*.env

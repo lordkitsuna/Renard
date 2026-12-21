@@ -1,12 +1,6 @@
 # Renard systemd unit
 #
-# Install:
-#   install -Dm755 target/release/renard /usr/local/bin/renard
-#   install -Dm600 deploy/config.example.toml /etc/renard/config.toml
-#   # edit /etc/renard/config.toml (public_url, [db] database_url, ...)
-#   install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
-#   systemctl daemon-reload
-#   systemctl enable --now renard
+# Install: follow docs/INSTALL.md (steps 4 and 5).
 #
 # Config is read only from the --config file; there is no environment
 # variable support, so the database URL lives in the config file, which
@@ -51,11 +45,12 @@ PrivateDevices=true
 MemoryDenyWriteExecute=true
 SystemCallFilter=@system-service
 SystemCallArchitectures=native
-# Uncomment and point at the socket file if the config uses
-# listen = "unix:/run/renard/renard.sock" (then run nginx on the
-# same host; the deploy/nginx.example.conf unix-socket variant shows it).
-# RuntimeDirectory=renard
-# RuntimeDirectoryMode=0750
+# /run/renard holds the socket for listen = "unix:/run/renard/renard.sock"
+# (the default in docs/INSTALL.md). Mode 0750: nginx reaches it through
+# the renard group (usermod -aG renard www-data). Harmless with a TCP
+# listen address.
+RuntimeDirectory=renard
+RuntimeDirectoryMode=0750
 
 [Install]
 WantedBy=multi-user.target
