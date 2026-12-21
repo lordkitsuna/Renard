@@ -79,3 +79,38 @@ fn the_section_shows_the_current_values() {
     );
     assert!(page.contains(r#"action="/ui/settings/preferences""#));
 }
+
+#[test]
+fn subtitles_are_picked_from_a_language_list() {
+    let page = section_body(&UiPrefs::default(), "token", None).into_string();
+    assert!(
+        page.contains(r#"<select name="subtitles">"#),
+        "a picker: {page}"
+    );
+    assert!(
+        page.contains(r#"<option value="off" selected>Off</option>"#),
+        "off by default: {page}"
+    );
+    assert!(
+        page.contains(r#"<option value="en">English</option>"#),
+        "{page}"
+    );
+    let german = UiPrefs {
+        subtitles: Some("de".to_owned()),
+        ..UiPrefs::default()
+    };
+    let page = section_body(&german, "token", None).into_string();
+    assert!(
+        page.contains(r#"<option value="de" selected>German</option>"#),
+        "{page}"
+    );
+    let rare = UiPrefs {
+        subtitles: Some("haw".to_owned()),
+        ..UiPrefs::default()
+    };
+    let page = section_body(&rare, "token", None).into_string();
+    assert!(
+        page.contains(r#"<option value="haw" selected>haw</option>"#),
+        "a saved tag outside the list stays selected: {page}"
+    );
+}

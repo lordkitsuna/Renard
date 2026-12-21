@@ -1641,3 +1641,12 @@ extractor's `channel_tab` (`web/src/channel_tabs.rs`); load-more carries the
 tab data. Two YouTube format changes fixed in vendor rustypipe: channel
 uploads lacked views/dates (patch 17), the Shorts tab was empty (patch 18).
 The subscribe button already existed (absent only without accounts).
+
+ux-5 (12-20): "Show replies" is a quiet text link. Narrow screens: the
+header search wraps to a full-width row (rule last in app.css so it beats
+the base `.site-search`), the nav scrolls; on the one-column watch page
+`.watch-main` is `display: contents` so the side column (queue, Up next)
+orders before the comments. Coarse pointers get 40px tap targets. Settings:
+`api_keys::settings_page_body` puts preferences before API keys; subtitles
+are a language `<select>` (a saved tag outside the list stays). Twitch
+import: label above the box, button "Add to my follows".

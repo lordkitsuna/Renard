@@ -67,15 +67,19 @@ where
     let Some(db) = &state.db else {
         return crate::pages::not_enabled_page();
     };
-    let keys = match db.list_api_keys(user).await {
-        Ok(keys) => settings_body(&keys, &session.csrf, None),
-        Err(_) => settings_body(&[], &session.csrf, Some(SETTINGS_UNAVAILABLE)),
+    let (keys, error) = match db.list_api_keys(user).await {
+        Ok(keys) => (keys, None),
+        Err(_) => (Vec::new(), Some(SETTINGS_UNAVAILABLE)),
     };
     let sections = settings_sections(&state, user, &session.csrf, SectionNotices::default()).await;
-    render(&session, "Settings", html! { (keys) (sections) })
+    render(
+        &session,
+        "Settings",
+        settings_page_body(&keys, &session.csrf, error, &sections),
+    )
 }
 
-/// The outcome lines of the account sections below the API keys, for the
+/// The outcome lines of the account sections above the API keys, for the
 /// page answering that section's form.
 #[derive(Default)]
 pub(crate) struct SectionNotices {
@@ -89,7 +93,7 @@ pub(crate) struct SectionNotices {
     pub adfree: Option<crate::youtube_cookies::Notice>,
 }
 
-/// The account sections below the API keys, each shown only when this
+/// The account sections above the API keys, each shown only when this
 /// instance offers it: preferences, YouTube account, Twitch chat, Twitch
 /// ad-free.
 pub(crate) async fn settings_sections<E>(
@@ -333,6 +337,36 @@ pub(crate) fn render(session: &WebSession, title: &str, body: Markup) -> Respons
 /// The settings page body: the heading, the error message (when any),
 /// the key list, and the create form.
 pub(crate) fn settings_body(keys: &[ApiKey], csrf: &str, error: Option<&'static str>) -> Markup {
+    html! {
+        h1 { "Settings" }
+        @if let Some(error) = error {
+            p class="form-error" { (error) }
+        }
+        (keys_section(keys, csrf))
+    }
+}
+
+/// The full settings page body (ux-5): the heading, then `sections`
+/// (preferences first, the account sections after them), then the API
+/// keys, which only API clients need.
+pub(crate) fn settings_page_body(
+    keys: &[ApiKey],
+    csrf: &str,
+    error: Option<&'static str>,
+    sections: &Markup,
+) -> Markup {
+    html! {
+        h1 { "Settings" }
+        @if let Some(error) = error {
+            p class="form-error" { (error) }
+        }
+        (sections)
+        (keys_section(keys, csrf))
+    }
+}
+
+/// The API keys section: the list, the hint and the create form.
+fn keys_section(keys: &[ApiKey], csrf: &str) -> Markup {
     let list = if keys.is_empty() {
         html! {
             p class="api-keys-empty" { "You have no API keys yet." }
@@ -346,10 +380,6 @@ pub(crate) fn settings_body(keys: &[ApiKey], csrf: &str, error: Option<&'static 
         }
     };
     html! {
-        h1 { "Settings" }
-        @if let Some(error) = error {
-            p class="form-error" { (error) }
-        }
         section class="api-keys" {
             h2 { "API keys" }
             p class="api-keys-hint" {

@@ -92,6 +92,49 @@ pub(crate) fn player_patch(fields: &HashMap<String, String>) -> Option<Map<Strin
     (!patch.is_empty()).then_some(patch)
 }
 
+/// The subtitle languages offered in the picker (ux-5), by language tag.
+const SUBTITLE_LANGUAGES: [(&str, &str); 20] = [
+    ("en", "English"),
+    ("es", "Spanish"),
+    ("fr", "French"),
+    ("de", "German"),
+    ("it", "Italian"),
+    ("pt", "Portuguese"),
+    ("nl", "Dutch"),
+    ("sv", "Swedish"),
+    ("da", "Danish"),
+    ("no", "Norwegian"),
+    ("fi", "Finnish"),
+    ("pl", "Polish"),
+    ("cs", "Czech"),
+    ("ru", "Russian"),
+    ("uk", "Ukrainian"),
+    ("tr", "Turkish"),
+    ("ar", "Arabic"),
+    ("hi", "Hindi"),
+    ("ja", "Japanese"),
+    ("ko", "Korean"),
+];
+
+/// The subtitle picker: Off and the [`SUBTITLE_LANGUAGES`]; a saved tag
+/// that is not in the list stays selectable as itself.
+fn subtitle_select(current: Option<&str>) -> Markup {
+    let known = current.is_none_or(|tag| SUBTITLE_LANGUAGES.iter().any(|(code, _)| *code == tag));
+    html! {
+        select name="subtitles" {
+            (option("off", "Off", current.is_none()))
+            @for (code, name) in SUBTITLE_LANGUAGES {
+                (option(code, name, current == Some(code)))
+            }
+            @if !known {
+                @if let Some(tag) = current {
+                    (option(tag, tag, true))
+                }
+            }
+        }
+    }
+}
+
 fn option(value: &str, label: &str, selected: bool) -> Markup {
     html! { option value=(value) selected[selected] { (label) } }
 }
@@ -146,9 +189,7 @@ pub(crate) fn section_body(prefs: &UiPrefs, csrf: &str, notice: Option<&Notice>)
                     }
                     label {
                         "Subtitles "
-                        input type="text" name="subtitles" maxlength="12" spellcheck="false"
-                            placeholder="off, or a language such as en"
-                            value=(prefs.subtitles.as_deref().unwrap_or("off")) ;
+                        (subtitle_select(prefs.subtitles.as_deref()))
                     }
                     (checkbox("autoplayNext", "Play the next video automatically",
                         prefs.autoplay_next))
@@ -234,7 +275,7 @@ where
     render(
         &session,
         "Settings",
-        html! { (crate::api_keys::settings_body(&keys, &session.csrf, None)) (sections) },
+        crate::api_keys::settings_page_body(&keys, &session.csrf, None, &sections),
     )
 }
 

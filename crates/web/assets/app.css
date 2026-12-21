@@ -216,6 +216,24 @@ a {
   }
 }
 
+/* Touch screens (ux-5): small controls get at least a 40px tap target. */
+@media (pointer: coarse) {
+  .load-more {
+    min-height: 44px;
+  }
+  .site-header nav a,
+  .feed-toggle a,
+  button.show-replies,
+  .queue-item a {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .queue-item a {
+    display: flex;
+  }
+}
+
 main {
   max-width: 1100px;
   margin: 0 auto;
@@ -603,8 +621,27 @@ button.danger:hover {
   gap: 24px;
   align-items: start;
 }
+/* One column (ux-5): the playlist queue and "Up next" come before the
+   comments, not ~10,000px below them. The main column's children join the
+   flex column so the side column can sit between them. */
 @media (max-width: 900px) {
-  .watch-grid { grid-template-columns: 1fr; }
+  .watch-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .watch-main {
+    display: contents;
+  }
+  .watch-side {
+    order: 1;
+    margin-top: 1.5rem;
+  }
+  .watch-main > .comments,
+  .watch-main > .watch-collapsed:has(> .comments) {
+    order: 2;
+    margin-top: 1.5rem;
+  }
 }
 .player-slot {
   position: relative;
@@ -765,7 +802,26 @@ button.danger:hover {
   color: var(--text-muted);
   font-size: 0.85rem;
 }
-.show-replies { margin-top: 8px; }
+/* "Show replies" reads as a text link, not a call to action (ux-5). */
+button.show-replies {
+  margin-top: 6px;
+  padding: 0.2rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+button.show-replies::before {
+  content: "↳ ";
+}
+
+button.show-replies:hover {
+  background: transparent;
+  filter: none;
+  text-decoration: underline;
+}
 .comment-replies {
   margin-top: 8px;
   padding-left: 24px;
@@ -1021,6 +1077,14 @@ button.danger:hover {
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
+}
+
+/* A label above its box (ux-5: the text sat at the box's bottom edge). */
+.sub-import-stack {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
 .feed-toolbar {
@@ -1931,4 +1995,29 @@ button.danger:hover {
 .button-primary:hover {
   filter: brightness(1.1);
   color: var(--accent-text);
+}
+
+/* Narrow screens (ux-5): the search gets its own full-width row instead of
+   ~70px, and the nav scrolls sideways. Last in the file so it wins over
+   the base .site-search rule. */
+@media (max-width: 600px) {
+  .site-header {
+    flex-wrap: wrap;
+  }
+  .site-search {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .site-header nav {
+    flex: 1;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+  .site-header nav a {
+    padding: 0.55rem 0.6rem;
+  }
 }

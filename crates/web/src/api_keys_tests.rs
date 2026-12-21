@@ -4,7 +4,7 @@
 
 use api::ApiKey;
 
-use crate::api_keys::{CAP_MESSAGE, created_body, date_text, settings_body};
+use crate::api_keys::{CAP_MESSAGE, created_body, date_text, settings_body, settings_page_body};
 use time::macros::datetime;
 
 fn key(id: i64, name: &str) -> ApiKey {
@@ -76,5 +76,18 @@ fn date_text_is_utc_minute_precision() {
     assert_eq!(
         date_text(datetime!(2026-11-23 18:05:00 UTC)),
         "2026-11-23 18:05 UTC"
+    );
+}
+
+#[test]
+fn preferences_come_before_the_api_keys() {
+    let sections = maud::html! { section class="prefs" { h2 { "Preferences" } } };
+    let page = settings_page_body(&[], "c", None, &sections).into_string();
+    let heading = page.find("<h1>Settings</h1>").expect("the heading");
+    let prefs = page.find("Preferences").expect("the preferences");
+    let keys = page.find("API keys").expect("the keys");
+    assert!(
+        heading < prefs && prefs < keys,
+        "heading, preferences, keys: {page}"
     );
 }

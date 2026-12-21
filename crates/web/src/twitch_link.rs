@@ -169,7 +169,7 @@ async fn settings_with<E>(
     render(
         session,
         "Settings",
-        html! { (crate::api_keys::settings_body(&keys, &session.csrf, None)) (sections) },
+        crate::api_keys::settings_page_body(&keys, &session.csrf, None, &sections),
     )
 }
 

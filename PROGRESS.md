@@ -1,7 +1,9 @@
 # PROGRESS
 
 ## State
-ux-4 (12-20): channel page sections (pills, `?tab=`), views and dates on
+ux-5 (12-20): quiet "Show replies", mobile header (search on its own row)
+and watch order (queue and Up next before comments), tap targets, settings
+with preferences first and a subtitle picker, Twitch import wording. ux-4 (12-20): channel page sections (pills, `?tab=`), views and dates on
 channel uploads and a working Shorts tab (vendor patches 17, 18). ux-3 (12-20): search result-type pills; "Play all" on YouTube and local
 playlists; the watch page shows the playlist queue (name, position, entries,
 current one marked and scrolled to) and autoplay reuses it. ux-2 (12-20): any live Twitch channel plays (asked from Twitch when not
@@ -193,10 +195,11 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-UX review follow-ups: ux-5 polish (SponsorBlock labels and legend, quiet "Show replies", mobile header
-and "Up next" placement, settings order and subtitle picker, Twitch import label,
-theater mode). Also: the header still shows "Sign in" on a no-accounts instance
-(the page behind it now explains; hiding it needs the layout to know).
+UX review follow-ups: ux-6 player (SponsorBlock category names and a
+legend, segments on the seek bar; theater/wide mode). Not done: hiding
+"Sign in" on a no-accounts instance; `layout()` has no state and 32 call
+sites, and web has no tokio for a task-local (the page behind the link
+explains).
 SABR: watch it in daily use (the owner's config needs `[proxy.sabr] prefer
 = true` and botguard to use it); then decide the `prefer_sabr` default.
 Media-server extensions complete and answered. Pre-existing: the vendored rustypipe

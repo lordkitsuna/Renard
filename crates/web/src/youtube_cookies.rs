@@ -17,7 +17,7 @@ use api::{
     YouTubeAccount, YouTubeCookieTest, parse_form,
 };
 
-use crate::api_keys::{date_text, form_checks_up_to, render, settings_body};
+use crate::api_keys::{date_text, form_checks_up_to, render};
 
 /// The largest form post: a full paste, percent-encoded, plus the CSRF field.
 const MAX_STORE_FORM_BODY: usize = MAX_COOKIE_INPUT_BYTES * 3 + 4096;
@@ -164,7 +164,7 @@ where
     render(
         session,
         "Settings",
-        html! { (settings_body(&keys, &session.csrf, None)) (sections) },
+        crate::api_keys::settings_page_body(&keys, &session.csrf, None, &sections),
     )
 }
 

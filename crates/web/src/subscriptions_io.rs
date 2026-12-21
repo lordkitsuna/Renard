@@ -156,11 +156,14 @@ pub fn twitch_import_form(csrf: &str) -> Markup {
             h2 { "Import Twitch follows" }
             form class="sub-import-form" method="post" action="/ui/import/twitch" hx-boost="false" {
                 input type="hidden" name="csrf" value=(csrf) ;
-                label { "Twitch logins, one per line"
+                label class="sub-import-stack" {
+                    "Twitch channels, one per line (logins or full twitch.tv links)"
                     textarea name="logins" rows="6" spellcheck="false" {
                     }
                 }
-                button type="submit" { "Follow on Twitch" }
+                // ux-5: the old "Follow on Twitch" read as acting on the
+                // Twitch account; this only adds them to the list here.
+                button type="submit" { "Add to my follows" }
             }
         }
     }

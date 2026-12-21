@@ -97,6 +97,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   playlist queue panel beside the player.
 - UX pass 4 (ux-4, 12-20): channel sections (Videos/Shorts/Live/Playlists),
   views and dates on channel uploads, Shorts tab parsing fixed.
+- UX pass 5 (ux-5, 12-20): quiet "Show replies", mobile header/watch order/tap
+  targets, settings order and subtitle picker, Twitch import wording.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
