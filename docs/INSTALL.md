@@ -1,8 +1,10 @@
 # Installing Renard
 
 Renard is one program (`renard`) plus one PostgreSQL database. nginx sits
-in front of it for HTTPS. This guide installs all three on one Debian 12
-or Ubuntu 22.04/24.04 machine, step by step. A container setup (Docker or
+in front of it for HTTPS. This guide installs all three on one Debian 12,
+Ubuntu 22.04/24.04 or Arch Linux machine, step by step. Where the commands
+differ, a step has a **Debian/Ubuntu** and an **Arch** variant; run only
+the one for your system. A container setup (Docker or
 Podman with Compose) is described further down, under
 [Container](#container).
 
@@ -12,8 +14,8 @@ you choose.
 
 ## What you need
 
-- A Debian 12 or Ubuntu 22.04/24.04 machine (x86-64 or arm64) with
-  `sudo`. About 4 GB of RAM and 5 GB of disk for the build; running needs
+- A Debian 12, Ubuntu 22.04/24.04 or Arch Linux machine (x86-64 or
+  arm64) with `sudo`. About 4 GB of RAM and 5 GB of disk for the build; running needs
   much less (a few hundred MB).
 - A domain name pointing at that machine, for example
   `renard.example.com`, with ports 80 and 443 reachable from the
@@ -24,9 +26,11 @@ Throughout this guide, replace `renard.example.com` with your domain.
 
 ## 1. Install the packages
 
+**Debian/Ubuntu:**
+
 ```sh
 sudo apt update
-sudo apt install -y build-essential pkg-config libssl-dev git curl \
+sudo apt install -y build-essential pkg-config libssl-dev git curl nano \
     postgresql nginx certbot
 ```
 
@@ -37,6 +41,24 @@ defaults:
 ```sh
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 . "$HOME/.cargo/env"
+```
+
+**Arch:** Arch's own Rust package is recent enough. (If you already use
+`rustup`, leave `rust` out of the list: the two packages conflict.)
+
+```sh
+sudo pacman -Syu --needed base-devel git curl openssl nano rust \
+    postgresql nginx certbot
+```
+
+Arch does not set up PostgreSQL's data folder or start it for you; do
+that once:
+
+```sh
+sudo -iu postgres initdb -D /var/lib/postgres/data \
+    --locale=C.UTF-8 --encoding=UTF8 \
+    --auth-local=peer --auth-host=scram-sha-256
+sudo systemctl enable --now postgresql
 ```
 
 ## 2. Download and build Renard
@@ -148,11 +170,13 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now renard
 ```
 
-nginx runs as the `www-data` user and has to reach Renard's socket, which
-belongs to the `renard` group:
+nginx has to reach Renard's socket, which belongs to the `renard`
+group, so add nginx's user to that group. The user is `www-data` on
+Debian/Ubuntu and `http` on Arch:
 
 ```sh
-sudo usermod -aG renard www-data
+sudo usermod -aG renard www-data    # Debian/Ubuntu
+sudo usermod -aG renard http        # Arch
 ```
 
 Check that Renard is up:
@@ -177,12 +201,51 @@ so nginx is stopped while it runs (also on each automatic renewal):
 sudo systemctl stop nginx
 sudo certbot certonly --standalone -d renard.example.com \
     --pre-hook "systemctl stop nginx" --post-hook "systemctl start nginx"
-sudo systemctl start nginx
+sudo systemctl enable --now nginx
 ```
 
-Install the site, with your domain in place of `renard.example.com`:
+Certificates last 90 days. On Debian/Ubuntu, the certbot package already
+renews them on a timer. **Arch** has no such timer; add one:
 
 ```sh
+sudo tee /etc/systemd/system/certbot-renew.service >/dev/null <<'UNIT'
+[Unit]
+Description=Renew Let's Encrypt certificates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/certbot renew --quiet
+UNIT
+sudo tee /etc/systemd/system/certbot-renew.timer >/dev/null <<'UNIT'
+[Unit]
+Description=Check twice a day whether certificates need renewing
+
+[Timer]
+OnCalendar=*-*-* 00,12:00:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl enable --now certbot-renew.timer
+```
+
+**Arch** only: Arch's nginx has no `sites-available`/`sites-enabled`
+folders. Create them and make nginx read the second one (run the `sed`
+line only once):
+
+```sh
+sudo mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
+sudo sed -i 's|^http {|http {\n    include /etc/nginx/sites-enabled/*;|' /etc/nginx/nginx.conf
+```
+
+Install the site, with your domain in place of `renard.example.com`
+(the first line makes the folder for nginx's thumbnail cache):
+
+```sh
+sudo mkdir -p /var/cache/nginx
 sudo cp deploy/nginx.example.conf /etc/nginx/sites-available/renard
 sudo sed -i 's/renard\.example\.com/YOUR_DOMAIN/g' /etc/nginx/sites-available/renard
 sudo ln -s /etc/nginx/sites-available/renard /etc/nginx/sites-enabled/renard
@@ -190,7 +253,8 @@ sudo nginx -t
 sudo systemctl restart nginx
 ```
 
-`nginx -t` must say `syntax is ok` and `test is successful`. A restart
+`nginx -t` must say `syntax is ok` and `test is successful` (on Arch a
+warning about `types_hash` is harmless). A restart
 (not a reload) is needed once, so nginx picks up its new `renard` group.
 
 Open `https://renard.example.com` in a browser: you should see Renard's
@@ -292,9 +356,16 @@ server's side.
 The same setup with Docker (or Podman) and Compose: one container for
 Renard, one for PostgreSQL. nginx and HTTPS stay on the host, as in
 step 6. You need Docker with the Compose plugin (`docker compose`) or
-Podman with `podman-compose`, plus `git`, `nginx` and `certbot` on the
+Podman with `podman-compose` (packages — Ubuntu: `docker.io` and
+`docker-compose-v2`; Debian 12: `podman` and `podman-compose`, since its
+`docker-compose` package is the old version 1; Arch: `docker` and
+`docker-compose`, or `podman` and `podman-compose`), plus `git`, `nginx`
+and `certbot` on the
 host. The image is built on your machine (about 4 GB of RAM, a few
 minutes).
+
+On Arch, start Docker first with `sudo systemctl enable --now docker`
+(Podman needs no service).
 
 ```sh
 git clone https://github.com/lordkitsuna/renard.git
@@ -317,7 +388,8 @@ sudo chown 10001 config.toml && sudo chmod 600 config.toml
 # rootless Podman instead: podman unshare chown 10001 config.toml
 ```
 
-Build and start:
+Build and start (with Podman, type `podman-compose` wherever this section
+says `docker compose`):
 
 ```sh
 docker compose up -d --build
@@ -443,7 +515,7 @@ sudo useradd --system --home-dir /var/lib/renard --no-create-home renard
 sudo chown -R renard: /var/lib/renard /etc/renard
 sudo install -Dm644 deploy/renard.service /etc/systemd/system/renard.service
 sudo systemctl daemon-reload && sudo systemctl enable --now renard
-sudo usermod -aG renard www-data
+sudo usermod -aG renard www-data    # Arch: http instead of www-data
 # nginx: point the upstream at the new socket (/run/renard/renard.sock),
 # then restart nginx.
 ```
@@ -463,7 +535,8 @@ service runs.
   error never prints the URL.
 - **The browser shows "502 Bad Gateway":** nginx cannot reach Renard.
   Check that Renard runs (`sudo systemctl status renard`), that
-  `www-data` is in the `renard` group (`id www-data`) and that nginx was
+  nginx's user is in the `renard` group (`id www-data`, on Arch
+  `id http`) and that nginx was
   restarted after the `usermod`. In the container setup, check
   `docker compose ps` and the `server 127.0.0.1:8080;` upstream line.
 - **certbot fails:** the domain must point at this machine and port 80

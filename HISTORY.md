@@ -1666,3 +1666,9 @@ psql user/db, a five-key config checked with `check-config`, socket +
 users (only the overview); secrets need 32+ characters. Container: two-stage
 Debian image (uid 10001), Compose with postgres:17, port on host loopback,
 `trust_forwarded_for = true` since nginx is not a loopback peer there.
+
+install-2 (12-21): INSTALL.md gains Arch variants: pacman packages (Arch's
+`rust`), a one-time `initdb` + enabling postgresql, nginx user `http`, the
+sites-enabled include for Arch's nginx.conf, a certbot renew timer (Arch
+ships none), /var/cache/nginx created explicitly; container packages per
+distro (Debian 12's docker-compose is v1, so Podman there).

@@ -20,8 +20,8 @@ front for HTTPS.
 
 ## Install
 
-See [docs/INSTALL.md](docs/INSTALL.md): a step-by-step guide for Debian
-and Ubuntu, and a container setup with Docker or Podman
+See [docs/INSTALL.md](docs/INSTALL.md): a step-by-step guide for Debian,
+Ubuntu and Arch Linux, and a container setup with Docker or Podman
 ([deploy/compose.yaml](deploy/compose.yaml)).
 
 ## License

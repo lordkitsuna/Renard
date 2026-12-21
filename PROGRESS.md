@@ -1,8 +1,8 @@
 # PROGRESS
 
 ## State
-install-1 (12-20): docs/INSTALL.md rewritten as a step-by-step Debian/Ubuntu
-guide with a "Try it out" walk; README.md; deploy/Containerfile,
+install-1/2 (12-20, 12-21): docs/INSTALL.md rewritten as a step-by-step
+Debian/Ubuntu and Arch guide with a "Try it out" walk; README.md; deploy/Containerfile,
 deploy/compose.yaml, deploy/config.container.toml, .dockerignore; the unit
 now creates /run/renard. Not run on a real machine yet: the owner installs
 it on another machine and reports back. ux-6 (12-20): SponsorBlock settings and toasts use readable names with a
