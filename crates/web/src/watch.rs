@@ -194,6 +194,8 @@ fn player_extras(loudness_db: Option<f32>, next_url: Option<&str>) -> Markup {
                 }
             }
             button type="button" data-audio-only aria-pressed="false" { "Audio only" }
+            button type="button" class="player-wide-toggle" data-wide aria-pressed="false"
+                title="A wider player, with \"Up next\" under it" { "Wide player" }
             @if next_url.is_some() {
                 button type="button" data-autoplay aria-pressed="false" { "Autoplay" }
             }

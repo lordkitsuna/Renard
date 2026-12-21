@@ -38,6 +38,24 @@
   var SB_DEFAULTS = { sponsor: "auto", selfpromo: "manual", interaction: "manual", intro: "manual",
     outro: "manual", preview: "manual", music_offtopic: "manual", filler: "off" };
   var SB_MODES = ["auto", "manual", "off"];
+  /* What people see (ux-6): the API's category keys stay internal. */
+  var SB_INFO = {
+    sponsor: ["Sponsor", "Paid promotion or ad reads"],
+    selfpromo: ["Self-promotion", "Merch, Patreon, the creator's other work"],
+    interaction: ["Like and subscribe", "Reminders to like, subscribe or follow"],
+    intro: ["Intro", "Intro animation or opening sequence"],
+    outro: ["Endcards and credits", "End screens and closing credits"],
+    preview: ["Preview or recap", "Clips of what's coming or what happened"],
+    music_offtopic: ["Non-music part", "Talking in music videos"],
+    filler: ["Filler", "Tangents and jokes not needed for the main content"]
+  };
+  var SB_MODE_NAMES = { auto: "Skip", manual: "Ask", off: "Off" };
+  var sbLegend = null;
+
+  function sbName(category) {
+    var info = SB_INFO[category];
+    return info ? info[0] : category;
+  }
   var sbPrefs = {};
   var sbSegments = [];
   var sbChapters = [];
@@ -143,15 +161,19 @@
     while (sbBar.firstChild) {
       sbBar.removeChild(sbBar.firstChild);
     }
+    rebuildLegend();
     if (!video || !isFinite(video.duration) || video.duration <= 0) {
       return;
     }
     var duration = video.duration;
     for (var i = 0; i < sbSegments.length; i++) {
       var seg = sbSegments[i];
+      if (sbPrefs[seg.category] === "off") {
+        continue;
+      }
       var piece = document.createElement("div");
       piece.setAttribute("class", "seg seg-" + seg.category);
-      piece.setAttribute("title", seg.category);
+      piece.setAttribute("title", sbName(seg.category));
       piece.style.left = (seg.start / duration) * 100 + "%";
       piece.style.width = ((seg.end - seg.start) / duration) * 100 + "%";
       sbBar.appendChild(piece);
@@ -164,6 +186,46 @@
       tick.style.left = (chapter.start / duration) * 100 + "%";
       sbBar.appendChild(tick);
     }
+  }
+
+  /* The legend under the controls row: one swatch per category this
+     video has segments for, plus the chapter tick when it has chapters. */
+  function rebuildLegend() {
+    if (!sbLegend) {
+      return;
+    }
+    while (sbLegend.firstChild) {
+      sbLegend.removeChild(sbLegend.firstChild);
+    }
+    var seen = [];
+    for (var i = 0; i < sbSegments.length; i++) {
+      var category = sbSegments[i].category;
+      if (sbPrefs[category] !== "off" && seen.indexOf(category) < 0) {
+        seen.push(category);
+      }
+    }
+    if (!seen.length && !sbChapters.length) {
+      return;
+    }
+    var intro = document.createElement("span");
+    intro.textContent = "Marked in the bar under the video:";
+    sbLegend.appendChild(intro);
+    for (var c = 0; c < SB_CATEGORIES.length; c++) {
+      if (seen.indexOf(SB_CATEGORIES[c]) >= 0) {
+        sbLegend.appendChild(legendItem("seg-" + SB_CATEGORIES[c], sbName(SB_CATEGORIES[c])));
+      }
+    }
+    if (sbChapters.length) {
+      sbLegend.appendChild(legendItem("seg-chapter", "Chapter start"));
+    }
+  }
+  function legendItem(swatchClass, text) {
+    var item = document.createElement("span");
+    var swatch = document.createElement("span");
+    swatch.setAttribute("class", "seg-swatch " + swatchClass);
+    item.appendChild(swatch);
+    item.appendChild(document.createTextNode(text));
+    return item;
   }
 
   function sbHideControls() {
@@ -212,7 +274,7 @@
       if (time >= seg.start && time < seg.end) {
         if (sbPrefs[seg.category] === "auto" && !seg.skipped) {
           seg.skipped = true;
-          sbShowControls("Skipped " + seg.category, "Undo", function () {
+          sbShowControls("Skipped " + sbName(seg.category), "Undo", function () {
             if (video) {
               video.currentTime = seg.start;
             }
@@ -221,7 +283,7 @@
         } else if (sbPrefs[seg.category] === "manual") {
           if (sbManual !== seg) {
             sbManual = seg;
-            sbShowControls("", "Skip " + seg.category, function () {
+            sbShowControls("", "Skip " + sbName(seg.category), function () {
               if (video) {
                 video.currentTime = seg.end;
               }
@@ -287,20 +349,37 @@
     var details = document.createElement("details");
     details.setAttribute("class", "player-settings");
     var summary = document.createElement("summary");
-    summary.textContent = "Player settings";
+    summary.textContent = "Skip settings";
     details.appendChild(summary);
+    var help = document.createElement("p");
+    help.setAttribute("class", "player-settings-help");
+    help.textContent = "Parts of videos marked by SponsorBlock viewers. " +
+      "Skip jumps over them, Ask shows a Skip button, Off ignores them.";
+    details.appendChild(help);
     for (var i = 0; i < SB_CATEGORIES.length; i++) {
       var category = SB_CATEGORIES[i];
       var row = document.createElement("label");
       row.setAttribute("class", "player-settings-row");
-      row.textContent = category;
+      var label = document.createElement("span");
+      label.setAttribute("class", "player-settings-label");
+      var name = document.createElement("span");
+      name.setAttribute("class", "player-settings-name");
+      var swatch = document.createElement("span");
+      swatch.setAttribute("class", "seg-swatch seg-" + category);
+      name.appendChild(swatch);
+      name.appendChild(document.createTextNode(sbName(category)));
+      label.appendChild(name);
+      var note = document.createElement("small");
+      note.textContent = SB_INFO[category] ? SB_INFO[category][1] : "";
+      label.appendChild(note);
+      row.appendChild(label);
       var select = document.createElement("select");
       select.setAttribute("class", "player-sb-select");
       select.setAttribute("data-category", category);
       for (var m = 0; m < SB_MODES.length; m++) {
         var option = document.createElement("option");
         option.value = SB_MODES[m];
-        option.textContent = SB_MODES[m];
+        option.textContent = SB_MODE_NAMES[SB_MODES[m]];
         select.appendChild(option);
       }
       select.value = sbPrefs[category];
@@ -317,7 +396,17 @@
         controls.removeChild(old);
       }
       controls.insertBefore(details, controls.firstChild);
+      /* The legend is the row's next sibling; a rebuilt player reuses it. */
+      var next = controls.nextElementSibling;
+      if (next && next.classList.contains("player-sb-legend")) {
+        sbLegend = next;
+      } else {
+        sbLegend = document.createElement("div");
+        sbLegend.setAttribute("class", "player-sb-legend");
+        controls.parentNode.insertBefore(sbLegend, controls.nextSibling);
+      }
     } else {
+      sbLegend = null;
       shell.appendChild(details);
     }
   }

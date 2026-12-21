@@ -22,6 +22,9 @@
      switch (the user's `autoplayNext` preference through window.rpPlayer)
      makes the end of the video count down 5 seconds over the picture and
      then open the next one with a boosted link; "Cancel" stops it.
+   - Wide player (ux-6): drops the side column so the player takes the
+     page width (`rp:wide`); hidden on narrow screens, which are one
+     column already.
    The script may be evaluated again on a boosted swap; it guards itself
    and re-mounts on the new markup. Never throws. */
 (function () {
@@ -136,6 +139,47 @@
     }
   }
 
+  /* Wide player (ux-6): the watch grid drops its side column so the
+     player takes the page width; "Up next" moves under the player.
+     Remembered as `rp:wide`. */
+  var WIDE_KEY = "rp:wide";
+  function applyWide(on) {
+    var grid = document.querySelector(".watch-grid");
+    if (grid) {
+      if (on) {
+        grid.classList.add("watch-wide");
+      } else {
+        grid.classList.remove("watch-wide");
+      }
+    }
+  }
+  function mountWide(box) {
+    var button = box.querySelector("[data-wide]");
+    if (!button) {
+      return;
+    }
+    var on = false;
+    try {
+      on = window.localStorage.getItem(WIDE_KEY) === "1";
+    } catch (err) { /* storage unavailable: start narrow */
+    }
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    applyWide(on);
+    button.addEventListener("click", function () {
+      var next = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", next ? "true" : "false");
+      try {
+        if (next) {
+          window.localStorage.setItem(WIDE_KEY, "1");
+        } else {
+          window.localStorage.removeItem(WIDE_KEY);
+        }
+      } catch (err) { /* the choice lasts this page */
+      }
+      applyWide(next);
+    });
+  }
+
   function mount() {
     try {
       var slotNow = document.getElementById("player-slot");
@@ -159,6 +203,7 @@
         });
       }
       mountAutoplay(box);
+      mountWide(box);
       var normalize = box.querySelector("[data-normalize]");
       if (normalize) {
         var wanted = readNormalize();

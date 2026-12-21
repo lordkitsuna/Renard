@@ -314,6 +314,28 @@ fn player_asset_has_sponsorblock_section_and_known_categories_only() {
 }
 
 #[test]
+fn sponsorblock_settings_use_readable_names_and_a_legend() {
+    let js = crate::assets::PLAYER_SB;
+    for name in [
+        "\"Sponsor\"",
+        "\"Self-promotion\"",
+        "\"Like and subscribe\"",
+        "\"Non-music part\"",
+        "\"Filler\"",
+    ] {
+        assert!(js.contains(name), "missing the readable name {name}");
+    }
+    assert!(
+        js.contains("player-sb-legend"),
+        "a legend names the bar colours"
+    );
+    assert!(
+        !js.contains("row.textContent = category"),
+        "the raw category key is never the row label"
+    );
+}
+
+#[test]
 fn shaka_asset_hash_is_stable_and_16_hex() {
     let first = crate::assets::shaka_hash();
     let second = crate::assets::shaka_hash();

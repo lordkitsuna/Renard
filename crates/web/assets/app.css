@@ -643,6 +643,33 @@ button.danger:hover {
     margin-top: 1.5rem;
   }
 }
+/* Wide player (ux-6, player-extras.js): the same one-column order as a
+   narrow screen, with the player kept within the window's height. */
+.watch-grid.watch-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.watch-wide .watch-main {
+  display: contents;
+}
+.watch-wide .watch-side {
+  order: 1;
+  margin-top: 1.5rem;
+}
+.watch-wide .watch-main > .comments,
+.watch-wide .watch-main > .watch-collapsed:has(> .comments) {
+  order: 2;
+  margin-top: 1.5rem;
+}
+.watch-wide .player-slot {
+  max-height: calc(100vh - 140px);
+}
+@media (max-width: 900px) {
+  .player-wide-toggle {
+    display: none;
+  }
+}
 .player-slot {
   position: relative;
   aspect-ratio: 16 / 9;
@@ -849,6 +876,10 @@ button.show-replies:hover {
 .seg-preview { background: #f0a84d; }
 .seg-music_offtopic { background: #e05fae; }
 .seg-filler { background: #8a94a0; }
+.seg-swatch.seg-chapter {
+  width: 3px;
+  background: var(--text);
+}
 .player-segbar .chap {
   position: absolute;
   top: 0;
@@ -908,6 +939,52 @@ button.show-replies:hover {
   justify-content: space-between;
   gap: 8px;
   padding: 2px 0;
+}
+/* Category names with their bar colour (ux-6): the settings double as
+   the legend, and the strip under the bar names what this video has. */
+.player-settings-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.player-settings-name small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.player-settings-row {
+  align-items: center;
+}
+.player-settings-label {
+  display: flex;
+  flex-direction: column;
+}
+.seg-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+.player-settings-help {
+  margin: 4px 0 6px;
+  max-width: 34rem;
+}
+.player-sb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.player-sb-legend:empty {
+  display: none;
+}
+.player-sb-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .player-sb-select {
   background: var(--bg-raised);

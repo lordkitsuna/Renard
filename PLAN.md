@@ -99,6 +99,8 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   views and dates on channel uploads, Shorts tab parsing fixed.
 - UX pass 5 (ux-5, 12-20): quiet "Show replies", mobile header/watch order/tap
   targets, settings order and subtitle picker, Twitch import wording.
+- UX pass 6 (ux-6, 12-20): readable SponsorBlock names with a colour legend,
+  "Wide player" mode on the watch page.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

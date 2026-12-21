@@ -235,6 +235,19 @@ fn the_player_extras_wait_for_their_script() {
 }
 
 #[test]
+fn the_watch_page_offers_a_wide_player() {
+    let html = watch_body(&streams(), "dQw4w9WgXcQ", None, None, None, false).into_string();
+    assert!(
+        html.contains(r#"class="player-wide-toggle" data-wide aria-pressed="false""#),
+        "{html}"
+    );
+    assert!(html.contains("Wide player"));
+    let js = crate::assets::PLAYER_EXTRAS;
+    assert!(js.contains("\"rp:wide\""), "the choice is remembered");
+    assert!(js.contains("watch-wide"), "the toggle sets the grid class");
+}
+
+#[test]
 fn loud_videos_offer_volume_normalisation() {
     let mut streams = streams();
     streams.loudness_db = Some(6.5);

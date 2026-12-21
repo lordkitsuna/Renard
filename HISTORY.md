@@ -1650,3 +1650,11 @@ orders before the comments. Coarse pointers get 40px tap targets. Settings:
 `api_keys::settings_page_body` puts preferences before API keys; subtitles
 are a language `<select>` (a saved tag outside the list stays). Twitch
 import: label above the box, button "Add to my follows".
+
+ux-6 (12-20): player-sb.js keeps the API category keys internal and shows
+`SB_INFO` names and notes (settings rows with a colour swatch, bar tooltips,
+"Skipped Sponsor" toasts); modes read Skip/Ask/Off; a `.player-sb-legend`
+after `#player-controls` lists the categories this video has (off ones are
+no longer drawn) and the chapter tick. "Wide player" (player-extras.js,
+`rp:wide`) adds `.watch-wide` to the grid: the one-column order of narrow
+screens, player capped at the window height; the button hides at ≤900px.
