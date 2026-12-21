@@ -324,3 +324,29 @@ fn the_requested_ladder_keeps_every_height_over_the_cap() {
         4
     );
 }
+
+#[test]
+fn sabr_audio_requests_only_the_original_track_when_dubs_exist() {
+    let track = |itag: i32, kind: Option<&str>| PipedStream {
+        itag,
+        audio_track_type: kind.map(str::to_string),
+        ..PipedStream::default()
+    };
+    let streams = vec![
+        track(141, Some("DUBBED")),
+        track(140, Some("ORIGINAL")),
+        track(251, Some("original")),
+        track(250, Some("DUBBED")),
+    ];
+    let itags: Vec<i32> = original_audio(&streams).iter().map(|s| s.itag).collect();
+    assert_eq!(itags, vec![140, 251]);
+    let untyped = vec![track(140, None), track(141, Some("DUBBED"))];
+    let itags: Vec<i32> = original_audio(&untyped).iter().map(|s| s.itag).collect();
+    assert_eq!(itags, vec![140], "no track type counts as the original");
+    let only_dubs = vec![track(141, Some("DUBBED"))];
+    assert_eq!(
+        original_audio(&only_dubs).len(),
+        1,
+        "never left with nothing"
+    );
+}

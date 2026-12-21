@@ -276,6 +276,10 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
 
 /// Opens and migrates the account database when a URL is configured. The
 /// error messages are fixed and never include the connection URL.
+/// Added to a failed test token: the usual cause.
+const BOTGUARD_TOKEN_HINT: &str = "botguard ran but could not make a token; under systemd, \
+     MemoryDenyWriteExecute=true causes this (docs/INSTALL.md, Botguard)";
+
 /// Builds the inner extractor. With `[youtube.botguard] bin` configured
 /// the sidecar is probed first (hard timeout, typed errors): a usable one
 /// is reported once at startup (version only, never tokens), and an
@@ -294,7 +298,16 @@ async fn build_extractor(
     };
     let kind = config.sabr_player_client();
     let client = extractor::BotguardClient::new(botguard.clone());
-    match client.version().await {
+    let checked = match client.version().await {
+        Ok(version) => client.self_test().await.map(|()| version).map_err(|error| {
+            format!(
+                "{} ({BOTGUARD_TOKEN_HINT})",
+                cli::first_line(&error.to_string())
+            )
+        }),
+        Err(error) => Err(error.to_string()),
+    };
+    match checked {
         Ok(version) => {
             logging::info(&format!(
                 "botguard enabled: {version} (sabr player client {kind})"

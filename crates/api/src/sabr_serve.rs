@@ -576,6 +576,25 @@ fn requested_streams(streams: &[PipedStream], cap: usize) -> Vec<&PipedStream> {
 /// highest bitrate first, video-only ahead of muxed, and capped — the
 /// session is fed the ladder down to the lowest bitrate, because
 /// YouTube's initialization pushes go to the formats it picks itself.
+/// The audio formats a SABR session may ask for: only the original
+/// track when the video also has dubbed ones (the capped request list
+/// would otherwise fill up with other languages, and the player could
+/// start in one of them). Streams without track information count as
+/// original, the same rule as the audio download.
+fn original_audio(streams: &[PipedStream]) -> Vec<PipedStream> {
+    let original = |stream: &&PipedStream| {
+        stream
+            .audio_track_type
+            .as_deref()
+            .is_none_or(|kind| kind.eq_ignore_ascii_case("original"))
+    };
+    if streams.iter().any(|stream| original(&stream)) {
+        streams.iter().filter(original).cloned().collect()
+    } else {
+        streams.to_vec()
+    }
+}
+
 pub fn sabr_input_from_streams(
     streams: &Streams,
     client: extractor::SabrPlayerClient,
@@ -586,8 +605,9 @@ pub fn sabr_input_from_streams(
             .into_iter()
             .filter_map(sabr_format)
             .collect();
+    let audio_pool = original_audio(&streams.audio_streams);
     let audio_formats: Vec<SabrFormat> =
-        requested_streams(&streams.audio_streams, SABR_MAX_REQUESTED_AUDIO_FORMATS)
+        requested_streams(&audio_pool, SABR_MAX_REQUESTED_AUDIO_FORMATS)
             .into_iter()
             .filter_map(sabr_format)
             .collect();

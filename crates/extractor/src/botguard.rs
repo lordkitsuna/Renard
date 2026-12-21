@@ -118,6 +118,16 @@ impl BotguardClient {
         parse_version_report(&String::from_utf8_lossy(&output.stdout))
     }
 
+    /// Requests one throwaway token: the check that the binary really
+    /// works where Renard runs (a sandbox that forbids writable+executable
+    /// memory, such as systemd's `MemoryDenyWriteExecute`, lets `--version`
+    /// pass and crashes every token request). The token is dropped, never
+    /// cached or shown. Also creates the snapshot file, so the first real
+    /// request is fast.
+    pub async fn self_test(&self) -> Result<(), ExtractError> {
+        self.mint(&["renard-self-test"]).await.map(|_| ())
+    }
+
     /// The same probe as [`BotguardClient::version`], blocking the calling
     /// thread (for the synchronous `check-config` command, which runs
     /// without a tokio runtime). Same hard timeout, same typed errors.

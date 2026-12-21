@@ -308,3 +308,15 @@ fn check_config_accepts_a_valid_file_and_reports_a_broken_one() {
         "the error names the missing key: {defaults}"
     );
 }
+
+#[test]
+fn first_line_keeps_a_crash_message_short() {
+    let crash =
+        "botguard: binary failed (status signal: 5 (SIGTRAP)): frame 0\n  frame 1\n  frame 2";
+    assert_eq!(
+        cli::first_line(crash),
+        "botguard: binary failed (status signal: 5 (SIGTRAP)): frame 0"
+    );
+    assert_eq!(cli::first_line(&"x".repeat(500)).len(), 200);
+    assert_eq!(cli::first_line(""), "");
+}

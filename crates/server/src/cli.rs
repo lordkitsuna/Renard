@@ -81,9 +81,14 @@ pub fn botguard_report_lines(config: &ServerConfig) -> Vec<String> {
         Some(botguard) => {
             let client = extractor::BotguardClient::new(botguard);
             match client.version_blocking() {
-                Ok(version) => {
-                    lines.push(format!("botguard: enabled, {version}"));
-                }
+                Ok(version) => match test_token(&client) {
+                    Ok(()) => lines.push(format!("botguard: enabled, {version}, test token OK")),
+                    Err(error) => lines.push(format!(
+                        "botguard: configured but unusable: {version} runs but a test token \
+                         failed: {error} (under systemd, MemoryDenyWriteExecute=true causes \
+                         this; SABR falls back to the plain path)"
+                    )),
+                },
                 Err(error) => lines.push(format!(
                     "botguard: configured but unusable: {error} (SABR falls back to the plain path)"
                 )),
@@ -91,6 +96,29 @@ pub fn botguard_report_lines(config: &ServerConfig) -> Vec<String> {
         }
     }
     lines
+}
+
+/// One throwaway token through a small runtime of its own (`check-config`
+/// runs before the server's runtime exists).
+fn test_token(client: &extractor::BotguardClient) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    runtime
+        .block_on(client.self_test())
+        .map_err(|error| first_line(&error.to_string()))
+}
+
+/// The first line of an error, at most 200 characters: a crashed binary's
+/// stderr tail is a multi-line backtrace that helps nobody in a log.
+pub fn first_line(text: &str) -> String {
+    text.lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(200)
+        .collect()
 }
 
 /// The usage string shown for a command line that does not parse.

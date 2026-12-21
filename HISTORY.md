@@ -1672,3 +1672,15 @@ install-2 (12-21): INSTALL.md gains Arch variants: pacman packages (Arch's
 sites-enabled include for Arch's nginx.conf, a certbot renew timer (Arch
 ships none), /var/cache/nginx created explicitly; container packages per
 distro (Debian 12's docker-compose is v1, so Podman there).
+
+fix-1 (12-21): owner's test install. Seeking died with 403: YouTube now
+serves IOS-client stream URLs only for about the first minute without a GVS
+PO token (byte boundary ~72 s; TV/Android clients refused, web clients give
+no URLs), and SABR ends on protection status 2 (anonymous, even with
+botguard; continuing on 2 led to status 3 after a seek). Not fixed: needs PO
+token work. Fixed: plain MPD put every dubbed language in one audio set, so
+Shaka picked a dub by bitrate; now one set per track, original first with
+Role main, dubs Role dub (SABR requests only original audio). Botguard:
+startup and check-config request a real test token (MemoryDenyWriteExecute
+crashes V8 while --version passes); INSTALL and the unit say to override
+that rule. /x/dash logs a WARN line naming why SABR fell back.

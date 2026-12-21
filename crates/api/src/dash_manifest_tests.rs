@@ -357,3 +357,66 @@ fn mpd_accepts_only_proxy_urls() {
         .collect();
     assert_eq!(ids, ["137", "160"]);
 }
+
+/// An audio stream on a named track ("ORIGINAL" or "DUBBED").
+fn track_stream(itag: i32, locale: &str, kind: &str) -> PipedStream {
+    PipedStream {
+        // YouTube shares one track id across a track's itags.
+        audio_track_id: Some(format!("{locale}.{kind}")),
+        audio_track_type: Some(kind.to_string()),
+        ..audio_stream(itag, Some(locale))
+    }
+}
+
+#[test]
+fn mpd_keeps_dubbed_audio_apart_and_marks_the_original_main() {
+    let streams = vod_streams(
+        vec![video_stream(137, 2_500_000)],
+        vec![
+            track_stream(141, "ja", "DUBBED"),
+            track_stream(140, "en", "ORIGINAL"),
+            track_stream(139, "de-DE", "DUBBED"),
+        ],
+    );
+    let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
+    let doc = parsed(&xml);
+    let audio: Vec<_> = adaptations(&doc)
+        .into_iter()
+        .filter(|node| node.attribute("contentType") == Some("audio"))
+        .collect();
+    assert_eq!(audio.len(), 3, "one set per language: {xml}");
+    let role = |node: &roxmltree::Node| {
+        node.children()
+            .find(|child| child.has_tag_name("Role"))
+            .and_then(|child| child.attribute("value"))
+            .map(str::to_string)
+    };
+    assert_eq!(
+        audio[0].attribute("lang"),
+        Some("en"),
+        "the original comes first"
+    );
+    assert_eq!(role(&audio[0]).as_deref(), Some("main"));
+    for dub in &audio[1..] {
+        assert_eq!(role(dub).as_deref(), Some("dub"), "{xml}");
+    }
+    let main_reps: Vec<_> = audio[0]
+        .children()
+        .filter(|child| child.has_tag_name("Representation"))
+        .filter_map(|child| child.attribute("id"))
+        .collect();
+    assert_eq!(main_reps, vec!["140"], "no dub inside the original's set");
+}
+
+#[test]
+fn mpd_single_audio_track_has_no_role() {
+    let streams = vod_streams(
+        vec![video_stream(137, 2_500_000)],
+        vec![
+            track_stream(140, "en", "ORIGINAL"),
+            track_stream(251, "en", "ORIGINAL"),
+        ],
+    );
+    let xml = build_mpd(&streams, PROXY_BASE).expect("builds");
+    assert!(!xml.contains("<Role"), "{xml}");
+}

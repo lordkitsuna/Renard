@@ -451,11 +451,30 @@ about plain `/streams` playback changes when it is off.
    # prefer = true
    ```
 
-3. Check it: `renard --config /etc/renard/config.toml check-config` prints the
-   SABR player client and, when botguard is configured, probes the binary once
-   and reports its version — or a clear "configured but unusable" line. The same
-   probe runs at startup. The snapshot file is created inside the data directory
-   (never `$HOME`).
+3. Allow it under systemd. Botguard runs a JavaScript engine that needs
+   memory that is both writable and executable, which the unit's
+   `MemoryDenyWriteExecute=true` forbids: with that rule on, every token
+   request crashes. Turn off that one rule (all other protections stay):
+
+   ```sh
+   sudo systemctl edit renard
+   ```
+
+   and add, between the comment lines it shows:
+
+   ```ini
+   [Service]
+   MemoryDenyWriteExecute=false
+   ```
+
+   then `sudo systemctl restart renard`.
+4. Check it: `renard --config /etc/renard/config.toml check-config` prints the
+   SABR player client and, when botguard is configured, runs the binary and
+   requests one test token — or prints a clear "configured but unusable" line
+   with the reason. Startup runs the same check and, when it fails, carries on
+   without botguard and says so in the log (`check-config` runs outside
+   systemd, so only the startup check sees the unit's rules). The snapshot
+   file is created inside the data directory (never `$HOME`).
 
 Tokens are secrets: they appear only inside SABR requests to Google, never in
 logs, API JSON, or error messages. If the sidecar is missing, hangs or fails,

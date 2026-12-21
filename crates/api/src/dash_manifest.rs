@@ -33,6 +33,18 @@ use crate::sabr_serve::SabrSegmentSource;
 use crate::sabr_serve::SabrServeError;
 use crate::stream_urls::proxy_streams;
 
+/// The AdaptationSet a representation belongs to: original audio (and
+/// all video) sorts before dubbed audio, then base MIME type, codec
+/// family and the audio track (empty for video). One set per audio track
+/// keeps languages apart, so the player never mixes them by bitrate.
+type SetKey = (TrackRank, String, String, String);
+
+/// Original audio, or video, or audio without track information.
+const MAIN_TRACK: TrackRank = 0;
+/// A dubbed, descriptive or other secondary audio track.
+const OTHER_TRACK: TrackRank = 1;
+type TrackRank = u8;
+
 /// One representation collected from a usable adaptive stream.
 #[derive(Clone)]
 struct Representation {
@@ -161,7 +173,13 @@ where
         Err(error) => {
             let full = crate::sabr_proxy::serve_full_response(&error);
             return match (plain_exist, full) {
-                (true, _) => None,
+                (true, _) => {
+                    sabr_fallback_warning(
+                        video_id,
+                        &format!("the stream did not open ({error:?})"),
+                    );
+                    None
+                }
                 (false, Some(response)) => Some(Ok(response)),
                 (false, None) => Some(Err(error.into())),
             };
@@ -171,6 +189,11 @@ where
         // The session ended or never answered (e.g. YouTube marked the
         // stream protected): the plain manifest, when there is one.
         if plain_exist {
+            sabr_fallback_warning(
+                video_id,
+                "YouTube ended the session before describing the stream \
+                 (usually a missing or refused PO token)",
+            );
             return None;
         }
         return Some(Err(ApiError::service_unavailable(
@@ -192,6 +215,7 @@ where
         Some(xml) => Some(Ok(dash_response(xml))),
         None => {
             if plain_exist {
+                sabr_fallback_warning(video_id, "the session described no usable format");
                 return None;
             }
             // The session opened but the stream never described anything
@@ -202,6 +226,19 @@ where
             )))
         }
     }
+}
+
+/// One warn line when a video that could use SABR gets the plain
+/// manifest instead, naming why (the video id is public; no URL, token or
+/// cookie is ever part of `reason`).
+fn sabr_fallback_warning(video_id: &VideoId, reason: &str) {
+    let timestamp = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    eprintln!(
+        "{timestamp} WARN sabr: {} falls back to plain stream links: {reason}",
+        video_id.as_str()
+    );
 }
 
 /// Poll the stream until every format YouTube has announced (a
@@ -326,8 +363,8 @@ pub(crate) fn build_mpd(streams: &Streams, proxy_base: &str) -> Option<String> {
     if streams.livestream {
         return None;
     }
-    let mut video: BTreeMap<(String, String), Vec<Representation>> = BTreeMap::new();
-    let mut audio: BTreeMap<(String, String), Vec<Representation>> = BTreeMap::new();
+    let mut video: BTreeMap<SetKey, Vec<Representation>> = BTreeMap::new();
+    let mut audio: BTreeMap<SetKey, Vec<Representation>> = BTreeMap::new();
     // Muxed entries (videoOnly = false) carry no separate audio; only the
     // video-only entries form the video representations.
     for stream in &streams.video_streams {
@@ -354,7 +391,17 @@ pub(crate) fn build_mpd(streams: &Streams, proxy_base: &str) -> Option<String> {
          <Period>\n"
     );
     for (sets, content_type) in [(&video, "video"), (&audio, "audio")] {
-        for ((base_mime, _family), reps) in sets {
+        // Roles only matter when a video has more than one audio track:
+        // the original is "main" (Shaka picks it by default), the rest
+        // "dub". A single track keeps the plain set.
+        let several_tracks = content_type == "audio"
+            && sets
+                .keys()
+                .map(|(_, _, _, track)| track)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                > 1;
+        for ((rank, base_mime, _family, _track), reps) in sets {
             let mut reps = (*reps).clone();
             // Representations are ordered by ascending bandwidth; the sort is
             // stable, so itag order within equal bandwidth is preserved.
@@ -371,6 +418,12 @@ pub(crate) fn build_mpd(streams: &Streams, proxy_base: &str) -> Option<String> {
                 "<AdaptationSet contentType=\"{content_type}\" \
                  mimeType=\"{base_mime}\"{lang_attr}>\n"
             ));
+            if several_tracks {
+                let role = if *rank == MAIN_TRACK { "main" } else { "dub" };
+                xml.push_str(&format!(
+                    "<Role schemeIdUri=\"urn:mpeg:dash:role:2011\" value=\"{role}\"/>\n"
+                ));
+            }
             for rep in &reps {
                 xml.push_str(&format!("{}\n", representation_xml(rep, content_type)));
             }
@@ -383,11 +436,7 @@ pub(crate) fn build_mpd(streams: &Streams, proxy_base: &str) -> Option<String> {
 
 /// Adds `stream` to `sets` under its (base MIME type, codec family) key,
 /// skipping unusable streams and duplicate itags within the set.
-fn add(
-    sets: &mut BTreeMap<(String, String), Vec<Representation>>,
-    stream: &PipedStream,
-    proxy_base: &str,
-) {
+fn add(sets: &mut BTreeMap<SetKey, Vec<Representation>>, stream: &PipedStream, proxy_base: &str) {
     let Some((key, rep)) = representation(stream, proxy_base) else {
         return;
     };
@@ -399,10 +448,7 @@ fn add(
 
 /// The representation of `stream`, or None when the stream has no usable
 /// URL, byte ranges, bitrate, MIME type or codec.
-fn representation(
-    stream: &PipedStream,
-    proxy_base: &str,
-) -> Option<((String, String), Representation)> {
+fn representation(stream: &PipedStream, proxy_base: &str) -> Option<(SetKey, Representation)> {
     // Defense in depth on top of `proxy_streams`: only a relative path under
     // `/proxy/` or an absolute URL under the configured public proxy base is
     // usable, so the manifest can never point a browser directly at an
@@ -434,8 +480,23 @@ fn representation(
         .as_deref()
         .filter(|locale| !locale.is_empty())
         .map(str::to_string);
+    // Same rule as the audio download: no track type, or "original".
+    let rank = if stream
+        .audio_track_type
+        .as_deref()
+        .is_none_or(|kind| kind.eq_ignore_ascii_case("original"))
+    {
+        MAIN_TRACK
+    } else {
+        OTHER_TRACK
+    };
+    let track = stream
+        .audio_track_id
+        .clone()
+        .or_else(|| lang.clone())
+        .unwrap_or_default();
     Some((
-        (base_mime, family),
+        (rank, base_mime, family, track),
         Representation {
             itag: stream.itag,
             codecs,

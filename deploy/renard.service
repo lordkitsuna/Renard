@@ -42,6 +42,9 @@ RestrictSUIDSGID=true
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
+# Botguard ([youtube.botguard] in the config) runs a JavaScript engine that
+# needs writable+executable memory: with botguard, override this one rule
+# (systemctl edit renard: [Service] MemoryDenyWriteExecute=false).
 MemoryDenyWriteExecute=true
 SystemCallFilter=@system-service
 SystemCallArchitectures=native
