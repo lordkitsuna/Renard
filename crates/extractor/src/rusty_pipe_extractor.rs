@@ -36,6 +36,8 @@ pub struct RustyPipeExtractor {
     sabr_player_client: SabrPlayerClient,
     /// Signed-in cookies with resolved session headers (botguard only).
     resolved_cookies: crate::resolved_cookies::ResolvedCookies<UserAuthCookie>,
+    /// The visitor attestor (web-2), when `[youtube.attestor]` enabled one.
+    attestor: Option<crate::attestor::Attestor>,
 }
 
 /// The player clients of the plain `/streams` path, in order: the same
@@ -159,7 +161,17 @@ impl RustyPipeExtractor {
             botguard: None,
             sabr_player_client: SabrPlayerClient::Ios,
             resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
+            attestor: None,
         })
+    }
+
+    /// Uses `attestor`'s attested visitor data for the SABR player request
+    /// (web-2): without it YouTube refuses web-client SABR streams after
+    /// about a minute. Only meaningful with botguard.
+    #[must_use]
+    pub fn with_attestor(mut self, attestor: crate::attestor::Attestor) -> Self {
+        self.attestor = Some(attestor);
+        self
     }
 
     /// Creates an extractor with the botguard sidecar enabled: rustypipe
@@ -197,6 +209,7 @@ impl RustyPipeExtractor {
             botguard: Some(crate::botguard::BotguardClient::new(config)),
             sabr_player_client,
             resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
+            attestor: None,
         })
     }
 
@@ -327,7 +340,17 @@ impl Extractor for RustyPipeExtractor {
                 .streams_from_clients(video_id, SABR_PLAIN_PLAYER_CLIENTS)
                 .await;
         };
-        let query = self.client.query();
+        let mut query = self.client.query();
+        // web-2: an attested visitor makes YouTube trust this session's
+        // PO tokens; without one (no attestor, or none fresh) the request
+        // goes out as before and SABR falls back to plain links.
+        if let Some(visitor_data) = self
+            .attestor
+            .as_ref()
+            .and_then(crate::attestor::Attestor::visitor_data)
+        {
+            query = query.visitor_data(visitor_data);
+        }
         let player = Box::pin(
             query.player_from_client(video_id.as_str(), self.sabr_player_client.client_type()),
         )
@@ -600,6 +623,17 @@ impl Extractor for RustyPipeExtractor {
 
     fn sabr_player_client(&self) -> SabrPlayerClient {
         self.sabr_player_client
+    }
+
+    async fn fresh_po_token(&self, video_id: &VideoId) -> Option<model::streams::PoToken> {
+        let botguard = self.botguard.as_ref()?;
+        match botguard.fresh_content_po_token(video_id.as_str()).await {
+            Ok(token) => Some(token),
+            Err(err) => {
+                botguard.warn_once(&format!("botguard: PO token refresh failed: {err}"));
+                None
+            }
+        }
     }
 }
 

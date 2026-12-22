@@ -60,6 +60,14 @@ hash_secret = "REPLACE-with-openssl-rand-hex-32"
 # Never defaults to `$HOME`.
 # snapshot_file = "data/rustypipe/bg_snapshot.bin"
 
+# Optional visitor attestor (see INSTALL.md; needs botguard): a Chromium
+# on its own Xvfb screen makes YouTube trust web-client SABR streams.
+# Off unless `chromium` is set; without `xvfb` Chromium runs headless,
+# which YouTube mostly refuses.
+# [youtube.attestor]
+# chromium = "/usr/bin/chromium"
+# xvfb = "/usr/bin/Xvfb"
+
 [cache]
 # How long `streams` results are kept, seconds.
 # streams_ttl_secs = 14400

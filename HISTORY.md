@@ -1699,3 +1699,19 @@ longer fail the player (vendor patch 20); formats without byte ranges
 (-1) stay out of the MPD, and the player plays such a video (a former live
 broadcast) from its HLS playlist; the manifest proxy's rewritten URLs keep
 the /proxy mount and carry a qhash (YouTube HLS was 404/400 before).
+
+web-1/web-2 (12-22): web-client SABR keeps playing. Why it was refused:
+YouTube trusts a visitor's PO tokens only after that visitor's watch page
+ran BotGuard in a real browser and posted the answer to /api/stats/atr;
+rustypipe's visitor data never did, and a jsdom/Node BotGuard answer is
+detected. web-2: opt-in `[youtube.attestor]` (crates/extractor/src/
+attestor.rs): Chromium driven over DevTools (tokio-tungstenite) opens one
+watch page every 15 min, keeps the page's VISITOR_DATA only once the page's
+own SABR playback reached protection status 1, and the SABR player request
+uses it (not after 25 min; trust measured >16, <41 min). Headful on its own
+Xvfb: 6 of 6 trusted (~8 s); headless: ~1 in 3 anonymous, 0 of 6 signed
+in; headless also needs --disable-blink-features=AutomationControlled and a
+DevTools UA override. The bot-check page (playabilityStatus LOGIN_REQUIRED)
+is recognised and backs off an hour: ~15 test runs in an hour got the test
+IP blocked. web-1: SABR sessions re-mint a PO token after status 2/3 and
+continue (sabr::PoTokenSource, give up after maxRetries refusals).

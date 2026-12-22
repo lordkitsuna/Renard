@@ -481,6 +481,38 @@ logs, API JSON, or error messages. If the sidecar is missing, hangs or fails,
 the server warns once and SABR keeps working exactly as before (no-token IOS
 path); plain streaming is never affected.
 
+### Optional: the visitor attestor (web-client SABR that keeps playing)
+
+With botguard alone, YouTube accepts a web-client SABR stream for about a
+minute and then refuses it: it only trusts a visitor whose watch page ran
+YouTube's own check in a real browser. The attestor does exactly that: every
+15 minutes it starts Chromium, opens one watch page (Big Buck Bunny), waits
+until that page's own playback is trusted, and hands the page's visitor ID to
+Renard's player requests. It is off unless configured, needs botguard, and
+signs in to nothing.
+
+1. Install Chromium and Xvfb (a virtual screen; headless Chromium is mostly
+   refused by YouTube, a normal Chromium on Xvfb was trusted every time):
+   Arch `sudo pacman -S chromium xorg-server-xvfb`, Debian/Ubuntu
+   `sudo apt install chromium xvfb`.
+2. Enable it:
+
+   ```toml
+   [youtube.attestor]
+   chromium = "/usr/bin/chromium"
+   xvfb = "/usr/bin/Xvfb"
+   ```
+
+3. Restart and check the log: `attestor: visitor attested` means it works.
+   Each run uses a throwaway browser profile in `<data_dir>/attestor` that is
+   deleted afterwards. When YouTube shows its "confirm you're not a bot" page
+   to your address, the log says so and the attestor waits an hour before it
+   tries again (more page loads only prolong such a block). Without a fresh
+   attested visitor SABR falls back to plain links, as before.
+
+Not yet tried under the hardened systemd unit: if Chromium fails to start
+there, the log shows the reason.
+
 ## Backups
 
 Back up the database (accounts, subscriptions, history, playlists, feeds)

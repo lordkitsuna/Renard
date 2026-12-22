@@ -100,6 +100,23 @@ pub struct YoutubeSection {
     /// a binary: without a `[youtube.botguard] bin`, the extractor runs
     /// with botguard explicitly disabled (no auto-detection).
     pub botguard: YoutubeBotguardSection,
+    /// The optional visitor attestor (web-2): a headless Chromium that
+    /// makes YouTube trust the web-client SABR requests. Needs botguard.
+    pub attestor: YoutubeAttestorSection,
+}
+
+/// The `[youtube.attestor]` section: the Chromium binary the attestor
+/// runs every 15 minutes (an external runtime component, like botguard).
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct YoutubeAttestorSection {
+    /// Path to a Chromium (or Chrome) binary. `None` (the default) keeps
+    /// the attestor off.
+    pub chromium: Option<String>,
+    /// Path to an Xvfb binary: Chromium then runs headful on a display of
+    /// its own, which YouTube trusts (headless mostly is not). Unset:
+    /// headless.
+    pub xvfb: Option<String>,
 }
 
 /// The `[youtube.botguard]` section: the external `rustypipe-botguard`
@@ -181,6 +198,18 @@ impl ServerConfig {
             PathBuf::from,
         );
         Some(extractor::BotguardConfig { bin, snapshot_file })
+    }
+
+    /// The enabled attestor (`[youtube.attestor] chromium` set): its
+    /// throwaway browser profiles live in `<data_dir>/attestor`.
+    #[must_use]
+    pub fn attestor(&self) -> Option<extractor::Attestor> {
+        let chromium = PathBuf::from(self.youtube.attestor.chromium.as_ref()?);
+        Some(extractor::Attestor::new(
+            chromium,
+            self.youtube.attestor.xvfb.as_ref().map(PathBuf::from),
+            PathBuf::from(&self.data_dir).join("attestor"),
+        ))
     }
 
     /// The configured SABR player client. `validate` has already rejected
@@ -675,5 +704,31 @@ hash_secret = "secret"
             Some("data/bg.bin")
         );
         assert_eq!(config.proxy.sabr.player_client, "desktop");
+    }
+
+    #[test]
+    fn attestor_defaults_off_and_parses() {
+        let config = ServerConfig::default();
+        assert_eq!(config.youtube.attestor, YoutubeAttestorSection::default());
+        assert!(config.attestor().is_none());
+        let config: ServerConfig = toml::from_str(
+            r#"
+            [youtube.attestor]
+            chromium = "/usr/bin/chromium"
+            xvfb = "/usr/bin/Xvfb"
+            "#,
+        )
+        .expect("parses");
+        assert_eq!(
+            config.youtube.attestor.chromium.as_deref(),
+            Some("/usr/bin/chromium")
+        );
+        assert_eq!(
+            config.youtube.attestor.xvfb.as_deref(),
+            Some("/usr/bin/Xvfb")
+        );
+        assert!(config.attestor().is_some());
+        let unknown = toml::from_str::<ServerConfig>("[youtube.attestor]\nchrome = \"x\"\n");
+        assert!(unknown.is_err(), "unknown attestor keys are rejected");
     }
 }

@@ -314,4 +314,11 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     fn sabr_player_client(&self) -> SabrPlayerClient {
         self.inner.sabr_player_client()
     }
+
+    fn fresh_po_token(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Option<model::streams::PoToken>> + Send {
+        self.inner.fresh_po_token(video_id)
+    }
 }

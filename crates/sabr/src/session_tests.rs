@@ -375,6 +375,7 @@ pub(crate) fn fake_input() -> SabrStartInput {
         identity: test_identity(),
         player_response_context: None,
         po_token: None,
+        po_token_source: None,
     }
 }
 
@@ -1741,5 +1742,100 @@ fn po_token_bytes_decodes_websafe_base64() {
     assert_eq!(
         super::po_token_bytes("not base64!"),
         b"not base64!".to_vec()
+    );
+}
+
+/// A token source for the web-1 tests: hands out `token` on every mint
+/// and counts the mints.
+struct CountingSource {
+    token: Vec<u8>,
+    mints: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl crate::po_token_refresh::PoTokenSource for CountingSource {
+    fn mint(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Vec<u8>>> + Send + '_>> {
+        self.mints.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move { Some(self.token.clone()) })
+    }
+}
+
+fn token_marker(token: &[u8]) -> Vec<u8> {
+    let mut marker = vec![0x12, token.len() as u8];
+    marker.extend_from_slice(token);
+    marker
+}
+
+/// web-1: with a token source, a status 3 keeps the answer's media, mints
+/// a new token, and a later request carries it; the session goes on.
+#[tokio::test]
+async fn refused_token_is_reminted_and_the_stream_goes_on() {
+    let mut first = protection_part(3, 5);
+    first.extend_from_slice(&segment_parts(0, 137, b"ONE", 0, 1000));
+    let transport = ScriptedTransport::new(vec![
+        ScriptResponse::ump(vec![first]),
+        ScriptResponse::ump(vec![segment_parts(1, 137, b"TWO", 1000, 1000)]),
+        ScriptResponse::ump(vec![segment_parts(2, 137, b"THREE", 2000, 1000)]),
+        ScriptResponse::ump(vec![]),
+    ]);
+    let log_arc = transport.requests();
+    let mints = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut input = fake_input();
+    input.po_token = Some(b"old-token".to_vec());
+    input.po_token_source = Some(Arc::new(CountingSource {
+        token: b"new-token".to_vec(),
+        mints: Arc::clone(&mints),
+    }));
+    let mut session = SabrSession::start(input, transport).expect("a valid input starts");
+    let items = drain(&mut session).await;
+    assert!(
+        !matches!(session.terminal_error(), Some(SabrError::Protection { .. })),
+        "a refused token is re-minted, not fatal: {:?}",
+        session.terminal_error()
+    );
+    assert!(
+        segments(&items).len() >= 2,
+        "the media of the refusing answer and later ones are delivered"
+    );
+    assert_eq!(mints.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let log = requests(&log_arc);
+    let new_marker = token_marker(b"new-token");
+    assert!(
+        log.iter().skip(1).any(|entry| entry
+            .body
+            .windows(new_marker.len())
+            .any(|w| w == new_marker)),
+        "a request after the refusal carries the new token"
+    );
+}
+
+/// web-1: status 3 on every answer spends the budget (`max_retries`) and
+/// then ends the session with the protection error, as googlevideo does.
+#[tokio::test]
+async fn repeated_refusals_end_the_session_after_max_retries() {
+    let script = (0u8..12)
+        .map(|n| {
+            let mut answer = protection_part(3, 2);
+            answer.extend_from_slice(&segment_parts(n, 137, b"D", i64::from(n) * 1000, 1000));
+            ScriptResponse::ump(vec![answer])
+        })
+        .collect();
+    let transport = ScriptedTransport::new(script);
+    let mut input = fake_input();
+    input.po_token = Some(b"old-token".to_vec());
+    input.po_token_source = Some(Arc::new(CountingSource {
+        token: b"new-token".to_vec(),
+        mints: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+    }));
+    let mut session = SabrSession::start(input, transport).expect("a valid input starts");
+    drain(&mut session).await;
+    assert!(
+        matches!(
+            session.terminal_error(),
+            Some(SabrError::Protection { status: 3, .. })
+        ),
+        "the budget ends the session: {:?}",
+        session.terminal_error()
     );
 }

@@ -98,6 +98,7 @@ async fn net_sabr_stream_random_access() {
             identity,
             player_response_context: None,
             po_token: None,
+            po_token_source: None,
         };
         let outcome =
             match tokio::time::timeout(Duration::from_secs(RUN_BUDGET_SECS), random_access(input))

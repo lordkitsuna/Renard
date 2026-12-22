@@ -268,6 +268,9 @@ pub struct SabrStartInput {
     pub player_response_context: Option<Vec<u8>>,
     /// A PO token to include, if the caller has one. Never logged.
     pub po_token: Option<Vec<u8>>,
+    /// Mints a new token when the server answers protection status 2 or 3
+    /// (web-1). Without one, those statuses end the session.
+    pub po_token_source: Option<Arc<dyn crate::po_token_refresh::PoTokenSource>>,
 }
 
 impl std::fmt::Debug for SabrStartInput {
@@ -305,6 +308,7 @@ impl std::fmt::Debug for SabrStartInput {
                 ),
             )
             .field("po_token", &self.po_token.is_some())
+            .field("po_token_source", &self.po_token_source.is_some())
             .field("identity", &self.identity)
             .finish()
     }
@@ -615,6 +619,9 @@ struct DriverVars {
     /// diagnostics only (the crate has no logger), shared with the
     /// session handle so tests and callers can record the evidence.
     protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    /// Re-mints the PO token on protection status 2/3, when the caller
+    /// gave a source (web-1).
+    token_refresh: Option<crate::po_token_refresh::TokenRefresh>,
     /// Open media parts keyed by header id.
     assembling: HashMap<u64, Assembling>,
     /// Header id of the most recent non-init media part (MediaEnd has no
@@ -720,6 +727,10 @@ impl DriverVars {
             media_bytes: 0,
             first_media_at: None,
             protection_statuses,
+            token_refresh: input
+                .po_token_source
+                .clone()
+                .map(crate::po_token_refresh::TokenRefresh::new),
             ustreamer_config: config,
             requested_start_ms: None,
             drive_target_ms: None,
@@ -1101,6 +1112,12 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
     control_rx: &mut watch::Receiver<Control>,
     tx: &mpsc::Sender<SabrItem>,
 ) -> Result<(), SabrError> {
+    // web-1: a refusal in the last answer asked for a new PO token.
+    if let Some(refresh) = vars.token_refresh.as_mut()
+        && let Some(token) = refresh.mint_if_needed().await
+    {
+        vars.po_token = token;
+    }
     let body = build_request(vars);
     let query = SabrQuery::new(vars.cpn.clone(), vars.next_rn());
     let post = transport.post(vars.url.clone(), &query, body);
@@ -1402,14 +1419,27 @@ async fn handle_part(
         DecodedPart::StreamProtectionStatus(status) => {
             // STREAM_PROTECTION_STATUS (58): record the STATUS VALUE in
             // the session diagnostics (this crate has no logger; the
-            // values are the evidence the live tests print). A repeated
-            // 2 or a 3 is the PO-token wall — recorded, never minted.
+            // values are the evidence the live tests print). A 2 or a 3
+            // is the PO-token wall: with a token source the session mints
+            // a new token and keeps the media (web-1), otherwise it ends.
             if let Ok(mut seen) = vars.protection_statuses.lock() {
                 seen.push(status.status);
             }
             match status.state() {
-                ProtectionState::Ok => Ok(PartAction::Continue),
+                ProtectionState::Ok => {
+                    if let Some(refresh) = vars.token_refresh.as_mut() {
+                        refresh.on_ok();
+                    }
+                    Ok(PartAction::Continue)
+                }
                 ProtectionState::AttestationPending | ProtectionState::Protected => {
+                    let verdict = vars
+                        .token_refresh
+                        .as_mut()
+                        .map(|refresh| refresh.on_refused(status.status, status.max_retries));
+                    if verdict == Some(crate::po_token_refresh::RefreshVerdict::Continue) {
+                        return Ok(PartAction::Continue);
+                    }
                     Ok(PartAction::End(SabrError::Protection {
                         status: status.status,
                         max_retries: status.max_retries,

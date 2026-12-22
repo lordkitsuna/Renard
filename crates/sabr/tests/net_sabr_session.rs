@@ -93,6 +93,7 @@ async fn net_sabr_session_anonymous() {
             identity,
             player_response_context: None,
             po_token: None,
+            po_token_source: None,
         };
         let outcome =
             match tokio::time::timeout(Duration::from_secs(RUN_BUDGET_SECS), drive(input)).await {

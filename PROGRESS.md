@@ -1,6 +1,11 @@
 # PROGRESS
 
 ## State
+web-1/web-2 (12-22): opt-in visitor attestor (`[youtube.attestor]
+chromium`, `xvfb`) makes web-client SABR trusted; SABR re-mints PO tokens
+on status 2/3. Verified: anonymous end to end once (73 responses status 1,
+seeks fine); Xvfb attestation 6/6 (signed-in test cookie, the test IP was
+bot-blocked for anonymous visitors at the time). See HISTORY web-1/web-2.
 fix-2 (12-21): seeking and long playback work again (VISIONOS client for
 plain stream URLs, vendor patch 19); HLS-only videos play (manifest proxy
 URLs signed and under /proxy); SABR tokens sent as decoded bytes.
@@ -207,6 +212,9 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
+Attestor: once the test IP is unblocked, confirm anonymous Xvfb attestation
+plus a seek run end to end (spaced runs, not a loop); try it under the
+hardened systemd unit (Chromium sandbox vs unit rules).
 Owner test-installs from docs/INSTALL.md on a separate machine; fix what
 they report. UX review list done. Not done: SponsorBlock segments drawn on the seek bar
 itself (the player uses the browser's native controls, which can't be

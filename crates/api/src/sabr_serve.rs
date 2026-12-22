@@ -354,8 +354,20 @@ impl SabrServe {
                         _ => return Err(SabrServeError::Unavailable),
                     },
                 };
-                let input =
+                let mut input =
                     sabr_input_from_streams(&fresh, identity).ok_or(SabrServeError::Unavailable)?;
+                // web-1: an anonymous session whose token came from
+                // botguard re-mints it when YouTube refuses it mid-stream
+                // (the signed-in token is bound to the login, not the
+                // video, so that path keeps the old behaviour).
+                if identity == identity_client && input.po_token.is_some() {
+                    input.po_token_source = Some(Arc::new(
+                        crate::sabr_token_source::ExtractorTokenSource::new(
+                            Arc::clone(&extractor),
+                            id.clone(),
+                        ),
+                    ));
+                }
                 let transport = HttpSabrTransport::new().with_user_agent(
                     extractor::sabr_client_identity(identity)
                         .user_agent
@@ -634,6 +646,8 @@ pub fn sabr_input_from_streams(
             .po_token
             .as_ref()
             .map(|token| sabr::po_token_bytes(token.expose())),
+        // Set by the caller that can reach the minter (web-1).
+        po_token_source: None,
     })
 }
 

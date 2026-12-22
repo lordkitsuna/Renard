@@ -185,6 +185,19 @@ impl BotguardClient {
         Ok(token)
     }
 
+    /// A newly minted content PO token for `video_id`, never from cache
+    /// (web-1): a SABR session asks for one after YouTube refused the
+    /// cached token mid-stream. The new token replaces the cached one.
+    pub async fn fresh_content_po_token(&self, video_id: &str) -> Result<PoToken, ExtractError> {
+        let (tokens, valid_until) = self.mint(&[video_id]).await?;
+        let token = tokens
+            .into_iter()
+            .next()
+            .ok_or_else(|| botguard_error("botguard returned no token"))?;
+        self.store(video_id, token.clone(), valid_until);
+        Ok(token)
+    }
+
     /// The session PO token of a signed-in viewer: minted for the login's
     /// datasync ID (as rustypipe does for its own signed-in requests),
     /// cached like a content token. SABR sessions opened from a signed-in

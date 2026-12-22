@@ -151,6 +151,18 @@ pub trait Extractor {
         async { Err(ExtractError::NotFound) }
     }
 
+    /// A newly minted (never cached) content PO token for `video_id`, for
+    /// a SABR session YouTube asked to re-attest mid-stream (web-1).
+    /// `None` without botguard or when minting fails; the default is
+    /// `None` (test doubles and plain extractors have no minter).
+    fn fresh_po_token(
+        &self,
+        video_id: &VideoId,
+    ) -> impl Future<Output = Option<model::streams::PoToken>> + Send {
+        let _ = video_id;
+        async { None }
+    }
+
     /// The Innertube client whose player response feeds SABR sessions:
     /// the SABR session identity must name the same client, or YouTube
     /// refuses the stream. The default is the IOS client (what an

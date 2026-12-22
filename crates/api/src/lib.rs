@@ -39,6 +39,7 @@ mod sabr_index_seed;
 mod sabr_manifest;
 mod sabr_proxy;
 mod sabr_serve;
+mod sabr_token_source;
 mod search;
 mod send_limit;
 mod sponsors;

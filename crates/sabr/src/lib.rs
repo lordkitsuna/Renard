@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod messages;
+pub mod po_token_refresh;
 pub mod proto;
 pub mod segment_index;
 pub mod session;
@@ -28,6 +29,7 @@ pub use messages::{
     NextRequestPolicy, ProtectionState, SabrContext, SabrError, SabrMediaHeader, SabrRedirect,
     StreamProtectionStatus, StreamerContext, VISIBILITY_VISIBLE, VideoPlaybackAbrRequest, classify,
 };
+pub use po_token_refresh::PoTokenSource;
 pub use proto::{ProtoError, Reader, Value, WireType, Writer};
 pub use session::{
     SabrClientIdentity, SabrError as SabrSessionError, SabrFormat, SabrInnertubeClient, SabrItem,

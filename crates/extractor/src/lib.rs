@@ -3,6 +3,7 @@
 //! Phase 1 adds the async trait and a rustypipe-backed implementation,
 //! including PO tokens via rustypipe-botguard.
 
+mod attestor;
 mod botguard;
 mod cached_extractor;
 mod channel_convert;
@@ -19,6 +20,7 @@ pub mod rusty_pipe_extractor;
 mod search_convert;
 mod shared_arc;
 
+pub use attestor::{ATTEST_VIDEO_ID, AttestError, Attestor};
 pub use botguard::{
     BOTGUARD_CALL_TIMEOUT, BOTGUARD_TOKEN_FALLBACK_VALIDITY, BOTGUARD_TOKEN_REFRESH_MARGIN,
     BotguardClient, BotguardConfig, BotguardVersion,

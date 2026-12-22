@@ -291,6 +291,9 @@ async fn build_extractor(
 ) -> Result<RustyPipeExtractor, ServerError> {
     let botguard = match config.botguard_config() {
         None => {
+            if config.attestor().is_some() {
+                logging::warn("attestor configured without [youtube.botguard]; it stays off");
+            }
             return RustyPipeExtractor::new(storage_dir)
                 .map_err(|source| ServerError::Extractor { source });
         }
@@ -312,8 +315,23 @@ async fn build_extractor(
             logging::info(&format!(
                 "botguard enabled: {version} (sabr player client {kind})"
             ));
-            RustyPipeExtractor::with_botguard(storage_dir, botguard, kind)
-                .map_err(|source| ServerError::Extractor { source })
+            let extractor = RustyPipeExtractor::with_botguard(storage_dir, botguard, kind)
+                .map_err(|source| ServerError::Extractor { source })?;
+            Ok(match config.attestor() {
+                Some(attestor) => {
+                    let mode = if config.youtube.attestor.xvfb.is_some() {
+                        "Chromium on Xvfb"
+                    } else {
+                        "headless Chromium (unreliable: set [youtube.attestor] xvfb)"
+                    };
+                    logging::info(&format!(
+                        "attestor enabled: {mode} attests the visitor every 15 minutes"
+                    ));
+                    attestor.spawn_refresh(attestor_report());
+                    extractor.with_attestor(attestor)
+                }
+                None => extractor,
+            })
         }
         Err(error) => {
             logging::warn(&format!(
@@ -321,6 +339,26 @@ async fn build_extractor(
                  SABR stays on the no-token path"
             ));
             RustyPipeExtractor::new(storage_dir).map_err(|source| ServerError::Extractor { source })
+        }
+    }
+}
+
+/// Logs the attestor's results: every failure, and a success only when it
+/// is the first or follows a failure (a refresh every 15 minutes would
+/// otherwise fill the journal).
+fn attestor_report() -> impl Fn(&Result<(), extractor::AttestError>) + Send + 'static {
+    let last_ok = std::sync::atomic::AtomicBool::new(false);
+    move |result| match result {
+        Ok(()) => {
+            if !last_ok.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                logging::info("attestor: visitor attested; web-client SABR is trusted");
+            }
+        }
+        Err(error) => {
+            last_ok.store(false, std::sync::atomic::Ordering::Relaxed);
+            logging::warn(&format!(
+                "attestor: {error}; web-client SABR may fall back to plain links"
+            ));
         }
     }
 }
