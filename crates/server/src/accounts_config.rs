@@ -8,6 +8,9 @@ pub struct AccountsConfig {
     pub registration_enabled: bool,
     /// The lifetime of login sessions, in days.
     pub session_ttl_days: u32,
+    /// Whether every request must be signed in to a Renard account: a
+    /// private instance (needs the database).
+    pub login_required: bool,
 }
 
 impl Default for AccountsConfig {
@@ -15,6 +18,7 @@ impl Default for AccountsConfig {
         Self {
             registration_enabled: false,
             session_ttl_days: 90,
+            login_required: false,
         }
     }
 }
@@ -57,6 +61,28 @@ mod tests {
         assert!(
             result.is_err(),
             "deny_unknown_fields rejects unknown accounts keys"
+        );
+    }
+
+    #[test]
+    fn login_required_is_off_by_default_and_needs_the_database() {
+        let config: ServerConfig = toml::from_str("").expect("empty file parses");
+        assert!(!config.accounts.login_required, "off by default");
+        let without_db: ServerConfig =
+            toml::from_str("[accounts]\nlogin_required = true\n").expect("parses");
+        assert!(without_db.accounts.login_required, "flag parses");
+        assert!(
+            without_db.validate().is_err(),
+            "login_required without a database is refused"
+        );
+        let with_db: ServerConfig = toml::from_str(
+            "[db]\ndatabase_url = \"postgres://u:fakepass@host/db\"\n\
+             [accounts]\nlogin_required = true\n",
+        )
+        .expect("parses");
+        assert!(
+            with_db.validate().is_ok(),
+            "login_required with a database passes"
         );
     }
 }

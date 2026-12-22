@@ -306,6 +306,13 @@ impl ServerConfig {
                 ),
             });
         }
+        if self.accounts.login_required && self.db.database_url.is_none() {
+            return Err(ConfigError::Validation {
+                message: "[accounts] login_required needs the account database \
+                          ([db] database_url): nobody could sign in without it"
+                    .to_string(),
+            });
+        }
         if let Err(message) =
             extractor::SabrPlayerClient::from_config(&self.proxy.sabr.player_client)
         {

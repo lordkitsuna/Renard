@@ -1,6 +1,8 @@
 # PROGRESS
 
 ## State
+access-1 (12-22): `[accounts] login_required` makes the instance private
+(web UI, API, all but signed proxy URLs need a Renard login).
 web-4 (12-22): no SABR without a fresh attested visitor; the player
 recovers a dead SABR stream from plain links at the same position; ended
 sessions are replaced; attest video Big Buck Bunny again (90 s runs).

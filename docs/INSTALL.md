@@ -310,6 +310,33 @@ from the app if you set `registration_enabled = true` under `[accounts]`
 in the config and restart Renard. It is off by default; leave it off
 unless you want strangers to be able to sign up.
 
+### Optional: only signed-in people may use Renard
+
+A private household instance should not serve strangers: heavy use from
+one address is what makes YouTube block it. With
+
+```toml
+[accounts]
+login_required = true
+```
+
+nobody gets anything without a Renard account (not a YouTube one):
+
+- the web UI sends visitors to the sign-in page, and back to the page they
+  wanted afterwards;
+- API requests without a credential get a 401. A credential is the web
+  session cookie, a login token in the `Authorization` header (or the
+  `authToken` URL parameter the Piped feed uses), or an API key
+  (`Authorization: Key ...`, made under Settings);
+- still open: `/healthcheck`, `/config`, the login routes, the UI's static
+  files, and the `/proxy/...` media URLs, which are signed and only handed
+  out inside answers to signed-in requests.
+
+Needs the database (Renard refuses to start without one). Apps must send
+their login token on every request: stock LibreTube sends it only for the
+feed and subscriptions, so videos and search fail in it; use a client
+that sends it everywhere.
+
 ## 8. Try it out
 
 A short walk through the main features, to check the install works:

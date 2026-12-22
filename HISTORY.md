@@ -1742,3 +1742,12 @@ the Shaka player reloads once from `?plain=1` at the same position when a
 stream errors after it played (verified on the live site with the new
 JS: caught at the stall, reloaded at 69.2 s); the SABR table replaces a
 session that ended instead of handing it to the next viewer.
+
+access-1 (12-22): `[accounts] login_required` (default off): the login gate
+(crates/api/src/login_gate.rs), installed as a layer in server::app only
+when on. Passes the web session cookie, a login token (Authorization
+header or `authToken` query) or an API key; open: /healthcheck, /config,
+/login, /register, /ui/login, /ui/static/*, /proxy/* (qhash-signed). Pages
+303 to /ui/login?next=..., the rest 401 JSON. Config validation refuses it
+without a database. The owner's LibreTube fork will send the token on
+every request (stock LibreTube does not).

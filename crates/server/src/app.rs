@@ -67,7 +67,8 @@ where
     // The SABR stream table's idle sweep (yt-sabr-3b): like the cache
     // sweep, the task lives as long as the server process.
     state.sabr.spawn_sweep();
-    Router::new()
+    let gate_state = config.accounts.login_required.then(|| state.clone());
+    let router = Router::new()
         .route("/healthcheck", get(|| async { "OK" }))
         .merge(api_router(state.clone()))
         .merge(web::router(state))
@@ -78,7 +79,17 @@ where
                 config: proxy_config,
                 image_cache: image_cache.map(std::sync::Arc::new),
             }),
-        )
+        );
+    // `[accounts] login_required`: nobody without a Renard login (the
+    // gate runs inside the CORS preflight answer and the access log).
+    let router = match gate_state {
+        Some(gate_state) => router.layer(middleware::from_fn_with_state(
+            gate_state,
+            api::login_gate::login_gate::<E>,
+        )),
+        None => router,
+    };
+    router
         .layer(middleware::from_fn(preflight))
         .layer(middleware::from_fn(access_log))
 }
