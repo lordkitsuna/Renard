@@ -607,6 +607,30 @@ fn original_audio(streams: &[PipedStream]) -> Vec<PipedStream> {
     }
 }
 
+/// The id of the original audio track (`"en-US.4"`) when the video has
+/// dubbed tracks too; empty otherwise (one track: nothing to choose).
+fn original_track_id(streams: &[PipedStream]) -> String {
+    let dubbed = streams.iter().any(|stream| {
+        stream
+            .audio_track_type
+            .as_deref()
+            .is_some_and(|kind| !kind.eq_ignore_ascii_case("original"))
+    });
+    if !dubbed {
+        return String::new();
+    }
+    streams
+        .iter()
+        .find(|stream| {
+            stream
+                .audio_track_type
+                .as_deref()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("original"))
+        })
+        .and_then(|stream| stream.audio_track_id.clone())
+        .unwrap_or_default()
+}
+
 pub fn sabr_input_from_streams(
     streams: &Streams,
     client: extractor::SabrPlayerClient,
@@ -648,6 +672,7 @@ pub fn sabr_input_from_streams(
             .map(|token| sabr::po_token_bytes(token.expose())),
         // Set by the caller that can reach the minter (web-1).
         po_token_source: None,
+        audio_track_id: original_track_id(&streams.audio_streams),
     })
 }
 

@@ -350,3 +350,27 @@ fn sabr_audio_requests_only_the_original_track_when_dubs_exist() {
         "never left with nothing"
     );
 }
+
+#[test]
+fn sabr_names_the_original_track_when_dubs_exist() {
+    let track = |kind: Option<&str>, id: Option<&str>| PipedStream {
+        itag: 251,
+        audio_track_type: kind.map(str::to_string),
+        audio_track_id: id.map(str::to_string),
+        ..PipedStream::default()
+    };
+    let dubbed = vec![
+        track(Some("DUBBED"), Some("bn.10")),
+        track(Some("ORIGINAL"), Some("en-US.4")),
+        track(Some("DUBBED"), Some("fr-FR.10")),
+    ];
+    assert_eq!(original_track_id(&dubbed), "en-US.4");
+    let single = vec![track(Some("ORIGINAL"), Some("en-US.4"))];
+    assert_eq!(
+        original_track_id(&single),
+        "",
+        "one track: nothing to choose"
+    );
+    let untyped = vec![track(None, None)];
+    assert_eq!(original_track_id(&untyped), "");
+}

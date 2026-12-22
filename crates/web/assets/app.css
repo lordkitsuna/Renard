@@ -728,6 +728,7 @@ button.danger:hover {
   padding-top: 4px;
 }
 .player-quality,
+.player-audio,
 .player-subtitles {
   margin: 0;
   align-self: flex-start;

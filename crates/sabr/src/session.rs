@@ -271,6 +271,10 @@ pub struct SabrStartInput {
     /// Mints a new token when the server answers protection status 2 or 3
     /// (web-1). Without one, those statuses end the session.
     pub po_token_source: Option<Arc<dyn crate::po_token_refresh::PoTokenSource>>,
+    /// The audio track the player wants (`"en-US.4"`): sent as the
+    /// player state's audio track id. Empty lets YouTube choose, and on a
+    /// video with auto-dubs it chose a dub (seen 2026-12-22: Bangla).
+    pub audio_track_id: String,
 }
 
 impl std::fmt::Debug for SabrStartInput {
@@ -622,6 +626,8 @@ struct DriverVars {
     /// Re-mints the PO token on protection status 2/3, when the caller
     /// gave a source (web-1).
     token_refresh: Option<crate::po_token_refresh::TokenRefresh>,
+    /// The audio track id every request's player state names.
+    audio_track_id: String,
     /// Open media parts keyed by header id.
     assembling: HashMap<u64, Assembling>,
     /// Header id of the most recent non-init media part (MediaEnd has no
@@ -731,6 +737,7 @@ impl DriverVars {
                 .po_token_source
                 .clone()
                 .map(crate::po_token_refresh::TokenRefresh::new),
+            audio_track_id: input.audio_track_id.clone(),
             ustreamer_config: config,
             requested_start_ms: None,
             drive_target_ms: None,
@@ -892,6 +899,7 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
     let mut state = ClientAbrState {
         player_time_ms: vars.player_time_ms,
         visibility: VISIBILITY_VISIBLE,
+        audio_track_id: vars.audio_track_id.clone(),
         ..Default::default()
     };
     if playback {

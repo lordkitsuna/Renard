@@ -1,6 +1,8 @@
 # PROGRESS
 
 ## State
+audio-1 (12-22): SABR asks for the original audio track by id; a dubbed
+SABR session falls back; the player has an audio-language picker.
 access-1 (12-22): `[accounts] login_required` makes the instance private
 (web UI, API, all but signed proxy URLs need a Renard login).
 web-4 (12-22): no SABR without a fresh attested visitor; the player

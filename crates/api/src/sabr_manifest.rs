@@ -176,6 +176,7 @@ const LOW_QUALITY_HEIGHT: i32 = 360;
 pub fn incomplete_reason(formats: &[FormatDescription], streams: &Streams) -> Option<String> {
     let total_ms = streams.duration.saturating_mul(1_000).max(0);
     let mut has_audio = false;
+    let mut dubbed: Option<String> = None;
     let mut best_height: Option<i32> = None;
     for format in formats {
         let Some(meta) = stream_metadata(streams, format) else {
@@ -186,6 +187,9 @@ pub fn incomplete_reason(formats: &[FormatDescription], streams: &Streams) -> Op
         }
         if audio_side(format, meta) {
             has_audio = true;
+            if is_dub(meta) {
+                dubbed = Some(meta.audio_track_name.clone().unwrap_or_default());
+            }
         } else if meta.width > 0 {
             best_height = best_height.max(Some(meta.height));
         }
@@ -200,6 +204,16 @@ pub fn incomplete_reason(formats: &[FormatDescription], streams: &Streams) -> Op
     if plain_audio && !has_audio {
         return Some("the session delivered no audio track in time".to_owned());
     }
+    // A dub where the original exists: the plain manifest offers the
+    // original (as the default) and every dub to choose from.
+    let original_exists = streams.audio_streams.iter().any(|stream| !is_dub(stream));
+    if let Some(name) = dubbed
+        && original_exists
+    {
+        return Some(format!(
+            "the session delivered a dubbed audio track ({name}) instead of the original"
+        ));
+    }
     match (plain_height, best_height) {
         (Some(_), None) => Some("the session delivered no video track in time".to_owned()),
         (Some(plain), Some(best)) if best < LOW_QUALITY_HEIGHT && plain >= LOW_QUALITY_HEIGHT => {
@@ -210,16 +224,37 @@ pub fn incomplete_reason(formats: &[FormatDescription], streams: &Streams) -> Op
 }
 
 /// The player-response entry describing the same format the stream
-/// selected (matched by itag), or `None` when the metadata is gone.
+/// selected: matched by itag and `lastModified` (dubbed audio tracks
+/// share the itag and differ only there), else by itag alone; `None`
+/// when the metadata is gone.
 fn stream_metadata<'a>(
     streams: &'a Streams,
     format: &FormatDescription,
 ) -> Option<&'a PipedStream> {
-    streams
-        .video_streams
-        .iter()
-        .chain(streams.audio_streams.iter())
-        .find(|stream| stream.itag == format.key.itag)
+    let all = || {
+        streams
+            .video_streams
+            .iter()
+            .chain(streams.audio_streams.iter())
+            .filter(|stream| stream.itag == format.key.itag)
+    };
+    all()
+        .find(|stream| {
+            stream
+                .last_modified
+                .as_deref()
+                .and_then(|value| value.parse::<u64>().ok())
+                == Some(format.key.last_modified)
+        })
+        .or_else(|| all().next())
+}
+
+/// Whether a stream is a dubbed (not the original) audio track.
+fn is_dub(stream: &PipedStream) -> bool {
+    stream
+        .audio_track_type
+        .as_deref()
+        .is_some_and(|kind| !kind.eq_ignore_ascii_case("original"))
 }
 
 /// Whether this format is the stream's audio-only side: an audio mime

@@ -542,3 +542,41 @@ fn an_audio_only_video_needs_no_video_track() {
     let audio = vec![format(140, 1_600, "audio/mp4", 128_000, &[6_000, 4_000])];
     assert_eq!(incomplete_reason(&audio, &streams), None);
 }
+
+#[test]
+fn a_session_that_delivered_a_dub_is_incomplete() {
+    let mut streams = streams();
+    let audio = |lm: &str, kind: &str, name: &str| PipedStream {
+        mime_type: Some("audio/webm".into()),
+        codec: Some("opus".into()),
+        itag: 251,
+        bitrate: 130_000,
+        last_modified: Some(lm.into()),
+        audio_track_type: Some(kind.into()),
+        audio_track_name: Some(name.into()),
+        ..Default::default()
+    };
+    streams.audio_streams = vec![
+        audio("1600", "DUBBED", "Bangla"),
+        audio("1700", "ORIGINAL", "English (US) original"),
+    ];
+    let video = format(137, 1_700, "video/mp4", 4_000_000, &[5_000, 5_000]);
+    let dub = vec![
+        video.clone(),
+        format(251, 1_600, "audio/webm", 130_000, &[6_000, 4_000]),
+    ];
+    let reason = incomplete_reason(&dub, &streams).expect("a dub is incomplete");
+    assert!(
+        reason.contains("dubbed") && reason.contains("Bangla"),
+        "{reason}"
+    );
+    let original = vec![
+        video,
+        format(251, 1_700, "audio/webm", 130_000, &[6_000, 4_000]),
+    ];
+    assert_eq!(
+        incomplete_reason(&original, &streams),
+        None,
+        "the original (same itag, its own lastModified) is fine"
+    );
+}

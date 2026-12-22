@@ -1751,3 +1751,15 @@ header or `authToken` query) or an API key; open: /healthcheck, /config,
 303 to /ui/login?next=..., the rest 401 JSON. Config validation refuses it
 without a database. The owner's LibreTube fork will send the token on
 every request (stock LibreTube does not).
+
+audio-1 (12-22): dNmBqgEfwLI (20 auto-dubs) played the Bangla dub over
+SABR: the session's audio was lmt 1797961787474302 (`acont=dubbed-auto:
+lang=bn`) although only the original's formats were requested; requests
+left ClientAbrState.audio_track_id (field 69) empty, so YouTube chose.
+Fixes: SabrStartInput.audio_track_id = the original track's id when dubs
+exist; the SABR manifest matches formats by itag+lastModified (labels were
+the first same-itag dub's) and falls back to plain links when a session
+still delivered a dub; the Shaka player shows an audio-language picker
+(Shaka 5 getAudioTracks/selectAudioTrack; original first, marked).
+Verified on the live site with the new JS: 21 languages, English
+(original) selected, switching to German plays de-DE.

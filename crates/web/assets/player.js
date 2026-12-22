@@ -765,6 +765,108 @@
     }
     return safe;
   }
+  /* The language's own readable name ("German"), the code itself when
+     the browser cannot name it. */
+  function languageName(code) {
+    try {
+      var names = new Intl.DisplayNames([navigator.language || "en"], { type: "language" });
+      return names.of(code) || code;
+    } catch (err) {
+      return code;
+    }
+  }
+
+  /* A picker for the audio language when the stream has more than one
+     (dubbed videos): the original (DASH role "main") first and marked,
+     the rest by name. Uses Shaka 5's audio tracks (one per language and
+     container); a choice keeps the container of the playing track. Null
+     for a single language. */
+  function shakaAudioPicker(player) {
+    if (typeof player.getAudioTracks !== "function" ||
+        typeof player.selectAudioTrack !== "function") {
+      return null;
+    }
+    function tracks() {
+      try {
+        return player.getAudioTracks() || [];
+      } catch (err) {
+        return [];
+      }
+    }
+    var all = tracks();
+    var current = "";
+    var seen = {};
+    var options = [];
+    for (var i = 0; i < all.length; i++) {
+      var language = all[i] && all[i].language;
+      if (!language) {
+        continue;
+      }
+      if (all[i].active) {
+        current = language;
+      }
+      if (seen[language]) {
+        continue;
+      }
+      seen[language] = true;
+      var main = (all[i].roles || []).indexOf("main") !== -1;
+      options.push({
+        value: language,
+        main: main,
+        label: languageName(language) + (main ? " (original)" : ""),
+      });
+    }
+    if (options.length < 2) {
+      return null;
+    }
+    options.sort(function (a, b) {
+      if (a.main !== b.main) {
+        return a.main ? -1 : 1;
+      }
+      return a.label.localeCompare(b.label);
+    });
+    var select = document.createElement("select");
+    select.setAttribute("class", "player-audio");
+    select.setAttribute("aria-label", "Audio language");
+    for (var j = 0; j < options.length; j++) {
+      var option = document.createElement("option");
+      option.setAttribute("value", options[j].value);
+      option.textContent = options[j].label;
+      if (options[j].value === current) {
+        option.selected = true;
+      }
+      select.appendChild(option);
+    }
+    select.addEventListener("change", function () {
+      if (shakaPlayer !== player) {
+        return; // a fallback already took over
+      }
+      var now = tracks();
+      var playingMime = "";
+      for (var k = 0; k < now.length; k++) {
+        if (now[k].active) {
+          playingMime = now[k].mimeType || "";
+        }
+      }
+      var pick = null;
+      for (var m = 0; m < now.length; m++) {
+        if (now[m].language !== select.value) {
+          continue;
+        }
+        if (!pick || (now[m].mimeType === playingMime && pick.mimeType !== playingMime)) {
+          pick = now[m];
+        }
+      }
+      if (pick) {
+        try {
+          player.selectAudioTrack(pick);
+        } catch (err) { /* the language stays as it was */
+        }
+      }
+    });
+    return select;
+  }
+
   function shakaSubtitlePicker(player, subtitles) {
     var entries = safeSubtitles(subtitles);
     if (!entries.length || typeof player.addTextTrackAsync !== "function" ||
@@ -1023,6 +1125,10 @@
         var subtitlePicker = shakaSubtitlePicker(player, payload.subtitles || null);
         if (subtitlePicker) {
           controls.insertBefore(subtitlePicker, controls.firstChild);
+        }
+        var audioPicker = shakaAudioPicker(player);
+        if (audioPicker) {
+          controls.insertBefore(audioPicker, controls.firstChild);
         }
         beginPlayback(media);
         announceReady(payload);
