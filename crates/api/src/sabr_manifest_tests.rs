@@ -491,3 +491,54 @@ fn each_container_gets_its_own_adaptation_set_and_nominal_bandwidth() {
         "the nominal bitrate wins over the pushed header's: {xml}"
     );
 }
+
+#[test]
+fn a_complete_session_is_not_incomplete() {
+    assert_eq!(incomplete_reason(&formats(), &streams()), None);
+}
+
+#[test]
+fn a_session_without_audio_yet_is_incomplete() {
+    let video_only: Vec<_> = formats()
+        .into_iter()
+        .filter(|f| f.key.itag != 140)
+        .collect();
+    let reason = incomplete_reason(&video_only, &streams()).expect("incomplete");
+    assert!(reason.contains("no audio"), "{reason}");
+}
+
+#[test]
+fn a_session_stuck_at_the_bottom_of_the_ladder_is_incomplete() {
+    let mut streams = streams();
+    streams.video_streams.push(PipedStream {
+        mime_type: Some("video/mp4".into()),
+        codec: Some("av01.0.00M.08".into()),
+        video_only: true,
+        itag: 394,
+        bitrate: 80_000,
+        width: 256,
+        height: 144,
+        fps: 30,
+        ..Default::default()
+    });
+    let low = vec![
+        format(394, 1_700, "video/mp4", 80_000, &[5_000, 5_000]),
+        format(140, 1_600, "audio/mp4", 128_000, &[6_000, 4_000]),
+    ];
+    let reason = incomplete_reason(&low, &streams).expect("incomplete");
+    assert!(reason.contains("144p"), "{reason}");
+    // A format without an init cannot play, so it does not count.
+    let mut no_init = formats();
+    no_init.retain(|f| f.key.itag != 18);
+    no_init[0].has_init = false;
+    let reason = incomplete_reason(&no_init, &streams).expect("incomplete");
+    assert!(reason.contains("no video"), "{reason}");
+}
+
+#[test]
+fn an_audio_only_video_needs_no_video_track() {
+    let mut streams = streams();
+    streams.video_streams.clear();
+    let audio = vec![format(140, 1_600, "audio/mp4", 128_000, &[6_000, 4_000])];
+    assert_eq!(incomplete_reason(&audio, &streams), None);
+}

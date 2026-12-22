@@ -200,6 +200,13 @@ where
             "the stream is not ready yet; retry shortly",
         )));
     };
+    // A session that delivered less than the plain links offer (no audio
+    // yet, or only the bottom of the ladder) would play worse than them.
+    if plain_exist && let Some(reason) = crate::sabr_manifest::incomplete_reason(&formats, streams)
+    {
+        sabr_fallback_warning(video_id, &reason);
+        return None;
+    }
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()

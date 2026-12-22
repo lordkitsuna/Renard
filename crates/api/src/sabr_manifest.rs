@@ -162,6 +162,53 @@ pub fn build_sabr_mpd(
     Some(xml)
 }
 
+/// Below this height a SABR-only video ladder counts as a fallback case
+/// when the plain links offer this much or more.
+const LOW_QUALITY_HEIGHT: i32 = 360;
+
+/// Why the formats a SABR session described so far make a worse manifest
+/// than the plain links would, or `None` when they are good enough: a
+/// side (audio, video) the video has but the session did not deliver
+/// yet, or only a low-quality video ladder (YouTube starts low and a
+/// slow or half-trusted session may stop there; seen 2026-12-22: 144p and
+/// no audio where the plain links had 4K with audio).
+#[must_use]
+pub fn incomplete_reason(formats: &[FormatDescription], streams: &Streams) -> Option<String> {
+    let total_ms = streams.duration.saturating_mul(1_000).max(0);
+    let mut has_audio = false;
+    let mut best_height: Option<i32> = None;
+    for format in formats {
+        let Some(meta) = stream_metadata(streams, format) else {
+            continue;
+        };
+        if representation(format, meta, total_ms).is_none() {
+            continue;
+        }
+        if audio_side(format, meta) {
+            has_audio = true;
+        } else if meta.width > 0 {
+            best_height = best_height.max(Some(meta.height));
+        }
+    }
+    let plain_audio = !streams.audio_streams.is_empty();
+    let plain_height = streams
+        .video_streams
+        .iter()
+        .filter(|stream| stream.width > 0)
+        .map(|stream| stream.height)
+        .max();
+    if plain_audio && !has_audio {
+        return Some("the session delivered no audio track in time".to_owned());
+    }
+    match (plain_height, best_height) {
+        (Some(_), None) => Some("the session delivered no video track in time".to_owned()),
+        (Some(plain), Some(best)) if best < LOW_QUALITY_HEIGHT && plain >= LOW_QUALITY_HEIGHT => {
+            Some(format!("the session delivered only {best}p video in time"))
+        }
+        _ => None,
+    }
+}
+
 /// The player-response entry describing the same format the stream
 /// selected (matched by itag), or `None` when the metadata is gone.
 fn stream_metadata<'a>(

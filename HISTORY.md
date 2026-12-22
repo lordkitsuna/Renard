@@ -1715,3 +1715,16 @@ DevTools UA override. The bot-check page (playabilityStatus LOGIN_REQUIRED)
 is recognised and backs off an hour: ~15 test runs in an hour got the test
 IP blocked. web-1: SABR sessions re-mint a PO token after status 2/3 and
 continue (sabr::PoTokenSource, give up after maxRetries refusals).
+
+web-3 (12-22): SABR manifests that would play worse than the plain links
+(no audio yet, no video, or only video below 360p where the plain links
+have 360p+) fall back to plain links with a warn line
+(sabr_manifest::incomplete_reason): seen on the owner's server, Big Buck
+Bunny got 144p and no audio over SABR. The attestor moved off Big Buck
+Bunny to "Me at the zoo" (suspected: the attest video's own SABR session
+was the one capped; not confirmed). Attestor under systemd: the shipped
+unit's rules plus @pkey, ptrace, chroot syscalls (found by audit log),
+MemoryDenyWriteExecute=false, TasksMax, PrivatePIDs=no
+(deploy/renard-attestor.conf); Chromium gets HOME inside its profile
+(ProtectHome broke its crash handler) and a graceful exit (orphans 6 -> 4
+per run; crashpad and zygote detach on purpose, so process 1 must reap).

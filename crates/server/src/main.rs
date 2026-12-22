@@ -327,6 +327,14 @@ async fn build_extractor(
                     logging::info(&format!(
                         "attestor enabled: {mode} attests the visitor every 15 minutes"
                     ));
+                    if std::process::id() == 1 {
+                        logging::warn(
+                            "attestor: renard runs as process 1 (systemd PrivatePIDs=yes, \
+                             or a container without an init), so Chromium's detached \
+                             helper processes are never reaped; set PrivatePIDs=no or run \
+                             with an init (e.g. docker --init)",
+                        );
+                    }
                     attestor.spawn_refresh(attestor_report());
                     extractor.with_attestor(attestor)
                 }

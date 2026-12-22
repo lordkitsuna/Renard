@@ -33,8 +33,11 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 /// The watch page the attestor opens ("Me at the zoo": short, stable).
-/// The trust it earns covers every video.
-pub const ATTEST_VIDEO_ID: &str = "aqz-KE-bpKQ";
+/// The trust it earns covers every video. Not a video people watch
+/// through Renard: Big Buck Bunny, the first choice, then got only 144p
+/// and no audio over SABR for that visitor (suspected: YouTube treats it
+/// as the attestor's own playback continuing; seen 2026-12-22).
+pub const ATTEST_VIDEO_ID: &str = "jNQXAC9IVRw";
 
 /// How often a new visitor is attested.
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
@@ -50,6 +53,9 @@ pub const BLOCKED_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// minutes in the measurements; a missed refresh must not hand out a
 /// visitor that is already refused).
 pub const MAX_AGE: Duration = Duration::from_secs(25 * 60);
+
+/// How long Chromium gets to exit on its own after `Browser.close`.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// One run, from start to visitor data, at most this long.
 const RUN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -292,6 +298,12 @@ async fn drive(
             "--lang=en-US",
         ])
         .arg(format!("--user-data-dir={}", profile.display()))
+        // Everything Chromium writes (crash reports, caches) goes into the
+        // throwaway profile, never the service user's home (systemd's
+        // ProtectHome=true makes that unwritable and Chromium fail).
+        .env("HOME", profile)
+        .env("XDG_CONFIG_HOME", profile.join(".config"))
+        .env("XDG_CACHE_HOME", profile.join(".cache"))
         .arg("about:blank")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -319,7 +331,17 @@ async fn drive(
     let mut cdp = Cdp::new(socket);
     let visitor_data = cdp.attest_page().await;
     let _ = cdp.call(None, "Browser.close", json!({})).await;
-    let _ = child.kill().await;
+    // Let Chromium shut down its helper processes itself: killed at once,
+    // they are orphaned to process 1 (measured: 6 per run, 4 after a
+    // clean exit; the crash handler and zygote detach on purpose). When
+    // process 1 is Renard itself it never reaps them: see the startup
+    // warning in the server.
+    if tokio::time::timeout(SHUTDOWN_GRACE, child.wait())
+        .await
+        .is_err()
+    {
+        let _ = child.kill().await;
+    }
     if let Some((mut xvfb, _)) = display {
         let _ = xvfb.kill().await;
     }

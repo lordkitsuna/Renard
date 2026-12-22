@@ -486,15 +486,20 @@ path); plain streaming is never affected.
 With botguard alone, YouTube accepts a web-client SABR stream for about a
 minute and then refuses it: it only trusts a visitor whose watch page ran
 YouTube's own check in a real browser. The attestor does exactly that: every
-15 minutes it starts Chromium, opens one watch page (Big Buck Bunny), waits
+15 minutes it starts Chromium, opens one short watch page ("Me at the zoo"), waits
 until that page's own playback is trusted, and hands the page's visitor ID to
 Renard's player requests. It is off unless configured, needs botguard, and
 signs in to nothing.
 
 1. Install Chromium and Xvfb (a virtual screen; headless Chromium is mostly
    refused by YouTube, a normal Chromium on Xvfb was trusted every time):
-   Arch `sudo pacman -S chromium xorg-server-xvfb`, Debian/Ubuntu
-   `sudo apt install chromium xvfb`.
+   Arch `sudo pacman -S chromium xorg-server-xvfb ttf-liberation`, Debian
+   `sudo apt install chromium xvfb fonts-liberation`. On Ubuntu
+   `apt install chromium` installs a snap (`/snap/bin/chromium`), which may
+   not start from a system service; use Google Chrome's .deb
+   (`/usr/bin/google-chrome`) or a Debian-packaged Chromium instead.
+   Each run takes a few seconds to half a minute and peaks at 700-900 MB of
+   memory; between runs nothing is running.
 2. Enable it:
 
    ```toml
@@ -503,15 +508,30 @@ signs in to nothing.
    xvfb = "/usr/bin/Xvfb"
    ```
 
-3. Restart and check the log: `attestor: visitor attested` means it works.
+3. Under systemd, install the drop-in with the few extra rules Chromium
+   needs (each is explained in the file; all other protections stay):
+
+   ```sh
+   sudo install -Dm644 deploy/renard-attestor.conf \
+     /etc/systemd/system/renard.service.d/attestor.conf
+   sudo systemctl daemon-reload
+   ```
+
+4. Restart and check the log: `attestor: visitor attested` means it works.
    Each run uses a throwaway browser profile in `<data_dir>/attestor` that is
    deleted afterwards. When YouTube shows its "confirm you're not a bot" page
    to your address, the log says so and the attestor waits an hour before it
    tries again (more page loads only prolong such a block). Without a fresh
    attested visitor SABR falls back to plain links, as before.
 
-Not yet tried under the hardened systemd unit: if Chromium fails to start
-there, the log shows the reason.
+If Chromium fails to start, the log shows the reason. A warning that
+Renard "runs as process 1" means a container or unit runs it without an
+init: Chromium's leftover helper processes then pile up (set
+`PrivatePIDs=no`, or run the container with `--init`).
+
+When a web-player SABR session delivers less than the plain links would
+(no audio yet, or only the lowest qualities), Renard serves the plain links
+for that video instead and logs why (`falls back to plain stream links`).
 
 ## Backups
 
