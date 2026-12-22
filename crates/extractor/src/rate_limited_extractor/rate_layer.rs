@@ -321,4 +321,8 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     ) -> impl Future<Output = Option<model::streams::PoToken>> + Send {
         self.inner.fresh_po_token(video_id)
     }
+
+    fn sabr_untrusted(&self) -> bool {
+        self.inner.sabr_untrusted()
+    }
 }

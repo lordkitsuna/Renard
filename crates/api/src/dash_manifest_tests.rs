@@ -439,3 +439,13 @@ fn mpd_skips_formats_without_byte_ranges() {
         "no byte ranges anywhere: no MPD, the player takes its native path"
     );
 }
+
+#[test]
+fn sabr_is_tried_only_when_preferred_and_not_declined() {
+    // A SABR-only video has nothing else, whatever the rest says.
+    assert!(sabr_wanted(true, false, true));
+    assert!(sabr_wanted(false, true, false));
+    assert!(!sabr_wanted(false, false, false));
+    // Declined: the player's `?plain=1` recovery, or no trusted visitor.
+    assert!(!sabr_wanted(false, true, true));
+}

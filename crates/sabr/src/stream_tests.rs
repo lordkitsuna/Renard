@@ -1419,3 +1419,39 @@ async fn fresh_format_behind_the_frontier_seeks_to_its_segment() {
         "a fresh format behind the frontier must seek to its segment (5000 ms), got {starts:?}"
     );
 }
+
+#[tokio::test]
+async fn get_or_open_replaces_a_session_that_ended() {
+    let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits::default());
+    let refused = || async {
+        let mut script = Vec::new();
+        for _ in 0..5 {
+            script.push(ScriptResponse::ump(vec![protection_part(3, 5)]));
+        }
+        script.push(parked());
+        let (stream, _log) = open(script, StreamLimits::default());
+        Ok::<_, NeverError>(Arc::new(stream))
+    };
+    let first = table
+        .get_or_open(key("alice", "video"), refused)
+        .await
+        .expect("opens");
+    let _ = first.get_segment(&video_format(), 0).await;
+    assert_eq!(first.readiness(), StreamReadiness::Ended);
+    let second = table
+        .get_or_open(key("alice", "video"), opener)
+        .await
+        .expect("reopens");
+    assert!(
+        !Arc::ptr_eq(&first, &second),
+        "an ended session is replaced"
+    );
+    let third = table
+        .get_or_open(key("alice", "video"), opener)
+        .await
+        .expect("shares");
+    assert!(
+        Arc::ptr_eq(&second, &third),
+        "a live session is still shared"
+    );
+}

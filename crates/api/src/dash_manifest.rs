@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Path;
+use axum::extract::Query;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
@@ -61,6 +62,22 @@ struct Representation {
     index_range: (i32, i32),
 }
 
+/// Whether the DASH route tries SABR (web-4): always for a SABR-only
+/// video (nothing else can play it); otherwise only with `prefer_sabr`
+/// and when SABR is not `declined` (the player asked for the plain links
+/// with `?plain=1`, or the attestor holds no fresh trusted visitor).
+fn sabr_wanted(sabr_only: bool, prefer_sabr: bool, declined: bool) -> bool {
+    sabr_only || (prefer_sabr && !declined)
+}
+
+/// The optional query of the DASH route.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct DashQuery {
+    /// Any value: serve the plain-links manifest, never SABR (unless the
+    /// video has only SABR formats).
+    plain: Option<String>,
+}
+
 /// The GET /x/dash/{videoId}.mpd handler: fetches the stream metadata through
 /// the extractor (so every URL is already proxied) and returns a static
 /// on-demand MPD. Videos whose only adaptive formats are SABR ones (and any
@@ -73,6 +90,7 @@ pub async fn dash_manifest<E>(
     headers: HeaderMap,
     peer: PeerAddr,
     Path(video_id): Path<String>,
+    Query(query): Query<DashQuery>,
 ) -> Result<Response, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
@@ -114,16 +132,31 @@ where
     // `prefer_sabr` every video takes the SABR path when it can.
     let sabr_only =
         !streams.livestream && streams.video_streams.is_empty() && streams.audio_streams.is_empty();
-    if (sabr_only || state.sabr.prefer_sabr())
-        && let Some(response) = sabr_dash(
-            &state,
-            &headers,
-            peer,
+    // web-4: `?plain=1` is the player's recovery after a SABR stream died
+    // mid-playback; a SABR-only video has nothing else to offer.
+    let plain_asked = query.plain.is_some();
+    // web-4: without a fresh attested visitor a web-client SABR session
+    // is refused after about a minute: plain links play the whole video.
+    let untrusted = state.extractor.sabr_untrusted();
+    if untrusted && !sabr_only && state.sabr.prefer_sabr() && !plain_asked {
+        sabr_fallback_warning(
             &video_id,
-            &streams,
-            crate::x_youtube_cookies::viewer_credentials(&state, &headers).await,
-        )
-        .await
+            "the attestor has no fresh trusted visitor (see the attestor log lines)",
+        );
+    }
+    if sabr_wanted(
+        sabr_only,
+        state.sabr.prefer_sabr(),
+        plain_asked || untrusted,
+    ) && let Some(response) = sabr_dash(
+        &state,
+        &headers,
+        peer,
+        &video_id,
+        &streams,
+        crate::x_youtube_cookies::viewer_credentials(&state, &headers).await,
+    )
+    .await
     {
         return response;
     }

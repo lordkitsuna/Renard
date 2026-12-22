@@ -635,6 +635,14 @@ impl Extractor for RustyPipeExtractor {
             }
         }
     }
+
+    fn sabr_untrusted(&self) -> bool {
+        self.botguard.is_some()
+            && self
+                .attestor
+                .as_ref()
+                .is_some_and(|attestor| attestor.visitor_data().is_none())
+    }
 }
 
 /// The Innertube client identity whose player response feeds a SABR

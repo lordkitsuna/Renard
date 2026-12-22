@@ -163,6 +163,14 @@ pub trait Extractor {
         async { None }
     }
 
+    /// web-4: true while web-client SABR sessions are known to be
+    /// refused after about a minute: an attestor is configured but holds
+    /// no fresh attested visitor. The DASH route then serves plain links
+    /// where they exist. Extractors without an attestor: false.
+    fn sabr_untrusted(&self) -> bool {
+        false
+    }
+
     /// The Innertube client whose player response feeds SABR sessions:
     /// the SABR session identity must name the same client, or YouTube
     /// refuses the stream. The default is the IOS client (what an

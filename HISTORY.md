@@ -1728,3 +1728,17 @@ MemoryDenyWriteExecute=false, TasksMax, PrivatePIDs=no
 (deploy/renard-attestor.conf); Chromium gets HOME inside its profile
 (ProtectHome broke its crash handler) and a graceful exit (orphans 6 -> 4
 per run; crashpad and zygote detach on purpose, so process 1 must reap).
+
+web-4 (12-22): owner's report, jnKVe2eIlGo stalled at ~66 s and the
+player reset. Cause: the attestor's runs had timed out since 03:21 (the
+19 s attest video was buffered whole in the first request, so the page
+never got a trusted/refused answer), its last visitor was past 25 min,
+and SABR went ahead untrusted. Fixes: attest video back to Big Buck Bunny
+(the BBB 144p/no-audio case recurred with "Me at the zoo" as the attest
+video, so that theory was wrong; the web-3 fallback covers it), run
+timeout 90 s; `Extractor::sabr_untrusted` (attestor configured, no fresh
+visitor) keeps the DASH route on plain links; `/x/dash/{id}.mpd?plain=1`;
+the Shaka player reloads once from `?plain=1` at the same position when a
+stream errors after it played (verified on the live site with the new
+JS: caught at the stall, reloaded at 69.2 s); the SABR table replaces a
+session that ended instead of handing it to the next viewer.

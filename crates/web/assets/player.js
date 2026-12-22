@@ -592,6 +592,11 @@
     }
     return "/x/dash/" + id + ".mpd";
   }
+  /* web-4: the same manifest from the plain stream links only (no SABR);
+     null for HLS sources, which never use SABR. */
+  function plainSource(url) {
+    return url.indexOf("/x/dash/") === 0 ? url + "?plain=1" : null;
+  }
 
   /* fix-2: some videos come with segmented formats that have no byte
      index (ranges of -1), so no DASH manifest can be built for them; their
@@ -929,7 +934,46 @@
         }
       }
     }
-    player.addEventListener("error", fail);
+    /* web-4: a stream that dies after it played (a SABR session YouTube
+       stopped trusting) switches once to the plain links at the same
+       position instead of tearing the player down. */
+    var loaded = false;
+    var recovering = false;
+    function onError() {
+      var plain = plainSource(url);
+      if (!loaded || recovering || !plain || failed) {
+        fail();
+        return;
+      }
+      recovering = true;
+      var at = media.currentTime || start || 0;
+      var wasPaused = media.paused;
+      Promise.resolve()
+        .then(function () {
+          return player.load(plain, at);
+        })
+        .then(function () {
+          url = plain;
+          var old = media.parentNode && media.parentNode.ownerDocument
+            ? media.parentNode.ownerDocument.querySelector("select.player-quality")
+            : null;
+          var picker = shakaQualityPicker(player);
+          if (old && picker && old.parentNode) {
+            old.parentNode.replaceChild(picker, old);
+            applyShakaQuality(player, picker);
+          }
+          if (!wasPaused && typeof media.play === "function") {
+            var playing = media.play();
+            if (playing && typeof playing.catch === "function") {
+              playing.catch(function () { /* the user can press play */ });
+            }
+          }
+        })
+        .catch(function () {
+          fail();
+        });
+    }
+    player.addEventListener("error", onError);
     return Promise.resolve()
       .then(function () {
         /* Subtitles render in Shaka's own overlay inside the player shell:
@@ -960,6 +1004,7 @@
         return player.load(url, start);
       })
       .then(function () {
+        loaded = true;
         /* The pickers share one row: the page's row under the video, or
            one at the bottom of the shell. */
         var controls = controlsRow();

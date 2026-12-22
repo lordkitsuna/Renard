@@ -176,6 +176,10 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
     ) -> impl Future<Output = Option<model::streams::PoToken>> + Send {
         (**self).fresh_po_token(video_id)
     }
+
+    fn sabr_untrusted(&self) -> bool {
+        (**self).sabr_untrusted()
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,9 @@
 # PROGRESS
 
 ## State
+web-4 (12-22): no SABR without a fresh attested visitor; the player
+recovers a dead SABR stream from plain links at the same position; ended
+sessions are replaced; attest video Big Buck Bunny again (90 s runs).
 web-3 (12-22): SABR manifests worse than the plain links fall back to
 them; attestor on "Me at the zoo"; systemd drop-in deploy/renard-attestor.conf.
 web-1/web-2 (12-22): opt-in visitor attestor (`[youtube.attestor]
@@ -212,10 +215,9 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-Owner's server: confirm Big Buck Bunny gets full-quality SABR now that the
-attestor uses another video (if still 144p: the cap is not the attest
-video, investigate the SABR ladder; the fallback keeps playback fine).
-The test IP here was bot-blocked on 12-22 (also signed in).
+Owner's server: after updating, watch the attestor log lines (timeouts
+should stop) and play jnKVe2eIlGo past a few minutes. BBB's own SABR
+session lacks audio for unknown reasons (falls back; not investigated).
 Owner test-installs from docs/INSTALL.md on a separate machine; fix what
 they report. UX review list done. Not done: SponsorBlock segments drawn on the seek bar
 itself (the player uses the browser's native controls, which can't be

@@ -1442,7 +1442,7 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
     }
 
     /// The live stream for `key`, opening one with `factory` when the
-    /// table has none. Concurrent calls for the same key never open two
+    /// table has none or only an ended one. Concurrent calls for the same key never open two
     /// streams: the first caller runs the factory while the others wait
     /// on its gate, then share the result (or the failure, in which case
     /// a later call may retry).
@@ -1462,9 +1462,15 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
         };
         let opening = gate.0.lock().await;
         {
-            let inner = self.lock_inner();
+            let mut inner = self.lock_inner();
             if let Some(stream) = inner.streams.get(&key) {
-                return Ok(Arc::clone(stream));
+                // web-4: a session that ended (YouTube refused it, or it
+                // failed) can serve nothing more; handing it to the next
+                // viewer made every new play of the video stall at once.
+                if stream.readiness() != StreamReadiness::Ended {
+                    return Ok(Arc::clone(stream));
+                }
+                inner.streams.remove(&key);
             }
         }
         match factory().await {

@@ -32,12 +32,12 @@ use tokio::process::{Child, Command};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-/// The watch page the attestor opens ("Me at the zoo": short, stable).
-/// The trust it earns covers every video. Not a video people watch
-/// through Renard: Big Buck Bunny, the first choice, then got only 144p
-/// and no audio over SABR for that visitor (suspected: YouTube treats it
-/// as the attestor's own playback continuing; seen 2026-12-22).
-pub const ATTEST_VIDEO_ID: &str = "jNQXAC9IVRw";
+/// The watch page the attestor opens (Big Buck Bunny: stable, and long
+/// enough that the page keeps asking for media, so YouTube's trusted or
+/// refused answer always arrives; a 19-second video was buffered whole in
+/// the first request and the run timed out, seen 2026-12-22). The trust
+/// it earns covers every video.
+pub const ATTEST_VIDEO_ID: &str = "aqz-KE-bpKQ";
 
 /// How often a new visitor is attested.
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
@@ -58,7 +58,7 @@ pub const MAX_AGE: Duration = Duration::from_secs(25 * 60);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// One run, from start to visitor data, at most this long.
-const RUN_TIMEOUT: Duration = Duration::from_secs(60);
+const RUN_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Why an attestation run failed.
 #[derive(Debug, thiserror::Error)]
@@ -90,7 +90,7 @@ pub enum AttestError {
     /// for now.
     #[error("YouTube shows its bot check to this address ({0})")]
     Blocked(String),
-    /// The run took longer than a minute (the page never reported).
+    /// The run took longer than 90 seconds (the page never reported).
     #[error("attestation timed out")]
     Timeout,
 }
@@ -149,7 +149,7 @@ impl Attestor {
     /// # Errors
     ///
     /// [`AttestError`] when Chromium cannot start, the page never reports
-    /// its attestation within a minute, or no visitor data is found.
+    /// its attestation within 90 seconds, or no visitor data is found.
     pub async fn attest(&self) -> Result<(), AttestError> {
         let mut last = AttestError::Timeout;
         for _ in 0..ATTEMPTS {
