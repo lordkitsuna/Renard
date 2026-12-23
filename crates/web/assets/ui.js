@@ -88,6 +88,32 @@
     }
   }
 
+  /* Page islands (chat.js, player-extras.js) are named by
+     `data-island-src` markers: htmx strips <script> tags from boosted
+     swaps, so a plain tag would only ever run on a full page load. A
+     loaded island re-mounts on the new markup (chat.js listens for the
+     swap itself; player-extras.js is asked to). Never throws. */
+  function islands() {
+    try {
+      var marks = document.querySelectorAll("[data-island-src]");
+      for (var i = 0; i < marks.length; i++) {
+        var url = marks[i].getAttribute("data-island-src");
+        if (!validSrc(url)) {
+          continue;
+        }
+        if (loaded[url]) {
+          if (window.rpPlayerExtras && marks[i].closest("[data-player-extras]")) {
+            window.rpPlayerExtras.mount();
+          }
+          continue;
+        }
+        loadScript(url).catch(function () { /* the island stays off */ });
+      }
+    } catch (error) {
+      // Never throw.
+    }
+  }
+
   function boot() {
     try {
       var slot = document.getElementById("player-slot");
@@ -231,6 +257,7 @@
     prefetchCount = 0; // a new page gets its own allowance
   });
   document.addEventListener("htmx:afterSettle", boot);
+  document.addEventListener("htmx:afterSettle", islands);
   document.addEventListener("htmx:beforeSwap", beforeSwap);
 
   /* ux-3: the playlist queue beside the player opens at the current
@@ -250,9 +277,11 @@
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
+    document.addEventListener("DOMContentLoaded", islands);
     document.addEventListener("DOMContentLoaded", showQueueCurrent);
   } else {
     boot();
+    islands();
     showQueueCurrent();
   }
 }());

@@ -80,10 +80,10 @@ fn player_src() -> String {
     format!("/ui/static/twitch.js?v={}", crate::assets::twitch_hash())
 }
 
-/// The versioned URL of the live-chat island. Unlike the player it is a
-/// plain `<script>` inside the chat section, so it also runs on the
-/// offline page (where chat is still live) and on every boosted swap;
-/// the script guards itself against being evaluated twice.
+/// The versioned URL of the live-chat island. The chat section carries it
+/// as a `data-island-src` marker (htmx strips `<script>` from boosted
+/// swaps), which ui.js loads on the first page with chat, offline pages
+/// included; after that the island re-mounts itself on every swap.
 fn chat_src() -> String {
     format!("/ui/static/chat.js?v={}", crate::assets::chat_hash())
 }
@@ -132,7 +132,7 @@ pub(crate) fn chat_panel(
             button class="chat-new" type="button" data-chat-new {}
             @if let Some(send) = send { (send) }
         }
-        script src=(chat_src()) {}
+        span hidden data-island-src=(chat_src()) {}
     };
     // The island hides the button on mount; without JS it stays empty.
     html! {
@@ -170,7 +170,7 @@ pub(crate) fn chat_replay_panel(class: &str, replay_url: &str, assets_url: Optio
             div class="chat-list" data-chat-list role="log" aria-live="polite" {}
             button class="chat-new" type="button" data-chat-new {}
         }
-        script src=(chat_src()) {}
+        span hidden data-island-src=(chat_src()) {}
     };
     html! {
         section class=(format!("twitch-chat {class}"))

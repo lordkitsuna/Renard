@@ -32,6 +32,11 @@
   var polyfillInstalled = false;
   var qualities = [];
   var autoRetries = 0;
+  /* Bumped by init and teardown: a /streams answer or retry timer from an
+     earlier page compares its own number and drops out, so it can never
+     build a player in the next page's slot. */
+  var generation = 0;
+  var retryTimer = 0;
   var lastSavedAt = -Infinity;
   var uiPrefs = null;
   var prefsCsrf = null;
@@ -1154,17 +1159,25 @@
   }
 
   function startPlayback() {
+    var mine = generation;
+    retryTimer = 0;
     try {
       clearSlot();
       var request = fetch("/streams/" + videoId, { credentials: "same-origin" });
       request
         .then(function (response) {
+          if (mine !== generation) {
+            return null;
+          }
           if (!response.ok) {
             throw new Error("http " + response.status);
           }
           return response.json();
         })
         .then(function (payload) {
+          if (mine !== generation) {
+            return; // the page moved on
+          }
           if (!payload || typeof payload !== "object") {
             throw new Error("bad payload");
           }
@@ -1184,7 +1197,7 @@
             media.addEventListener("ended", onEnded);
             var start = payload.livestream === true ? 0 : initialPosition();
             tryShaka(media, payload, videoId, start).then(function (ok) {
-              if (ok) {
+              if (ok || mine !== generation) {
                 return;
               }
               clearSlot();
@@ -1195,9 +1208,12 @@
           buildNative(payload);
         })
         .catch(function () {
+          if (mine !== generation) {
+            return;
+          }
           if (autoRetries < MAX_AUTO_RETRIES) {
             autoRetries += 1;
-            setTimeout(startPlayback, 1000 * autoRetries);
+            retryTimer = setTimeout(startPlayback, 1000 * autoRetries);
             return;
           }
           errorMessage(true);
@@ -1378,6 +1394,9 @@
         return;
       }
       target.dataset.rpInit = "1";
+      generation += 1;
+      clearTimeout(retryTimer);
+      retryTimer = 0;
       slot = target;
       videoId = id;
       poster = target.getAttribute("data-poster");
@@ -1397,6 +1416,9 @@
   /* Pause and destroy the current player, clearing all current-player
      state. */
   function teardown() {
+    generation += 1;
+    clearTimeout(retryTimer);
+    retryTimer = 0;
     try {
       if (video) {
         video.pause();

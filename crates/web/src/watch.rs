@@ -203,7 +203,9 @@ fn player_extras(loudness_db: Option<f32>, next_url: Option<&str>) -> Markup {
                 button type="button" data-normalize aria-pressed="false" { "Normalize volume" }
             }
             span class="player-extras-status" data-sleep-status role="status" {}
-            script src=(src) {}
+            // htmx strips <script> from boosted swaps (allowScriptTags is
+            // off): ui.js loads the island from this marker instead.
+            span hidden data-island-src=(src) {}
         }
     }
 }
