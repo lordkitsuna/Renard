@@ -83,7 +83,24 @@ pub fn router(state: ProxyState) -> Router {
     // non-image hosts with a 400.
     router
         .route("/{*rest}", get(image_proxy).options(preflight))
+        .layer(axum::middleware::map_response(harden))
         .with_state(state)
+}
+
+/// Every proxy response is served from Renard's own origin, so none may
+/// act as a page there: no content sniffing, and a sandboxing CSP in case
+/// an allowed upstream ever answers with HTML.
+async fn harden(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        axum::http::HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static("sandbox; default-src 'none'"),
+    );
+    response
 }
 
 /// The CORS preflight response.

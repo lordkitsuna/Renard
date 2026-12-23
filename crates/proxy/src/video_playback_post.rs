@@ -207,4 +207,29 @@ mod tests {
         let response = app.oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
+
+    /// Proxy responses come from Renard's own origin: none may be sniffed
+    /// or run as a page there.
+    #[tokio::test]
+    async fn every_proxy_response_is_hardened() {
+        let state = ProxyState {
+            client: reqwest::Client::new(),
+            config: ProxyConfig::default(),
+            image_cache: None,
+        };
+        let request = Request::builder()
+            .uri("/vi/x/hq.jpg?host=evil.example")
+            .body(Body::empty())
+            .unwrap();
+        let response = router(state).oneshot(request).await.unwrap();
+        let headers = response.headers();
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert!(
+            headers[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .starts_with("sandbox"),
+            "a sandboxing CSP"
+        );
+    }
 }

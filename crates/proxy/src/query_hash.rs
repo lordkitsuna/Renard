@@ -2,7 +2,12 @@
 
 use std::collections::BTreeSet;
 
-/// The first 8 hex chars of the BLAKE3 hash of a request.
+/// The `qhash` length in hex chars.
+pub const QHASH_LEN: usize = 32;
+
+/// The first 32 hex chars (128 bits) of the BLAKE3 hash of a request.
+/// Piped uses 8; only Renard signs and checks these URLs, and 8 hex chars
+/// (32 bits) could be brute-forced against a public proxy.
 ///
 /// Byte order, as Piped-Backend generates it (URLUtils.java:121-131) and
 /// piped-proxy verifies it (main.rs:292-360): the query pairs except `qhash`,
@@ -24,7 +29,7 @@ pub fn query_hash(pairs: &[(String, String)], path: &str, secret: &str) -> Strin
     hasher.update(hash_path(path).as_bytes());
     hasher.update(secret.as_bytes());
     let hash = hasher.finalize().to_hex();
-    hash.as_str()[..8].to_string()
+    hash.as_str()[..QHASH_LEN].to_string()
 }
 
 /// Whether the `qhash` a client sent equals the expected one. The bytes
@@ -176,9 +181,9 @@ mod tests {
     }
 
     #[test]
-    fn returns_eight_hex_chars() {
+    fn returns_thirty_two_hex_chars() {
         let hash = query_hash(&pairs(), "/videoplayback", "secret");
-        assert_eq!(hash.len(), 8, "the hash is 8 chars long");
+        assert_eq!(hash.len(), 32, "the hash is 32 chars (128 bits) long");
         assert!(
             hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
             "got {hash}"
@@ -222,9 +227,11 @@ mod tests {
     }
 
     // Self-generated vector (not cross-checked with the Java generator).
+    // The first 8 chars are the old Piped-length vector: same recipe.
     #[test]
     fn known_vector() {
         let hash = query_hash(&pairs(), "/videoplayback", "secret");
-        assert_eq!(hash, "7f6802fa", "known vector");
+        assert_eq!(hash, "7f6802fadd3342c2584ba30deac6962b", "known vector");
+        assert!(hash.starts_with("7f6802fa"), "the Piped-length prefix");
     }
 }
