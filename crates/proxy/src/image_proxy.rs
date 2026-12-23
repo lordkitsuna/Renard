@@ -23,10 +23,22 @@ pub(crate) const IMAGE_DOMAINS: [&str; 4] = [
     "dearrow-thumb.ajay.app",
 ];
 
-/// Whether `host` is one of the image domains or a subdomain of one.
+/// The chat image hosts the same route serves: Twitch badges and native
+/// emotes (the chat page builds those URLs against this route), and the
+/// BTTV, FFZ and 7TV emote CDNs the chat assets are signed for.
+pub(crate) const CHAT_IMAGE_DOMAINS: [&str; 4] = [
+    "static-cdn.jtvnw.net",
+    "cdn.betterttv.net",
+    "cdn.frankerfacez.com",
+    "cdn.7tv.app",
+];
+
+/// Whether `host` is one of the image or chat image domains or a
+/// subdomain of one.
 pub(crate) fn is_image_host(host: &str) -> bool {
     IMAGE_DOMAINS
         .iter()
+        .chain(CHAT_IMAGE_DOMAINS.iter())
         .any(|domain| is_host_under(host, domain))
 }
 
@@ -86,8 +98,26 @@ mod tests {
             "youtube.com",
             "evilytimg.com",
             "ytimg.com.evil.com",
+            "usher.ttvnw.net",
+            "video-weaver.fra05.hls.ttvnw.net",
+            "production.jtvnw.net",
+            "evil7tv.app",
         ] {
             assert!(!is_image_host(host), "{host} is not an image host");
+        }
+    }
+
+    /// Twitch chat badges and emotes (native, BTTV, FFZ, 7TV) reach this
+    /// route: before, they were refused with 400 "host not allowed".
+    #[test]
+    fn chat_image_hosts_are_image_hosts() {
+        for host in [
+            "static-cdn.jtvnw.net",
+            "cdn.betterttv.net",
+            "cdn.frankerfacez.com",
+            "cdn.7tv.app",
+        ] {
+            assert!(is_image_host(host), "{host} is a chat image host");
         }
     }
 }

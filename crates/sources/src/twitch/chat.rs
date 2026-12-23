@@ -182,7 +182,10 @@ async fn read_loop(
                     }
                 }
                 Line::Ping => {
-                    if stream.send(Message::Pong(Vec::new().into())).await.is_err() {
+                    // An IRC-level PING wants the IRC text reply; a
+                    // WebSocket pong frame does not count (tungstenite
+                    // already answers WebSocket pings by itself).
+                    if stream.send(Message::Text(PONG.into())).await.is_err() {
                         break 'read "twitch chat rejected our pong";
                     }
                 }
@@ -235,6 +238,9 @@ fn event(value: ChatEvent) -> Line {
 
 /// Parses one Twitch IRC line into a [`ChatEvent`].
 ///
+/// The reply to Twitch's IRC `PING :tmi.twitch.tv`.
+const PONG: &str = "PONG :tmi.twitch.tv\r\n";
+
 /// Returns `None` for protocol lines (`PING`, `JOIN`, `CAP`, `NAMES`, ...)
 /// and for anything unparseable; never panics.
 pub fn parse_irc_line(line: &str) -> Option<ChatEvent> {
