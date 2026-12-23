@@ -1,6 +1,12 @@
 # PROGRESS
 
 ## State
+audit-1 (12-22): fixes for the audit's confirmed bugs and holes (see
+HISTORY). Open from the audit: login limiter race and name lock-out, IPv6
+/64 buckets, no password change, login_required + registration allowed,
+feed cost at large subscription counts, /subscriptions name resolution,
+playlist add races, mini-player Expand restart, keyboard shortcuts on
+buttons, Retry-After in ms, nginx example (gzip, ssl_protocols).
 audio-1 (12-22): SABR asks for the original audio track by id; a dubbed
 SABR session falls back; the player has an audio-language picker.
 access-1 (12-22): `[accounts] login_required` makes the instance private

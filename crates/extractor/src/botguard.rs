@@ -303,11 +303,7 @@ impl BotguardClient {
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let tail = stderr.trim();
-            let tail = if tail.len() > 200 {
-                &tail[tail.len() - 200..]
-            } else {
-                tail
-            };
+            let tail = last_chars(tail, 200);
             return Err(botguard_error(&format!(
                 "binary failed (status {}): {tail}",
                 output.status
@@ -353,3 +349,17 @@ fn botguard_error(reason: &str) -> ExtractError {
         reason: reason.to_string(),
     }
 }
+
+/// The end of `text`, at most `max` bytes, cut on a character boundary
+/// (stderr is lossy UTF-8: a byte cut inside a character would panic).
+fn last_chars(text: &str, max: usize) -> &str {
+    let mut start = text.len().saturating_sub(max);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    &text[start..]
+}
+
+#[cfg(test)]
+#[path = "botguard_tests.rs"]
+mod tests;

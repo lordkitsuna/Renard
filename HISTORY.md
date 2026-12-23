@@ -1763,3 +1763,23 @@ still delivered a dub; the Shaka player shows an audio-language picker
 (Shaka 5 getAudioTracks/selectAudioTrack; original first, marked).
 Verified on the live site with the new JS: 21 languages, English
 (original) selected, switching to German plays de-DE.
+
+audit-1 (12-22): fixes from a six-part code audit.
+- Twitch chat: badges and emotes reach the image route (its host list
+  lacked static-cdn.jtvnw.net and the BTTV/FFZ/7TV CDNs: every one 400'd);
+  IRC PING gets the text `PONG :tmi.twitch.tv` (was a WebSocket pong).
+- Web: chat.js and player-extras.js load through ui.js from
+  `data-island-src` markers (htmx strips <script> on boosted swaps, so they
+  only ran on full loads); player.js drops /streams answers and retry
+  timers from an earlier page (generation counter).
+- Limits: an `Authorization: Key` gets its own inbound bucket only after a
+  lookup found the key valid; SABR counts every opening stream per owner,
+  re-checks the owner cap at insert, and frees the gate on a late reject.
+- Twitch variant playlists: `u` is signed (qhash over the URL, bound to
+  the login or vod id); unsigned VOD `u` let anyone relay any
+  *.cloudfront.net content.
+- Proxy: qhash is 32 hex chars (was 8; same recipe, the old value is its
+  prefix); every /proxy response carries nosniff and a sandbox CSP.
+- Subscriptions: an override import deletes only the channels it drops
+  (delete-all cascaded into the groups and lost names/avatars).
+- Botguard: the stderr tail is cut on a character boundary (could panic).
