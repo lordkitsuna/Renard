@@ -69,6 +69,7 @@ where
     Ok(playlist_response(rewrite_master(
         &playback,
         &state.public_url,
+        state.hash_secret.as_deref(),
     )))
 }
 
@@ -80,11 +81,12 @@ where
 #[derive(Deserialize)]
 pub(crate) struct VariantQuery {
     u: String,
+    qhash: Option<String>,
 }
 
 pub async fn twitch_variant<E>(
     State(state): State<ApiState<E>>,
-    Path((_login, name)): Path<(String, String)>,
+    Path((login, name)): Path<(String, String)>,
     Query(query): Query<VariantQuery>,
 ) -> Result<Response, ApiError>
 where
@@ -101,6 +103,12 @@ where
     if !valid_name {
         return Err(ApiError::invalid_request("invalid variant name"));
     }
+    check_variant_signature(
+        &login,
+        &query.u,
+        query.qhash.as_deref(),
+        state.hash_secret.as_deref(),
+    )?;
     let upstream = Url::parse(&query.u).map_err(|_| ApiError::invalid_request("bad variant"))?;
     check_twitch_https(&upstream)?;
     let body = state
@@ -164,7 +172,13 @@ pub(crate) fn playlist_response(body: String) -> Response {
 /// against the Twitch suffixes before fetching anything. (It carries the
 /// public web-player token percent-encoded: an anonymous, rotating token
 /// that grants nothing, never a user credential.)
-pub(crate) fn variant_path(public_url: &str, login: &str, url: &str, index: usize) -> String {
+pub(crate) fn variant_path(
+    public_url: &str,
+    login: &str,
+    url: &str,
+    index: usize,
+    secret: Option<&str>,
+) -> String {
     let quality = Url::parse(url)
         .ok()
         .and_then(|url| {
@@ -183,27 +197,62 @@ pub(crate) fn variant_path(public_url: &str, login: &str, url: &str, index: usiz
         sanitized
     };
     let query = url::form_urlencoded::byte_serialize(url.as_bytes()).collect::<String>();
-    format!("{public_url}/x/hls/twitch/{login}/{name}.m3u8?u={query}")
+    let signature = secret
+        .map(|secret| format!("&qhash={}", variant_signature(login, url, secret)))
+        .unwrap_or_default();
+    format!("{public_url}/x/hls/twitch/{login}/{name}.m3u8?u={query}{signature}")
+}
+
+/// The signature of a variant URL Renard wrote into a master playlist,
+/// bound to the channel login (or `vod/{id}`) it was written for. The
+/// variant routes fetch only signed URLs, so nobody can point them at a
+/// playlist of their own (the VOD CDN is all of `*.cloudfront.net`).
+fn variant_signature(scope: &str, url: &str, secret: &str) -> String {
+    // The URL goes in encoded, so its own `&`/`=` stay inside one value.
+    let encoded = url::form_urlencoded::byte_serialize(url.as_bytes()).collect::<String>();
+    proxy::query_hash(
+        &[("u".to_string(), encoded)],
+        &format!("/x/hls/twitch/{scope}"),
+        secret,
+    )
+}
+
+/// Refuses a variant URL Renard did not sign for `scope` (when a hash
+/// secret is configured; the server refuses to start without one).
+pub(crate) fn check_variant_signature(
+    scope: &str,
+    url: &str,
+    given: Option<&str>,
+    secret: Option<&str>,
+) -> Result<(), ApiError> {
+    let Some(secret) = secret else {
+        return Ok(());
+    };
+    if proxy::qhash_matches(given, &variant_signature(scope, url, secret)) {
+        Ok(())
+    } else {
+        Err(ApiError::invalid_request("bad variant signature"))
+    }
 }
 
 /// Rewrites a master playlist: every variant URL line and every `URI` of an
 /// `#EXT-X-MEDIA` line becomes our variant endpoint URL (which carries the
 /// upstream URL on as an opaque parameter); everything else is kept.
-fn rewrite_master(playback: &LivePlayback, public_url: &str) -> String {
+fn rewrite_master(playback: &LivePlayback, public_url: &str, secret: Option<&str>) -> String {
     let mut out = String::with_capacity(playback.master.len());
     let mut index = 0usize;
     for line in playback.master.lines() {
         let trimmed = line.trim();
         if let Some(uri) = media_uri(trimmed) {
             index += 1;
-            let path = variant_path(public_url, &playback.login, uri, index);
+            let path = variant_path(public_url, &playback.login, uri, index, secret);
             out.push_str(&rewrite_line(trimmed, uri, &path));
             out.push('\n');
             continue;
         }
         if !trimmed.is_empty() && !trimmed.starts_with('#') {
             index += 1;
-            let path = variant_path(public_url, &playback.login, trimmed, index);
+            let path = variant_path(public_url, &playback.login, trimmed, index, secret);
             out.push_str(&path);
             out.push('\n');
             continue;
@@ -310,7 +359,7 @@ mod tests {
 
     #[test]
     fn master_rewrites_variant_lines_and_media_uris() {
-        let rewritten = rewrite_master(&playback("chan", MASTER), "https://rp.example");
+        let rewritten = rewrite_master(&playback("chan", MASTER), "https://rp.example", None);
         assert!(
             rewritten.contains("https://rp.example/x/hls/twitch/chan/audio_only.m3u8?u=https%3A%2F%2Fusher.ttvnw.net%2F"),
             "the MEDIA URI points at our endpoint, carrying its upstream: {rewritten}"
@@ -416,5 +465,37 @@ mod tests {
         assert!(!is_valid_login("way_too_long_channel_name_for_twitch"));
         assert!(!is_valid_login("bad-name"));
         assert!(!is_valid_login(""));
+    }
+
+    /// The variant routes fetch only URLs Renard wrote into a master: a
+    /// made-up `u` (any `*.cloudfront.net` for VODs) is refused.
+    #[test]
+    fn variant_urls_are_signed_for_their_scope() {
+        let upstream = "https://d3abc.cloudfront.net/v/720p/index.m3u8?a=1&b=2";
+        let path = variant_path("https://rp.example", "vod/100", upstream, 1, Some("s3cret"));
+        let url = Url::parse(&path).expect("parses");
+        let pairs: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(pairs["u"], upstream);
+        let qhash = pairs.get("qhash").map(String::as_str);
+        assert!(check_variant_signature("vod/100", upstream, qhash, Some("s3cret")).is_ok());
+        assert!(
+            check_variant_signature("vod/101", upstream, qhash, Some("s3cret")).is_err(),
+            "bound to its VOD"
+        );
+        let other = "https://evil.cloudfront.net/v/720p/index.m3u8";
+        assert!(
+            check_variant_signature("vod/100", other, qhash, Some("s3cret")).is_err(),
+            "bound to its URL"
+        );
+        assert!(
+            check_variant_signature("vod/100", upstream, None, Some("s3cret")).is_err(),
+            "unsigned is refused"
+        );
+        assert!(
+            check_variant_signature("vod/100", upstream, None, None).is_ok(),
+            "no secret configured: nothing to check"
+        );
+        let unsigned = variant_path("https://rp.example", "chan", upstream, 1, None);
+        assert!(!unsigned.contains("qhash="));
     }
 }

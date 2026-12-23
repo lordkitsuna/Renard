@@ -122,7 +122,12 @@ where
         .vod_playback(vod_id)
         .await
         .map_err(upstream_error)?;
-    let rewritten = rewrite_vod_master(&playback.master_text, &state.public_url, vod_id)?;
+    let rewritten = rewrite_vod_master(
+        &playback.master_text,
+        &state.public_url,
+        vod_id,
+        state.hash_secret.as_deref(),
+    )?;
     Ok(playlist_response(rewritten))
 }
 
@@ -134,6 +139,7 @@ where
 #[derive(Deserialize)]
 pub(crate) struct VodVariantQuery {
     u: String,
+    qhash: Option<String>,
 }
 
 pub async fn twitch_vod_variant<E>(
@@ -158,6 +164,12 @@ where
     if !valid_name {
         return Err(ApiError::invalid_request("invalid variant name"));
     }
+    crate::twitch_hls::check_variant_signature(
+        &format!("vod/{vod_id}"),
+        &query.u,
+        query.qhash.as_deref(),
+        state.hash_secret.as_deref(),
+    )?;
     let upstream = Url::parse(&query.u).map_err(|_| ApiError::invalid_request("bad variant"))?;
     check_vod_https(&upstream)?;
     if !upstream.path().ends_with(".m3u8") {
@@ -235,7 +247,12 @@ where
 /// attribute becomes our VOD variant endpoint (carrying the upstream URL as
 /// `u`); every such upstream URL must be https on a VOD CDN host or the
 /// whole master is refused. All other lines, tags included, are kept.
-fn rewrite_vod_master(body: &str, public_url: &str, vod_id: &str) -> Result<String, ApiError> {
+fn rewrite_vod_master(
+    body: &str,
+    public_url: &str,
+    vod_id: &str,
+    secret: Option<&str>,
+) -> Result<String, ApiError> {
     let mut out = String::with_capacity(body.len());
     let mut index = 0usize;
     for line in body.lines() {
@@ -257,7 +274,7 @@ fn rewrite_vod_master(body: &str, public_url: &str, vod_id: &str) -> Result<Stri
             return Err(ApiError::upstream("master references a disallowed host"));
         }
         index += 1;
-        let path = variant_path(public_url, &format!("vod/{vod_id}"), uri, index);
+        let path = variant_path(public_url, &format!("vod/{vod_id}"), uri, index, secret);
         let replacement = if media_uri(trimmed).is_some() {
             rewrite_line(trimmed, uri, &path)
         } else {
@@ -361,7 +378,8 @@ mod tests {
             https://d3EXAMPLE.cloudfront.net/v/100/x/index-video-only.m3u8?sig=1&token=t&quality=1080p\n\
             #EXT-X-STREAM-INF:BANDWIDTH=256000\n\
             https://d3EXAMPLE.cloudfront.net/v/100/x/index-video-audio-only.m3u8?quality=audio_only\n";
-        let rewritten = rewrite_vod_master(master, "https://rp.example", "100").expect("rewrites");
+        let rewritten =
+            rewrite_vod_master(master, "https://rp.example", "100", None).expect("rewrites");
         assert!(
             rewritten.contains(
                 "https://rp.example/x/hls/twitch/vod/100/1080p.m3u8?u=https%3A%2F%2Fd3EXAMPLE"
@@ -389,7 +407,7 @@ mod tests {
             "#EXTM3U\nhttp://d3EXAMPLE.cloudfront.net/v/x.m3u8\n",
             "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"https://evil.example/a.m3u8\"\n",
         ] {
-            let error = rewrite_vod_master(master, "https://rp.example", "100")
+            let error = rewrite_vod_master(master, "https://rp.example", "100", None)
                 .expect_err("the whole master is refused");
             assert_eq!(
                 error.into_response().status(),
