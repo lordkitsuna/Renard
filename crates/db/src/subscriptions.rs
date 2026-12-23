@@ -115,8 +115,13 @@ impl Db {
     }
 
     /// Store a batch of channel ids for the user, one transaction; with
-    /// `replace` the user's existing subscriptions are deleted first.
-    /// Returns the number of rows inserted.
+    /// `replace` the user's subscriptions that are not in the batch are
+    /// deleted first. Rows the batch keeps stay as they are: deleting and
+    /// re-inserting them would cascade into (and silently empty) the
+    /// user's subscription groups and drop the stored name and avatar.
+    /// Returns the number of rows inserted; with `replace`, the number of
+    /// the batch's channels the user is now subscribed to (kept or new),
+    /// as when every row was re-inserted.
     pub async fn import_subscriptions(
         &self,
         user_id: Uuid,
@@ -125,12 +130,27 @@ impl Db {
         replace: bool,
     ) -> Result<u64, DbError> {
         let mut transaction = self.pool.begin().await?;
+        let mut kept = 0u64;
         if replace {
-            sqlx::query("DELETE FROM subscriptions WHERE user_id = $1 AND service = $2")
-                .bind(user_id)
-                .bind(service)
-                .execute(&mut *transaction)
-                .await?;
+            sqlx::query(
+                "DELETE FROM subscriptions \
+                 WHERE user_id = $1 AND service = $2 AND channel_id <> ALL($3::text[])",
+            )
+            .bind(user_id)
+            .bind(service)
+            .bind(channel_ids)
+            .execute(&mut *transaction)
+            .await?;
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM subscriptions \
+                 WHERE user_id = $1 AND service = $2 AND channel_id = ANY($3::text[])",
+            )
+            .bind(user_id)
+            .bind(service)
+            .bind(channel_ids)
+            .fetch_one(&mut *transaction)
+            .await?;
+            kept = u64::try_from(count).unwrap_or(0);
         }
         let inserted = if channel_ids.is_empty() {
             0
@@ -148,7 +168,7 @@ impl Db {
             .rows_affected()
         };
         transaction.commit().await?;
-        Ok(inserted)
+        Ok(kept + inserted)
     }
 
     /// Store the metadata snapshot of one subscription row.

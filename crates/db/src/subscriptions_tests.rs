@@ -290,3 +290,66 @@ async fn twitch_follow_stores_handle_and_stays_out_of_youtube_list() {
 
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn replace_import_keeps_groups_and_metadata_of_kept_channels() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create succeeds");
+    let kept = "UC11111111111111111111";
+    let dropped = "UC22222222222222222222";
+    for channel in [kept, dropped] {
+        db.subscribe(user.id, "youtube", channel)
+            .await
+            .expect("subscribe succeeds");
+    }
+    db.set_subscription_meta(user.id, "youtube", kept, "Kept channel", None, true)
+        .await
+        .expect("meta succeeds");
+    let group = uuid::Uuid::new_v4();
+    db.create_group(user.id, group, "Music")
+        .await
+        .expect("group succeeds");
+    db.add_group_channel(user.id, group, "youtube", kept)
+        .await
+        .expect("group channel succeeds");
+
+    let count = db
+        .import_subscriptions(
+            user.id,
+            "youtube",
+            &[kept.to_string(), "UC33333333333333333333".to_string()],
+            true,
+        )
+        .await
+        .expect("replace import succeeds");
+    assert_eq!(count, 2, "both listed channels are subscribed");
+    let rows = db
+        .list_subscriptions(user.id, "youtube")
+        .await
+        .expect("list succeeds");
+    let ids: Vec<&str> = rows.iter().map(|row| row.channel_id.as_str()).collect();
+    assert!(!ids.contains(&dropped), "the unlisted channel is gone");
+    let kept_row = rows
+        .iter()
+        .find(|row| row.channel_id == kept)
+        .expect("kept is still there");
+    assert_eq!(
+        kept_row.name.as_deref(),
+        Some("Kept channel"),
+        "metadata stays"
+    );
+    assert_eq!(
+        db.group_channels(user.id, group)
+            .await
+            .expect("group lists"),
+        vec![kept.to_string()],
+        "the group still holds the kept channel"
+    );
+
+    test_db.drop_schema().await;
+}
