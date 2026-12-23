@@ -1393,6 +1393,18 @@ struct TableInner<K: SabrStreamKey> {
     opening: HashMap<K, Opening>,
 }
 
+/// Removes `key`'s opening entry when it is still `gate` (a later opener
+/// may have replaced it).
+fn release_gate<K: SabrStreamKey>(inner: &mut TableInner<K>, key: &K, gate: &Opening) {
+    if inner
+        .opening
+        .get(key)
+        .is_some_and(|other| Arc::ptr_eq(&other.0, &gate.0))
+    {
+        inner.opening.remove(key);
+    }
+}
+
 impl<K: SabrStreamKey> std::fmt::Debug for SabrStreamTable<K> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let inner = match self.inner.lock() {
@@ -1476,9 +1488,26 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
         match factory().await {
             Ok(stream) => {
                 let mut inner = self.lock_inner();
-                // The world may have filled up while this factory ran.
-                if inner.streams.len() >= self.limits.max_streams_total {
-                    return Err(SabrTableError::TooManyStreams);
+                // The world, or this owner's share, may have filled up
+                // while this factory ran. Either way the opening entry
+                // goes, or it would skip the checks (and count against
+                // the owner) forever.
+                let owner = key.owner();
+                let full = inner.streams.len() >= self.limits.max_streams_total;
+                let owner_full = inner
+                    .streams
+                    .keys()
+                    .filter(|existing| existing.owner() == owner)
+                    .count()
+                    >= self.limits.max_streams_per_user;
+                if full || owner_full {
+                    release_gate(&mut inner, &key, &gate);
+                    drop(opening);
+                    return Err(if full {
+                        SabrTableError::TooManyStreams
+                    } else {
+                        SabrTableError::TooManyForUser
+                    });
                 }
                 inner.opening.remove(&key);
                 inner.streams.insert(key, Arc::clone(&stream));
@@ -1487,13 +1516,7 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
             }
             Err(error) => {
                 let mut inner = self.lock_inner();
-                if inner
-                    .opening
-                    .get(&key)
-                    .is_some_and(|other| Arc::ptr_eq(&other.0, &gate.0))
-                {
-                    inner.opening.remove(&key);
-                }
+                release_gate(&mut inner, &key, &gate);
                 drop(opening);
                 Err(SabrTableError::Open(error))
             }
@@ -1546,12 +1569,11 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
             .keys()
             .filter(|existing| existing.owner() == owner)
             .count()
-            + usize::from(
-                inner
-                    .opening
-                    .keys()
-                    .any(|existing| existing.owner() == owner),
-            );
+            + inner
+                .opening
+                .keys()
+                .filter(|existing| existing.owner() == owner)
+                .count();
         if owned >= self.limits.max_streams_per_user {
             return Err(TableRejection::TooManyForUser);
         }

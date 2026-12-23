@@ -458,3 +458,32 @@ async fn json_post(
         .expect("the body reads");
     serde_json::from_slice(&bytes).expect("the body is JSON")
 }
+
+/// A made-up key gets no bucket of its own: before, any `Authorization:
+/// Key <random>` header escaped the address limit.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn made_up_keys_count_against_the_address() {
+    let test_db = TestDb::new().await;
+    let mut config = ServerConfig::default();
+    config.limits.enabled = true;
+    config.limits.general_per_second = 1;
+    config.limits.general_burst = 2;
+    config.limits.trust_forwarded_for = true;
+    let router = app(&config, Some(test_db.db().clone()));
+    for _ in 0..2 {
+        assert_eq!(
+            limited_get(&router, "/config", None, "10.0.0.9").await,
+            StatusCode::OK
+        );
+    }
+    for n in 0..3 {
+        let fake = format!("Key rpk_made_up_{n}");
+        assert_eq!(
+            limited_get(&router, "/config", Some(&fake), "10.0.0.9").await,
+            StatusCode::TOO_MANY_REQUESTS,
+            "a fresh made-up key is still limited by its address"
+        );
+    }
+    test_db.drop_schema().await;
+}

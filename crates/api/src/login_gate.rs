@@ -65,10 +65,14 @@ async fn signed_in<E>(state: &ApiState<E>, headers: &HeaderMap, query: Option<&s
         return false;
     };
     if let Some(key) = key_from_headers(headers) {
-        return matches!(
+        let valid = matches!(
             db.api_key_user_by_hash(&auth::hash_token(key)).await,
             Ok(Some(_))
         );
+        if valid {
+            state.limits.note_valid_key(key);
+        }
+        return valid;
     }
     let candidates = [
         cookie_token(headers),

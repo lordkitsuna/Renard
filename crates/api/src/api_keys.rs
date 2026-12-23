@@ -160,6 +160,8 @@ where
             .user_facing()
             .into_response();
     }
+    // A key just stored is valid: its requests get its own rate bucket.
+    state.limits.note_valid_key(&minted.key);
     (
         StatusCode::CREATED,
         [(header::CACHE_CONTROL, "no-store")],

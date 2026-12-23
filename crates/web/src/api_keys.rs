@@ -171,6 +171,8 @@ where
     {
         return settings_message(&session, "The key could not be stored. Please try again.");
     }
+    // A key just stored is valid: its requests get its own rate bucket.
+    state.limits.note_valid_key(&minted.key);
     render(&session, "Settings", created_body(&name, &minted.key))
 }
 

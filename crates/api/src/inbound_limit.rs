@@ -1,10 +1,12 @@
 //! Inbound per-client rate limits for the public API: one general limiter
 //! and one stricter limiter for the search routes, keyed by client IP —
-//! except requests carrying an API key, which get their own bucket.
+//! except requests carrying an API key a lookup has found valid, which get
+//! their own bucket (an unchecked key counts against its address).
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
@@ -68,7 +70,16 @@ pub struct InboundLimits {
     trust_forwarded_for: bool,
     general: Arc<DefaultKeyedRateLimiter<ClientKey>>,
     search: Arc<DefaultKeyedRateLimiter<ClientKey>>,
+    /// The bucket ids of API keys a lookup has found valid: only those get
+    /// a bucket of their own. Any other `Authorization: Key` header counts
+    /// against the client's address, so made-up keys cannot mint fresh
+    /// buckets to dodge the limits.
+    valid_keys: Arc<Mutex<HashSet<String>>>,
 }
+
+/// The most valid API keys remembered; past it the set starts over (a
+/// household has a handful of keys, so this only bounds abuse).
+const MAX_VALID_KEYS: usize = 1024;
 
 impl InboundLimits {
     /// The limiters for the given config.
@@ -84,7 +95,27 @@ impl InboundLimits {
                 config.search_per_second,
                 config.search_burst,
             ))),
+            valid_keys: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// Records that `key` was found valid by a database lookup, so its
+    /// requests get the key's own bucket from now on.
+    pub fn note_valid_key(&self, key: &str) {
+        let bucket = key_bucket(key);
+        let mut keys = self.valid_keys.lock().unwrap_or_else(|e| e.into_inner());
+        if keys.len() >= MAX_VALID_KEYS && !keys.contains(&bucket) {
+            keys.clear();
+        }
+        keys.insert(bucket);
+    }
+
+    /// Whether a lookup has found the key behind `bucket` valid.
+    fn knows_key(&self, bucket: &str) -> bool {
+        self.valid_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(bucket)
     }
 
     /// Whether the limits are enforced at all.
@@ -125,7 +156,12 @@ pub async fn limit(
     } else {
         &limits.general
     };
-    let key = client_key(&request, limits.trust_forwarded_for);
+    let key = match client_key(&request, limits.trust_forwarded_for) {
+        ClientKey::ApiKey(bucket) if !limits.knows_key(&bucket) => {
+            address_key(&request, limits.trust_forwarded_for)
+        }
+        key => key,
+    };
     if let Err(not_until) = limiter.check_key(&key) {
         return ApiError::too_many_requests(retry_after(not_until));
     }
@@ -140,6 +176,11 @@ fn client_key(request: &Request<Body>, trust_forwarded_for: bool) -> ClientKey {
     if let Some(key) = crate::accounts::key_from_headers(request.headers()) {
         return ClientKey::ApiKey(key_bucket(key));
     }
+    address_key(request, trust_forwarded_for)
+}
+
+/// The resolved client address of a request (ignoring any API key).
+fn address_key(request: &Request<Body>, trust_forwarded_for: bool) -> ClientKey {
     let extensions = request.extensions();
     let peer = if extensions.get::<UnixPeer>().is_some() {
         Peer::Unix

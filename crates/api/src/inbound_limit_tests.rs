@@ -161,3 +161,26 @@ fn non_key_authorization_stays_per_address() {
         assert_eq!(key, ClientKey::Addr(peer), "no key bucket for {value:?}");
     }
 }
+
+#[test]
+fn only_validated_keys_get_their_own_bucket() {
+    let limits = super::InboundLimits::new(super::LimitsConfig::default());
+    let bucket = |key: &str| match super::client_key(
+        &request(
+            Some(ip("203.0.113.7")),
+            false,
+            &[("authorization", &format!("Key {key}"))],
+        ),
+        false,
+    ) {
+        ClientKey::ApiKey(bucket) => bucket,
+        other => panic!("expected a key bucket, got {other:?}"),
+    };
+    assert!(
+        !limits.knows_key(&bucket("rpk_made_up")),
+        "a key nobody validated does not get a bucket of its own"
+    );
+    limits.note_valid_key("rpk_real");
+    assert!(limits.knows_key(&bucket("rpk_real")));
+    assert!(!limits.knows_key(&bucket("rpk_other")));
+}

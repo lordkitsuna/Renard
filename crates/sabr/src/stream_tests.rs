@@ -1455,3 +1455,59 @@ async fn get_or_open_replaces_a_session_that_ended() {
         "a live session is still shared"
     );
 }
+
+/// A factory that waits before opening, so several opens overlap.
+async fn slow_opener() -> Result<Arc<SabrStream>, NeverError> {
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    opener().await
+}
+
+#[tokio::test]
+async fn parallel_opens_by_one_user_respect_the_per_user_limit() {
+    let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits {
+        max_streams_total: 16,
+        max_streams_per_user: 2,
+        idle_timeout: Duration::from_secs(60),
+    });
+    let opens = (0..6).map(|n| table.get_or_open(key("alice", &format!("v{n}")), slow_opener));
+    let results = futures_util::future::join_all(opens).await;
+    let opened = results.iter().filter(|result| result.is_ok()).count();
+    assert_eq!(opened, 2, "only two of six parallel opens may run");
+    assert!(
+        results.iter().all(|result| {
+            result.is_ok() || matches!(result, Err(SabrTableError::TooManyForUser))
+        })
+    );
+    assert!(
+        table.get_or_open(key("bob", "v0"), opener).await.is_ok(),
+        "another user still gets a slot"
+    );
+}
+
+#[tokio::test]
+async fn a_rejected_open_leaves_no_opening_entry_behind() {
+    let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits {
+        max_streams_total: 1,
+        max_streams_per_user: 4,
+        idle_timeout: Duration::from_secs(60),
+    });
+    // Bob's open starts first; alice fills the table while it runs.
+    let bob = table.get_or_open(key("bob", "late"), slow_opener);
+    let alice = async {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        table.get_or_open(key("alice", "first"), opener).await
+    };
+    let (bob, alice) = tokio::join!(bob, alice);
+    assert!(alice.is_ok(), "alice opened");
+    assert!(
+        matches!(bob, Err(SabrTableError::TooManyStreams)),
+        "the table filled while bob's factory ran, got {bob:?}"
+    );
+    // The stale gate is gone: bob's retry is checked again, not waved
+    // through as an open already under way.
+    let again = table.get_or_open(key("bob", "late"), opener).await;
+    assert!(
+        matches!(again, Err(SabrTableError::TooManyStreams)),
+        "a retry still sees the full table, got {again:?}"
+    );
+}

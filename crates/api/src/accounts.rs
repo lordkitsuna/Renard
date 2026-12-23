@@ -163,6 +163,7 @@ pub(crate) async fn authenticate<E>(
             .await
             .map_err(|_| ApiError::unavailable("key lookup failed").user_facing())?
             .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
+        state.limits.note_valid_key(key);
         let _ = db.touch_api_key(found.1.id).await;
         return Ok((found.0, AuthSource::Key));
     }
