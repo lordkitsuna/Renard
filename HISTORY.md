@@ -1783,3 +1783,18 @@ audit-1 (12-22): fixes from a six-part code audit.
 - Subscriptions: an override import deletes only the channels it drops
   (delete-all cascaded into the groups and lost names/avatars).
 - Botguard: the stderr tail is cut on a character boundary (could panic).
+
+ops-1 (12-23): from the install agent's playback report.
+- Probe from the dev box (12-23): VISIONOS links play in full (0/5/50/95%
+  and byte 0 again, audio and video, 8jPQjjsBbIc and DOG2lmRNMdA); IOS
+  links 403 past about a minute, with or without botguard; TV fails
+  everywhere ("The page needs to be reloaded"); MWEB and desktop give no
+  plain URLs (SABR only). So a PO token cannot rescue plain links.
+- The VISIONOS -> IOS/TV fallback logs one WARN with the reason.
+- A bot check met by the extractor pauses the attestor for an hour (one
+  WARN); refused attestor runs back off 5, 10, 20, 40, 60 minutes.
+- A bot check gets reason "bot_check" (was "unavailable"); the /x/ media
+  routes answer it with 503, /streams and /x/dash keep their historic 500.
+- The full network run once saw BBB's plain link 403 at 3/4 (a rerun
+  passed): likely a VISIONOS blip falling back to IOS, as on the VPS.
+- New live test: the same links at 0/50/90% and from the start again.

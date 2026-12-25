@@ -129,7 +129,8 @@ impl ApiError {
 
     /// The status the `/x/` routes answer for the error's reason: 403 for
     /// a refusal that won't change by retrying, 404 for a removed video,
-    /// 503 for an offline stream. The Piped routes keep their historic
+    /// 503 for an offline stream or a bot check (both pass with time).
+    /// The Piped routes keep their historic
     /// statuses for LibreTube and only gain the reason.
     #[must_use]
     pub fn with_reason_status(mut self) -> Self {
@@ -138,7 +139,7 @@ impl ApiError {
                 StatusCode::FORBIDDEN
             }
             Some("removed") => StatusCode::NOT_FOUND,
-            Some("offline") => StatusCode::SERVICE_UNAVAILABLE,
+            Some("offline" | "bot_check") => StatusCode::SERVICE_UNAVAILABLE,
             _ => self.status,
         };
         self
@@ -207,6 +208,16 @@ pub fn reason_name(kind: UnavailableKind) -> &'static str {
 
 impl From<ExtractError> for ApiError {
     fn from(error: ExtractError) -> Self {
+        // YouTube refusing this server's address for now, not the video:
+        // reason "bot_check" (was "unavailable"); the `/x/` routes answer
+        // it with 503, the Piped routes keep their historic status.
+        if error.is_bot_check() {
+            let message = match error {
+                ExtractError::Unavailable { reason, .. } => reason,
+                _ => String::new(),
+            };
+            return ApiError::unavailable(message).with_reason("bot_check");
+        }
         let reason = error.unavailable_kind().map(reason_name);
         let mapped = Self::from_extract(error);
         match reason {
@@ -300,5 +311,34 @@ mod tests {
             let body = std::str::from_utf8(&bytes).expect("the body is UTF-8");
             assert_eq!(body, expected);
         }
+    }
+
+    /// YouTube's bot check refuses this server's address for now: reason
+    /// "bot_check" everywhere, 503 on the `/x/` routes.
+    #[test]
+    fn a_bot_check_is_a_temporary_refusal() {
+        let error = ApiError::from(extractor::ExtractError::unavailable(
+            "Sign in to confirm you\u{2019}re not a bot",
+        ));
+        assert_eq!(
+            error.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "the Piped routes keep their historic status"
+        );
+        assert_eq!(error.reason(), Some("bot_check"));
+        let precise = ApiError::from(extractor::ExtractError::unavailable(
+            "Sign in to confirm you're not a bot",
+        ))
+        .with_reason_status();
+        assert_eq!(
+            precise.status(),
+            axum::http::StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert!(error.message().contains("not a bot"));
+        let other = ApiError::from(extractor::ExtractError::unavailable("Video unavailable"));
+        assert_eq!(
+            other.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 }

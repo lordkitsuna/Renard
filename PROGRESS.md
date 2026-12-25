@@ -1,6 +1,10 @@
 # PROGRESS
 
 ## State
+ops-1 (12-23): fallback/bot-check logging, attestor backoff and pause,
+bot check = 503 bot_check. Open: why VISIONOS fails on the owner's VPS
+(read the new "the VISIONOS client failed" WARN), and cached VISIONOS
+links that 403 after first use there (not reproduced on the dev box).
 audit-1 (12-22): fixes for the audit's confirmed bugs and holes (see
 HISTORY). Open from the audit: login limiter race and name lock-out, IPv6
 /64 buckets, no password change, login_required + registration allowed,

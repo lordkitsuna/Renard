@@ -237,6 +237,25 @@ impl RustyPipeExtractor {
         Ok(resolved)
     }
 
+    /// A bot check on this server's own requests flags its address: the
+    /// attestor pauses (its watch-page loads would only prolong it), said
+    /// once per pause.
+    fn note_error(&self, error: &ExtractError) {
+        if !error.is_bot_check() {
+            return;
+        }
+        let paused = self
+            .attestor
+            .as_ref()
+            .is_some_and(crate::attestor::Attestor::note_bot_check);
+        if paused {
+            warn(
+                "youtube: this address got the \"confirm you're not a bot\" check; \
+                 the attestor pauses for an hour",
+            );
+        }
+    }
+
     /// The botguard sidecar client, when enabled.
     #[must_use]
     pub fn botguard(&self) -> Option<&crate::botguard::BotguardClient> {
@@ -279,9 +298,22 @@ impl Extractor for RustyPipeExtractor {
             .await
         {
             Ok(streams) => Ok(streams),
-            Err(_) => {
-                self.streams_from_clients(video_id, PLAIN_PLAYER_CLIENTS)
-                    .await
+            Err(error) => {
+                self.note_error(&error);
+                // Silent before (12-23): the only trace was `c=IOS` in
+                // the links, which stop after about a minute.
+                warn(&format!(
+                    "streams: {video_id}: the VISIONOS client failed ({error}); \
+                     plain links come from IOS/TV, which stop after about a minute \
+                     on long videos"
+                ));
+                let fallback = self
+                    .streams_from_clients(video_id, PLAIN_PLAYER_CLIENTS)
+                    .await;
+                if let Err(error) = &fallback {
+                    self.note_error(error);
+                }
+                fallback
             }
         }
     }
@@ -355,7 +387,8 @@ impl Extractor for RustyPipeExtractor {
             query.player_from_client(video_id.as_str(), self.sabr_player_client.client_type()),
         )
         .await
-        .map_err(map_error)?;
+        .map_err(map_error)
+        .inspect_err(|error| self.note_error(error))?;
         let mut streams = convert::streams_from_player(&player);
         match botguard.content_po_token(video_id.as_str()).await {
             Ok(token) => streams.po_token = Some(token),
@@ -662,6 +695,15 @@ pub fn sabr_client_identity(
     client: SabrPlayerClient,
 ) -> rustypipe::client::InnertubeClientIdentity {
     rustypipe::client::innertube_client_identity(client.client_type())
+}
+
+/// Writes `message` to stderr at warn level, in the server log's format
+/// (this crate has no logger).
+fn warn(message: &str) {
+    let timestamp = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    eprintln!("{timestamp} WARN {message}");
 }
 
 #[cfg(test)]

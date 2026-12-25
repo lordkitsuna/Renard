@@ -49,6 +49,19 @@ pub const RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// this address only prolong the block.
 pub const BLOCKED_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
+/// The wait after `failures` failed refreshes in a row: [`RETRY_INTERVAL`]
+/// doubled for each one after the first (5, 10, 20, 40 minutes), at most
+/// [`BLOCKED_INTERVAL`]. On a bad hour the old fixed 5 minutes loaded a
+/// watch page about 10 times an hour from one address, which may itself
+/// keep it untrusted.
+#[must_use]
+pub fn retry_wait(failures: u32) -> Duration {
+    let doublings = failures.saturating_sub(1).min(8);
+    RETRY_INTERVAL
+        .saturating_mul(1u32 << doublings)
+        .min(BLOCKED_INTERVAL)
+}
+
 /// An attested visitor is not used after this age (trust was gone at 41
 /// minutes in the measurements; a missed refresh must not hand out a
 /// visitor that is already refused).
@@ -114,6 +127,8 @@ struct Inner {
     work_dir: PathBuf,
     current: Mutex<Option<(String, Instant)>>,
     runs: AtomicU64,
+    /// Set when the extractor met YouTube's bot check: no runs before.
+    paused_until: Mutex<Option<Instant>>,
 }
 
 impl Attestor {
@@ -130,6 +145,7 @@ impl Attestor {
                 work_dir,
                 current: Mutex::new(None),
                 runs: AtomicU64::new(0),
+                paused_until: Mutex::new(None),
             }),
         }
     }
@@ -142,6 +158,30 @@ impl Attestor {
             .as_ref()
             .filter(|(_, at)| at.elapsed() < MAX_AGE)
             .map(|(visitor_data, _)| visitor_data.clone())
+    }
+
+    /// Pauses the refresh for [`BLOCKED_INTERVAL`]: the extractor's own
+    /// requests met YouTube's bot check, so this address is flagged and
+    /// more watch-page loads would only prolong it. True when this call
+    /// started a pause (false while one is already running).
+    pub fn note_bot_check(&self) -> bool {
+        let Ok(mut paused) = self.inner.paused_until.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        if paused.is_some_and(|until| until > now) {
+            return false;
+        }
+        *paused = Some(now + BLOCKED_INTERVAL);
+        true
+    }
+
+    /// How long the refresh must still wait after a bot check, if at all.
+    fn paused_for(&self) -> Option<Duration> {
+        let paused = self.inner.paused_until.lock().ok()?;
+        paused
+            .and_then(|until| until.checked_duration_since(Instant::now()))
+            .filter(|wait| !wait.is_zero())
     }
 
     /// Runs Chromium once and, on success, makes its visitor data current.
@@ -178,9 +218,11 @@ impl Attestor {
         Err(last)
     }
 
-    /// Attests now and then every [`REFRESH_INTERVAL`] (after a failure:
-    /// [`RETRY_INTERVAL`]), for as long as the runtime lives. `report`
-    /// sees every result (the server logs them; this crate has no logger).
+    /// Attests now and then every [`REFRESH_INTERVAL`] (after failures:
+    /// [`retry_wait`], growing with each one in a row; after a bot check:
+    /// [`BLOCKED_INTERVAL`]), for as long as the runtime lives, and holds
+    /// off while [`Attestor::note_bot_check`] paused it. `report` sees
+    /// every result (the server logs them; this crate has no logger).
     pub fn spawn_refresh<F>(&self, report: F)
     where
         F: Fn(&Result<(), AttestError>) + Send + 'static,
@@ -189,12 +231,23 @@ impl Attestor {
         tokio::spawn(async move {
             // Profiles left by a crashed or killed earlier server.
             let _ = tokio::fs::remove_dir_all(&attestor.inner.work_dir).await;
+            let mut failures = 0u32;
             loop {
+                if let Some(wait) = attestor.paused_for() {
+                    tokio::time::sleep(wait).await;
+                    continue;
+                }
                 let result = attestor.attest().await;
                 let wait = match &result {
-                    Ok(()) => REFRESH_INTERVAL,
+                    Ok(()) => {
+                        failures = 0;
+                        REFRESH_INTERVAL
+                    }
                     Err(AttestError::Blocked(_)) => BLOCKED_INTERVAL,
-                    Err(_) => RETRY_INTERVAL,
+                    Err(_) => {
+                        failures = failures.saturating_add(1);
+                        retry_wait(failures)
+                    }
                 };
                 report(&result);
                 tokio::time::sleep(wait).await;

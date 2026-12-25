@@ -134,6 +134,16 @@ impl ExtractError {
         MEMBERS_MARKERS.iter().any(|marker| reason.contains(marker))
     }
 
+    /// Whether YouTube showed its "confirm you're not a bot" check: a
+    /// refusal of this server's address for now, not of the video.
+    #[must_use]
+    pub fn is_bot_check(&self) -> bool {
+        let Self::Unavailable { reason, .. } = self else {
+            return false;
+        };
+        reason.to_lowercase().contains("not a bot")
+    }
+
     /// Whether YouTube refused this as a guest: a sign-in, bot-check or
     /// age wall that the user's own login may pass (yt-auth-4). Read from
     /// YouTube's unavailability text, the only form this error keeps.

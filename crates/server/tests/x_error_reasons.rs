@@ -14,10 +14,12 @@ async fn x_playlists_answer_the_reason_with_its_status() {
         (AGE_WALLED_VIDEO, StatusCode::FORBIDDEN, "age_restricted"),
         (MEMBERS_ONLY_VIDEO, StatusCode::FORBIDDEN, "members_only"),
         ("goneVideo01", StatusCode::NOT_FOUND, "removed"),
+        // ops-1: a bot check is the address, not the video: 503 (it
+        // passes with time) and its own reason (was 500 "unavailable").
         (
             BOT_WALLED_VIDEO,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "unavailable",
+            StatusCode::SERVICE_UNAVAILABLE,
+            "bot_check",
         ),
     ] {
         for path in [

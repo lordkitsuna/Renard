@@ -114,3 +114,32 @@ async fn a_missing_xvfb_fails_typed_before_chromium_starts() {
     );
     assert!(matches!(attestor.attest().await, Err(AttestError::Xvfb(_))));
 }
+
+#[test]
+fn refusals_in_a_row_back_off_up_to_an_hour() {
+    let minutes = |failures| retry_wait(failures).as_secs() / 60;
+    assert_eq!(
+        [1, 2, 3, 4, 5, 9, u32::MAX].map(minutes),
+        [5, 10, 20, 40, 60, 60, 60]
+    );
+}
+
+#[test]
+fn a_bot_check_pauses_the_refresh_once() {
+    let attestor = Attestor::new(
+        PathBuf::from("/nonexistent/chromium"),
+        None,
+        std::env::temp_dir().join("renard-attestor-pause-test"),
+    );
+    assert!(attestor.paused_for().is_none());
+    assert!(
+        attestor.note_bot_check(),
+        "the first bot check starts a pause"
+    );
+    assert!(
+        !attestor.note_bot_check(),
+        "a second one while paused does not"
+    );
+    let wait = attestor.paused_for().expect("paused");
+    assert!(wait > BLOCKED_INTERVAL - Duration::from_secs(5) && wait <= BLOCKED_INTERVAL);
+}
