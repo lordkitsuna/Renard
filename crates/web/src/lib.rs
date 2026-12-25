@@ -32,6 +32,7 @@ mod preferences;
 mod prefetch;
 mod rich_text;
 mod search;
+mod search_twitch;
 mod sub_groups;
 mod subscriptions;
 mod subscriptions_io;

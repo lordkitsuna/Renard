@@ -3,6 +3,7 @@
 //! and the "Past broadcasts" list on `/ui/tw/{login}`, with the Twitch
 //! source pointed at a local GQL/usher stub. The ignored `net_` test goes
 //! to a real recent VOD of a public channel.
+//! Also the Twitch part of search (twitch-search-1), against the same stub.
 
 mod common;
 
@@ -508,4 +509,86 @@ async fn channel_page_plays_a_live_channel_nobody_follows() {
         "the stream title and display name are shown: {body}"
     );
     assert!(!body.contains("not live"), "no offline notice: {body}");
+}
+
+/// One Twitch search answer (twitch-search-1), written by hand in the
+/// live endpoint's shape: one live stream and its channel.
+fn search_answer() -> (u16, String, String) {
+    json_body(
+        200,
+        &json!({ "data": {
+            "searchUsers": { "edges": [ { "node": {
+                "id": "9", "login": "caedrel", "displayName": "Caedrel",
+                "profileImageURL": "https://static-cdn.jtvnw.net/a.png",
+                "followers": { "totalCount": 1500 }, "stream": { "id": "1" } } } ] },
+            "searchStreams": { "edges": [ { "node": {
+                "id": "1", "title": "worlds watch party", "viewersCount": 4200,
+                "previewImageURL": "https://static-cdn.jtvnw.net/p.jpg",
+                "game": { "displayName": "League of Legends" },
+                "broadcaster": { "id": "9", "login": "caedrel", "displayName": "Caedrel" } } } ] }
+        } }),
+    )
+}
+
+#[tokio::test]
+async fn search_with_twitch_shows_streams_and_channels() {
+    let stub = StubTwitch::start(vec![search_answer()]).await;
+    let (status, body) = get_text(
+        web_app_with_stub(&stub),
+        "/ui/search?q=caedrel&source=twitch",
+    )
+    .await;
+    stub.shutdown();
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("worlds watch party"),
+        "the live stream: {body}"
+    );
+    assert!(body.contains("1.5K followers"), "the channel: {body}");
+    assert!(body.contains(r#"href="/ui/tw/caedrel""#));
+    assert!(
+        body.contains(r#"class="active" href="/ui/search?q=caedrel&amp;filter=videos&amp;source=twitch" aria-current="page">Twitch"#),
+        "the Twitch button is marked: {body}"
+    );
+    assert!(
+        !body.contains("search-filters"),
+        "no YouTube result types on Twitch"
+    );
+}
+
+#[tokio::test]
+async fn search_all_loads_the_twitch_row_after_the_page() {
+    let stub = StubTwitch::start(vec![search_answer()]).await;
+    let app = web_app_with_stub(&stub);
+    let (status, page) = get_text(app.clone(), "/ui/search?q=caedrel").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        page.contains(r#"hx-get="/ui/search/twitch?q=caedrel&amp;filter=videos""#),
+        "the row loads after the page: {page}"
+    );
+    assert!(
+        !page.contains("worlds watch party"),
+        "the page itself does not wait on Twitch"
+    );
+    let (status, row) = get_text(app, "/ui/search/twitch?q=caedrel&filter=videos").await;
+    stub.shutdown();
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        row.contains("On Twitch") && row.contains("worlds watch party"),
+        "{row}"
+    );
+}
+
+#[tokio::test]
+async fn a_failing_twitch_search_leaves_youtube_alone() {
+    // An empty stub queue answers 429.
+    let stub = StubTwitch::start(Vec::new()).await;
+    let app = web_app_with_stub(&stub);
+    let (status, row) = get_text(app.clone(), "/ui/search/twitch?q=caedrel").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(row.trim().is_empty(), "no row: {row}");
+    let (status, page) = get_text(app, "/ui/search?q=caedrel&source=twitch").await;
+    stub.shutdown();
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("Twitch search is unavailable"), "{page}");
 }

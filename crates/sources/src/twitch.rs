@@ -32,6 +32,7 @@ pub mod assets;
 pub mod chat;
 mod gql;
 pub mod oauth;
+pub mod search;
 mod status;
 mod usher;
 pub mod vod;

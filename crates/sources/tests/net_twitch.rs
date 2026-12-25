@@ -214,3 +214,27 @@ async fn net_twitch_vod_info() {
         other => panic!("an unknown VOD must be NotFound, got {other:?}"),
     }
 }
+
+/// twitch-search-1: a search without an integrity token still answers:
+/// the official channel is among the channels for "twitch", and a popular
+/// category's word finds live streams.
+#[tokio::test]
+#[ignore = "net_twitch_search_answers: hits the public Twitch GraphQL endpoint"]
+async fn net_twitch_search_answers() {
+    let source = TwitchSource::web();
+    let found = source.search("twitch").await.expect("the search answers");
+    assert!(
+        found
+            .channels
+            .iter()
+            .any(|channel| channel.login == "twitch"),
+        "the official channel is found: {:?}",
+        found.channels.iter().map(|c| &c.login).collect::<Vec<_>>()
+    );
+    let live = source
+        .search("minecraft")
+        .await
+        .expect("the search answers");
+    assert!(!live.streams.is_empty(), "someone streams Minecraft");
+    assert!(live.streams.iter().all(|stream| !stream.login.is_empty()));
+}

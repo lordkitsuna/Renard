@@ -30,6 +30,7 @@ where
         .route("/ui/login", get(login))
         .route("/ui/search", get(crate::search::search_page))
         .route("/ui/search/more", get(crate::search::search_more))
+        .route("/ui/search/twitch", get(crate::search::search_twitch_row))
         .route("/ui/feed", get(crate::feed::feed_page))
         .route("/ui/feed/more", get(crate::feed::feed_more))
         .route("/ui/channel/{id}", get(crate::channel::channel_page))

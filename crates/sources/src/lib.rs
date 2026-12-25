@@ -23,6 +23,7 @@ pub use twitch::oauth::{
     CHAT_SEND_SCOPE, DeviceFlow, DevicePoll, SendReceipt, SendTarget, TokenSet, TokenValidation,
     TwitchOAuthClient, TwitchOAuthError,
 };
+pub use twitch::search::{TwitchChannelHit, TwitchSearch, TwitchStreamHit};
 pub use twitch::vod::{MutedSegment, VodItem, VodListPage, VodPlayback};
 pub use twitch::vod_chat::{VodChatComment, VodChatPage};
 pub use twitch::{SESSION_REJECTED, TwitchSource};

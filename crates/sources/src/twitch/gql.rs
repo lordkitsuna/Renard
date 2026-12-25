@@ -24,6 +24,18 @@ pub const USERS_QUERY: &str = "query Users($logins: [String!]) { users(logins: $
      login displayName profileImageURL(width: 300) stream { id title viewersCount createdAt \
      type game { displayName } archiveVideo { id } } } }";
 
+/// The GQL query of a search (twitch-search-1): matching channels and live
+/// streams in one request. Twitch's own `searchFor` (what twitch.tv uses)
+/// needs a client-integrity token; these two fields answer without one,
+/// but only their first page (no cursor; `after` fails the integrity
+/// check). Probed live 2026-12-25; up to 100 per field.
+pub const SEARCH_QUERY: &str = "query Search($query: String!, $first: Int!) { \
+     searchUsers(userQuery: $query, first: $first) { edges { node { id login displayName \
+     description profileImageURL(width: 300) followers { totalCount } stream { id } } } } \
+     searchStreams(userQuery: $query, first: $first) { edges { node { id title viewersCount \
+     createdAt previewImageURL(width: 640, height: 360) game { displayName } \
+     broadcaster { id login displayName profileImageURL(width: 300) } } } } }";
+
 /// The GQL query for channel display data (lib-3), kept apart from
 /// [`USERS_QUERY`] so a field Twitch drops can never break the live poll.
 pub const USERS_META_QUERY: &str = "query UsersMeta($logins: [String!]) { users(logins: $logins) \
@@ -123,6 +135,53 @@ pub struct GqlData {
     /// id is unknown).
     #[serde(default)]
     pub video: Option<GqlVideo>,
+    /// Channels matching a [`SEARCH_QUERY`].
+    #[serde(default, rename = "searchUsers")]
+    pub search_users: Option<GqlEdges<GqlUser>>,
+    /// Live streams matching a [`SEARCH_QUERY`].
+    #[serde(default, rename = "searchStreams")]
+    pub search_streams: Option<GqlEdges<GqlSearchStream>>,
+}
+
+/// A connection's nodes (`{ edges: [{ node }] }`); `null` nodes stay `None`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlEdges<T> {
+    #[serde(default = "Vec::new")]
+    pub edges: Vec<GqlEdge<T>>,
+}
+
+/// One edge of [`GqlEdges`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct GqlEdge<T> {
+    #[serde(default = "Option::default")]
+    pub node: Option<T>,
+}
+
+/// A follower count (`followers { totalCount }`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlCount {
+    #[serde(default)]
+    pub total_count: Option<i64>,
+}
+
+/// One live stream of a search.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GqlSearchStream {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub viewers_count: Option<i64>,
+    /// UTC timestamp like `2026-11-20T06:38:51Z`.
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default, rename = "previewImageURL")]
+    pub preview_image_url: Option<String>,
+    #[serde(default)]
+    pub game: Option<GqlGame>,
+    #[serde(default)]
+    pub broadcaster: Option<GqlUser>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -153,6 +212,9 @@ pub struct GqlUser {
     /// Saved broadcasts requested by [`VOD_LIST_QUERY`].
     #[serde(default)]
     pub videos: Option<GqlVideoConnection>,
+    /// Requested by [`SEARCH_QUERY`].
+    #[serde(default)]
+    pub followers: Option<GqlCount>,
 }
 
 /// The channel's current stream, if any. `type` is `"live"` for a live

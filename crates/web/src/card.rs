@@ -85,6 +85,8 @@ pub struct ChannelCard {
     pub avatar: Option<String>,
     /// The subscriber count; -1 when unknown.
     pub subscribers: i64,
+    /// The count is Twitch followers, not YouTube subscribers.
+    pub followers: bool,
     /// Whether the channel has the verified mark.
     pub verified: bool,
     /// The channel page.
@@ -213,7 +215,8 @@ pub fn channel_card(item: &ChannelCard) -> Markup {
     let subscribers: Option<Markup> = (item.subscribers > 0).then(|| {
         html! {
             span class="card-subscribers" {
-                (crate::format::format_count(item.subscribers as u64)) " subscribers"
+                (crate::format::format_count(item.subscribers as u64))
+                (if item.followers { " followers" } else { " subscribers" })
             }
         }
     });

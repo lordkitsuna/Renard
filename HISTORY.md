@@ -1883,6 +1883,18 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+twitch-search-1 (12-25): Twitch in search, with All / YouTube / Twitch.
+- Search had no way to find Twitch channels or streams. Twitch's own
+  `searchFor` needs an integrity token; `searchUsers` and `searchStreams`
+  answer without one, first page only (docs/inventory/twitch-gql.md).
+- `TwitchSource::search` asks both in one GQL request (40 each).
+- `/ui/search` gets All / YouTube / Twitch buttons (`source=`). All shows
+  a row of Twitch live streams and channels above the YouTube results,
+  loaded by htmx from `/ui/search/twitch` so YouTube never waits on
+  Twitch; Twitch shows all its live streams, then channels; YouTube is
+  the page as before. Cards open `/ui/tw/{login}`, images go through the
+  proxy, channel cards count followers.
+
 twitch-feed-1 (12-25): Twitch in the web feed, with All / YouTube / Twitch.
 - The owner linked Twitch and found no way to see it in the feed: the web
   feed read only YouTube subscriptions (Twitch was in "Live now" only).

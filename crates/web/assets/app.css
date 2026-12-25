@@ -472,6 +472,29 @@ button.danger:hover {
   margin: 1.5rem auto;
 }
 
+/* Twitch in search (twitch-search-1): the row above YouTube's results on
+   "All" and the section headings of the Twitch view. */
+.search-section {
+  margin: 1.25rem 0 0.75rem;
+  font-size: 1.05rem;
+}
+
+.search-twitch {
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.search-twitch .results + .results {
+  margin-top: 1rem;
+}
+
+.search-more {
+  display: inline-block;
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+}
+
 .feed-toggle {
   display: flex;
   gap: 0.5rem;

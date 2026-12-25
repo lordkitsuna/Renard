@@ -184,6 +184,7 @@ pub use sources::TwitchSource;
 pub use sources::{ChannelMetaSource, Source, VodInfoSource, VodItem, VodListSource};
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use sources::{SESSION_REJECTED, SourceError};
+pub use sources::{TwitchChannelHit, TwitchSearch, TwitchStreamHit};
 pub use sources::{VodChatComment, VodChatPage};
 
 mod web_history;

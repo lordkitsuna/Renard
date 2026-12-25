@@ -16,7 +16,9 @@ use api::{ApiState, WebSession, WebSessionRejection};
 use crate::card::{
     CardItem, ChannelCard, PlaylistCard, channel_card, item_card, playlist_card, stream_kind,
 };
+use crate::feed_filter::{FeedSource, source_requested};
 use crate::layout::{SessionView, layout};
+use crate::search_twitch::{search_url, source_tabs, twitch_results, twitch_row};
 use crate::urlenc::{url_decode, url_encode};
 
 /// The maximum length of a search query: everything beyond is dropped.
@@ -109,6 +111,7 @@ pub fn channel_card_view(item: &ChannelItem) -> ChannelCard {
         name: item.name.clone().unwrap_or_default(),
         avatar: Some(item.thumbnail.clone()).filter(|t| !t.is_empty()),
         subscribers: item.subscribers,
+        followers: false,
         verified: item.verified,
         url: channel_url(&Some(item.url.clone())),
     }
@@ -151,8 +154,9 @@ pub fn load_more(q: &str, filter: SearchFilter, token: &str) -> Markup {
 }
 
 /// The result-type pills of a search (ux-3): Videos, Channels, Playlists
-/// and All, each a plain link keeping the query, the current one marked.
-pub fn filter_tabs(q: &str, filter: SearchFilter) -> Markup {
+/// and All, each a plain link keeping the query (and the service), the
+/// current one marked.
+pub fn filter_tabs(q: &str, filter: SearchFilter, source: FeedSource) -> Markup {
     let tabs = [
         (SearchFilter::Videos, "Videos"),
         (SearchFilter::Channels, "Channels"),
@@ -162,7 +166,7 @@ pub fn filter_tabs(q: &str, filter: SearchFilter) -> Markup {
     html! {
         nav class="feed-toggle search-filters" aria-label="Result type" {
             @for (tab, label) in tabs {
-                @let href = format!("/ui/search?q={}&filter={}", url_encode(q), tab.as_str());
+                @let href = search_url(q, tab, source);
                 @if tab == filter {
                     a class="active" href=(href) aria-current="page" { (label) }
                 } @else {
@@ -173,10 +177,40 @@ pub fn filter_tabs(q: &str, filter: SearchFilter) -> Markup {
     }
 }
 
-/// The body of the full search page.
+/// The body of the full search page, YouTube and Twitch together.
+#[cfg(test)]
 pub fn search_body(
     q: &str,
     filter: SearchFilter,
+    cards: &[Markup],
+    nextpage: Option<&str>,
+) -> Markup {
+    search_body_in(q, filter, FeedSource::All, cards, nextpage)
+}
+
+/// The header of a search with a query (twitch-search-1): the service
+/// buttons and, on "All", the Twitch row, which htmx loads after the page
+/// so the YouTube results never wait on Twitch.
+fn search_header(q: &str, filter: SearchFilter, source: FeedSource) -> Markup {
+    let row = format!(
+        "/ui/search/twitch?q={}&filter={}",
+        url_encode(q),
+        filter.as_str()
+    );
+    html! {
+        (source_tabs(q, filter, source))
+        @if source == FeedSource::All {
+            div class="search-twitch-slot" hx-get=(row) hx-trigger="load" hx-swap="outerHTML" {}
+        }
+    }
+}
+
+/// [`search_body`] for one service's buttons: YouTube's results, with the
+/// Twitch row on "All".
+pub fn search_body_in(
+    q: &str,
+    filter: SearchFilter,
+    source: FeedSource,
     cards: &[Markup],
     nextpage: Option<&str>,
 ) -> Markup {
@@ -189,14 +223,16 @@ pub fn search_body(
     } else if cards.is_empty() {
         html! {
             div class="search-results" {
-                (filter_tabs(q, filter))
+                (search_header(q, filter, source))
+                (filter_tabs(q, filter, source))
                 p class="search-hint" { (format!("No results for “{q}”.")) }
             }
         }
     } else {
         html! {
             div class="search-results" {
-                (filter_tabs(q, filter))
+                (search_header(q, filter, source))
+                (filter_tabs(q, filter, source))
                 div class="results" {
                     @for card in cards { (card) }
                 }
@@ -243,7 +279,7 @@ fn error_page(q: &str, session: Option<&SessionView>) -> Response {
 /// load-more control.
 fn page_response(
     q: &str,
-    filter: SearchFilter,
+    (filter, source): (SearchFilter, FeedSource),
     session: Option<&SessionView>,
     items: &[ContentItem],
     nextpage: Option<&str>,
@@ -254,11 +290,20 @@ fn page_response(
             "Search",
             session,
             q,
-            search_body(q, filter, &cards, nextpage),
+            search_body_in(q, filter, source, &cards, nextpage),
         )
         .into_string(),
     )
     .into_response()
+}
+
+/// The image of Twitch's CDN through the instance's image proxy.
+fn twitch_image<E>(state: &ApiState<E>, url: &str) -> Option<String> {
+    api::proxy_images::proxy_any_image(
+        Some(url.to_owned()),
+        &state.public_url_proxy_base,
+        state.hash_secret.as_deref(),
+    )
 }
 
 /// `GET /ui/search?q=<query>&filter=<all|videos|channels|playlists>`: the
@@ -274,14 +319,26 @@ where
 {
     let q = truncate_q(query.get("q").map(String::as_str).unwrap_or("").trim());
     let filter = parse_filter(query.get("filter").map(String::as_str));
+    let source = source_requested(&query);
     let view = session.ok().map(|s| SessionView::from_session(&s));
     if q.is_empty() {
-        return page_response(&q, filter, view.as_ref(), &[], None);
+        return page_response(&q, (filter, source), view.as_ref(), &[], None);
+    }
+    if source == FeedSource::Twitch {
+        let found = state.0.twitch.search(&q).await.ok();
+        let proxy = |url: &str| twitch_image(&state.0, url);
+        let body = html! {
+            div class="search-results" {
+                (source_tabs(&q, filter, source))
+                (twitch_results(&q, found.as_ref(), &proxy))
+            }
+        };
+        return Html(layout("Search", view.as_ref(), &q, body).into_string()).into_response();
     }
     match state.0.extractor.search(&q, filter).await {
         Ok(result) => page_response(
             &q,
-            filter,
+            (filter, source),
             view.as_ref(),
             &result.items,
             result.nextpage.as_deref(),
@@ -319,6 +376,30 @@ where
         }
         Err(_) => fragment_error(),
     }
+}
+
+/// `GET /ui/search/twitch?q=&filter=`: the Twitch row of an "All" search
+/// (twitch-search-1), loaded by htmx after the page. Empty when Twitch
+/// finds nothing or does not answer: the YouTube results stand alone.
+pub async fn search_twitch_row<E>(
+    state: State<ApiState<E>>,
+    query: Query<HashMap<String, String>>,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let q = truncate_q(query.get("q").map(String::as_str).unwrap_or("").trim());
+    let filter = parse_filter(query.get("filter").map(String::as_str));
+    let found = if q.is_empty() {
+        None
+    } else {
+        state.0.twitch.search(&q).await.ok()
+    };
+    let proxy = |url: &str| twitch_image(&state.0, url);
+    let row = found
+        .map(|found| twitch_row(&q, filter, &found, &proxy))
+        .unwrap_or_default();
+    Html(row.into_string()).into_response()
 }
 
 /// The fragment view of a search error: an error box htmx can swap in.
