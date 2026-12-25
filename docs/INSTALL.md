@@ -551,6 +551,37 @@ signs in to nothing.
    tries again (more page loads only prolong such a block). Without a fresh
    attested visitor SABR falls back to plain links, as before.
 
+### Optional: the session keeper (saved YouTube cookies that keep working)
+
+A signed-in browser renews its YouTube cookies about every 10 minutes, and
+Google then refuses the old ones, so cookies pasted into Settings stop
+working within minutes. The session keeper fixes that: Renard runs one
+Chromium for as long as it runs, gives every user who saved cookies a
+private browser context with one YouTube page open, and that page keeps the
+session renewed. Every 3 minutes Renard stores the current cookies again
+(sealed, like the pasted ones), so a restart picks the sessions up where
+they were. If YouTube signs a session out, the user's cookie status in
+Settings says "expired" and they paste new cookies.
+
+1. Chromium and Xvfb as for the attestor (step 1 above). One browser runs
+   all the time: about 360 MB with one saved session (measured 12-24),
+   plus one YouTube tab for each further one.
+2. Enable it (the attestor's drop-in from step 3 above covers it too):
+
+   ```toml
+   [youtube.keeper]
+   chromium = "/usr/bin/chromium"
+   xvfb = "/usr/bin/Xvfb"
+   ```
+
+3. Get the cookies from a session nothing else uses: sign in to YouTube in
+   a private (incognito) window, export the youtube.com cookies, close the
+   window without signing out, then paste them in Settings. A session that
+   your everyday browser keeps using is renewed there too, and the two
+   copies then knock each other out.
+4. Restart and check the log for `session keeper enabled`. Its browser
+   profile lives in `<data_dir>/session-keeper` and is cleared at every start.
+
 If Chromium fails to start, the log shows the reason. A warning that
 Renard "runs as process 1" means a container or unit runs it without an
 init: Chromium's leftover helper processes then pile up (set

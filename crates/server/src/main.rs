@@ -205,6 +205,20 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         config.relay.to_relay_config(),
         database,
     );
+    if config.youtube.keeper.chromium.is_some() {
+        if feed_db.is_some() {
+            let mode = if config.youtube.keeper.xvfb.is_some() {
+                "Chromium on its own Xvfb display"
+            } else {
+                "headless Chromium"
+            };
+            logging::info(&format!(
+                "session keeper enabled: {mode} keeps saved YouTube sessions renewed"
+            ));
+        } else {
+            logging::warn("[youtube.keeper] needs the account database; it stays off");
+        }
+    }
     // The proxy builds its own client (with the allowlist redirect
     // policy); this general one only feeds the RSS refresh loop.
     let client = relay::base_client();

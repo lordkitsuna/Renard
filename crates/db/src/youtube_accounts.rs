@@ -208,6 +208,37 @@ impl Db {
         Ok(done.rows_affected() > 0)
     }
 
+    /// Replaces the stored cookie with the session keeper's renewed copy
+    /// of it (sabr-web-1), keeping the save time and test result: the
+    /// session is the same one the user saved. Returns `false` when the
+    /// user has no stored cookie (it was removed meanwhile; nothing is
+    /// written).
+    pub async fn refresh_youtube_cookie(
+        &self,
+        key: &TokenKey,
+        user_id: Uuid,
+        cookie: &str,
+    ) -> Result<bool, DbError> {
+        let blob = token_crypto::encrypt_bound(key, cookie.as_bytes(), &context(user_id))
+            .map_err(|_| DbError::SecretSeal)?;
+        let done = sqlx::query("UPDATE youtube_accounts SET cookie_blob = $2 WHERE user_id = $1")
+            .bind(user_id)
+            .bind(&blob)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    /// Every user with a stored cookie, oldest save first (the session
+    /// keeper takes them over at startup).
+    pub async fn youtube_cookie_users(&self) -> Result<Vec<Uuid>, DbError> {
+        Ok(sqlx::query_scalar::<_, Uuid>(
+            "SELECT user_id FROM youtube_accounts ORDER BY updated_at, user_id",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Removes the stored cookie (idempotent).
     pub async fn delete_youtube_account(&self, user_id: Uuid) -> Result<(), DbError> {
         sqlx::query("DELETE FROM youtube_accounts WHERE user_id = $1")

@@ -1,6 +1,12 @@
 # PROGRESS
 
 ## State
+sabr-web-1 (12-24): `[youtube.keeper]` runs one Chromium that holds every
+saved YouTube session (a context each, seeded from the stored cookie, one
+YouTube page open) and writes the renewed cookies back every 3 minutes;
+a signed-out session is marked expired. The install agent must enable it
+(INSTALL.md "session keeper") and users re-paste cookies from a private
+window that they then close.
 sabr-web-2 (12-24): SABR waits out YouTube's wait ticket (a 4–24 s
 backoff before the first media) in the stream and the manifest, and the
 web player's manifest request allows 45 s; before, the 8 s manifest budget
@@ -236,8 +242,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-sabr-web-1 (PLAN.md "Now"): the session maintainer, a signed-in Chromium
-profile whose page keeps the cookies renewed, read over DevTools.
+sabr-web-4 (PLAN.md "Now"): the kept signed-in session becomes the
+default path for every video. Owner's server: enable `[youtube.keeper]`.
 Owner's server: after updating, watch the attestor log lines (timeouts
 should stop) and play jnKVe2eIlGo past a few minutes. BBB's own SABR
 session lacks audio for unknown reasons (falls back; not investigated).

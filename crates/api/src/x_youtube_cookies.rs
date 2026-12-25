@@ -50,6 +50,9 @@ const MAX_BODY_BYTES: usize = MAX_COOKIE_INPUT_BYTES + 1024;
 pub struct YouTubeCookies {
     key: Option<Arc<db::TokenKey>>,
     last_test: Arc<Mutex<HashMap<Uuid, Instant>>>,
+    /// The session keeper (sabr-web-1), when configured: it holds every
+    /// saved session and keeps its cookies renewed.
+    keeper: Option<extractor::SessionKeeper>,
 }
 
 impl YouTubeCookies {
@@ -60,7 +63,29 @@ impl YouTubeCookies {
         Self {
             key: key.map(Arc::new),
             last_test: Arc::default(),
+            keeper: None,
         }
+    }
+
+    /// The same routes, with `keeper` holding the saved sessions.
+    #[must_use]
+    pub fn with_keeper(mut self, keeper: extractor::SessionKeeper) -> Self {
+        self.keeper = Some(keeper);
+        self
+    }
+
+    /// The session keeper, when configured.
+    #[must_use]
+    pub fn keeper(&self) -> Option<&extractor::SessionKeeper> {
+        self.keeper.as_ref()
+    }
+
+    /// The database and sealing key, when the feature is on.
+    pub(crate) fn database_and_key<E>(
+        &self,
+        state: &ApiState<E>,
+    ) -> Option<(db::Db, Arc<db::TokenKey>)> {
+        database_and_key(state).ok()
     }
 
     /// Whether the routes are on (a sealing key is configured).
@@ -250,10 +275,12 @@ pub async fn store_youtube_cookie<E>(
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let cookie = normalize_cookie_input(pasted, now)
         .map_err(|error| CookieOpError::Invalid(error.to_string()))?;
-    database
+    let account = database
         .upsert_youtube_cookie(&key, user, &cookie)
         .await
-        .map_err(|_| CookieOpError::Storage)
+        .map_err(|_| CookieOpError::Storage)?;
+    crate::youtube_session_keep::keep_saved_cookie(state, user, &cookie);
+    Ok(account)
 }
 
 /// Removes the user's stored cookies (idempotent).
@@ -268,7 +295,9 @@ pub async fn remove_youtube_cookie<E>(
     database
         .delete_youtube_account(user)
         .await
-        .map_err(|_| CookieOpError::Storage)
+        .map_err(|_| CookieOpError::Storage)?;
+    crate::youtube_session_keep::forget_removed_cookie(state, user);
+    Ok(())
 }
 
 /// Tests the user's stored cookies with one signed-in player request

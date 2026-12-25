@@ -67,6 +67,11 @@ where
     // The SABR stream table's idle sweep (yt-sabr-3b): like the cache
     // sweep, the task lives as long as the server process.
     state.sabr.spawn_sweep();
+    // The session keeper's write-back (sabr-web-1): lives as long as the
+    // server process, like the sweep.
+    if let Some(keeper) = state.youtube_cookies.keeper().cloned() {
+        api::spawn_session_keep(state.clone(), keeper);
+    }
     let gate_state = config.accounts.login_required.then(|| state.clone());
     let router = Router::new()
         .route("/healthcheck", get(|| async { "OK" }))
@@ -161,7 +166,12 @@ where
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
-        youtube_cookies: api::YouTubeCookies::new(youtube_cookie_key(config)),
+        youtube_cookies: match config.session_keeper() {
+            Some(keeper) => {
+                api::YouTubeCookies::new(youtube_cookie_key(config)).with_keeper(keeper)
+            }
+            None => api::YouTubeCookies::new(youtube_cookie_key(config)),
+        },
         twitch_sessions: api::TwitchSessions::new(twitch_session_key(config)),
         sabr: Arc::new(api::SabrServe::new(
             config.proxy.sabr.table_limits(),

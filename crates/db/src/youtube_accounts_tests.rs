@@ -242,3 +242,86 @@ fn test_results_round_trip_through_their_stored_text() {
     }
     assert!("maybe".parse::<YouTubeCookieTest>().is_err());
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_refresh_replaces_the_cookie_but_keeps_the_save_and_the_test() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = user(db, "alice").await;
+    let saved = db
+        .upsert_youtube_cookie(&key(), alice, COOKIE)
+        .await
+        .expect("cookie stored");
+    assert!(
+        db.record_youtube_cookie_test(alice, YouTubeCookieTest::Working)
+            .await
+            .expect("test recorded")
+    );
+    let renewed = "SAPISID=fake-sapisid-value; SID=fake-renewed-sid";
+    assert!(
+        db.refresh_youtube_cookie(&key(), alice, renewed)
+            .await
+            .expect("refresh succeeds"),
+        "a stored cookie is refreshed"
+    );
+    let cookie = db
+        .youtube_cookie(&key(), alice)
+        .await
+        .expect("lookup succeeds")
+        .expect("the cookie is found");
+    assert_eq!(cookie.expose(), renewed);
+    let status = db
+        .youtube_account(alice)
+        .await
+        .expect("lookup succeeds")
+        .expect("the account is found");
+    assert_eq!(status.updated_at, saved.updated_at, "the save time stays");
+    assert_eq!(
+        status.last_test_result,
+        Some(YouTubeCookieTest::Working),
+        "the test result stays"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_refresh_after_removal_writes_nothing() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = user(db, "alice").await;
+    assert!(
+        !db.refresh_youtube_cookie(&key(), alice, COOKIE)
+            .await
+            .expect("refresh succeeds"),
+        "nothing stored: nothing refreshed"
+    );
+    assert!(
+        db.youtube_cookie(&key(), alice)
+            .await
+            .expect("lookup succeeds")
+            .is_none(),
+        "the refresh did not create a row"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn cookie_users_lists_exactly_the_users_with_a_cookie() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = user(db, "alice").await;
+    let bob = user(db, "bob").await;
+    let _carol = user(db, "carol").await;
+    db.upsert_youtube_cookie(&key(), alice, COOKIE)
+        .await
+        .expect("cookie stored");
+    db.upsert_youtube_cookie(&key(), bob, COOKIE)
+        .await
+        .expect("cookie stored");
+    let mut users = db.youtube_cookie_users().await.expect("listed");
+    users.sort();
+    let mut expected = vec![alice, bob];
+    expected.sort();
+    assert_eq!(users, expected);
+}

@@ -1825,3 +1825,27 @@ account; captures under .agent-tmp/re, never committed).
   request and the manifest wait stretch past it (the manifest's 8 s budget
   dropped such sessions to plain links). The web player's manifest
   request allows 45 s (Shaka's default gives up after 10 s).
+
+sabr-web-1 (12-24): the session keeper.
+- Probe first (owner's desktop, Xvfb, empty profile): a browser context
+  seeded over DevTools with only the youtube.com cookies of a live session
+  was signed in at once (`LOGGED_IN` true) and its page called
+  RotateCookies (200) within a second, then every 10 minutes. After 16
+  minutes the first copy read from it was refused and the current one
+  played with protection status 1 throughout.
+- `extractor::SessionKeeper`: one long-lived Chromium (the attestor's
+  launch code, now `attestor::Browser`), a browser context per Renard
+  user seeded from a `Cookie` header (secure, `.youtube.com`, `__Host-`
+  by URL), one YouTube page each, anti-throttling flags; a dead browser
+  is restarted and every session seeded from its last cookies.
+- `api::spawn_session_keep`: hands every stored cookie over at startup and
+  each newly saved one (removing drops it); every 3 minutes writes changed
+  cookies back (`Db::refresh_youtube_cookie`, keeps the save time and test
+  result); a jar without SAPISID/__Secure-3PSID records "expired".
+- Measured: about 360 MB (PSS) for the browser with one session.
+- Live test `net_signin_keeper_renews_a_saved_session` (RENARD_SIGNIN_DIR):
+  seeded from a header, renewed within 20 s, signed-in request with the
+  renewed cookies works; it writes them back to the file.
+- Downtime: a written-back cookie left unused for 19 minutes was seeded
+  into a new keeper, renewed and signed in. A cookie dies when another
+  copy of the session renews it, not with age, so restarts keep sessions.

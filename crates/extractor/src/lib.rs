@@ -18,6 +18,7 @@ mod rate_limited_extractor;
 mod resolved_cookies;
 pub mod rusty_pipe_extractor;
 mod search_convert;
+mod session_keeper;
 mod shared_arc;
 
 pub use attestor::{ATTEST_VIDEO_ID, AttestError, Attestor};
@@ -41,3 +42,4 @@ pub use rusty_pipe_extractor::RustyPipeExtractor;
 pub use rusty_pipe_extractor::SabrPlayerClient;
 pub use rusty_pipe_extractor::sabr_client_identity;
 pub use rusty_pipe_extractor::signed_in_player_client;
+pub use session_keeper::{KeptSession, SessionKeeper};

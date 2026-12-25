@@ -73,6 +73,7 @@ mod x_twitch;
 mod x_youtube_cookies;
 mod youtube_cookie_input;
 mod youtube_replay;
+mod youtube_session_keep;
 
 pub use crate::api_error::{AGE_RESTRICTED_MESSAGE, ApiError};
 pub use crate::api_keys::{NewApiKey, new_api_key};
@@ -153,6 +154,7 @@ pub use crate::x_youtube_cookies::{
     youtube_cookie_status,
 };
 pub use crate::youtube_cookie_input::{MAX_COOKIE_INPUT_BYTES, normalize_cookie_input};
+pub use crate::youtube_session_keep::{KEEP_INTERVAL, spawn_session_keep};
 pub use db::twitch_live_for_user;
 pub use db::{
     ApiKey, HistoryRow, Playlist as UserPlaylist, PlaylistVideo as UserPlaylistVideo,

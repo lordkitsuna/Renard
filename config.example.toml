@@ -68,6 +68,14 @@ hash_secret = "REPLACE-with-openssl-rand-hex-32"
 # chromium = "/usr/bin/chromium"
 # xvfb = "/usr/bin/Xvfb"
 
+# Optional session keeper (see INSTALL.md; needs the account database):
+# a Chromium that holds every YouTube session saved in Settings and keeps
+# its cookies renewed (a pasted cookie otherwise stops working within
+# minutes). Off unless `chromium` is set; `xvfb` as for the attestor.
+# [youtube.keeper]
+# chromium = "/usr/bin/chromium"
+# xvfb = "/usr/bin/Xvfb"
+
 [cache]
 # How long `streams` results are kept, seconds.
 # streams_ttl_secs = 14400

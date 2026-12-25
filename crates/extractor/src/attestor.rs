@@ -320,85 +320,119 @@ async fn drive(
     xvfb: Option<&Path>,
     profile: &Path,
 ) -> Result<String, AttestError> {
-    let display = match xvfb {
-        Some(xvfb) => Some(start_xvfb(xvfb).await?),
-        None => None,
-    };
-    let mut command = Command::new(chromium);
-    match &display {
-        Some((_, name)) => {
-            command
-                .env("DISPLAY", name)
-                .env_remove("WAYLAND_DISPLAY")
-                .arg("--ozone-platform=x11");
-        }
-        None => {
-            command.arg("--headless");
-        }
-    }
-    let mut child = command
-        .args([
-            "--remote-debugging-port=0",
-            "--remote-debugging-address=127.0.0.1",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--mute-audio",
-            "--autoplay-policy=no-user-gesture-required",
-            // Without this, Chromium under DevTools control sets
-            // navigator.webdriver, and YouTube does not trust the visitor.
-            "--disable-blink-features=AutomationControlled",
-            "--window-size=1366,900",
-            "--lang=en-US",
-        ])
-        .arg(format!("--user-data-dir={}", profile.display()))
-        // Everything Chromium writes (crash reports, caches) goes into the
-        // throwaway profile, never the service user's home (systemd's
-        // ProtectHome=true makes that unwritable and Chromium fail).
-        .env("HOME", profile)
-        .env("XDG_CONFIG_HOME", profile.join(".config"))
-        .env("XDG_CACHE_HOME", profile.join(".cache"))
-        .arg("about:blank")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(AttestError::Spawn)?;
-    let stderr = child.stderr.take().ok_or(AttestError::NoDevtools)?;
-    let mut lines = BufReader::new(stderr).lines();
-    let endpoint = loop {
-        match lines.next_line().await {
-            Ok(Some(line)) => {
-                if let Some(endpoint) = devtools_endpoint(&line) {
-                    break endpoint;
-                }
-            }
-            _ => return Err(AttestError::NoDevtools),
-        }
-    };
-    // Keep draining stderr so Chromium never blocks on a full pipe.
-    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-    let (socket, _) = tokio_tungstenite::connect_async(endpoint.as_str())
-        .await
-        .map_err(|error| AttestError::Devtools(error.to_string()))?;
-    let mut cdp = Cdp::new(socket);
-    let visitor_data = cdp.attest_page().await;
-    let _ = cdp.call(None, "Browser.close", json!({})).await;
-    // Let Chromium shut down its helper processes itself: killed at once,
-    // they are orphaned to process 1 (measured: 6 per run, 4 after a
-    // clean exit; the crash handler and zygote detach on purpose). When
-    // process 1 is Renard itself it never reaps them: see the startup
-    // warning in the server.
-    if tokio::time::timeout(SHUTDOWN_GRACE, child.wait())
-        .await
-        .is_err()
-    {
-        let _ = child.kill().await;
-    }
-    if let Some((mut xvfb, _)) = display {
-        let _ = xvfb.kill().await;
-    }
+    let mut browser = Browser::launch(chromium, xvfb, profile, &[]).await?;
+    let visitor_data = browser.cdp.attest_page().await;
+    browser.close().await;
     visitor_data
+}
+
+/// One running Chromium (and its Xvfb display, when configured) driven
+/// over DevTools: the attestor's throwaway browser and the session
+/// keeper's long-lived one.
+pub(crate) struct Browser {
+    child: Child,
+    display: Option<(Child, String)>,
+    /// The DevTools connection to the browser target.
+    pub(crate) cdp: Cdp,
+}
+
+impl Browser {
+    /// Starts Chromium with `profile` as its user data directory (on its
+    /// own Xvfb display, or headless) plus `extra` flags, and connects to
+    /// its DevTools endpoint.
+    pub(crate) async fn launch(
+        chromium: &Path,
+        xvfb: Option<&Path>,
+        profile: &Path,
+        extra: &[&str],
+    ) -> Result<Self, AttestError> {
+        let display = match xvfb {
+            Some(xvfb) => Some(start_xvfb(xvfb).await?),
+            None => None,
+        };
+        let mut command = Command::new(chromium);
+        match &display {
+            Some((_, name)) => {
+                command
+                    .env("DISPLAY", name)
+                    .env_remove("WAYLAND_DISPLAY")
+                    .arg("--ozone-platform=x11");
+            }
+            None => {
+                command.arg("--headless");
+            }
+        }
+        let mut child = command
+            .args([
+                "--remote-debugging-port=0",
+                "--remote-debugging-address=127.0.0.1",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--mute-audio",
+                "--autoplay-policy=no-user-gesture-required",
+                // Without this, Chromium under DevTools control sets
+                // navigator.webdriver, and YouTube does not trust the visitor.
+                "--disable-blink-features=AutomationControlled",
+                "--window-size=1366,900",
+                "--lang=en-US",
+            ])
+            .args(extra)
+            .arg(format!("--user-data-dir={}", profile.display()))
+            // Everything Chromium writes (crash reports, caches) goes into the
+            // profile, never the service user's home (systemd's
+            // ProtectHome=true makes that unwritable and Chromium fail).
+            .env("HOME", profile)
+            .env("XDG_CONFIG_HOME", profile.join(".config"))
+            .env("XDG_CACHE_HOME", profile.join(".cache"))
+            .arg("about:blank")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(AttestError::Spawn)?;
+        let stderr = child.stderr.take().ok_or(AttestError::NoDevtools)?;
+        let mut lines = BufReader::new(stderr).lines();
+        let endpoint = loop {
+            match lines.next_line().await {
+                Ok(Some(line)) => {
+                    if let Some(endpoint) = devtools_endpoint(&line) {
+                        break endpoint;
+                    }
+                }
+                _ => return Err(AttestError::NoDevtools),
+            }
+        };
+        // Keep draining stderr so Chromium never blocks on a full pipe.
+        tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+        let (socket, _) = tokio_tungstenite::connect_async(endpoint.as_str())
+            .await
+            .map_err(|error| AttestError::Devtools(error.to_string()))?;
+        Ok(Self {
+            child,
+            display,
+            cdp: Cdp::new(socket),
+        })
+    }
+
+    /// Closes the browser and its display.
+    pub(crate) async fn close(mut self) {
+        let _ = self.cdp.call(None, "Browser.close", json!({})).await;
+        // Let Chromium shut down its helper processes itself: killed at once,
+        // they are orphaned to process 1 (measured: 6 per run, 4 after a
+        // clean exit; the crash handler and zygote detach on purpose). When
+        // process 1 is Renard itself it never reaps them: see the startup
+        // warning in the server.
+        if tokio::time::timeout(SHUTDOWN_GRACE, self.child.wait())
+            .await
+            .is_err()
+        {
+            let _ = self.child.kill().await;
+        }
+        if let Some((mut xvfb, _)) = self.display {
+            let _ = xvfb.kill().await;
+        }
+    }
 }
 
 /// Chromium's own user agent with the headless marker removed: YouTube
@@ -582,7 +616,7 @@ fn first_varint_field(message: &[u8]) -> Option<i64> {
 
 /// A minimal DevTools client: numbered commands, flattened sessions, and
 /// a queue for the events that arrive while a command waits.
-struct Cdp {
+pub(crate) struct Cdp {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     next_id: u64,
     events: std::collections::VecDeque<Value>,
@@ -727,9 +761,15 @@ impl Cdp {
         protection_statuses(&bytes)
     }
 
+    /// Forgets the queued events (a caller that never reads them, like the
+    /// session keeper, keeps the queue from growing).
+    pub(crate) fn drop_events(&mut self) {
+        self.events.clear();
+    }
+
     /// Sends one command and returns its `result`; events read meanwhile
     /// are queued for [`Cdp::next_event`].
-    async fn call(
+    pub(crate) async fn call(
         &mut self,
         session: Option<&str>,
         method: &str,

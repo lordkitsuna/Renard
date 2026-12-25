@@ -103,6 +103,24 @@ pub struct YoutubeSection {
     /// The optional visitor attestor (web-2): a headless Chromium that
     /// makes YouTube trust the web-client SABR requests. Needs botguard.
     pub attestor: YoutubeAttestorSection,
+    /// The optional session keeper (sabr-web-1): a long-lived Chromium
+    /// that holds every saved YouTube session and keeps its cookies
+    /// renewed.
+    pub keeper: YoutubeKeeperSection,
+}
+
+/// The `[youtube.keeper]` section: the Chromium the session keeper runs
+/// for as long as Renard runs.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct YoutubeKeeperSection {
+    /// Path to a Chromium (or Chrome) binary. `None` (the default) keeps
+    /// the keeper off: saved cookies are then used as pasted, and go
+    /// stale within minutes once the browser they came from renews them.
+    pub chromium: Option<String>,
+    /// Path to an Xvfb binary: Chromium then runs headful on a display of
+    /// its own (as the attestor does). Unset: headless.
+    pub xvfb: Option<String>,
 }
 
 /// The `[youtube.attestor]` section: the Chromium binary the attestor
@@ -198,6 +216,18 @@ impl ServerConfig {
             PathBuf::from,
         );
         Some(extractor::BotguardConfig { bin, snapshot_file })
+    }
+
+    /// The enabled session keeper (`[youtube.keeper] chromium` set): its
+    /// throwaway browser profile lives in `<data_dir>/session-keeper`.
+    #[must_use]
+    pub fn session_keeper(&self) -> Option<extractor::SessionKeeper> {
+        let chromium = PathBuf::from(self.youtube.keeper.chromium.as_ref()?);
+        Some(extractor::SessionKeeper::new(
+            chromium,
+            self.youtube.keeper.xvfb.as_ref().map(PathBuf::from),
+            PathBuf::from(&self.data_dir).join("session-keeper"),
+        ))
     }
 
     /// The enabled attestor (`[youtube.attestor] chromium` set): its
@@ -737,5 +767,31 @@ hash_secret = "secret"
         assert!(config.attestor().is_some());
         let unknown = toml::from_str::<ServerConfig>("[youtube.attestor]\nchrome = \"x\"\n");
         assert!(unknown.is_err(), "unknown attestor keys are rejected");
+    }
+
+    #[test]
+    fn session_keeper_defaults_off_and_parses() {
+        let config = ServerConfig::default();
+        assert_eq!(config.youtube.keeper, YoutubeKeeperSection::default());
+        assert!(config.session_keeper().is_none());
+        let config: ServerConfig = toml::from_str(
+            r#"
+            [youtube.keeper]
+            chromium = "/usr/bin/chromium"
+            xvfb = "/usr/bin/Xvfb"
+            "#,
+        )
+        .expect("parses");
+        assert_eq!(
+            config.youtube.keeper.chromium.as_deref(),
+            Some("/usr/bin/chromium")
+        );
+        assert_eq!(config.youtube.keeper.xvfb.as_deref(), Some("/usr/bin/Xvfb"));
+        assert!(config.session_keeper().is_some());
+        let unknown = toml::from_str::<ServerConfig>(
+            "[youtube.keeper]
+chrome = \"x\"\n",
+        );
+        assert!(unknown.is_err(), "unknown keeper keys are rejected");
     }
 }
