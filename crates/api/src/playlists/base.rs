@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::accounts::{NOT_ENABLED, authenticate};
 use crate::api_error::ApiError;
 use crate::config::ApiState;
+use crate::proxy_images::proxy_image;
 
 const INVALID_REQUEST: &str = "Invalid request sent.";
 const PLAYLIST_NOT_FOUND: &str = "Playlist not found.";
@@ -130,7 +131,11 @@ where
             id: playlist.id,
             name: playlist.name,
             short_description: playlist.description,
-            thumbnail: playlist.thumbnail,
+            thumbnail: proxy_image(
+                playlist.thumbnail,
+                &state.public_url_proxy_base,
+                state.hash_secret.as_deref(),
+            ),
             videos: playlist.video_count,
         })
         .collect();

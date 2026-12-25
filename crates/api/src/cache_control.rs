@@ -44,18 +44,22 @@ const PER_USER: &str = "private, no-store";
 /// `Cache-Control` of their own.
 const SHARED_EXTENDED: [&str; 3] = ["/x/openapi.json", "/x/streams/", "/x/channels/"];
 
-/// Whether `path` is an extended route that may answer per-user data. A
-/// new `/x/` route counts as one until it is listed as shared.
+/// Whether `path` is a route that may answer per-user data: the user's
+/// playlists, which share their prefix with the public `/user/{name}`, and
+/// the extended routes. A new `/x/` route counts as one until it is listed
+/// as shared.
 fn is_per_user(path: &str) -> bool {
-    path.starts_with("/x/")
-        && !SHARED_EXTENDED
-            .iter()
-            .any(|shared| path.starts_with(shared))
+    path == "/user/playlists"
+        || path.starts_with("/user/playlists/")
+        || path.starts_with("/x/")
+            && !SHARED_EXTENDED
+                .iter()
+                .any(|shared| path.starts_with(shared))
 }
 
 /// Middleware that adds the `Cache-Control` header on 2xx responses to the
-/// public API routes, and `private, no-store` to every `/x/` answer that
-/// may be per-user and sets no `Cache-Control` itself.
+/// public API routes, and `private, no-store` to every answer that may be
+/// per-user (see [`is_per_user`]) and sets no `Cache-Control` itself.
 pub(crate) async fn cache_control(request: Request, next: Next) -> Result<Response, StatusCode> {
     let path = request.uri().path().to_owned();
     let mut response = next.run(request).await;
@@ -145,6 +149,8 @@ mod tests {
             "/x/youtube/cookies",
             "/x/app/v1/me",
             "/x/a-route-added-later",
+            "/user/playlists",
+            "/user/playlists/create",
         ] {
             assert!(is_per_user(path), "{path}");
         }

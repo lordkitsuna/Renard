@@ -1883,6 +1883,14 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-user-playlists (12-25): `GET /user/playlists` stays private.
+- It was sent as `public, max-age=600`, the value meant for the channel
+  pages under `/user/{name}`: a shared cache in front of the server could
+  have given one user's list to another. The example nginx config caches
+  pictures only. Now `private, no-store`, like the other per-user answers.
+- Its pictures go through the image proxy; clients loaded them from
+  YouTube before.
+
 android-4a (12-25): comments, transcript and settings in the app.
 - Links in descriptions and comments open in the app where it can (times
   jump, videos and channels), else in the browser; YouTube's redirect

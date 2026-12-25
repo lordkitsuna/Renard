@@ -7,14 +7,16 @@
 
 mod common;
 
-use axum::http::StatusCode;
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, StatusCode, header};
 use common::accounts::{
-    INVALID_REQUEST, INVALID_SESSION, NOT_ENABLED, app, get_json, patch, post, register,
+    INVALID_REQUEST, INVALID_SESSION, NOT_ENABLED, app, get_json, patch, post, post_text, register,
     registration_app,
 };
 use db::TestDb;
 use serde_json::{Value, json};
 use server::server_config::ServerConfig;
+use tower::ServiceExt;
 
 const PLAYLIST_ID: &str = "aabbccdd-1122-3344-5566-778899aabbcc";
 const MISSING_ID: &str = "f0e1d2c3-b4a5-9687-8899-aabbccddeeff";
@@ -490,4 +492,59 @@ async fn deleting_the_user_removes_the_playlists() {
     assert_eq!(value["error"], "Playlist not found.");
 
     test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_playlist_list_is_private_and_its_pictures_are_proxied() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    let token = register(router.clone(), "alice").await;
+    let (status, playlist) = post(
+        router.clone(),
+        "/v1/playlists",
+        r#"{"title": "Mix"}"#,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the playlist is created");
+    let id = playlist["id"].as_str().expect("the id is returned");
+    let video = json!([{
+        "id": VIDEO_A,
+        "title": "Song",
+        "thumbnail_url": format!("https://i.ytimg.com/vi/{VIDEO_A}/hqdefault.jpg"),
+        "duration": 60,
+        "upload_date": 0,
+        "uploader": {"id": "c", "name": "Band", "avatar": null, "verified": false},
+    }]);
+    let (status, _, _) = post_text(
+        router.clone(),
+        &format!("/v1/playlists/{id}/videos"),
+        &video.to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the video is added");
+
+    let request = Request::get("/user/playlists")
+        .header(header::AUTHORIZATION, &token)
+        .body(Body::empty())
+        .expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store",
+        "no shared cache may keep one user's playlists"
+    );
+    let bytes = to_bytes(response.into_body(), 4096)
+        .await
+        .expect("the body reads");
+    let list: Value = serde_json::from_slice(&bytes).expect("the body is JSON");
+    let thumbnail = list[0]["thumbnail"].as_str().expect("a thumbnail");
+    let base = ServerConfig::default().public_url.proxy_base();
+    assert!(
+        thumbnail.starts_with(&base),
+        "the thumbnail is proxied: {thumbnail}"
+    );
 }
