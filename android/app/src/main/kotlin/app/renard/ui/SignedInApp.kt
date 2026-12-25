@@ -15,6 +15,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -44,6 +45,8 @@ import app.renard.ui.me.MeScreen
 import app.renard.ui.me.MeViewModel
 import app.renard.ui.search.SearchScreen
 import app.renard.ui.search.SearchViewModel
+import app.renard.ui.settings.SettingsScreen
+import app.renard.ui.settings.SettingsViewModel
 import app.renard.ui.watch.MiniPlayer
 import app.renard.ui.watch.WatchScreen
 import app.renard.ui.watch.WatchViewModel
@@ -57,6 +60,9 @@ private data object SearchRoute
 
 @Serializable
 private data object AccountRoute
+
+@Serializable
+private data object SettingsRoute
 
 @Serializable
 private data class ChannelRoute(val id: String)
@@ -80,7 +86,17 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
             openPage = { page -> context.openInBrowser(session, page) },
             openChannel = { id -> navigation.navigate(ChannelRoute(id)) },
             watch = { id -> navigation.navigate(WatchRoute(id)) },
+            openWeb = context::browse,
         )
+    }
+    LaunchedEffect(session) { container.settings.refresh(session) }
+    LaunchedEffect(navigation) {
+        container.playback.advanced.collect { id ->
+            // The screen of the ended video goes on with the next one.
+            if (navigation.currentDestination?.hasRoute(WatchRoute::class) == true) {
+                navigation.navigate(WatchRoute(id)) { popUpTo<WatchRoute> { inclusive = true } }
+            }
+        }
     }
     val entry by navigation.currentBackStackEntryAsState()
     val watching = entry?.destination?.hasRoute(WatchRoute::class) == true
@@ -97,9 +113,17 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
         // The watch screen handles the insets itself, for fullscreen.
         val inside = if (watching) Modifier else Modifier.padding(insets).consumeWindowInsets(insets)
         NavHost(navigation, startDestination = FeedRoute, modifier = inside) {
-            composable<FeedRoute> { FeedScreen(viewModel { FeedViewModel(container.feed, session) }, actions) }
+            composable<FeedRoute> {
+                FeedScreen(viewModel { FeedViewModel(container.feed, session, container.settings.prefs) }, actions)
+            }
             composable<SearchRoute> { SearchScreen(viewModel { SearchViewModel(container.browse, session) }, actions) }
-            composable<AccountRoute> { MeScreen(viewModel { MeViewModel(container.accounts, session) }) }
+            composable<AccountRoute> {
+                MeScreen(viewModel { MeViewModel(container.accounts, session) }, openSettings = { navigation.navigate(SettingsRoute) })
+            }
+            composable<SettingsRoute> {
+                val model = viewModel { SettingsViewModel(container.settings, session) }
+                SettingsScreen(model, back = { navigation.popBackStack() })
+            }
             composable<ChannelRoute> { entry ->
                 val id = entry.toRoute<ChannelRoute>().id
                 val model = viewModel { ChannelViewModel(container.browse, session, id) }
@@ -136,8 +160,10 @@ private fun BottomBar(navigation: NavController) {
 }
 
 /** Shows a page of the server's web UI: what the app has no screen for yet. */
-private fun Context.openInBrowser(session: StoredSession, page: String) {
-    val address = session.credentials.server.toString() + page
+private fun Context.openInBrowser(session: StoredSession, page: String) =
+    browse(session.credentials.server.toString() + page)
+
+private fun Context.browse(address: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
     } catch (_: ActivityNotFoundException) {

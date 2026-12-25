@@ -1,5 +1,10 @@
 package app.renard.ui.theme
 
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -7,6 +12,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -78,12 +84,34 @@ private val Rounded = Shapes(
     large = RoundedCornerShape(10.dp),
 )
 
-/** Renard's look, dark or light as the system is set. */
+/** Renard's look; [theme] is `dark`, `light` or, as anything else, the system's. */
 @Composable
-fun RenardTheme(content: @Composable () -> Unit) {
+fun RenardTheme(theme: String, content: @Composable () -> Unit) {
+    val dark = when (theme) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
+    }
+    SystemBars(dark)
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+        colorScheme = if (dark) Dark else Light,
         shapes = Rounded,
         content = content,
     )
 }
+
+/** The system's own icons must be readable on the app's theme. */
+@Composable
+private fun SystemBars(dark: Boolean) {
+    val activity = LocalActivity.current as? ComponentActivity ?: return
+    LaunchedEffect(activity, dark) {
+        activity.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { dark },
+            navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark },
+        )
+    }
+}
+
+// Behind the navigation buttons: the theme's backgrounds, see-through.
+private const val LIGHT_SCRIM = 0xE6FAF6F1.toInt()
+private const val DARK_SCRIM = 0xE6120E0B.toInt()

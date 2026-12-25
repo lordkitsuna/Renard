@@ -1883,6 +1883,16 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-4a (12-25): comments, transcript and settings in the app.
+- Links in descriptions and comments open in the app where it can (times
+  jump, videos and channels), else in the browser; YouTube's redirect
+  links are unwrapped, and only http(s) is opened.
+- Preferences are the web UI's (`/x/preferences`, now in `openapi.json`
+  with `/x/transcript`); the last known ones are kept for offline starts.
+  Skipping is set per device, as in the web player.
+- Autoplay goes on in the background too. The codec and buffer
+  preferences are not used by the app.
+
 android-3 (12-25): the app plays YouTube videos.
 - One ExoPlayer (Media3) for the whole app, in `Playback`; the service
   only shows it to the system. It plays on under other screens (mini

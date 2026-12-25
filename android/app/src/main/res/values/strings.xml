@@ -51,6 +51,16 @@
     <string name="likes">%1$s likes</string>
     <string name="chapters">Chapters</string>
     <string name="related">Up next</string>
+    <string name="comments">Comments</string>
+    <string name="transcript">Transcript</string>
+    <string name="comments_off">Comments are turned off.</string>
+    <string name="comments_none">No comments yet.</string>
+    <string name="pinned">Pinned</string>
+    <string name="more_replies">More replies</string>
+    <plurals name="replies">
+        <item quantity="one">%1$d reply</item>
+        <item quantity="other">%1$d replies</item>
+    </plurals>
     <string name="starts">Starts %1$s</string>
     <string name="not_playable">There is nothing to play yet.</string>
     <string name="playback_failed">The video stopped and could not be started again.</string>
@@ -66,6 +76,25 @@
     <string name="pause">Pause</string>
     <string name="close">Close</string>
     <string name="no_browser">No app can open this page.</string>
+
+    <string name="settings">Settings</string>
+    <string name="settings_synced">For your account</string>
+    <string name="settings_synced_hint">The same as in the web interface.</string>
+    <string name="setting_autoplay">Play the next video when one ends</string>
+    <string name="setting_hide_watched">Hide watched videos in the feed</string>
+    <string name="setting_quality">Highest quality</string>
+    <string name="quality_auto">Automatic</string>
+    <string name="quality_lines">%1$dp</string>
+    <string name="setting_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="setting_skip">Marked parts of videos</string>
+    <string name="setting_skip_hint">On this device. Marked by the users of SponsorBlock.</string>
+    <string name="skip_filler">Filler</string>
+    <string name="skip_auto">Skip</string>
+    <string name="skip_ask">Ask</string>
+    <string name="skip_off">Off</string>
 
     <string name="admin">Administrator</string>
     <string name="youtube">YouTube</string>

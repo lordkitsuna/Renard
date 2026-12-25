@@ -2,6 +2,7 @@ package app.renard.ui.watch
 
 import android.graphics.Rect
 import android.text.format.DateUtils
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,20 +38,21 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.renard.R
+import app.renard.data.LinkTarget
 import app.renard.data.api.Watch
 import app.renard.player.Playback
 import app.renard.ui.Problem
 import app.renard.ui.common.Avatar
 import app.renard.ui.common.CardActions
 import app.renard.ui.common.CardRow
+import app.renard.ui.common.RichText
 import app.renard.ui.common.compact
-import app.renard.ui.common.plainText
 import app.renard.ui.common.relativeTime
+import app.renard.ui.common.segmentName
 
 /** A YouTube video: the player, what it is about, and what to watch next. */
 @Composable
@@ -87,7 +90,7 @@ fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions)
                         Button(
                             onClick = playback::skipOffered,
                             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 72.dp),
-                        ) { Text(stringResource(R.string.skip, segmentName(offer.category))) }
+                        ) { Text(stringResource(R.string.skip, stringResource(segmentName(offer.category)))) }
                     }
                 }
                 video != null -> NotPlaying(video)
@@ -101,7 +104,7 @@ fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }
             }
         }
-        if (video != null) Details(video, state, playback, actions)
+        if (video != null) Details(model, video, state, playback, actions)
     }
 }
 
@@ -123,37 +126,49 @@ private fun Failed(retry: () -> Unit) {
     }
 }
 
-@Composable
-private fun segmentName(category: String): String = stringResource(
-    when (category) {
-        "selfpromo" -> R.string.skip_selfpromo
-        "interaction" -> R.string.skip_interaction
-        "intro" -> R.string.skip_intro
-        "outro" -> R.string.skip_outro
-        "preview" -> R.string.skip_preview
-        "music_offtopic" -> R.string.skip_music
-        else -> R.string.skip_sponsor
-    },
-)
+private enum class Part(@param:StringRes val label: Int) {
+    RELATED(R.string.related),
+    COMMENTS(R.string.comments),
+    TRANSCRIPT(R.string.transcript),
+}
 
 @Composable
-private fun Details(video: Watch, state: WatchState, playback: Playback, actions: CardActions) {
+private fun Details(model: WatchViewModel, video: Watch, state: WatchState, playback: Playback, actions: CardActions) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var part by rememberSaveable { mutableStateOf(Part.RELATED) }
+    val comments by model.comments.state.collectAsStateWithLifecycle()
+    val transcript by model.transcript.state.collectAsStateWithLifecycle()
+    val open = { target: LinkTarget ->
+        when (target) {
+            is LinkTarget.Moment -> playback.seekTo(target.seconds.toDouble())
+            is LinkTarget.Video -> actions.watch(target.id)
+            is LinkTarget.Channel -> actions.openChannel(target.id)
+            is LinkTarget.Web -> actions.openWeb(target.url)
+        }
+    }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item(key = "about") { About(video, expanded, toggle = { expanded = !expanded }) }
+        item(key = "about") { About(video, expanded, toggle = { expanded = !expanded }, open) }
         item(key = "channel") { ChannelRow(video.channel, actions) }
         if (video.chapters.isNotEmpty()) {
             item(key = "chapters") { Chapters(video.chapters, seek = { playback.seekTo(it.toDouble()) }) }
         }
-        if (state.related.isNotEmpty()) {
-            item(key = "related") { Text(stringResource(R.string.related), style = MaterialTheme.typography.titleMedium) }
+        item(key = "parts") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (each in Part.entries) {
+                    FilterChip(selected = part == each, onClick = { part = each }, label = { Text(stringResource(each.label)) })
+                }
+            }
         }
-        items(state.related, key = { "card:${it.key}" }) { CardRow(it, actions) }
+        when (part) {
+            Part.RELATED -> items(state.related, key = { "card:${it.key}" }) { CardRow(it, actions) }
+            Part.COMMENTS -> comments(model.comments, comments, video.id, open)
+            Part.TRANSCRIPT -> transcript(model.transcript, transcript, playback::seekTo)
+        }
     }
 }
 
 @Composable
-private fun About(video: Watch, expanded: Boolean, toggle: () -> Unit) {
+private fun About(video: Watch, expanded: Boolean, toggle: () -> Unit, open: (LinkTarget) -> Unit) {
     val facts = listOfNotNull(
         video.views.takeIf { it >= 0 }?.let { stringResource(R.string.views, compact(it)) },
         video.likes.takeIf { it >= 0 }?.let { stringResource(R.string.likes, compact(it)) },
@@ -168,12 +183,7 @@ private fun About(video: Watch, expanded: Boolean, toggle: () -> Unit) {
         )
         val description = video.description.orEmpty()
         if (description.isNotBlank()) {
-            Text(
-                remember(description) { plainText(description) },
-                maxLines = if (expanded) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            RichText(description, video.id, open, maxLines = if (expanded) Int.MAX_VALUE else 2)
         }
     }
 }

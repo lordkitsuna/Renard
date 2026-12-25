@@ -2,10 +2,11 @@ package app.renard.ui.common
 
 import android.icu.text.CompactDecimalFormat
 import android.text.format.DateUtils
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.core.text.HtmlCompat
+import app.renard.R
 
 /** A count in short form, such as "1.2M". */
 @Composable
@@ -24,5 +25,15 @@ fun relativeTime(millis: Long): String = DateUtils.getRelativeTimeSpanString(
     DateUtils.MINUTE_IN_MILLIS,
 ).toString()
 
-/** The text of the server's HTML. */
-fun plainText(html: String): String = HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+/** The name of a SponsorBlock category. */
+@StringRes
+fun segmentName(category: String): Int = when (category) {
+    "selfpromo" -> R.string.skip_selfpromo
+    "interaction" -> R.string.skip_interaction
+    "intro" -> R.string.skip_intro
+    "outro" -> R.string.skip_outro
+    "preview" -> R.string.skip_preview
+    "music_offtopic" -> R.string.skip_music
+    "filler" -> R.string.skip_filler
+    else -> R.string.skip_sponsor
+}

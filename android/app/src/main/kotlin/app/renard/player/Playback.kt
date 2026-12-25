@@ -16,8 +16,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.renard.data.SettingsRepository
 import app.renard.data.StoredSession
 import app.renard.data.WatchRepository
+import app.renard.data.api.ApiException
+import app.renard.data.api.Prefs
 import app.renard.data.api.ProgressReport
 import app.renard.data.api.RenardApi
 import app.renard.data.api.Watch
@@ -27,9 +30,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -48,7 +55,12 @@ data class NowPlaying(
 /** The app's one player: it outlives the screens. For the main thread. */
 @MainThread
 @OptIn(UnstableApi::class)
-class Playback(private val context: Context, http: OkHttpClient, private val watch: WatchRepository) {
+class Playback(
+    private val context: Context,
+    http: OkHttpClient,
+    private val watch: WatchRepository,
+    private val settings: SettingsRepository,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val auth = ServerAuth()
     private val client = http.newBuilder()
@@ -61,6 +73,11 @@ class Playback(private val context: Context, http: OkHttpClient, private val wat
 
     private val mutableNow = MutableStateFlow<NowPlaying?>(null)
     val now: StateFlow<NowPlaying?> = mutableNow.asStateFlow()
+
+    private val mutableAdvanced = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    /** The id of each video that autoplay went on with. */
+    val advanced: SharedFlow<String> = mutableAdvanced.asSharedFlow()
 
     private var skipper = Skipper(emptyList())
     private var triedFallback = false
@@ -78,7 +95,10 @@ class Playback(private val context: Context, http: OkHttpClient, private val wat
             .setSeekBackIncrementMs(SEEK_MS)
             .setSeekForwardIncrementMs(SEEK_MS)
             .build()
-            .also { it.addListener(Events()) }
+            .also { player ->
+                player.addListener(Events())
+                scope.launch { settings.prefs.filterNotNull().collect { player.follow(it) } }
+            }
     }
 
     /** Plays [video] from where the user stopped; goes on if it already plays. */
@@ -88,7 +108,7 @@ class Playback(private val context: Context, http: OkHttpClient, private val wat
         val media = video.media ?: return
         recordProgress()
         auth.credentials = session.credentials
-        skipper = Skipper(video.segments.orEmpty())
+        skipper = Skipper(video.segments.orEmpty(), settings.skipModes.value)
         triedFallback = false
         mutableNow.value = NowPlaying(session, video)
         open(video, media.url, resumeAt(video.position, video.duration) * MS)
@@ -172,6 +192,31 @@ class Playback(private val context: Context, http: OkHttpClient, private val wat
         mutableNow.update { it?.copy(offer = offer) }
     }
 
+    private fun ExoPlayer.follow(prefs: Prefs) {
+        trackSelectionParameters = trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, prefs.quality ?: Int.MAX_VALUE)
+            .setPreferredTextLanguage(prefs.subtitles)
+            .build()
+    }
+
+    /** Goes on with the next video if the user wants that. */
+    private fun advance() {
+        val (session, ended) = mutableNow.value ?: return
+        val next = ended.upNext ?: return
+        if (settings.prefs.value?.autoplayNext != true) return
+        scope.launch {
+            val video = try {
+                watch.load(session, next)
+            } catch (_: ApiException) {
+                return@launch // The ended video stays.
+            }
+            // Meanwhile the user may have chosen something else.
+            if (mutableNow.value?.video?.id != ended.id || player.playbackState != Player.STATE_ENDED) return@launch
+            play(session, video)
+            mutableAdvanced.tryEmit(video.id)
+        }
+    }
+
     private fun recordProgress() {
         val (session, video) = mutableNow.value ?: return
         val position = player.currentPosition / MS
@@ -186,6 +231,10 @@ class Playback(private val context: Context, http: OkHttpClient, private val wat
             mutableNow.update { it?.copy(playing = isPlaying) }
             watching?.cancel()
             if (isPlaying) watching = scope.launch { follow() } else recordProgress()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) advance()
         }
 
         override fun onPlayerError(error: PlaybackException) {

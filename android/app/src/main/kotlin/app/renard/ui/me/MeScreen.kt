@@ -29,7 +29,7 @@ import app.renard.ui.Problem
 
 /** Who is signed in and what their connections look like. */
 @Composable
-fun MeScreen(model: MeViewModel) {
+fun MeScreen(model: MeViewModel, openSettings: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     Column(
         modifier = Modifier
@@ -47,6 +47,7 @@ fun MeScreen(model: MeViewModel) {
             }
             is MeState.Loaded -> Details(current.me, model.server)
         }
+        Button(onClick = openSettings) { Text(stringResource(R.string.settings)) }
         OutlinedButton(onClick = model::signOut) { Text(stringResource(R.string.sign_out)) }
     }
 }

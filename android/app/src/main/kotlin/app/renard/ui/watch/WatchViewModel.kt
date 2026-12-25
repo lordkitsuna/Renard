@@ -32,6 +32,9 @@ class WatchViewModel(
     private val mutableState = MutableStateFlow(WatchState())
     val state: StateFlow<WatchState> = mutableState.asStateFlow()
 
+    val comments = Comments(viewModelScope) { page -> watch.comments(session, id, page) }
+    val transcript = TranscriptLoader(viewModelScope) { language -> watch.transcript(session, id, language) }
+
     init {
         val playing = playback.now.value?.video?.takeIf { it.id == id }
         if (playing != null) show(playing) else load()

@@ -25,7 +25,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val container = (application as RenardApp).container
         setContent {
-            RenardTheme {
+            val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+            // Read within milliseconds, like the session.
+            RenardTheme(prefs?.theme ?: return@setContent) {
                 Surface(Modifier.fillMaxSize()) { Root(container) }
             }
         }

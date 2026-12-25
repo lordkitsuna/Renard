@@ -1,7 +1,9 @@
 package app.renard.data
 
 import app.renard.data.api.ApiException
+import app.renard.data.api.CommentsPage
 import app.renard.data.api.ProgressReport
+import app.renard.data.api.Transcript
 import app.renard.data.api.Watch
 import app.renard.data.cache.ProgressDao
 import app.renard.data.cache.ProgressRow
@@ -13,6 +15,12 @@ class WatchRepository(private val accounts: AccountRepository, private val unsen
         sendProgress(session)
         return accounts.call(session) { watch(it, videoId) }
     }
+
+    suspend fun comments(session: StoredSession, videoId: String, page: String?): CommentsPage =
+        accounts.call(session) { comments(it, videoId, page) }
+
+    suspend fun transcript(session: StoredSession, videoId: String, language: String?): Transcript =
+        accounts.call(session) { transcript(it, videoId, language) }
 
     /** Stores where the user is, then tells the server if it can be reached. */
     suspend fun record(session: StoredSession, progress: ProgressReport.Entry) {

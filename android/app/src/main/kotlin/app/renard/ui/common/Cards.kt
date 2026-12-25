@@ -36,6 +36,8 @@ class CardActions(
     val openChannel: (String) -> Unit,
     /** A YouTube video, by its id. */
     val watch: (String) -> Unit,
+    /** Any other address, in the browser. */
+    val openWeb: (String) -> Unit,
 ) {
     fun open(video: Card.Video) = if (video.youTubeId != null) watch(video.youTubeId) else openPage(video.page)
 }

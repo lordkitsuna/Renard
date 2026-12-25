@@ -10,6 +10,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -88,6 +89,23 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     suspend fun reportProgress(credentials: Credentials, report: ProgressReport) {
         val body = json.encodeToString(ProgressReport.serializer(), report).toRequestBody(JSON_TYPE)
         send(credentials.request("x/app/v1/progress").post(body).build())
+    }
+
+    /** The first comments, or the page [nextpage] names: more, or replies. */
+    suspend fun comments(credentials: Credentials, videoId: String, nextpage: String?): CommentsPage {
+        val path = if (nextpage == null) "comments/$videoId" else "nextpage/comments/$videoId"
+        return credentials.get(CommentsPage.serializer(), path, "nextpage" to nextpage)
+    }
+
+    suspend fun transcript(credentials: Credentials, videoId: String, language: String?): Transcript =
+        credentials.get(Transcript.serializer(), "x/transcript/$videoId", "lang" to language)
+
+    suspend fun prefs(credentials: Credentials): Prefs = credentials.get(Prefs.serializer(), "x/preferences")
+
+    /** Changes the named preferences and answers all of them. */
+    suspend fun changePrefs(credentials: Credentials, change: JsonObject): Prefs {
+        val body = change.toString().toRequestBody(JSON_TYPE)
+        return call(credentials.request("x/preferences").patch(body).build(), Prefs.serializer())
     }
 
     suspend fun live(credentials: Credentials): LiveNow = credentials.get(LiveNow.serializer(), "x/live")

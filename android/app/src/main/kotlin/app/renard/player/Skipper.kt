@@ -1,24 +1,11 @@
 package app.renard.player
 
+import app.renard.data.DEFAULT_SKIP_MODES
+import app.renard.data.SkipMode
 import app.renard.data.api.Watch
 
 /** A part of a video that SponsorBlock's users marked; seconds. */
 data class SkipSegment(val start: Double, val end: Double, val category: String)
-
-/** What to do about a category, as in the web player. */
-enum class SkipMode { AUTO, ASK, OFF }
-
-/** The web player's defaults. */
-val DEFAULT_SKIP_MODES: Map<String, SkipMode> = mapOf(
-    "sponsor" to SkipMode.AUTO,
-    "selfpromo" to SkipMode.ASK,
-    "interaction" to SkipMode.ASK,
-    "intro" to SkipMode.ASK,
-    "outro" to SkipMode.ASK,
-    "preview" to SkipMode.ASK,
-    "music_offtopic" to SkipMode.ASK,
-    "filler" to SkipMode.OFF,
-)
 
 /** Decides what to skip while one video plays. */
 class Skipper(segments: List<Watch.Segment>, private val modes: Map<String, SkipMode> = DEFAULT_SKIP_MODES) {

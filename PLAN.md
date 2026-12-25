@@ -136,8 +136,9 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
   (`/x/app/v1/progress`). Not tried yet: playback with a real kept session.
 - [x] android-3 (12-25) — player: DASH/HLS, background, PiP, SponsorBlock, chapters,
   resume, offline progress. Not tried yet: a kept YouTube session, Android below 17.
-- [ ] android-4 — comments, transcript, playlists, queue, history, preferences, cookies;
-  autoplay, skip settings, links and times in descriptions.
+- [x] android-4a (12-25) — comments with replies, transcript, links and times in text,
+  autoplay, settings (the web UI's preferences; skipping per device).
+- [ ] android-4b — history, playlists and their queue, YouTube cookies.
 - [ ] android-5 — Twitch live, VODs, chat, YouTube live chat; G1 ad-free token, G2 VOD resume.
 - [ ] api-app-4, android-6 — A7 notifications, A5 downloads.
 - [ ] android-7 — shared links, tablets, polish, release build notes.

@@ -3,10 +3,12 @@ package app.renard.data
 import app.renard.data.api.FeedPage
 import app.renard.data.api.LiveNow
 import app.renard.data.api.Me
+import app.renard.data.api.Prefs
 import app.renard.data.api.ProgressReport
 import app.renard.data.api.RenardApi
 import app.renard.data.api.SignInRequest
 import app.renard.data.api.SignedIn
+import app.renard.data.api.Transcript
 import app.renard.data.api.Watch
 import java.io.File
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -36,6 +38,8 @@ class ContractTest {
         reads(FeedPage.serializer().descriptor, answer("/x/app/v1/feed", "get", "200"), "FeedPage")
         reads(LiveNow.serializer().descriptor, answer("/x/live", "get", "200"), "LiveNow")
         reads(Watch.serializer().descriptor, answer("/x/app/v1/watch/{videoId}", "get", "200"), "Watch")
+        reads(Prefs.serializer().descriptor, answer("/x/preferences", "get", "200"), "Prefs")
+        reads(Transcript.serializer().descriptor, answer("/x/transcript/{videoId}", "get", "200"), "Transcript")
     }
 
     @Test

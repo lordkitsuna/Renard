@@ -8,6 +8,7 @@ import app.renard.data.FeedRepository
 import app.renard.data.StoredSession
 import app.renard.data.api.ApiException
 import app.renard.data.api.GroupEntry
+import app.renard.data.api.Prefs
 import app.renard.ui.ErrorText
 import app.renard.ui.common.PagerState
 import app.renard.ui.toErrorText
@@ -48,8 +49,12 @@ private data class Progress(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class FeedViewModel(private val feed: FeedRepository, private val session: StoredSession) : ViewModel() {
-    private val progress = MutableStateFlow(Progress())
+class FeedViewModel(
+    private val feed: FeedRepository,
+    private val session: StoredSession,
+    prefs: StateFlow<Prefs?>,
+) : ViewModel() {
+    private val progress = MutableStateFlow(Progress(FeedFilter(hideWatched = prefs.value?.feedHideWatched == true)))
     private var job: Job? = null
 
     private val cached = progress.map { it.filter }.distinctUntilChanged()

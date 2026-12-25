@@ -8,7 +8,7 @@ mod common;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use common::accounts::{app, delete, get_json, post, put};
+use common::accounts::{app, delete, get_json, patch, post, put};
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
@@ -58,6 +58,7 @@ async fn the_openapi_document_is_served_and_matches_the_routes() {
                 "get" => get_json(router.clone(), &concrete, None).await,
                 "post" => post(router.clone(), &concrete, "{}", None).await,
                 "put" => put(router.clone(), &concrete, "{}", None).await,
+                "patch" => patch(router.clone(), &concrete, "{}", None).await,
                 "delete" => delete(router.clone(), &concrete, None).await,
                 other => panic!("{path}: unexpected method {other}"),
             };
