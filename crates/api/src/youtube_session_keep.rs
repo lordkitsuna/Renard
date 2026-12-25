@@ -38,12 +38,13 @@ where
         match database.youtube_cookie_users().await {
             Ok(users) => {
                 for user in users {
-                    if let Ok(Some(cookie)) = database.youtube_cookie(&key, user).await
-                        && let Err(error) = keeper.hold(&user.to_string(), cookie.expose()).await
-                    {
-                        warn(&format!(
-                            "could not take over user {user}'s session: {error}"
-                        ));
+                    if let Ok(Some(cookie)) = database.youtube_cookie(&key, user).await {
+                        match keeper.hold(&user.to_string(), cookie.expose()).await {
+                            Ok(()) => info(&format!("keeping user {user}'s session")),
+                            Err(error) => warn(&format!(
+                                "could not take over user {user}'s session: {error}"
+                            )),
+                        }
                     }
                 }
             }
@@ -65,6 +66,7 @@ where
                         }
                         match database.refresh_youtube_cookie(&key, user, &cookie).await {
                             Ok(true) => {
+                                info(&format!("stored user {user}'s renewed cookies"));
                                 written.insert(owner, cookie);
                             }
                             // Removed meanwhile: stop keeping it.
@@ -112,10 +114,11 @@ pub(crate) fn keep_saved_cookie<E>(state: &ApiState<E>, user: Uuid, cookie: &str
     };
     let cookie = cookie.to_owned();
     tokio::spawn(async move {
-        if let Err(error) = keeper.hold(&user.to_string(), &cookie).await {
-            warn(&format!(
+        match keeper.hold(&user.to_string(), &cookie).await {
+            Ok(()) => info(&format!("keeping user {user}'s session")),
+            Err(error) => warn(&format!(
                 "could not take over user {user}'s session: {error}"
-            ));
+            )),
         }
     });
 }
@@ -130,8 +133,17 @@ pub(crate) fn forget_removed_cookie<E>(state: &ApiState<E>, user: Uuid) {
 
 /// One warn line on stderr (the journal).
 fn warn(message: &str) {
+    log_line("WARN", message);
+}
+
+/// One info line on stderr (the journal).
+fn info(message: &str) {
+    log_line("INFO", message);
+}
+
+fn log_line(level: &str, message: &str) {
     let timestamp = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default();
-    eprintln!("{timestamp} WARN session keeper: {message}");
+    eprintln!("{timestamp} {level} session keeper: {message}");
 }

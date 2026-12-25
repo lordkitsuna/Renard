@@ -74,12 +74,32 @@ pub fn cookie_token(headers: &HeaderMap) -> Option<String> {
 /// The `Set-Cookie` attribute string of the session cookie; `Secure` is
 /// added only when the request arrived over https through a trusted
 /// proxy (see [`is_https_request`]).
+///
+/// `Path=/`: the web player's own requests (`/streams/…`, `/x/dash/…`,
+/// `/proxy/sabr/…`) must carry it, or a signed-in viewer plays as a guest
+/// and never through their kept YouTube session. Every state-changing
+/// route outside `/ui` authenticates by bearer token only, and nginx
+/// caches nothing the cookie could personalize.
 pub fn cookie_attributes(ttl_secs: i64, secure: bool) -> String {
-    let mut attributes = format!("HttpOnly; SameSite=Lax; Path=/ui; Max-Age={}", ttl_secs);
+    let mut attributes = format!("HttpOnly; SameSite=Lax; Path=/; Max-Age={}", ttl_secs);
     if secure {
         attributes.push_str("; Secure");
     }
     attributes
+}
+
+/// A `Set-Cookie` value that expires the session cookie of the old
+/// `Path=/ui` scope. A browser holding it next to the `Path=/` cookie
+/// sends both to `/ui`, and [`cookie_token`] rejects two.
+pub fn legacy_cookie_clear(secure: bool) -> String {
+    let mut cookie = format!(
+        "{}=; HttpOnly; SameSite=Lax; Path=/ui; Max-Age=0",
+        COOKIE_NAME
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    cookie
 }
 
 /// Whether the peer is a trusted local proxy under the instance's

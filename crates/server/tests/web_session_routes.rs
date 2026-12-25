@@ -143,7 +143,7 @@ async fn ui_login_sets_cookie_and_redirects() {
         .expect("the cookie is text");
     assert!(
         cookie.starts_with(&format!(
-            "rp_session={token}; HttpOnly; SameSite=Lax; Path=/ui; Max-Age="
+            "rp_session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age="
         )),
         "the cookie carries the expected attributes: {cookie}"
     );
@@ -151,7 +151,22 @@ async fn ui_login_sets_cookie_and_redirects() {
         !cookie.contains("Secure"),
         "no Secure without a trusted https proxy"
     );
+    assert_legacy_cookie_expired(&headers);
     test_db.drop_schema().await;
+}
+
+/// The response also expires the session cookie of the old `Path=/ui`
+/// scope (a browser holding both would send two to `/ui`).
+fn assert_legacy_cookie_expired(headers: &axum::http::HeaderMap) {
+    let all: Vec<&str> = headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect();
+    assert!(
+        all.contains(&"rp_session=; HttpOnly; SameSite=Lax; Path=/ui; Max-Age=0"),
+        "the old /ui cookie is expired: {all:?}"
+    );
 }
 
 #[tokio::test]
@@ -448,9 +463,10 @@ async fn ui_logout_deletes_only_that_session() {
         .to_str()
         .expect("the cookie is text");
     assert!(
-        cleared.starts_with("rp_session=; HttpOnly; SameSite=Lax; Path=/ui; Max-Age=0"),
+        cleared.starts_with("rp_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"),
         "the cookie is cleared: {cleared}"
     );
+    assert_legacy_cookie_expired(&headers);
     let (status, _headers, _body) = send(
         router.clone(),
         "GET",

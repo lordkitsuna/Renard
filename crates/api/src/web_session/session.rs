@@ -12,7 +12,7 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn};
-use axum::response::{IntoResponse, Json, Response};
+use axum::response::{AppendHeaders, IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use extractor::Extractor;
 use serde::Serialize;
@@ -24,8 +24,8 @@ use crate::client_addr::PeerAddr;
 use crate::config::ApiState;
 
 use super::tokens::{
-    cookie_attributes, cookie_token, csrf_token, is_https_request, parse_form, request_origin_ok,
-    sanitize_next, verify_csrf,
+    cookie_attributes, cookie_token, csrf_token, is_https_request, legacy_cookie_clear, parse_form,
+    request_origin_ok, sanitize_next, verify_csrf,
 };
 
 /// The name of the session cookie.
@@ -213,7 +213,10 @@ where
             (
                 StatusCode::SEE_OTHER,
                 [(header::LOCATION, sanitize_next(&next))],
-                [(header::SET_COOKIE, cookie.as_str())],
+                AppendHeaders([
+                    (header::SET_COOKIE, cookie),
+                    (header::SET_COOKIE, legacy_cookie_clear(secure)),
+                ]),
             )
                 .into_response()
         }
@@ -271,12 +274,8 @@ where
         return text(StatusCode::FORBIDDEN, INVALID_CSRF);
     };
     let db = state.db.as_ref().expect("the database was checked above");
-    let cleared = format!(
-        "{}={}; {}",
-        COOKIE_NAME,
-        "",
-        cookie_attributes(0, is_https_request(&headers, peer, trust))
-    );
+    let secure = is_https_request(&headers, peer, trust);
+    let cleared = format!("{}={}; {}", COOKIE_NAME, "", cookie_attributes(0, secure));
     // `Ok(false)` means the session row is already gone (for example a second
     // logout from another tab): the user is signed out either way.
     if db.delete_session(&session.token_hash).await.is_err() {
@@ -287,7 +286,10 @@ where
     (
         StatusCode::SEE_OTHER,
         [(header::LOCATION, "/ui/login")],
-        [(header::SET_COOKIE, cleared.as_str())],
+        AppendHeaders([
+            (header::SET_COOKIE, cleared),
+            (header::SET_COOKIE, legacy_cookie_clear(secure)),
+        ]),
     )
         .into_response()
 }
