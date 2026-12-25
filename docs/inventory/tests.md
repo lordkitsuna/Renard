@@ -48,7 +48,7 @@ headers are not attributes and are not counted).
   Other("service error")` from the public Twitch endpoints; passed on rerun and in
   a full clean run. YouTube "Sign in to confirm you're not a bot" failures: none
   observed in these runs.
-- Known flake (AGENTS.md): `net_comment_with_replies_has_replies_page` — passed in all
+- Known flake (AGENTS.md, project notes): `net_comment_with_replies_has_replies_page` — passed in all
   runs of this audit.
 - db suite, final run Nov 27 (DB host back up): **334 passed / 0 failed** (98 test-binary
   result lines; `--ignored --skip known_broken --skip net_` selects exactly the 334

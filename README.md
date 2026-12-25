@@ -24,6 +24,13 @@ See [docs/INSTALL.md](docs/INSTALL.md): a step-by-step guide for Debian,
 Ubuntu and Arch Linux, and a container setup with Docker or Podman
 ([deploy/compose.yaml](deploy/compose.yaml)).
 
+## Contributing
+
+Issues and pull requests are welcome. [AGENTS.md](AGENTS.md) has the
+rules for contributors and coding agents alike, and
+[docs/dev-environment.md](docs/dev-environment.md) the setup for the
+database, browser and network tests.
+
 ## License
 
 See [LICENSE](LICENSE).

@@ -4,8 +4,8 @@
 //! `tests/browser/sabr_quality.cjs` (every rung of the ladder, switches up,
 //! down and up again, a seek on the top rung) in headless Chromium. With
 //! `RENARD_BOTGUARD_BIN` set the server uses botguard and the mweb
-//! client; without it, the IOS client. The Playwright runner defaults to
-//! `/work/.browser-tools/run.sh` (override: `RENARD_BROWSER_RUNNER`).
+//! client; without it, the IOS client. The Playwright runner is named by
+//! `RENARD_BROWSER_RUNNER` (docs/dev-environment.md).
 
 use std::io::Write;
 use std::net::TcpListener;
@@ -140,7 +140,7 @@ async fn net_sabr_browser_ladder() {
     let _guard = Guard { child: Some(child) };
     let base = format!("http://127.0.0.1:{port}");
     let runner = std::env::var("RENARD_BROWSER_RUNNER")
-        .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
+        .expect("set RENARD_BROWSER_RUNNER to the browser runner script (docs/dev-environment.md)");
     assert!(
         std::path::Path::new(&runner).exists(),
         "browser runner not found at {runner} (set RENARD_BROWSER_RUNNER to override)"

@@ -1883,6 +1883,21 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+repo-public-1 (12-25): the repository is set up for outside contributors.
+- `AGENTS.md` is the contributor and agent guide (layout after the
+  owner's Foxden repository): files to read, working notes in
+  `.agent-tmp/`, the change process and checks, the "never" list. The
+  old one described one private build container (helpers, builders,
+  disk rules); local workflow now lives in the agents' own memory.
+  `CLAUDE.md` points at it.
+- `docs/dev-environment.md`: the test database, browser runner, botguard,
+  Chromium/Xvfb and sign-in folders the ignored tests need.
+- The browser tests no longer default to a machine path; the smoke test
+  runs when `RENARD_BROWSER_RUNNER` is set (or must, with
+  `RENARD_REQUIRE_BROWSER=1`) and otherwise passes with a note.
+- `PROGRESS.md` removed (per-session state); its open items are in
+  `PLAN.md` "Open items". No host names in the docs.
+
 fix-kept-web (12-25): the web player plays as the signed-in viewer.
 - Bug (install agent, live): `rp_session` was `Path=/ui`, so the player's
   `/streams`, `/x/dash` and `/proxy/sabr` requests never carried it and

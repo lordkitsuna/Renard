@@ -68,7 +68,7 @@ async fn net_browser_screenshots_account() {
     let scheme = std::env::var("RENARD_SHOTS_SCHEME").unwrap_or_else(|_| "light".to_owned());
 
     let runner = std::env::var("RENARD_BROWSER_RUNNER")
-        .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
+        .expect("set RENARD_BROWSER_RUNNER to the browser runner script (docs/dev-environment.md)");
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/browser/screenshots.cjs"

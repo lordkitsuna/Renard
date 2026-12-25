@@ -90,7 +90,7 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   Foxden family, with a warm light variant; new mark and favicon.
 - UX pass 1 (ux-1, 12-20): watch history page, channel subscriber counts and
   collaboration videos fixed (vendored rustypipe patches 15, 16), clearer error and
-  no-accounts pages, small text fixes. Further passes: see PROGRESS Next.
+  no-accounts pages, small text fixes. Further passes: see "Open items" below.
 - UX pass 2 (ux-2, 12-20): every live Twitch channel plays (not only followed ones),
   live playback fixed for Twitch's new token `params`; past broadcasts as cards.
 - UX pass 3 (ux-3, 12-20): search result-type pills, "Play all" on playlists,
@@ -152,6 +152,22 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
 - Admin health/metrics (done: admin-metrics-1, 12-07 — `/ui/admin` +
   `/x/admin/overview`). Server-side SABR only if the canary test fires.
 
+## Open items
+- Owner decision: should IOS/MWEB SABR redirects also keep the target's
+  query, as WEB sessions do since sabr-web-5 (docs/inventory/sabr-wire.md
+  "Browser behaviour")?
+- `prefer_sabr` default: decide after a while of daily use.
+- LIVE badges for YouTube items in the subscription feed.
+- Not done on purpose: SponsorBlock segments drawn on the seek bar itself
+  (the player uses the browser's native controls; the bar under the video
+  plus the legend stands in); hiding "Sign in" on a no-accounts instance
+  (`layout()` has no state and 32 call sites).
+- BBB's own SABR session lacks audio (it falls back to plain links; not
+  investigated).
+- The vendored rustypipe unit test
+  `image_view_ol_deserializes_mixed_overlay_shapes` fails (also before
+  lib-2; vendor tests are outside the checks).
+
 ## Known gaps
 - Security audit 12-14, decided 12-19 (docs/DECISIONS.md): `?authToken=` in nginx
   logs is the operator's to configure (INSTALL.md); `hash_secret` is required
@@ -166,8 +182,9 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   `[feed] check_new_items` background check has run.
 - Browser smoke `net_browser_ui_smoke` (16 checks) needs YouTube: from the cloud address
   every YouTube check fails while YouTube answers it 403. The owner's desktop runs it
-  (16/16, 12-19). `autoplay_next` failed once in three helper runs (12-11). It has no
-  `#[ignore]`, so it runs in the regular suite (needs `RENARD_BROWSER_RUNNER`).
+  (16/16, 12-19). `autoplay_next` failed once in three runs (12-11). It has no
+  `#[ignore]`: it runs in the regular suite when `RENARD_BROWSER_RUNNER` is set
+  (docs/dev-environment.md).
   The mini_player window suppresses only Chromium's single-use-MSE-blob
   `ERR_FILE_NOT_FOUND` on `blob:` URLs during a boosted swap (playback verified).
 - Live badges: search, channel and related-video cards show LIVE from rustypipe's

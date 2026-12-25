@@ -22,7 +22,7 @@ section as replaced, don't delete it.
 
 ## Read first
 
-1. `AGENTS.md` (all rules apply), `PROGRESS.md`, `PLAN.md`.
+1. `AGENTS.md` (all rules apply), `PLAN.md`, `docs/dev-environment.md`.
 2. `docs/DECISIONS.md`: the sections "API", "Accounts and data", "YouTube",
    "Web UI and player", "Twitch (Phase 7)" and "Signed-in SABR first".
 3. Use helpers for the bulk reading:
@@ -125,7 +125,7 @@ inventory, not a contract.
   periodic checks, optionally through UnifiedPush later.
 - **Tooling:**
   - This machine has Java but no Android SDK, Gradle or adb.
-  - Agents may not install anything (`AGENTS.md`). In the first session,
+  - Agents may not install anything (owner rule). In the first session,
     check what is available and list what the owner must install (the
     Android command-line tools, a platform, build-tools).
   - Until then, write code that compiles in principle and keep the Rust
@@ -198,7 +198,7 @@ OpenAPI entry, and `private` caching where the answer is per-user.
 
 ## Milestones
 
-One sub-step per session and one commit, as AGENTS.md requires. Plan them
+One sub-step per session and one commit (one logical change, AGENTS.md). Plan them
 in `PLAN.md` under a new "Android app" heading, and fix the order with
 the owner's approval if it differs from this list.
 
@@ -239,4 +239,4 @@ the owner's approval if it differs from this list.
   into the extended API, never into Piped-shaped responses.
 - Every Rust change follows AGENTS.md's checks. Android checks join them
   once the SDK exists.
-- Finish each session with AGENTS.md's report format.
+- Finish each step with a `PLAN.md` update and a `HISTORY.md` entry.

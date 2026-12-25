@@ -1,196 +1,139 @@
-# Renard — agent rules
+# AGENTS.md
 
-## What we are building
-A self-hosted, single-binary server for **easy viewing of YouTube and Twitch, and tracking
-of new releases and live streams** for a small household. It serves a server-rendered web UI
-and a Piped-compatible JSON API (for LibreTube and older Piped clients). nginx always sits in
-front (TLS, HTTP/2, caching); the app never does TLS itself. PostgreSQL is the only external
-service.
+Instructions for coding agents, and the people directing them, working
+on Renard. Human contributors: the same rules apply to you.
 
-## Read first (every session)
-1. Update main: `git pull --ff-only https://github.com/lordkitsuna/renard.git main` (the
-   `origin` remote does not resolve inside the container; always use this URL). If it fails,
-   STOP and report: never work on a stale checkout.
-2. `PROGRESS.md` (state, next step, gotchas). It is not loaded automatically.
-3. `git status --short`. If anything is modified that your prompt did not create, STOP and report.
-4. The prompt. It is the contract for this session; it lists the files you may touch.
-Read `STYLE.md` before your first Rust or JavaScript edit. `docs/DECISIONS.md` (owner
-decisions), `docs/ARCHITECTURE.md` and `docs/inventory/*.md` (reference tables): read only
-when the prompt points you there.
+Renard is a self-hosted server for watching YouTube and Twitch and for
+keeping up with new videos and live streams, made for a household: one
+Rust binary (axum, maud and htmx for the web UI), PostgreSQL as its only
+service, nginx in front for HTTPS (the server never does TLS itself). It
+serves a server-rendered web UI, a Piped-compatible JSON API for existing
+apps (LibreTube and other Piped clients) and its own `/x/` API for
+features beyond Piped's. `README.md` says what it offers. The owner's
+decisions are in `docs/DECISIONS.md`: a pull request does not reopen them
+(open an issue to discuss one).
 
-## How to work (context is small; re-reading is the main cost)
-- One sub-step per session, one commit. Never `--amend`.
-- Bulk reading goes to helpers (see "Helpers and builders"). Your own reads are ranges:
-  `rg -n` first, then `sed -n A,Bp`. Never read a file of more than 150 lines whole. Never re-read a range you already have.
-- After the first read batch your next call is a Write. Prefer writing a NEW file and
-  registering it with a one-line `sed -i`/`printf >>` over Edit-with-exact-old-text.
-- Let the compiler tell you what is missing: right after the first Write, send
-  `cargo build --workspace -j 8` to `builder1` (yourself only in solo mode).
-- Never guess an API: use only signatures seen in this session or in a compiler message.
-- If the prompt contains a patch (`git apply` block), apply it first, exactly; then only fix
-  what the compiler or tests name.
-- After every compaction: run ONE `git status --short` (plus any results file the prompt names),
-  then continue at the next unfinished item. Never re-read whole files to "re-orient".
-- If a tool result contradicts the prompt, STOP and report; never invent a substitute value.
-- STOP-AND-LIST: if a check fails because of product code outside the prompt's scope, or an
-  existing test seems wrong, do not change it: list it (file:line, evidence) and report.
-- Scratch files only under `.agent-tmp/` (never `/tmp`).
+## Files and when to read them
 
-## Helpers and builders (the one authoritative procedure; always use them)
-Exact agent names: helpers `helper1` `helper2` `helper3` `helper4`; builders `builder1`
-`builder2` `builder3` `builder4`. Helper N and builder N run on the same machine N. They exist
-to keep YOUR context small: your context is the scarce resource. Every helper and builder also
-has a small context window: a job's context is throwaway, but it is still limited.
+- `docs/ARCHITECTURE.md`: the crates, their dependency direction and the
+  request flow. Read it before your first change.
+- `STYLE.md`: before your first Rust or JavaScript edit, and for the
+  review before each commit.
+- `docs/DECISIONS.md`: the fixed decisions (scope, API, accounts,
+  YouTube, web UI, Twitch, the Android app).
+- `docs/dev-environment.md`: toolchain, the test database, the browser
+  runner, botguard and the optional tools the ignored tests need.
+- `docs/inventory/*.md`: reference tables and wire facts per area
+  (`sabr-wire.md` for YouTube's SABR protocol, `api-routes.md`,
+  `tests.md`, ...). Search the one for your area before starting there.
+- `PLAN.md`: the roadmap (done, now, later, known gaps). `HISTORY.md`:
+  what each step built, newest first. Step ids in comments and docs
+  (`sabr-web-6`) name the commit that built that part:
+  `git log --grep '^sabr-web-6'`.
+- `docs/openapi.json`: the `/x/` API contract (served at
+  `/x/openapi.json`; a test checks it against the routes).
+- `docs/INSTALL.md`: how users install it. Keep it working.
+- `vendor/rustypipe/`: a patched copy of rustypipe 0.11.4. Every patch is
+  listed in `vendor/rustypipe/PATCHES.md`; a new one is the next number
+  there.
+- `docs/android/`: the first-party Android app (plan, API gaps, tooling).
+  The app lives in `android/` and is never needed to build, test or
+  deploy the server: no Cargo member, build script or file include may
+  point into it.
 
-### Helpers: decompose, then distribute
-Before dispatching research, write down (in your reply text, briefly):
-1. the independent questions that must be answered;
-2. which of them can be researched at the same time;
-3. the files, symbols or sources for each;
-4. the expected output of each (e.g. "signatures + file:line", "which lines change and why");
-5. which helpers are free.
-Then send each question to a different free helper, all in the same turn.
-- One narrow objective per helper job. Several files are fine when they answer the same
-  question. Never send one helper unrelated lookups, a whole feature's requirements, or
-  "investigate everything needed for X". A set of related requirements is several questions.
-- Use all four when there are four useful, independent questions; never invent jobs just to
-  keep helpers busy, and never ask two helpers the same thing.
-- Do not queue more work onto a busy helper while another is idle. If a job turns out bigger
-  than expected, split the REMAINING part into new questions for idle helpers; do not keep
-  expanding the original job.
-- Ask for findings, not dumps: file:line ranges, exact signatures, the nearest existing
-  pattern, unresolved questions. Aim for about 40 lines per brief, longer only when needed.
-- Helpers do ALL bulk reading: whole files, `rg` sweeps, reference/upstream code, vendor/,
-  crate docs, logs, web research. You read only the exact ranges you are about to edit
-  (about 60 lines at a time as a guide), plus a spot-check `rg -n` to verify a fact.
-- Give helpers ABSOLUTE paths, never placeholders. Never paste file contents, diffs or reports
-  into a helper prompt.
-- Helper briefs can be wrong or invented: spot-check every fact you rely on with one `rg -n`
-  at the quoted file:line before using it in code or docs.
+## Working notes
 
-### Scouting (start of every step)
-- First turn: identify the distinct code areas the step touches and send one scouting
-  question per area to separate helpers in parallel (the prompt may already list them).
-- Stop researching once you have what you need, and start writing from the briefs. Do not
-  re-read the same files yourself unless a brief is contradicted or a question is open.
-- Mid-session questions ("where is Y handled?", "what does Z return on error?") also go to a
-  free helper. After a compaction, ask a free helper for a fresh brief of the files you were
-  editing instead of re-reading them yourself.
+Agent sessions get compacted and lose detail; files don't. Keep these
+notes in `.agent-tmp/` (gitignored: they survive restarts but never
+reach a commit), and keep them current.
+- `TASK.md`: at the start of a session, copy the instructions that started
+  it word for word. Never edit it afterwards.
+- `WORK.md`: working memory for the current change: goal, checklist with
+  status, facts the change depends on, files touched, background jobs,
+  things not to touch, next action. Update it at each milestone. After
+  the change is committed, replace it with one line naming the commit.
+- `FINDINGS.md`: research notes: what was read, and for each conclusion
+  whether it was confirmed (by a test, a run, the code) or only inferred.
+  Move lasting conclusions into `docs/` with the change.
+- After a compaction, read `WORK.md`, then `TASK.md`, before anything
+  else. If they and the summary disagree, ask instead of guessing.
+- Scratch files (captures, logs, scripts) go into `.agent-tmp/` too,
+  never into the repository or `/tmp`.
 
-### Builders: parallel validation in separate target folders
-Builders run CONCURRENTLY. Independent checks go to different builders in the same turn, each
-with its own target folder, so they never share cargo's lock. Never serialize builder work just
-because another builder is running. Commands, exactly like this (`-j 8` each; the container has
-64 GB. Tested on 11-22: all four builders cold-compiling at `-j 8` at once, no kills; an out-of-memory kill
-happened earlier at 16 GB):
-  `builder1`: `cargo fmt --all --check`, `cargo build --workspace -j 8`,
-              `cargo clippy --workspace --all-targets -j 8 -- -D warnings` (default `target/`)
-  `builder2`: `cargo test -q --workspace --target-dir target/b2 -j 8`
-  `builder3`: `cargo test -q --workspace --target-dir target/b3 -j 8 --no-fail-fast -- --ignored --skip net_`
-  `builder4`: network/browser tests when the step needs them:
-              `cargo test -q --workspace --target-dir target/b4 -j 8 --no-fail-fast -- --ignored net_`
-- Builder N always uses its own folder (`target/` for builder1, `target/bN` otherwise); never
-  give two builders the same folder, and never run conflicting operations against one folder.
-  Run no cargo yourself while builders run. Reruns go back to the same builder (warm folder).
-- Never send a job to a builder that has not answered its previous job (that started duplicate
-  cargo processes).
-- Command rules (unchanged): plain cargo commands only, one per line, exactly as they should
-  run. No redirects, pipes, `;`, `&&`, `echo EXIT=$?`, `bash -c`, log paths or env-var
-  prefixes. Builders allow only `cargo build|check|clippy|test|tree ...` and
-  `cargo fmt --all --check` (not the `-- --check` form); everything else is denied.
-  Never probe a builder with `pwd`, `ls`, `true` etc. `DENIED: <command>` means the command
-  broke the rules, not that the builder is offline: fix the command and resend it.
-- `-q` on every builder `cargo test` keeps the `test result:` lines but drops one line per
-  passing test (the full output overflowed a builder and it reported 70 of 86 binaries).
-- The builder's report is the result: every `test result:` line, each failing test with its
-  panic message, verbatim errors/warnings. Don't ask builders for log files. A report is valid
-  only if it has a `test result:` line for every test binary (86 on 11-20; the count only
-  grows); otherwise ask that builder once, and if it still falls short run that one command
-  yourself. Builder summaries have been wrong before: compute totals yourself from the
-  `test result:` lines and judge each binary by its own line.
-- After fixing errors, send only the failed commands again, each to its builder. The final,
-  committed state needs one full passing run with no code edits after it.
-- Only you edit files. Run `cargo fmt --all` yourself first (it rewrites files).
+## Making a change
 
-### Disk: builder folders are temporary (the disk filled up once, 11-21)
-- Builder folders `target/b2`, `target/b3`, `target/b4` are scratch. Before dispatching the
-  first builders of a session run `df -h /work`; if free space is under 100G, stop and report.
-- After the push (or when you stop for any reason), delete exactly those three folders with
-  one shell call each: `rm -rf target/b2`, `rm -rf target/b3`, `rm -rf target/b4`. Keep
-  `target/` (builder1's warm folder). Delete nothing else, and never use a glob or `cargo clean`.
-  If a builder is still running, wait for it first.
-- Report `du -sh target` and `df -h /work` (free space) in the final report.
+- Larger changes start as an issue: new features, new dependencies,
+  changes clients see (the Piped API's shapes, `/x/` routes, config).
+- Work on a branch (in a fork) and open a pull request against `main`:
+  one logical change per pull request, without unrelated reformatting.
+- The Piped-compatible API keeps its shapes: paths, query names, JSON
+  fields and status codes follow Piped, because existing apps depend on
+  them. New features go into `/x/` routes, documented in
+  `docs/openapi.json`.
+- A per-user answer is never publicly cacheable: nginx caches the Piped
+  routes listed in `crates/api/src/cache_control.rs`, so per-user data
+  must not live under them.
+- A design decision goes into `docs/DECISIONS.md`; facts that will still
+  matter (wire quirks, traps) go into the matching `docs/inventory/`
+  file. Update `PLAN.md` and add a `HISTORY.md` entry for each step.
+- Tests come with the change. Use the fixtures in the repository, never
+  your own account data or captures.
+- Your memory of crates and language features is out of date. Get
+  third-party API facts from the source on disk (`~/.cargo/registry/src`,
+  `vendor/`), never from memory.
+- Before every commit:
+  - `cargo fmt --all --check`
+  - `cargo build --workspace` (no warnings)
+  - `cargo clippy --workspace --all-targets -- -D warnings`
+  - `cargo test --workspace`
+  - database tests: `cargo test --workspace -- --ignored --skip net_`
+  - network tests, when the change touches `crates/extractor`,
+    `crates/proxy`, `crates/relay`, `crates/sabr` or `vendor/`:
+    `cargo test --workspace -- --ignored net_` (they talk to YouTube and
+    Twitch; a test that needs the network is named `net_<what>`)
+  - a change under `crates/web/assets/` also runs `node --check` on each
+    changed file and the browser smoke test
+    (`cargo test -p server --test browser_smoke -- --nocapture`).
+- Database, browser and botguard tests need local setup
+  (`docs/dev-environment.md`). Say in the pull request which checks ran
+  and which were skipped for lack of a tool.
+- The pull request says what changed and why, how it was tested, and how
+  AI was used, if it was: which parts it wrote or reviewed.
 
-### Waiting and outages (temporary, never a new policy)
-- Never end your turn to wait for a helper or builder: their replies arrive only while you are
-  working. Meanwhile do the next independent item.
-- The question tool is disabled (nobody answers it). Never use it to wait or to ask permission;
-  the prompt and AGENTS.md are your instructions.
-- If every helper/builder you started shows as finished but you never got its reply, do not
-  wait: run that check yourself (solo mode commands) and continue.
-- "not available" / unknown agent = you used a wrong name: use the exact names above.
-- Offline = no response, or a connection/model error. Treat it as temporary: give that job (for
-  a builder, with the same `--target-dir`) to a free worker, keep doing work that doesn't need
-  it, try the failed worker again on its next job, and go back to normal parallel use as soon
-  as it answers. One failure never changes how you use the others.
-- Solo mode only while ALL four builders are failing; leave it as soon as one answers.
+Never:
+- push to `main` directly, force-push it, or rewrite its history;
+- weaken, skip or delete an existing test or assertion to make a change
+  pass (fix the code, or explain in the pull request why the test was
+  wrong);
+- commit or print secrets: cookies, tokens, passwords, API keys, database
+  URLs, `.env` files, the test database URL file;
+- put personal or machine details into commits, code, tests or docs:
+  names, email addresses, home folders, host names, IP addresses, account
+  data, watch history;
+- sign in to real accounts from tests or tools, or commit captures of a
+  signed-in session (keep them in `.agent-tmp/`, never print their
+  values);
+- add a dependency, change `Cargo.lock`, a migration that already exists,
+  `vendor/` or `deploy/` without saying so in the issue first;
+- work around a blocked download, permission or check: report it instead.
 
-## Solo mode (only while all four builders are failing; see above)
-Shell calls die after about 300 s. Run every cargo command (and any long script) detached:
-`nohup sh -c 'CMD > .agent-tmp/NAME.log 2>&1; echo EXIT=$? >> .agent-tmp/NAME.log' >/dev/null 2>&1 &`
-then poll with `sleep 60; tail -n 5 .agent-tmp/NAME.log`. Read logs with `rg`/`tail`; never
-truncate with `head`. Before trusting a log, check it is from this run (delete old logs first).
-Logs, redirects and `awk` totals belong to solo mode only.
+## Style
 
-## Checks before every commit (all after the last code edit)
-With builders, run these in parallel as split above; in solo mode, in this order.
-1. `cargo fmt --all --check` (if it fails: `cargo fmt --all` once, re-run)
-2. `cargo build --workspace` (0 warnings)
-3. `cargo clippy --workspace --all-targets -- -D warnings`
-4. `cargo test --workspace`
-5. `cargo test --workspace --no-fail-fast -- --ignored --skip net_`
-   (database tests). Network tests are all named `net_*`; run them
-   (`cargo test --workspace --no-fail-fast -- --ignored net_`) only when the prompt says so or
-   the change touches `crates/extractor`, `crates/proxy`, `crates/relay` or `vendor/`.
-   Name every new network test `net_<what>`.
-6. Any change under `crates/web/assets/` (JavaScript, CSS): run the browser smoke test
-   (`cargo test -p server --test browser_smoke -- net_browser_ui_smoke --nocapture`; not
-   `--ignored`: the test is not ignored, and `--nocapture` shows the JSON lines) and
-   `node --check` on each changed file. Report the JSON lines.
-Report totals per check by summing all `test result:` lines (passed/failed/ignored, number of
-binaries). Name any failing test even if a rerun passes.
-Known flake: `net_comment_with_replies_has_replies_page` — rerun once, report, don't touch.
-If database tests fail with PoolTimedOut: STOP and report, no commit.
+Follow `STYLE.md` (it is not loaded automatically). Lint-enforced rules
+are in `Cargo.toml` `[workspace.lints]` and `clippy.toml`; new code adds no
+`#[allow(...)]`. Before each commit, review the staged diff against
+`STYLE.md` yourself, a few files at a time; clippy cannot check
+everything it asks for.
 
-### Small edits allowed anywhere (owner 11-21)
-Outside the prompt's file list you may still: (a) make an existing item `pub(crate)` to reuse
-it instead of copying it, (b) add one-line `mod`/route/registration entries, (c) add a field to
-`ApiState` when the step needs it. List each such edit in the report. Everything else outside
-the file list stays forbidden (Cargo.toml/Cargo.lock, existing migrations, vendor/,
-config/deploy, secrets, other modules' logic).
-
-## Rules that never bend
-- Do not weaken, skip, delete or loosen existing tests or assertions (adding is fine).
-- No `#[allow(...)]` in new code. No new dependencies unless the prompt allows them.
-- Never print or copy secrets: tokens, passwords, cookies, CSRF tokens, database URLs. Never
-  open `.agent-db-url` or `.agent-tmp/smoke*.toml` to read values. Never connect to the
-  database directly (no psql/psycopg); tests use the existing harness.
-- Never change config sources, `.env`, connection strings, credentials, git config or remotes.
-- Never touch `/work/.browser-tools` (use its `run.sh` only) or install anything.
-- Only open local URLs (127.0.0.1) in the browser; never sign in to real external accounts.
-- Git: commit as the configured identity. After a commit whose checks passed, push `main`:
-  `git push https://github.com/lordkitsuna/renard.git main`. If the push is rejected
-  because main moved, `git pull --no-rebase` from the same URL, rerun nothing unless files
-  overlap, then push again. Never force-push, never push
-  other branches or tags, never delete branches.
-
-## Finish
-- Docs before the final check run: `PLAN.md` (move the step from "Now" to "Done" or update
-  it; 1–3 "as built" lines go to `HISTORY.md`, not PLAN), `docs/DECISIONS.md` only if the
-  prompt says a decision changed,
-  `PROGRESS.md` (replace State/Next only).
-  Durable gotchas live in `docs/DECISIONS.md` and `docs/inventory/*.md`, not in `PROGRESS.md`.
-- STYLE.md final review: `git diff --cached --unified=0 -- '*.rs' ':!**/tests/**'` in chunks of
-  ≤ 200 lines; report real violations as `file:line | rule | fix`, or "none".
-- Commit with the prompt's message, push, clean up the builder folders (Disk section), then report: hash + `git log -1 --format='%an <%ae>'`,
-  files changed, check totals, final-review result, plus whatever the prompt asks for. STOP.
+Project notes:
+- Unit tests live in a sibling file (`foo_tests.rs`, declared with
+  `#[cfg(test)] #[path = "foo_tests.rs"] mod foo_tests;`). Integration
+  tests are one file per area under `crates/server/tests/`.
+- Database tests are `#[ignore = "requires test database"]` and use
+  `db::TestDb` (a throwaway schema per test).
+- `vendor/rustypipe` is outside the workspace (`[patch.crates-io]`); its
+  own unit tests are not part of the checks above.
+- maud: inside `html!`, `let` is parsed as a pattern; keep bindings
+  outside the macro.
+- Known flaky network test: `net_comment_with_replies_has_replies_page`;
+  rerun it once and mention it.

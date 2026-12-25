@@ -3,8 +3,7 @@
 //! port, waits for the healthcheck, then drives headless Chromium through
 //! `/ui/watch`, `/x/dash/{id}.mpd`, `/streams/{id}` and the `/proxy/*`
 //! byte ranges via `tests/browser/playback_check.cjs`. The Playwright runner
-//! defaults to `/work/.browser-tools/run.sh` and is overridable with the
-//! `RENARD_BROWSER_RUNNER` environment variable.
+//! is named by `RENARD_BROWSER_RUNNER` (docs/dev-environment.md).
 
 use std::io::Write;
 use std::net::TcpListener;
@@ -104,7 +103,7 @@ async fn net_playback_default_path() {
     let base = format!("http://127.0.0.1:{port}");
 
     let runner = std::env::var("RENARD_BROWSER_RUNNER")
-        .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
+        .expect("set RENARD_BROWSER_RUNNER to the browser runner script (docs/dev-environment.md)");
     assert!(
         std::path::Path::new(&runner).exists(),
         "browser runner not found at {runner} (set RENARD_BROWSER_RUNNER to override)"

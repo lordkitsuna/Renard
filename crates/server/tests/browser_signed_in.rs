@@ -4,9 +4,8 @@
 //! `tests/browser/signed_in_check.cjs` through sign-in, "Save to playlist"
 //! on the watch page (an htmx swap under the real CSP), the playlists
 //! pages and a subscription group. No YouTube traffic: the stub answers
-//! the watch page. The Playwright runner defaults to
-//! `/work/.browser-tools/run.sh` and is overridable with
-//! `RENARD_BROWSER_RUNNER`.
+//! the watch page. The Playwright runner is named by
+//! `RENARD_BROWSER_RUNNER` (docs/dev-environment.md).
 
 mod common;
 
@@ -52,7 +51,7 @@ async fn net_browser_signed_in_flows() {
     std::fs::write(&password_file, "correct horse battery").expect("the password file");
 
     let runner = std::env::var("RENARD_BROWSER_RUNNER")
-        .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
+        .expect("set RENARD_BROWSER_RUNNER to the browser runner script (docs/dev-environment.md)");
     assert!(
         std::path::Path::new(&runner).exists(),
         "browser runner not found at {runner} (set RENARD_BROWSER_RUNNER to override)"

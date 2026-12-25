@@ -1,6 +1,6 @@
 # Android app: tooling check (android-0, 12-25)
 
-Checked on the machine of the app session (`Plex`, Arch Linux), which is not
+Checked on the machine of the app session (Arch Linux), which is not
 the server session's desktop. This is what the machine itself has; the
 owner chose Docker images over installing tools (next section).
 
@@ -15,7 +15,7 @@ owner chose Docker images over installing tools (next section).
 
 `STARTER_PROMPT.md` says "this machine has Java": that is the desktop.
 
-## Docker setup on `Plex` (owner OK 12-25)
+## Docker setup (owner OK 12-25)
 
 Everything carries the label `renard.dev=agent-tools`. The files are in the
 gitignored `.agent-tmp/docker/`, so they exist only on that machine.
@@ -62,6 +62,6 @@ The Docker image above has all of it except Gradle and the emulator.
 Baseline without `android/` at `ec9c181`, on the owner's desktop:
 `cargo fmt --all --check` and `cargo build --workspace` pass; `cargo test
 --workspace`: 144 binaries, 1561 passed, 0 failed, 540 ignored.
-In the `Plex` container the same checks give 1560 passed, 1 failed: only
+In that container the same checks give 1560 passed, 1 failed: only
 `net_browser_ui_smoke`, which needs a browser runner that machine lacks. The
 database tests (`--ignored --skip net_`) pass there: 445 passed, 0 failed.

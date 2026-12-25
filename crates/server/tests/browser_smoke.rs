@@ -1,9 +1,9 @@
 //! Live browser smoke test for the web UI (step 5k): spawns `renard`
 //! with a temporary no-database config on a free local port, waits for
 //! the healthcheck, then drives a headless browser through the real web
-//! pages via `tests/browser/ui_smoke.cjs`. The runner script
-//! (Playwright launcher) defaults to `/work/.browser-tools/run.sh` and is
-//! overridable with the `RENARD_BROWSER_RUNNER` environment variable.
+//! pages via `tests/browser/ui_smoke.cjs`. The runner script (Playwright
+//! launcher) is named by `RENARD_BROWSER_RUNNER`; without it the test does
+//! not run unless `RENARD_REQUIRE_BROWSER=1` (docs/dev-environment.md).
 
 use std::io::Write;
 use std::net::TcpListener;
@@ -93,8 +93,9 @@ async fn net_browser_ui_smoke() {
     let mut guard = Guard { child: Some(child) };
     let base = format!("http://127.0.0.1:{port}");
 
-    let runner = std::env::var("RENARD_BROWSER_RUNNER")
-        .unwrap_or_else(|_| "/work/.browser-tools/run.sh".to_string());
+    let Some(runner) = browser_runner() else {
+        return;
+    };
     assert!(
         std::path::Path::new(&runner).exists(),
         "browser runner not found at {runner} (set RENARD_BROWSER_RUNNER to override)"
@@ -146,4 +147,20 @@ async fn net_browser_ui_smoke() {
     child.kill().expect("the child is killed");
     child.wait().expect("the child has exited");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The runner script from `RENARD_BROWSER_RUNNER`. Without one the smoke
+/// test does not run (a note says so) unless `RENARD_REQUIRE_BROWSER=1`,
+/// which machines that have a runner set so a lost setting cannot hide a
+/// failure (docs/dev-environment.md).
+fn browser_runner() -> Option<String> {
+    if let Ok(runner) = std::env::var("RENARD_BROWSER_RUNNER") {
+        return Some(runner);
+    }
+    assert!(
+        std::env::var("RENARD_REQUIRE_BROWSER").as_deref() != Ok("1"),
+        "RENARD_REQUIRE_BROWSER=1 but RENARD_BROWSER_RUNNER is not set"
+    );
+    eprintln!("net_browser_ui_smoke: NOT RUN (set RENARD_BROWSER_RUNNER, docs/dev-environment.md)");
+    None
 }
