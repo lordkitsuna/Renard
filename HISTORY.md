@@ -1883,6 +1883,18 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+api-app-1 (12-25): the first API step for the Android app.
+- `GET /x/app/v1/me` (login session only): account, YouTube state
+  (`unavailable`, `none`, `saved`, `kept`, `expired`), linked Twitch
+  logins, server features. `renewedAt` is kept in memory: the database's
+  `updated_at` stays the user's save time.
+- `/x/` errors gain `code`, added by one middleware around the API router
+  (and by the login gate, which answers before it). Piped and `/v1/`
+  bodies are unchanged.
+- `/x/` answers without a `Cache-Control` of their own are `private,
+  no-store`, except the shared ones (`/x/openapi.json`, `/x/streams/`,
+  `/x/channels/`): a new route is private until it is listed there.
+
 repo-public-1 (12-25): the repository is set up for outside contributors.
 - `AGENTS.md` is the contributor and agent guide (layout after the
   owner's Foxden repository): files to read, working notes in

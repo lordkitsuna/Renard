@@ -26,6 +26,7 @@ use crate::chat_hub::ChatHub;
 use crate::comments::{comments, comments_next};
 use crate::dash_manifest::dash_manifest;
 use crate::dearrow::dearrow;
+use crate::error_code::add_error_code;
 use crate::feed::{ChannelFeedCache, feed, feed_rss, unauthenticated, unauthenticated_rss};
 use crate::history::{
     clear_history, delete_watch, get_history_settings, list_history, record_watch,
@@ -543,6 +544,7 @@ where
             "/x/transcript/{videoId}",
             get(crate::transcript::transcript_route),
         )
+        .route("/x/app/v1/me", get(crate::app_me::app_me))
         .route("/x/admin/overview", get(crate::admin::admin_overview_route))
         .route(
             "/x/preferences",
@@ -581,6 +583,8 @@ where
         .merge(ui_router())
         .layer(middleware::from_fn(cache_control))
         .layer(middleware::from_fn_with_state(limits, limit))
+        // Outside the limiter, so that its 429 carries a code as well.
+        .layer(middleware::from_fn(add_error_code))
         .with_state(state)
 }
 

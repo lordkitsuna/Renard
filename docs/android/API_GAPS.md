@@ -16,8 +16,8 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 | Web feature | Endpoint | Coverage | Gap |
 | --- | --- | --- | --- |
 | Sign in, sign out | `POST /login`, `POST /logout` | part | No device name, list or revocation; the token expires after `session_ttl_days` (90 by default). A2 |
-| Who am I, admin flag, server features | `/config` `extensions` | part | Lists route groups only: no account, admin flag, SABR/keeper state or Twitch link. A1 |
-| YouTube cookies: save, status, test, remove | `/x/youtube/cookies`, `/x/youtube/cookies/test` | yes | The status does not say whether the keeper holds the session. A1 |
+| Who am I, admin flag, server features | `/config` `extensions` | part | Lists route groups only: no account, admin flag, SABR/keeper state or Twitch link. Done: `GET /x/app/v1/me` (A1) |
+| YouTube cookies: save, status, test, remove | `/x/youtube/cookies`, `/x/youtube/cookies/test` | yes | Whether the keeper holds the session is in `/x/app/v1/me` |
 | Link a Twitch account | `POST /x/twitch/link/start`, `GET /x/twitch/link/{linkId}`, `GET`/`DELETE /x/twitch/account` | yes | |
 | Twitch ad-free token: save, status, remove | none (`/ui/settings/twitch-session*` only) | no | G1 |
 | API keys | `/x/api-keys*` | yes | |
@@ -123,11 +123,10 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 - **G4. Private caching:** `/x/feed`, `/x/live`, `/x/history`,
   `/x/subscriptions`, `/x/preferences` and `/x/youtube/cookies` send no
   `Cache-Control`. The example nginx config caches images only, so nothing
-  leaks there, but `private, no-store` should be explicit. Suggested for
-  api-app-1.
+  leaked there. Done in api-app-1: `private, no-store`.
 - **G5. Error bodies:** Three shapes exist. `/x/` errors are `{error,
   reason?, message}`, but account errors put the message text in `error`
-  instead of a kind, and `/v1/` errors are plain text. A8 adds a stable
-  `code`; the Piped and `/v1/` routes must keep their form.
+  instead of a kind, and `/v1/` errors are plain text. Done in api-app-1
+  for `/x/` (`code`); the Piped and `/v1/` routes keep their form.
 - **G6. Password change:** no route or page has it (open since audit-1).
   Not needed for parity.

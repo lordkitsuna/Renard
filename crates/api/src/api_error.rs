@@ -1,5 +1,6 @@
 //! The JSON error body returned by the public API on failure.
 
+use axum::Extension;
 use axum::http::StatusCode;
 use axum::http::header;
 use axum::response::IntoResponse;
@@ -9,6 +10,8 @@ use extractor::ExtractError;
 use extractor::UnavailableKind;
 use relay::RelayError;
 use serde::Serialize;
+
+use crate::error_code::{ErrorCode, YOUTUBE_SESSION_EXPIRED, code_for_kind};
 
 /// A failure of a public API request, mapped to a status code, a short
 /// machine-readable kind and a human-readable message.
@@ -21,6 +24,9 @@ pub struct ApiError {
     /// Why a video can't be played, for clients that act on it
     /// (`age_restricted`, `members_only`, ...); absent otherwise.
     reason: Option<&'static str>,
+    /// The `code` of `/x/` answers when neither the reason nor the kind
+    /// says it.
+    code: Option<&'static str>,
 }
 
 impl ApiError {
@@ -112,7 +118,15 @@ impl ApiError {
             message: message.into(),
             user_facing: false,
             reason: None,
+            code: None,
         }
+    }
+
+    /// The stable `code` the `/x/` routes answer (see `error_code`).
+    fn code(&self) -> &'static str {
+        self.code
+            .or(self.reason)
+            .unwrap_or_else(|| code_for_kind(self.status, self.kind))
     }
 
     /// The machine-readable reason a video can't be played, if any.
@@ -165,6 +179,7 @@ struct ErrorBody {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        let code = ErrorCode(self.code());
         let error = if self.user_facing {
             self.message.clone()
         } else {
@@ -175,7 +190,7 @@ impl IntoResponse for ApiError {
             reason: self.reason,
             message: self.message,
         };
-        (self.status, Json(body)).into_response()
+        (self.status, Extension(code), Json(body)).into_response()
     }
 }
 
@@ -247,7 +262,10 @@ impl ApiError {
             ExtractError::Botguard { .. } => ApiError::upstream("upstream error"),
             ExtractError::CredentialsUnsupported => ApiError::upstream("upstream error"),
             ExtractError::CredentialsRejected => {
-                ApiError::unavailable("YouTube did not accept your account cookies")
+                let mut error =
+                    ApiError::unavailable("YouTube did not accept your account cookies");
+                error.code = Some(YOUTUBE_SESSION_EXPIRED);
+                error
             }
         }
     }

@@ -24,6 +24,7 @@ use serde_json::json;
 
 use crate::ApiState;
 use crate::accounts::{key_from_headers, token_from_headers};
+use crate::error_code;
 use crate::web_session::cookie_token;
 
 /// The 401 text for a request without a valid Renard credential.
@@ -127,11 +128,13 @@ where
         )
             .into_response();
     }
-    (
-        StatusCode::UNAUTHORIZED,
-        axum::Json(json!({ "error": LOGIN_REQUIRED, "message": LOGIN_REQUIRED })),
-    )
-        .into_response()
+    let mut body = json!({ "error": LOGIN_REQUIRED, "message": LOGIN_REQUIRED });
+    // The gate answers before the API router, which adds the code to the
+    // `/x/` routes' other errors.
+    if path.starts_with("/x/") {
+        body["code"] = json!(error_code::LOGIN_REQUIRED);
+    }
+    (StatusCode::UNAUTHORIZED, axum::Json(body)).into_response()
 }
 
 #[cfg(test)]

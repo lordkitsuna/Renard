@@ -6,6 +6,7 @@
 mod accounts;
 mod api_error;
 mod api_keys;
+mod app_me;
 mod cache_control;
 mod channel;
 mod chat_assets;
@@ -16,6 +17,7 @@ mod comments;
 mod config;
 mod dash_manifest;
 mod dearrow;
+mod error_code;
 mod extensions;
 mod feed;
 mod feed_rss;

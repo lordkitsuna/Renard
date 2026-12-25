@@ -36,11 +36,34 @@ pub(crate) fn cache_control_for(path: &str) -> Option<&'static str> {
     })
 }
 
+/// What an extended route answers unless it says otherwise: most `/x/`
+/// answers belong to one user, so no cache may keep them (G4).
+const PER_USER: &str = "private, no-store";
+
+/// The `/x/` routes whose answers are the same for everyone; they send no
+/// `Cache-Control` of their own.
+const SHARED_EXTENDED: [&str; 3] = ["/x/openapi.json", "/x/streams/", "/x/channels/"];
+
+/// Whether `path` is an extended route that may answer per-user data. A
+/// new `/x/` route counts as one until it is listed as shared.
+fn is_per_user(path: &str) -> bool {
+    path.starts_with("/x/")
+        && !SHARED_EXTENDED
+            .iter()
+            .any(|shared| path.starts_with(shared))
+}
+
 /// Middleware that adds the `Cache-Control` header on 2xx responses to the
-/// public API routes.
+/// public API routes, and `private, no-store` to every `/x/` answer that
+/// may be per-user and sets no `Cache-Control` itself.
 pub(crate) async fn cache_control(request: Request, next: Next) -> Result<Response, StatusCode> {
     let path = request.uri().path().to_owned();
     let mut response = next.run(request).await;
+    if is_per_user(&path) && !response.headers().contains_key(header::CACHE_CONTROL) {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static(PER_USER));
+    }
     let Some(value) = cache_control_for(&path) else {
         return Ok(response);
     };
@@ -54,7 +77,7 @@ pub(crate) async fn cache_control(request: Request, next: Next) -> Result<Respon
 
 #[cfg(test)]
 mod tests {
-    use super::cache_control_for;
+    use super::{cache_control_for, is_per_user};
 
     #[test]
     fn exact_paths_get_their_values() {
@@ -110,6 +133,27 @@ mod tests {
             "/notfound",
         ] {
             assert_eq!(cache_control_for(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn extended_routes_are_per_user_unless_listed_as_shared() {
+        for path in [
+            "/x/feed",
+            "/x/history/dQw4w9WgXcQ",
+            "/x/youtube/cookies",
+            "/x/app/v1/me",
+            "/x/a-route-added-later",
+        ] {
+            assert!(is_per_user(path), "{path}");
+        }
+        for path in [
+            "/x/openapi.json",
+            "/x/streams/youtube/dQw4w9WgXcQ",
+            "/x/channels/twitch/someone/videos",
+            "/streams/dQw4w9WgXcQ",
+        ] {
+            assert!(!is_per_user(path), "{path}");
         }
     }
 }

@@ -53,6 +53,9 @@ pub struct YouTubeCookies {
     /// The session keeper (sabr-web-1), when configured: it holds every
     /// saved session and keeps its cookies renewed.
     keeper: Option<extractor::SessionKeeper>,
+    /// When the keeper last stored each user's renewed cookies, since the
+    /// server started.
+    renewed: Arc<Mutex<HashMap<Uuid, OffsetDateTime>>>,
 }
 
 impl YouTubeCookies {
@@ -64,6 +67,7 @@ impl YouTubeCookies {
             key: key.map(Arc::new),
             last_test: Arc::default(),
             keeper: None,
+            renewed: Arc::default(),
         }
     }
 
@@ -78,6 +82,27 @@ impl YouTubeCookies {
     #[must_use]
     pub fn keeper(&self) -> Option<&extractor::SessionKeeper> {
         self.keeper.as_ref()
+    }
+
+    /// Records that the keeper stored `user`'s renewed cookies just now.
+    pub(crate) fn note_renewed(&self, user: Uuid) {
+        // Poisoned: a panic mid-update; the time is only informative.
+        if let Ok(mut renewed) = self.renewed.lock() {
+            renewed.insert(user, OffsetDateTime::now_utc());
+        }
+    }
+
+    /// Forgets the renewal time of cookies `user` replaced or removed.
+    pub(crate) fn forget_renewed(&self, user: Uuid) {
+        if let Ok(mut renewed) = self.renewed.lock() {
+            renewed.remove(&user);
+        }
+    }
+
+    /// When the keeper last stored `user`'s renewed cookies, if it has
+    /// since the server started.
+    pub(crate) fn renewed_at(&self, user: Uuid) -> Option<OffsetDateTime> {
+        self.renewed.lock().ok()?.get(&user).copied()
     }
 
     /// The database and sealing key, when the feature is on.

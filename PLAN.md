@@ -121,7 +121,8 @@ watch every video signed in.
 One sub-step per session. Scope of each: `docs/android/STARTER_PROMPT.md`; gaps A1-A9
 and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOOLING.md`.
 - [x] android-0 (12-25) — decision, API audit, tooling report, isolation baseline.
-- [ ] api-app-1 — A1 me and capabilities, A8 error codes, G4 explicit private caching.
+- [x] api-app-1 (12-25) — `GET /x/app/v1/me`, a stable `code` in `/x/` errors, `private,
+  no-store` on every per-user `/x/` answer.
 - [ ] android-1 — scaffold, theme, sign-in, token storage, "me" screen (SDK: Docker image).
 - [ ] api-app-2 — A2 device sessions, A6 feed sync (with a newest-first start).
 - [ ] android-2 — feed, channel, search, Room cache.

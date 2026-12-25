@@ -67,6 +67,7 @@ where
                         match database.refresh_youtube_cookie(&key, user, &cookie).await {
                             Ok(true) => {
                                 info(&format!("stored user {user}'s renewed cookies"));
+                                state.youtube_cookies.note_renewed(user);
                                 written.insert(owner, cookie);
                             }
                             // Removed meanwhile: stop keeping it.
@@ -109,6 +110,7 @@ where
 /// After `user` saved cookies: the keeper takes the new session over (in
 /// the background; starting the browser takes seconds).
 pub(crate) fn keep_saved_cookie<E>(state: &ApiState<E>, user: Uuid, cookie: &str) {
+    state.youtube_cookies.forget_renewed(user);
     let Some(keeper) = state.youtube_cookies.keeper().cloned() else {
         return;
     };
@@ -125,6 +127,7 @@ pub(crate) fn keep_saved_cookie<E>(state: &ApiState<E>, user: Uuid, cookie: &str
 
 /// After `user` removed their cookies: the keeper drops the session.
 pub(crate) fn forget_removed_cookie<E>(state: &ApiState<E>, user: Uuid) {
+    state.youtube_cookies.forget_renewed(user);
     let Some(keeper) = state.youtube_cookies.keeper().cloned() else {
         return;
     };

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Renard media-server API",
-    "version": "2026-12-11",
+    "version": "2026-12-25",
     "description": "The /x routes a media server uses to show YouTube and Twitch subscriptions as a library. Times are Unix milliseconds, durations and positions seconds; image and media URLs are proxied. See the integration guide for behaviour."
   },
   "servers": [
@@ -61,12 +61,17 @@
               "removed",
               "geo_blocked",
               "offline",
+              "bot_check",
               "unavailable"
             ],
             "description": "Present on playback failures"
           },
           "message": {
             "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "The stable cause, on every /x/ route: a playback reason, or login_required, youtube_session_expired, too_many_requests, invalid_request, not_found, forbidden, conflict, unprocessable, upstream, throttled, unavailable. New values may be added; act on the HTTP status for unknown ones."
           }
         },
         "required": [
@@ -492,6 +497,165 @@
           "id",
           "thumbnails"
         ]
+      },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "isAdmin": {
+                "type": "boolean"
+              },
+              "historyEnabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "isAdmin",
+              "historyEnabled"
+            ]
+          },
+          "youtube": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unavailable",
+                  "none",
+                  "saved",
+                  "kept",
+                  "expired"
+                ],
+                "description": "unavailable: this server stores no cookies; none: nothing saved; saved: saved, not held by the session keeper; kept: held and renewed by the session keeper; expired: must be saved again"
+              },
+              "savedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "When the user saved the cookies"
+              },
+              "renewedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "When the keeper last stored renewed cookies; null until its first renewal after a server start"
+              }
+            },
+            "required": [
+              "state",
+              "savedAt",
+              "renewedAt"
+            ]
+          },
+          "twitch": {
+            "type": "object",
+            "properties": {
+              "linkedLogin": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The account linked for sending chat"
+              },
+              "adFreeLogin": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The account used for ad-free viewing"
+              }
+            },
+            "required": [
+              "linkedLogin",
+              "adFreeLogin"
+            ]
+          },
+          "server": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "features": {
+                "type": "object",
+                "properties": {
+                  "sabr": {
+                    "type": "boolean"
+                  },
+                  "sessionKeeper": {
+                    "type": "boolean"
+                  },
+                  "youtubeCookies": {
+                    "type": "boolean"
+                  },
+                  "twitchChatSend": {
+                    "type": "boolean"
+                  },
+                  "twitchAdFree": {
+                    "type": "boolean"
+                  },
+                  "sponsorBlock": {
+                    "type": "boolean"
+                  },
+                  "deArrow": {
+                    "type": "boolean"
+                  },
+                  "dislikes": {
+                    "type": "boolean"
+                  },
+                  "audioDownload": {
+                    "type": "boolean"
+                  },
+                  "videoDownload": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "sabr",
+                  "sessionKeeper",
+                  "youtubeCookies",
+                  "twitchChatSend",
+                  "twitchAdFree",
+                  "sponsorBlock",
+                  "deArrow",
+                  "dislikes",
+                  "audioDownload",
+                  "videoDownload"
+                ]
+              },
+              "extensions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The names /config lists"
+              }
+            },
+            "required": [
+              "version",
+              "features",
+              "extensions"
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "youtube",
+          "twitch",
+          "server"
+        ]
       }
     }
   },
@@ -545,6 +709,37 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/me": {
+      "get": {
+        "summary": "The signed-in account, its YouTube and Twitch state, and the server's features (session token only)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }
