@@ -104,6 +104,23 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 - Install guide (install-1, 12-20): step-by-step Debian/Ubuntu guide, README,
   container setup (Containerfile + Compose with PostgreSQL).
 
+## Now (owner-approved 12-24: signed-in SABR, see docs/DECISIONS.md)
+Findings: HISTORY.md sabr-web-2. In order:
+1. sabr-web-1 — session maintainer: a signed-in Chromium profile (the
+   attestor's browser can host it) keeps one YouTube page open so the
+   page renews the cookies (RotateCookies every 10 min); signed-in fetches
+   read the current cookies over DevTools; settings show whether it is
+   still signed in. Needs a deploy change (install agent).
+2. sabr-web-4 — the maintained session is the default path for every
+   video, not only after a sign-in/bot/age wall.
+3. sabr-web-3 — the request looks like the browser's: client version from
+   the live player, `hl` en_US, `osName`, viewport, measured bandwidth,
+   the three timers, track types 3, no playback rate 1.0; the capability
+   blocks (state 38, 72, 79, streamer context 4) copied from a capture;
+   a test compares the request layout with a stored browser capture.
+4. sabr-web-5 — per-format reports (request field 6) and browser pacing.
+Done: sabr-web-2 (12-24) — wait tickets honoured.
+
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
   PiP, sleep timer; clickable timestamps (done: rich-text-1, 12-07; sleep

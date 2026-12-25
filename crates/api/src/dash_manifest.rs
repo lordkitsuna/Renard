@@ -317,12 +317,17 @@ async fn wait_for_timeline(source: &Arc<dyn SabrSegmentSource>) -> Option<Vec<Fo
                 .windows(2)
                 .any(|pair| pair[1].start_ms > pair[0].start_ms)
     }
-    let deadline = tokio::time::Instant::now() + SABR_MANIFEST_WAIT;
+    let mut deadline = tokio::time::Instant::now() + SABR_MANIFEST_WAIT;
     let mut driven: Vec<i32> = Vec::new();
     loop {
         let readiness = source.readiness();
         if readiness == StreamReadiness::Ended {
             return None;
+        }
+        // YouTube's wait ticket (4–24 s before the first media, 2026-12-24)
+        // would otherwise run the budget out and drop SABR for plain links.
+        if let Some(until) = source.server_wait_until() {
+            deadline = deadline.max(until + SABR_MANIFEST_WAIT);
         }
         if readiness == StreamReadiness::Pending {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -622,3 +627,7 @@ pub(crate) fn xml_escape(value: &str) -> String {
 #[cfg(test)]
 #[path = "dash_manifest_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dash_manifest_wait_tests.rs"]
+mod wait_tests;

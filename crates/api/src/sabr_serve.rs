@@ -85,6 +85,12 @@ pub trait SabrSegmentSource: Send + Sync + 'static {
     fn readiness(&self) -> StreamReadiness {
         StreamReadiness::Answered
     }
+    /// When the wait YouTube announced before its first media ends, while
+    /// still ahead (see `SabrStream::server_wait_until`); the manifest
+    /// waits past it. Test fakes announce none.
+    fn server_wait_until(&self) -> Option<tokio::time::Instant> {
+        None
+    }
 }
 
 /// The (owner, video) key of the stream table.
@@ -895,6 +901,10 @@ impl SabrSegmentSource for StreamSource {
 
     fn readiness(&self) -> StreamReadiness {
         self.stream.readiness()
+    }
+
+    fn server_wait_until(&self) -> Option<tokio::time::Instant> {
+        self.stream.server_wait_until()
     }
 }
 

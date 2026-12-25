@@ -48,6 +48,19 @@ use crate::transport::{
 };
 use crate::ump::{UmpError, UmpReader};
 
+/// When the wait a server announced (a NEXT_REQUEST_POLICY backoff, the
+/// "wait ticket" googlevideo hands out before it pushes media, measured
+/// at 4–24 s on 2026-12-24) ends; `None` until one was announced. Shared
+/// with the stream layer so its waiters stretch past the announced wait
+/// instead of failing at their own deadline.
+pub(crate) type ServerWait = Arc<std::sync::Mutex<Option<tokio::time::Instant>>>;
+
+/// The cells the driver shares with the session handle.
+struct SharedCells {
+    protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    server_wait: ServerWait,
+}
+
 // ── Limits, all named ────────────────────────────────────────────────
 
 /// How many redirect-without-media responses in a row are a loop. Real
@@ -623,6 +636,8 @@ struct DriverVars {
     /// diagnostics only (the crate has no logger), shared with the
     /// session handle so tests and callers can record the evidence.
     protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    /// The end of the last announced server wait (see [`ServerWait`]).
+    server_wait: ServerWait,
     /// Re-mints the PO token on protection status 2/3, when the caller
     /// gave a source (web-1).
     token_refresh: Option<crate::po_token_refresh::TokenRefresh>,
@@ -661,9 +676,13 @@ impl DriverVars {
     fn new(
         input: &SabrStartInput,
         config: Vec<u8>,
-        protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+        cells: SharedCells,
         pins: SabrPinHandle,
     ) -> Self {
+        let SharedCells {
+            protection_statuses,
+            server_wait,
+        } = cells;
         let format_specs = input
             .video_formats
             .iter()
@@ -733,6 +752,7 @@ impl DriverVars {
             media_bytes: 0,
             first_media_at: None,
             protection_statuses,
+            server_wait,
             token_refresh: input
                 .po_token_source
                 .clone()
@@ -1002,7 +1022,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
     tx: mpsc::Sender<SabrItem>,
     mut control_rx: watch::Receiver<Control>,
     terminal: Arc<std::sync::Mutex<Option<SabrError>>>,
-    protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    cells: SharedCells,
     pins: SabrPinHandle,
 ) {
     let config = match decode_ustreamer_config(&input.ustreamer_config) {
@@ -1012,7 +1032,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
             return;
         }
     };
-    let mut vars = DriverVars::new(&input, config, protection_statuses, pins);
+    let mut vars = DriverVars::new(&input, config, cells, pins);
     loop {
         // Consumer steering takes priority over everything else. A seek or
         // a drive applies once, when it is new: the watch keeps the last
@@ -1273,6 +1293,11 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
             return Err(SabrError::InvalidInput(format!(
                 "server requested a {ms} ms backoff, longer than the {MAX_BACKOFF_MS} ms limit"
             )));
+        }
+        let until = tokio::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
+        match vars.server_wait.lock() {
+            Ok(mut slot) => *slot = Some(until),
+            Err(poisoned) => *poisoned.into_inner() = Some(until),
         }
         // Sleep the backoff, but wake early if the consumer steers.
         tokio::select! {
@@ -1597,6 +1622,7 @@ pub struct SabrSession {
     control_tx: watch::Sender<Control>,
     terminal: Arc<std::sync::Mutex<Option<SabrError>>>,
     protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    server_wait: ServerWait,
     handle: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -1687,6 +1713,7 @@ impl SabrSession {
         let (control_tx, control_rx) = watch::channel(Control::Idle);
         let terminal = Arc::new(std::sync::Mutex::new(None));
         let protection_statuses = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let server_wait: ServerWait = Arc::new(std::sync::Mutex::new(None));
         let pins = SabrPinHandle::new(&input);
         let handle = tokio::spawn(run_driver(
             input,
@@ -1694,7 +1721,10 @@ impl SabrSession {
             tx,
             control_rx,
             Arc::clone(&terminal),
-            Arc::clone(&protection_statuses),
+            SharedCells {
+                protection_statuses: Arc::clone(&protection_statuses),
+                server_wait: Arc::clone(&server_wait),
+            },
             pins.clone(),
         ));
         Ok(Self {
@@ -1703,6 +1733,7 @@ impl SabrSession {
             control_tx,
             terminal,
             protection_statuses,
+            server_wait,
             handle: Some(handle),
         })
     }
@@ -1769,6 +1800,12 @@ impl SabrSession {
     /// session, e.g. [`crate::stream::SabrStream`]).
     pub(crate) fn protection_status_handle(&self) -> Arc<std::sync::Mutex<Vec<i32>>> {
         Arc::clone(&self.protection_statuses)
+    }
+
+    /// The shared announced-wait cell (see [`ServerWait`]), for
+    /// [`crate::stream::SabrStream`].
+    pub(crate) fn server_wait_handle(&self) -> ServerWait {
+        Arc::clone(&self.server_wait)
     }
 
     /// Stop the driver and wait for the task to finish.

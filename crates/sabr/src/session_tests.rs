@@ -279,7 +279,7 @@ pub(crate) fn media_end_part() -> Vec<u8> {
     ump_part(crate::ump::part_type::MEDIA_END, &[])
 }
 
-fn policy_part(backoff_ms: i64, cookie: &[u8]) -> Vec<u8> {
+pub(crate) fn policy_part(backoff_ms: i64, cookie: &[u8]) -> Vec<u8> {
     let mut w = Writer::new();
     w.put_int64(4, backoff_ms); // backoffMs
     if !cookie.is_empty() {

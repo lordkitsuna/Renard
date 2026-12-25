@@ -272,7 +272,8 @@ the `dash` field of `streams.rs`.
   only when all emitted durations are uniform; per-representation cap
   `SABR_MAX_MANIFEST_SEGMENTS = 1500` (a past-end request 404s, which
   players take as end-of-stream). The manifest handler waits up to
-  `SABR_MANIFEST_WAIT` (8 s, polling every `SABR_MANIFEST_POLL` 250 ms)
+  `SABR_MANIFEST_WAIT` (8 s, polling every `SABR_MANIFEST_POLL` 250 ms;
+  past the end of an announced wait ticket, see "Wait tickets")
   while *driving* the session: a fresh SABR session is passive, so it
   fetches init / segment 0 per format (each once, never past the budget)
   exactly like a player's first requests. `/streams` `dash` field points
@@ -763,3 +764,18 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
   (`Extractor::sabr_player_client`): IOS while botguard is off or
   unusable, whatever `[proxy.sabr] player_client` says.
 
+
+## Wait tickets (sabr-web-2, measured 2026-12-24)
+- A first response may carry only NEXT_REQUEST_POLICY with `backoffMs`
+  (4–24 s seen), SABR_CONTEXT_UPDATE (57) of type 5 (a ms timestamp, the
+  same duration and an opaque blob) and part 67: no media, no protection
+  status. The next request echoes the context (streamerContext f5) and
+  media follows with status 1. Real browsers get them too.
+- `ServerWait` (session.rs) holds the announced wait's end;
+  `SabrStream::server_wait_until` exposes it; `wait_for` and the DASH
+  manifest wait stretch their deadlines past it (`MAX_BACKOFF_MS` 30 s
+  still ends the session). The web player's manifest request allows 45 s.
+- Real-browser request fields Renard does not send yet: PLAN.md "Now"
+  sabr-web-3/5 (client state 29, 36, 38, 39, 57, 58, 59, 68, 71, 72, 76,
+  79, 80, 85; request f6; streamerContext f4; the browser numbers `rn`
+  from 1 and adds `cver` to the URL).

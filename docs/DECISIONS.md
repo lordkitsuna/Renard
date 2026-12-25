@@ -247,6 +247,14 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   itself (`static-cdn.jtvnw.net/emoticons/v2/{plain id}/default/dark/1.0`, no
   other query pairs; `proxy::upstream_url`). Everything else needs `qhash`.
 
+## Signed-in SABR first (owner 12-24)
+- Renard is a personal player for the household, not an anonymising proxy
+  like Piped: "I don't care if YouTube sees what I watch, I just don't like
+  their player." Playback may go through a signed-in account for every
+  video, and the account's watch history may fill.
+- Long term the requests should look as much like the real browser's as
+  possible, even where not needed today (PLAN.md "Now", sabr-web-*).
+
 ## Name and look (owner 12-19)
 - The project is **Renard** (was rustpiped). Program, packages, paths and the
   service user are `renard`; prose says Renard.

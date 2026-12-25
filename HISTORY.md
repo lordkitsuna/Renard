@@ -1798,3 +1798,30 @@ ops-1 (12-23): from the install agent's playback report.
 - The full network run once saw BBB's plain link 403 at 3/4 (a rerun
   passed): likely a VISIONOS blip falling back to IOS, as on the VPS.
 - New live test: the same links at 0/50/90% and from the start again.
+
+sabr-web-2 (12-24): a real signed-in browser studied on the owner's desktop
+(KDE, same VPS address as the install; the owner signed in a throwaway
+account; captures under .agent-tmp/re, never committed).
+- The browser plays fully over SABR on that address: desktop WEB
+  2.20261222.00.00, player calls with SAPISIDHASH and a per-call PO token;
+  SABR requests carry no cookie and no Authorization, one session-bound PO
+  token reused for the whole session; protection status 1 throughout.
+- Renard's signed-in path (WEB 2.20241216.05.00, botguard token bound to
+  the datasync ID) is trusted the same way with a fresh cookie.
+- The browser renews __Secure-1PSIDTS/3PSIDTS (and the SIDCC set) through
+  accounts.youtube.com/RotateCookies every 10 minutes while a YouTube page
+  is open (the first call right after sign-in got 429). A cookie copy 17
+  minutes old was refused ("did not accept the account credentials") while
+  a copy read a minute later worked: a pasted cookie cannot last.
+- Wait tickets: a first response can be a NEXT_REQUEST_POLICY backoff
+  (4–24 s seen) plus SABR_CONTEXT_UPDATE type 5 (a timestamp and the same
+  duration), no media; the next request echoes the context and media
+  follows. The browser got them too (3 of ~7 sessions); its first request
+  with the 10-byte placeholder token got 24 s. Renard got one on every
+  first request (4–24 s); neither the browser's token, URL and config,
+  nor its client state, client info, `rn` from 1 or `cver` in the URL
+  avoided it.
+- Fix: the session publishes the announced wait's end; a waiting segment
+  request and the manifest wait stretch past it (the manifest's 8 s budget
+  dropped such sessions to plain links). The web player's manifest
+  request allows 45 s (Shaka's default gives up after 10 s).

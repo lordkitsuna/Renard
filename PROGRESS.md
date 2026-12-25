@@ -1,6 +1,13 @@
 # PROGRESS
 
 ## State
+sabr-web-2 (12-24): SABR waits out YouTube's wait ticket (a 4–24 s
+backoff before the first media) in the stream and the manifest, and the
+web player's manifest request allows 45 s; before, the 8 s manifest budget
+dropped such sessions to plain links. From a real-browser study on the
+owner's desktop (same VPS address): a signed-in WEB session is trusted
+there, and a pasted cookie dies within ~15 minutes because the browser
+renews __Secure-*PSIDTS every 10 minutes. Plan: PLAN.md "Now".
 ops-1 (12-23): fallback/bot-check logging, attestor backoff and pause,
 bot check = 503 bot_check. Open: why VISIONOS fails on the owner's VPS
 (read the new "the VISIONOS client failed" WARN), and cached VISIONOS
@@ -229,6 +236,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
+sabr-web-1 (PLAN.md "Now"): the session maintainer, a signed-in Chromium
+profile whose page keeps the cookies renewed, read over DevTools.
 Owner's server: after updating, watch the attestor log lines (timeouts
 should stop) and play jnKVe2eIlGo past a few minutes. BBB's own SABR
 session lacks audio for unknown reasons (falls back; not investigated).

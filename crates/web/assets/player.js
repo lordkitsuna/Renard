@@ -624,6 +624,27 @@
     return true;
   }
 
+  /* sabr-web-2: the server holds a SABR manifest while YouTube's wait
+     ticket runs (up to 30 s, plus the 8 s answer budget), so the manifest
+     request must outlast Shaka's 10 s default before giving up. */
+  var MANIFEST_WAIT_MS = 45000;
+  function configureManifestWait(player) {
+    if (typeof player.configure !== "function") {
+      return;
+    }
+    try {
+      player.configure({
+        manifest: {
+          retryParameters: {
+            timeout: MANIFEST_WAIT_MS,
+            connectionTimeout: MANIFEST_WAIT_MS
+          }
+        }
+      });
+    } catch (err) { /* an older build keeps its defaults */
+    }
+  }
+
   /* True when the vendored Shaka is present and this browser can play it.
      The polyfill is installed once, before any capability check. */
   function shakaReady() {
@@ -1108,6 +1129,7 @@
           }
         }
         configureShaka(player);
+        configureManifestWait(player);
         return player.load(url, start);
       })
       .then(function () {

@@ -1511,3 +1511,36 @@ async fn a_rejected_open_leaves_no_opening_entry_behind() {
         "a retry still sees the full table, got {again:?}"
     );
 }
+
+/// YouTube's wait ticket (sabr-web-2): the first answer is a policy
+/// backoff longer than the request's own wait. The waiting request
+/// outlives its deadline and gets the segment once the wait is over.
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_out_an_announced_server_wait() {
+    let ticket = crate::session::session_tests::policy_part(3_000, b"");
+    let limits = StreamLimits {
+        request_wait: Duration::from_millis(1_000),
+        ..StreamLimits::default()
+    };
+    let (stream, _log) = open(
+        vec![
+            ScriptResponse::ump(vec![ticket]),
+            script_response_open(1, 2),
+        ],
+        limits,
+    );
+    let started = tokio::time::Instant::now();
+    let bytes = stream
+        .get_segment(&video_format(), 1)
+        .await
+        .expect("the segment arrives after the announced wait");
+    assert!(!bytes.is_empty());
+    assert!(
+        started.elapsed() >= Duration::from_millis(3_000),
+        "the segment came after the wait"
+    );
+    assert!(
+        stream.server_wait_until().is_none(),
+        "the announced wait is over"
+    );
+}

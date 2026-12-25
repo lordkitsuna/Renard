@@ -447,6 +447,8 @@ pub struct SabrStream {
     /// STREAM_PROTECTION_STATUS (58) values seen by the session the pump
     /// owns: values only, evidence for callers (never logged here).
     protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
+    /// When the wait the server last announced ends (wait tickets).
+    server_wait: crate::session::ServerWait,
     /// Steering handles for the session the pump owns: close and seek
     /// requests reach the driver through the pump, which is the only
     /// code that touches the session.
@@ -560,6 +562,7 @@ impl SabrStream {
             answered: false,
         }));
         let protection_statuses = session.protection_status_handle();
+        let server_wait = session.server_wait_handle();
         let pins = session.pin_handle();
         tokio::spawn(run_pump(
             session,
@@ -572,6 +575,7 @@ impl SabrStream {
         Ok(Self {
             shared,
             protection_statuses,
+            server_wait,
             controls: Arc::new(Controls {
                 pins,
                 close_tx,
@@ -589,6 +593,32 @@ impl SabrStream {
         match self.protection_statuses.lock() {
             Ok(seen) => seen.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// When the wait YouTube announced before it pushes more media ends,
+    /// while that is still ahead; `None` otherwise. Callers waiting for a
+    /// first answer stretch their own deadlines past it: googlevideo
+    /// hands out 4–24 s waits before the first media (2026-12-24).
+    pub fn server_wait_until(&self) -> Option<tokio::time::Instant> {
+        let until = match self.server_wait.lock() {
+            Ok(slot) => *slot,
+            Err(poisoned) => *poisoned.into_inner(),
+        }?;
+        (until > tokio::time::Instant::now()).then_some(until)
+    }
+
+    /// `deadline`, moved past an announced server wait: a request that
+    /// started waiting before (or during) the wait gets its full
+    /// `request_wait` once the wait is over.
+    fn stretched(&self, deadline: tokio::time::Instant) -> tokio::time::Instant {
+        let request_wait = match self.shared.lock() {
+            Ok(shared) => shared.limits.request_wait,
+            Err(poisoned) => poisoned.into_inner().limits.request_wait,
+        };
+        match self.server_wait_until() {
+            Some(until) => deadline.max(until + request_wait),
+            None => deadline,
         }
     }
 
@@ -733,7 +763,7 @@ impl SabrStream {
         &self,
         mut probe: impl FnMut(&mut Shared) -> Lookup,
     ) -> Result<Bytes, StreamError> {
-        let deadline = {
+        let mut deadline = {
             let mut shared = match self.shared.lock() {
                 Ok(shared) => shared,
                 Err(poisoned) => poisoned.into_inner(),
@@ -766,6 +796,7 @@ impl SabrStream {
                 Some(Demand::Drive(target_ms)) => self.controls.send_drive(target_ms),
                 None => {}
             }
+            deadline = self.stretched(deadline);
             let now = tokio::time::Instant::now();
             if now >= deadline {
                 return Err(StreamError::Timeout);
@@ -774,6 +805,11 @@ impl SabrStream {
                 .await
                 .is_err()
             {
+                // A wait announced while we slept moves the deadline:
+                // keep waiting instead of giving up.
+                if self.stretched(deadline) > deadline {
+                    continue;
+                }
                 // One last probe: the wake-up and the deadline can race.
                 let mut shared = match self.shared.lock() {
                     Ok(shared) => shared,
