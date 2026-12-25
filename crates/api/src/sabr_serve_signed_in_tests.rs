@@ -250,3 +250,20 @@ async fn a_refused_kept_session_without_a_trusted_guest_gives_up() {
     assert!(matches!(result, Err(SabrServeError::Unavailable)));
     assert_eq!(extractor.fresh.load(Ordering::SeqCst), 0, "no guest fetch");
 }
+
+/// fix-kept-dash: an open from streams the manifest already fetched as
+/// the viewer makes no player fetch of its own, signed in or guest.
+#[tokio::test]
+async fn an_open_from_fetched_streams_fetches_nothing_again() {
+    let extractor = Recorder::failing_with(ExtractError::NotFound);
+    let result = serve()
+        .open_stream_fetched(&extractor, &video(), "u1".to_owned(), Streams::default())
+        .await;
+    assert!(result.is_err(), "no SABR inputs in the given streams");
+    assert_eq!(
+        extractor.signed_in.load(Ordering::SeqCst),
+        0,
+        "no second signed-in fetch"
+    );
+    assert_eq!(extractor.fresh.load(Ordering::SeqCst), 0, "no guest fetch");
+}

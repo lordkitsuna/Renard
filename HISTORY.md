@@ -1883,6 +1883,25 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-kept-dash (12-25): the kept viewer's manifest is built from their own streams.
+- Live (install agent, after fix-kept-streams): `/x/dash` answered 500
+  and the player fell back to one progressive stream. The kept-first
+  attempt passed `Streams::default()`, but the MPD takes each format's
+  metadata (width, codecs, duration) from `Streams`, so it matched
+  nothing and answered 503; the guest fallback then met the bot check.
+  The on-wall retry (yt-auth-4) passed empty streams too and could never
+  have built a manifest.
+- Both now fetch the viewer's streams signed in and build from those;
+  the plain fallback (and `?plain=1`) for a kept viewer uses them too. A
+  failed kept fetch logs why before the guest path.
+- `SabrServe::open_stream_fetched` opens from that answer, so there is
+  still one signed-in player fetch per manifest (a credentialed answer is
+  never cached and keeps its SABR inputs).
+- Checked with the live kept-session test: 716 SABR URLs, segments load.
+- Left: the SABR open still makes a guest fetch to seed each format's
+  index from plain URLs; from a flagged address it fails (about 5 s) and
+  the open goes on without the seeds.
+
 api-app-3 (12-25): what the app's player needs.
 - `GET /x/app/v1/watch/{id}`: one answer with the video, its channel,
   where to play it, chapters, captions, the user's position, chat, up next,

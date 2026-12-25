@@ -72,8 +72,10 @@ fn sabr_wanted(sabr_only: bool, prefer_sabr: bool, declined: bool) -> bool {
 
 /// How a SABR open uses the viewer's own YouTube session.
 enum Viewer {
-    /// The session keeper holds it: the viewer's session first (sabr-web-4).
-    Kept(Credentials),
+    /// The streams passed along were fetched AS the viewer (their kept
+    /// session, or their cookies after a guest wall): the open uses that
+    /// answer (fix-kept-dash).
+    Fetched,
     /// Stored cookies, if any: only after a guest wall (yt-auth-4).
     OnWall(Option<Credentials>),
 }
@@ -113,54 +115,44 @@ where
     // sabr-web-4: a viewer whose session the keeper holds watches every
     // video as themselves.
     let mut kept = crate::x_youtube_cookies::kept_viewer_credentials(&state, &headers).await;
-    // fix-kept-streams: their own SABR stream first, without the guest
-    // fetch (from a flagged address it only meets the bot check). If that
-    // fails, the guest path below may still offer plain links.
-    if let Some(credentials) = kept.clone()
-        && query.plain.is_none()
-    {
-        match sabr_dash(
-            &state,
-            &headers,
-            peer,
-            &video_id,
-            &Streams::default(),
-            Viewer::Kept(credentials),
+    // fix-kept-streams: their streams are fetched as themselves, without
+    // a guest fetch first (from a flagged address it only meets the bot
+    // check). The manifest takes each format's metadata from them, so
+    // they must be real ones. If that fetch fails, the guest path below.
+    let signed_in = match kept.clone() {
+        Some(credentials) => match Box::pin(
+            state
+                .extractor
+                .streams_with_credentials(&video_id, &credentials),
         )
         .await
         {
-            Some(Ok(response)) => return Ok(response),
-            _ => kept = None,
-        }
-    }
-    let streams = match Box::pin(state.extractor.streams(&video_id)).await {
-        Ok(streams) => streams,
-        // A guest wall (sign-in, bot or age): a signed-in viewer with
-        // stored YouTube cookies gets one retry AS themselves, served
-        // through their own SABR stream (yt-auth-4; web UI only).
-        Err(error) if error.is_login_wall() => {
-            let credentials = match kept {
-                Some(kept) => Some(kept),
-                None => crate::x_youtube_cookies::viewer_credentials(&state, &headers).await,
-            };
-            if let Some(credentials) = credentials
-                && let Some(Ok(response)) = sabr_dash(
-                    &state,
-                    &headers,
-                    peer,
-                    &video_id,
-                    &Streams::default(),
-                    Viewer::OnWall(Some(credentials)),
-                )
-                .await
-            {
-                return Ok(response);
+            Ok(streams) => Some(streams),
+            Err(error) => {
+                kept_stream_warning(&video_id, &error.to_string());
+                kept = None;
+                None
             }
-            // No stored cookies, or the signed-in retry failed too: the
-            // viewer sees YouTube's original refusal.
-            return Err(error.into());
-        }
-        Err(error) => return Err(error.into()),
+        },
+        None => None,
+    };
+    let streams = match signed_in {
+        Some(streams) => streams,
+        None => match Box::pin(state.extractor.streams(&video_id)).await {
+            Ok(streams) => streams,
+            // A guest wall (sign-in, bot or age): a signed-in viewer with
+            // stored YouTube cookies gets one retry AS themselves, served
+            // through their own SABR stream (yt-auth-4; web UI only).
+            Err(error) if error.is_login_wall() => {
+                return match on_wall_dash(&state, &headers, peer, &video_id).await {
+                    Some(response) => Ok(response),
+                    // No stored cookies, or the signed-in retry failed
+                    // too: the viewer sees YouTube's original refusal.
+                    None => Err(error.into()),
+                };
+            }
+            Err(error) => return Err(error.into()),
+        },
     };
     // SABR-only videos have no plain adaptive formats at all; with
     // `prefer_sabr` every video takes the SABR path when it can.
@@ -180,17 +172,10 @@ where
     }
     // A kept session needs neither `prefer_sabr` nor the attestor: the
     // signed-in session is trusted on its own (2026-12-24).
-    if let Some(credentials) = kept {
+    if kept.is_some() {
         if (sabr_only || !plain_asked)
-            && let Some(response) = sabr_dash(
-                &state,
-                &headers,
-                peer,
-                &video_id,
-                &streams,
-                Viewer::Kept(credentials),
-            )
-            .await
+            && let Some(response) =
+                sabr_dash(&state, &headers, peer, &video_id, &streams, Viewer::Fetched).await
         {
             return response;
         }
@@ -247,10 +232,11 @@ where
     let sabr = Arc::clone(&state.sabr);
     let extractor = Arc::clone(&state.extractor);
     let id = video_id.clone();
+    let fetched = streams.clone();
     let opening = tokio::spawn(async move {
         match viewer {
-            Viewer::Kept(credentials) => {
-                sabr.open_stream_kept(&extractor, &id, owner, credentials)
+            Viewer::Fetched => {
+                sabr.open_stream_fetched(&extractor, &id, owner, fetched)
                     .await
             }
             Viewer::OnWall(credentials) => {
@@ -337,6 +323,44 @@ fn sabr_fallback_warning(video_id: &VideoId, reason: &str) {
         "{timestamp} WARN sabr: {} falls back to plain stream links: {reason}",
         video_id.as_str()
     );
+}
+
+/// The kept viewer's signed-in fetch failed; the guest path is tried
+/// next (fix-kept-streams). `reason` is YouTube's refusal, never a cookie.
+fn kept_stream_warning(video_id: &VideoId, reason: &str) {
+    let timestamp = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    eprintln!(
+        "{timestamp} WARN sabr: {}: the kept session's stream failed, trying as a guest: {reason}",
+        video_id.as_str()
+    );
+}
+
+/// The signed-in retry after a guest wall: the viewer's stored (or kept)
+/// cookies fetch their streams, and their own SABR stream serves them.
+/// `None` when they have no cookies or either step failed.
+async fn on_wall_dash<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    peer: PeerAddr,
+    video_id: &VideoId,
+) -> Option<Response>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let credentials = crate::x_youtube_cookies::viewer_credentials(state, headers).await?;
+    let streams = Box::pin(
+        state
+            .extractor
+            .streams_with_credentials(video_id, &credentials),
+    )
+    .await
+    .ok()?;
+    match sabr_dash(state, headers, peer, video_id, &streams, Viewer::Fetched).await {
+        Some(Ok(response)) => Some(response),
+        _ => None,
+    }
 }
 
 /// Poll the stream until every format YouTube has announced (a

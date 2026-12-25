@@ -278,7 +278,34 @@ impl SabrServe {
         if let Some(open) = self.reused(&key) {
             return Ok(open);
         }
-        self.open_keyed(extractor, key, credentials, false).await
+        self.open_keyed(extractor, key, credentials, false, None)
+            .await
+    }
+
+    /// [`SabrServe::open_stream`] from a player response the caller
+    /// fetched AS the viewer (fix-kept-dash): the manifest needs those
+    /// streams' metadata anyway, and a second signed-in fetch would only
+    /// repeat it. A credentialed fetch is never cached, so `streams`
+    /// still carries the SABR inputs.
+    pub async fn open_stream_fetched<E>(
+        &self,
+        extractor: &Arc<E>,
+        video_id: &VideoId,
+        owner: String,
+        streams: Streams,
+    ) -> Result<SabrOpen, SabrServeError>
+    where
+        E: Extractor + Send + Sync + 'static,
+    {
+        let key = SabrKey {
+            owner,
+            video_id: video_id.as_str().to_string(),
+        };
+        if let Some(open) = self.reused(&key) {
+            return Ok(open);
+        }
+        self.open_keyed(extractor, key, None, false, Some(streams))
+            .await
     }
 
     /// [`SabrServe::open_stream`] for a viewer whose YouTube session the
@@ -304,7 +331,7 @@ impl SabrServe {
         if let Some(open) = self.reused(&key) {
             return Ok(open);
         }
-        self.open_keyed(extractor, key, Some(credentials), true)
+        self.open_keyed(extractor, key, Some(credentials), true, None)
             .await
     }
 
@@ -315,13 +342,21 @@ impl SabrServe {
         key: SabrKey,
         credentials: Option<Credentials>,
         signed_in_first: bool,
+        fetched: Option<Streams>,
     ) -> Result<SabrOpen, SabrServeError>
     where
         E: Extractor + Send + Sync + 'static,
     {
         let fallbacks = self.fallback_holder(&key);
         let opened = self
-            .open_table_stream(extractor, &key, &fallbacks, credentials, signed_in_first)
+            .open_table_stream(
+                extractor,
+                &key,
+                &fallbacks,
+                credentials,
+                signed_in_first,
+                fetched,
+            )
             .await?;
         let source: Arc<dyn SabrSegmentSource> =
             Arc::new(StreamSource::new(opened.clone(), fallbacks));
@@ -374,6 +409,7 @@ impl SabrServe {
         fallbacks: &Arc<Mutex<InitFallbacks>>,
         credentials: Option<Credentials>,
         signed_in_first: bool,
+        fetched: Option<Streams>,
     ) -> Result<Arc<SabrStream>, SabrServeError>
     where
         E: Extractor + Send + Sync + 'static,
@@ -389,9 +425,11 @@ impl SabrServe {
                 // Fresh on purpose: the SABR inputs are `serde(skip)`
                 // fields the cache strips, so only an uncached player
                 // response can carry them.
-                let (fresh, identity) = match (signed_in_first, credentials) {
+                let (fresh, identity) = match (fetched, signed_in_first, credentials) {
+                    // fix-kept-dash: the caller's signed-in answer.
+                    (Some(fresh), _, _) => (fresh, extractor::signed_in_player_client()),
                     // sabr-web-4: the kept session first.
-                    (true, Some(credentials)) => {
+                    (None, true, Some(credentials)) => {
                         match extractor.streams_with_credentials(&id, &credentials).await {
                             Ok(fresh) => (fresh, extractor::signed_in_player_client()),
                             Err(_) if !extractor.sabr_untrusted() => (
@@ -404,7 +442,7 @@ impl SabrServe {
                             Err(_) => return Err(SabrServeError::Unavailable),
                         }
                     }
-                    (_, credentials) => match extractor.streams_fresh(&id).await {
+                    (None, _, credentials) => match extractor.streams_fresh(&id).await {
                         Ok(fresh) => (fresh, identity_client),
                         Err(error) => match credentials {
                             Some(credentials) if error.is_login_wall() => (
