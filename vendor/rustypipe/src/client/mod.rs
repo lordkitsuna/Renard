@@ -29,6 +29,9 @@ mod userdata;
 #[cfg_attr(docsrs, doc(cfg(feature = "rss")))]
 mod channel_rss;
 
+mod browser;
+pub use browser::{browser_profile, set_browser_profile, BrowserProfile};
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -138,7 +141,7 @@ pub fn innertube_client_identity(ctype: ClientType) -> InnertubeClientIdentity {
             os_name: "",
             os_version: "",
             device_model: "",
-            user_agent: Cow::Borrowed(DEFAULT_UA),
+            user_agent: Cow::Owned(browser_profile().user_agent.clone()),
         },
         ClientType::DesktopMusic => InnertubeClientIdentity {
             name: "WEB_REMIX",
@@ -229,11 +232,11 @@ impl ClientType {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct YTContext<'a> {
-    client: ClientInfo<'a>,
+    client: ContextClient<'a>,
+    user: User,
     /// only used on desktop
     #[serde(skip_serializing_if = "Option::is_none")]
     request: Option<RequestYT>,
-    user: User,
     /// only used for the embedded player
     #[serde(skip_serializing_if = "Option::is_none")]
     third_party: Option<ThirdParty<'a>>,
@@ -289,11 +292,26 @@ impl Default for ClientInfo<'_> {
     }
 }
 
+/// `context.client`: the desktop WEB client describes its browser
+/// (rustpiped patch 21), the others send their fixed fields.
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+enum ContextClient<'a> {
+    Plain(ClientInfo<'a>),
+    Browser(Box<browser::BrowserClientInfo<'a>>),
+}
+
+impl<'a> From<ClientInfo<'a>> for ContextClient<'a> {
+    fn from(client: ClientInfo<'a>) -> Self {
+        Self::Plain(client)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RequestYT {
-    internal_experiment_flags: Vec<String>,
     use_ssl: bool,
+    internal_experiment_flags: Vec<String>,
 }
 
 impl Default for RequestYT {
@@ -2065,9 +2083,8 @@ impl RustyPipeQuery {
     /// This can be used for additional HTTP requests (e.g. downloading/streaming)
     pub fn user_agent(&self, ctype: ClientType) -> Cow<'_, str> {
         match ctype {
-            ClientType::Desktop | ClientType::DesktopMusic => {
-                Cow::Borrowed(&self.client.inner.user_agent)
-            }
+            ClientType::Desktop => Cow::Owned(browser_profile().user_agent.clone()),
+            ClientType::DesktopMusic => Cow::Borrowed(&self.client.inner.user_agent),
             // Constant-derived user agents live in one place.
             other => innertube_client_identity(other).user_agent,
         }
@@ -2140,6 +2157,7 @@ impl RustyPipeQuery {
         ctype: ClientType,
         localized: bool,
         visitor_data: &'a str,
+        page: Option<&str>,
     ) -> YTContext<'a> {
         let (hl, gl) = if localized {
             (self.opts.lang, self.opts.country)
@@ -2151,18 +2169,14 @@ impl RustyPipeQuery {
 
         match ctype {
             ClientType::Desktop => YTContext {
-                client: ClientInfo {
-                    client_name: "WEB",
-                    client_version: self.client.get_client_version(ctype).await,
-                    platform: "DESKTOP",
-                    original_url: YOUTUBE_HOME_URL,
+                client: ContextClient::Browser(Box::new(browser::BrowserClientInfo::new(
+                    &browser_profile(),
+                    page.unwrap_or("/"),
+                    self.client.get_client_version(ctype).await,
                     visitor_data,
                     hl,
                     gl,
-                    time_zone,
-                    utc_offset_minutes,
-                    ..Default::default()
-                },
+                ))),
                 request: Some(RequestYT::default()),
                 user: User::default(),
                 third_party: None,
@@ -2179,7 +2193,7 @@ impl RustyPipeQuery {
                     time_zone,
                     utc_offset_minutes,
                     ..Default::default()
-                },
+                }.into(),
                 request: Some(RequestYT::default()),
                 user: User::default(),
                 third_party: None,
@@ -2196,7 +2210,7 @@ impl RustyPipeQuery {
                     time_zone,
                     utc_offset_minutes,
                     ..Default::default()
-                },
+                }.into(),
                 request: Some(RequestYT::default()),
                 user: User::default(),
                 third_party: None,
@@ -2214,7 +2228,7 @@ impl RustyPipeQuery {
                     time_zone,
                     utc_offset_minutes,
                     ..Default::default()
-                },
+                }.into(),
                 request: Some(RequestYT::default()),
                 user: User::default(),
                 third_party: Some(ThirdParty {
@@ -2235,7 +2249,7 @@ impl RustyPipeQuery {
                     time_zone,
                     utc_offset_minutes,
                     ..Default::default()
-                },
+                }.into(),
                 request: None,
                 user: User::default(),
                 third_party: None,
@@ -2254,7 +2268,7 @@ impl RustyPipeQuery {
                     time_zone,
                     utc_offset_minutes,
                     ..Default::default()
-                },
+                }.into(),
                 request: None,
                 user: User::default(),
                 third_party: None,
@@ -2273,7 +2287,7 @@ impl RustyPipeQuery {
                     time_zone,
                     utc_offset_minutes,
                     ..Default::default()
-                },
+                }.into(),
                 request: None,
                 user: User::default(),
                 third_party: None,
@@ -2296,21 +2310,7 @@ impl RustyPipeQuery {
         visitor_data: Option<&str>,
     ) -> Result<RequestBuilder, Error> {
         let mut r = match ctype {
-            ClientType::Desktop => self
-                .client
-                .inner
-                .http
-                .post(format!(
-                    "{YOUTUBEI_V1_URL}{endpoint}?{DISABLE_PRETTY_PRINT_PARAMETER}"
-                ))
-                .header(header::ORIGIN, YOUTUBE_HOME_URL)
-                .header(header::REFERER, YOUTUBE_HOME_URL)
-                .header(header::COOKIE, CONSENT_COOKIE)
-                .header("X-YouTube-Client-Name", "1")
-                .header(
-                    "X-YouTube-Client-Version",
-                    self.client.get_client_version(ctype).await.into_owned(),
-                ),
+            ClientType::Desktop => return self.desktop_request_builder(endpoint, visitor_data).await,
             ClientType::DesktopMusic => self
                 .client
                 .inner
@@ -2422,6 +2422,81 @@ impl RustyPipeQuery {
         }
 
         Ok(r)
+    }
+
+    /// A desktop WEB request as the browser of [`browser_profile`] sends it
+    /// (rustpiped patch 21; header set of capture 2026-12-24).
+    async fn desktop_request_builder(
+        &self,
+        endpoint: &str,
+        visitor_data: Option<&str>,
+    ) -> Result<RequestBuilder, Error> {
+        let profile = browser_profile();
+        let auth = match self.opts.auth {
+            Some(true) => Some(self.web_auth_cookie()?),
+            _ => None,
+        };
+        let mut r = self
+            .client
+            .inner
+            .http
+            .post(format!(
+                "{YOUTUBEI_V1_URL}{endpoint}?{DISABLE_PRETTY_PRINT_PARAMETER}"
+            ))
+            .header(header::ACCEPT, "*/*")
+            .header(header::ACCEPT_LANGUAGE, profile.accept_language.as_str());
+        if let Some(auth) = &auth {
+            let user_id = auth.channel_syncid.as_deref().or(auth.user_syncid.as_deref());
+            let now = OffsetDateTime::now_utc().unix_timestamp();
+            if let Some(value) = browser::authorization(&auth.cookie, user_id, now) {
+                r = r.header(header::AUTHORIZATION, value);
+            }
+        }
+        r = r
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(
+                header::COOKIE,
+                auth.as_ref().map_or(CONSENT_COOKIE, |auth| auth.cookie.as_str()),
+            )
+            .header("device-memory", profile.device_memory_gb.to_string())
+            .header(header::ORIGIN, YOUTUBE_HOME_URL)
+            .header("priority", "u=1, i")
+            .header(header::REFERER, format!("{YOUTUBE_HOME_URL}/"))
+            .header("sec-ch-dpr", profile.pixel_ratio_text());
+        for (name, value) in profile.client_hints() {
+            r = r.header(name, value);
+        }
+        r = r
+            .header("sec-ch-viewport-width", profile.window_width.to_string())
+            .header("sec-fetch-dest", "empty")
+            .header("sec-fetch-mode", "same-origin")
+            .header("sec-fetch-site", "same-origin")
+            .header(header::USER_AGENT, profile.user_agent.as_str());
+        if let Some(auth) = &auth {
+            r = r.header(
+                "X-Goog-AuthUser",
+                auth.session_index.as_deref().unwrap_or("0"),
+            );
+            if let Some(page_id) = &auth.channel_syncid {
+                r = r.header("X-Goog-PageId", page_id);
+            }
+        }
+        if let Some(vdata) = self.opts.visitor_data.as_deref().or(visitor_data) {
+            r = r.header("X-Goog-Visitor-Id", vdata);
+        }
+        Ok(r.header("X-Origin", YOUTUBE_HOME_URL)
+            .header(
+                "X-Youtube-Bootstrap-Logged-In",
+                if auth.is_some() { "true" } else { "false" },
+            )
+            .header("X-YouTube-Client-Name", "1")
+            .header(
+                "X-YouTube-Client-Version",
+                self.client
+                    .get_client_version(ClientType::Desktop)
+                    .await
+                    .into_owned(),
+            ))
     }
 
     fn sapisidhash_header(cookie: &str, ctype: ClientType) -> Option<String> {
@@ -2605,7 +2680,7 @@ impl RustyPipeQuery {
         };
 
         let context = self
-            .get_context(ctype, !ctx_src.unlocalized, &visitor_data)
+            .get_context(ctype, !ctx_src.unlocalized, &visitor_data, ctx_src.page)
             .await;
         let req_body = QBody { context, body };
 
@@ -2881,7 +2956,7 @@ impl RustyPipeQuery {
             None => self.client.inner.visitor_data_cache.get().await?.into(),
         };
 
-        let context = self.get_context(ctype, true, &visitor_data).await;
+        let context = self.get_context(ctype, true, &visitor_data, None).await;
         let req_body = QBody { context, body };
 
         let request = self
@@ -2922,6 +2997,9 @@ struct MapRespOptions<'a> {
     artist: Option<ArtistId>,
     unlocalized: bool,
     session_po_token: Option<PoToken>,
+    /// The page a desktop WEB request is made from (`/watch?v=…`);
+    /// `None` is the home page.
+    page: Option<&'a str>,
 }
 
 #[allow(clippy::needless_lifetimes)]
@@ -3128,7 +3206,7 @@ mod tests {
             .unwrap()
             .build()
             .unwrap();
-        assert_eq!(cookies(&req), vec![CONSENT_COOKIE, CONSENT_COOKIE]);
+        assert_eq!(cookies(&req), vec![CONSENT_COOKIE]);
         assert!(header(&req, "authorization").is_none());
         assert!(!query.clone().unauthenticated().auth_enabled(ClientType::Desktop));
     }

@@ -823,3 +823,20 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
   request's header wait. It keeps 16/17 = the pinned format: live
   without 17, YouTube kept AV1 398 when H.264 136 was asked, and the
   session stalled; with 17 = [136] it switched.
+
+## Browser identity (sabr-web-6, capture 2026-12-24)
+- Player request (`/youtubei/v1/player`): headers accept `*/*`,
+  accept-language, authorization, content-encoding gzip, content-type,
+  cookie, device-memory, origin, priority `u=1, i`, referer
+  `https://www.youtube.com/`, sec-ch-dpr, the eleven `sec-ch-ua*`,
+  sec-ch-viewport-width, sec-fetch-* (empty/same-origin/same-origin),
+  user-agent, x-goog-authuser, x-goog-visitor-id, x-origin,
+  x-youtube-bootstrap-logged-in, x-youtube-client-name/version. The same
+  on all 13 player requests. Renard sends all but content-encoding.
+- `Authorization`: `SAPISIDHASH t_h_u SAPISID1PHASH t_h_u SAPISID3PHASH
+  t_h_u`, h = sha1(`{user id} {t} {cookie} https://www.youtube.com`), the
+  user id the first part of the datasync ID, cookies SAPISID,
+  `__Secure-1PAPISID`, `__Secure-3PAPISID` (verified on the capture).
+- SABR POST: no content type, accept `*/*`, cache-control/pragma
+  no-cache, origin/referer youtube.com, sec-fetch-* empty/cors/cross-site,
+  sec-fetch-storage-access active, the eleven client hints; no priority.

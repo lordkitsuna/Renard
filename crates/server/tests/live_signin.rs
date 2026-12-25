@@ -231,11 +231,14 @@ async fn sabr_serves(check: &str, video: &VideoId, streams: &model::Streams) -> 
         );
         return false;
     };
-    let transport = sabr::HttpSabrTransport::new().with_user_agent(
+    let mut transport = sabr::HttpSabrTransport::new().with_user_agent(
         extractor::sabr_client_identity(client)
             .user_agent
             .into_owned(),
     );
+    if let Some(headers) = extractor::sabr_browser_headers(client) {
+        transport = transport.with_browser_headers(headers);
+    }
     let stream = match sabr::SabrStream::open(input, transport, sabr::StreamLimits::default()) {
         Ok(stream) => stream,
         Err(error) => {

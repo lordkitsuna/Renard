@@ -434,11 +434,14 @@ impl SabrServe {
                         ),
                     ));
                 }
-                let transport = HttpSabrTransport::new().with_user_agent(
+                let mut transport = HttpSabrTransport::new().with_user_agent(
                     extractor::sabr_client_identity(identity)
                         .user_agent
                         .into_owned(),
                 );
+                if let Some(headers) = extractor::sabr_browser_headers(identity) {
+                    transport = transport.with_browser_headers(headers);
+                }
                 let stream = SabrStream::open(input, transport, StreamLimits::default())
                     .map(Arc::new)
                     .map_err(|_| SabrServeError::Unavailable)?;

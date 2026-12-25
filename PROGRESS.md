@@ -1,6 +1,12 @@
 # PROGRESS
 
 ## State
+sabr-web-6 (12-25): every desktop WEB request (player, other Innertube
+calls, SABR) presents one browser: the keeper's Chromium as its held
+youtube.com page states it (`extractor::keeper_profile`), else Chrome 159
+on Linux. Player requests carry the browser's headers, its three-hash
+`Authorization` (logged_in = 1, live) and its context; SABR requests its
+fetch headers. Not matched: TLS/HTTP2 (owner: later), the gzipped body.
 sabr-web-5 (12-24): WEB sessions never send the media start time (seek by
 player time), report the player's format choice as a manual quality
 pick and the last request's latency, and follow redirects to the target

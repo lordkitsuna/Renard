@@ -206,6 +206,19 @@ upstream bugs block the Piped API and no release fixes them yet:
    `contentLength` failed the whole player response ("no audio content
    length"); seen on an hour-long video from every client. The size is now
    0 with a warning; players use the index range.
+21. `browser-like WEB requests` (sabr-web-6, 2026-12-25): every desktop
+   WEB request presents one browser (`BrowserProfile`, stated by Renard's
+   session keeper from its Chromium via `set_browser_profile`; default:
+   Chrome 159 on Linux from capture 2026-12-24). The request carries the
+   browser's header set (client hints, `device-memory`, `sec-fetch-*`,
+   `X-Goog-Visitor-Id`, `X-Origin`, `X-Youtube-Bootstrap-Logged-In`, one
+   `Cookie` header), the browser's `Authorization` (one hash per API
+   cookie, covering the login's user id, `_u`), its `context.client`
+   (screen, window, time zone, browser name and version, in its field
+   order) and, for the player, its playback context. Not copied: the
+   gzipped request body (no compression crate in rustypipe) and the page's
+   own context values (`configInfo`, `deviceExperimentId`, `rolloutToken`,
+   `remoteHost`).
 
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
@@ -283,3 +296,7 @@ once a release contains them.
 - `src/client/mod.rs` — patch 19 (`ClientType::VisionOs`, its identity,
   context and request builder; `ClientInfo.device_make`; empty `platform`
   skipped).
+- `src/client/browser.rs` (new), `src/client/mod.rs`, `src/client/player.rs`
+  — patch 21 (`BrowserProfile`, `desktop_request_builder`, `ContextClient`,
+  `MapRespOptions.page`, the player's browser playback context; context
+  and request field order as the browser's; tests).

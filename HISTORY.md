@@ -1883,6 +1883,16 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+sabr-web-6 (12-25): WEB requests present the keeper's browser.
+- rustypipe patch 21: `BrowserProfile` (stated by the keeper, default
+  Chrome 159 Linux) drives the desktop WEB user agent, client hints,
+  fetch metadata and context; `Authorization` is the browser's (one hash
+  per API cookie over the login's user id, `_u`); the player sends the
+  browser's playback context. Live: logged_in = 1, a signed-in SABR
+  session with status 1 on all 26 answers.
+- SABR transport: `with_browser_headers` (Accept */*, no content type,
+  cross-site fetch metadata, client hints) for WEB sessions.
+
 sabr-web-5 (12-24): WEB sessions behave like the browser.
 - Second capture (manual 1080p pick, seek, next video) plus live
   variants of Renard's session showed: the browser never sends field 4;

@@ -32,15 +32,15 @@ use super::{
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct QPlayer<'a> {
+    /// YouTube video ID
+    video_id: &'a str,
     /// Website playback context
     #[serde(skip_serializing_if = "Option::is_none")]
     playback_context: Option<QPlaybackContext<'a>>,
-    /// YouTube video ID
-    video_id: &'a str,
-    /// Set to true to allow extraction of streams with sensitive content
-    content_check_ok: bool,
     /// Probably refers to allowing sensitive content, too
     racy_check_ok: bool,
+    /// Set to true to allow extraction of streams with sensitive content
+    content_check_ok: bool,
     /// Botguard data
     #[serde(skip_serializing_if = "Option::is_none")]
     service_integrity_dimensions: Option<ServiceIntegrity>,
@@ -50,15 +50,74 @@ struct QPlayer<'a> {
 #[serde(rename_all = "camelCase")]
 struct QPlaybackContext<'a> {
     content_playback_context: QContentPlaybackContext<'a>,
+    /// The browser's (desktop WEB only)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_playback_capabilities: Option<QDevicePlaybackCapabilities>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct QContentPlaybackContext<'a> {
+    /// The watch page's path (desktop WEB only, as the browser sends it)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_url: Option<&'a str>,
+    #[serde(flatten)]
+    page: Option<QWatchPageState>,
     /// Signature timestamp extracted from player.js
-    signature_timestamp: &'a str,
+    signature_timestamp: SignatureTimestamp<'a>,
+    #[serde(flatten)]
+    autoplay: Option<QAutoplayState>,
     /// Referer URL from website
     referer: String,
+    #[serde(flatten)]
+    activity: Option<QActivityState>,
+}
+
+/// The browser sends the timestamp as a number, the other clients as text.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum SignatureTimestamp<'a> {
+    Number(u64),
+    Text(&'a str),
+}
+
+/// The browser's watch-page state before `signatureTimestamp`
+/// (capture 2026-12-24, the same on all 13 player requests).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QWatchPageState {
+    vis: u8,
+    splay: bool,
+    auto_captions_default_on: bool,
+    autonav_state: &'static str,
+    html5_preference: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QAutoplayState {
+    autoplay: bool,
+    autonav: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QActivityState {
+    lact_milliseconds: &'static str,
+    watch_ambient_mode_context: QWatchAmbientMode,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QWatchAmbientMode {
+    watch_ambient_mode_enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QDevicePlaybackCapabilities {
+    supports_vp9_encoding: bool,
+    support_xhr: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -208,18 +267,61 @@ impl RustyPipeQuery {
             }
         )?;
 
-        let playback_context = deobf.as_ref().map(|deobf| QPlaybackContext {
-            content_playback_context: QContentPlaybackContext {
-                signature_timestamp: &deobf.sts,
-                referer: format!("https://www.youtube.com/watch?v={video_id}"),
-            },
+        let page = format!("/watch?v={video_id}");
+        let browser = client_type == ClientType::Desktop;
+        let playback_context = deobf.as_ref().map(|deobf| {
+            if browser {
+                QPlaybackContext {
+                    content_playback_context: QContentPlaybackContext {
+                        current_url: Some(&page),
+                        page: Some(QWatchPageState {
+                            vis: 5,
+                            splay: false,
+                            auto_captions_default_on: false,
+                            autonav_state: "STATE_NONE",
+                            html5_preference: "HTML5_PREF_WANTS",
+                        }),
+                        signature_timestamp: deobf
+                            .sts
+                            .parse()
+                            .map_or(SignatureTimestamp::Text(&deobf.sts), SignatureTimestamp::Number),
+                        autoplay: Some(QAutoplayState {
+                            autoplay: true,
+                            autonav: true,
+                        }),
+                        referer: "https://www.youtube.com/".to_owned(),
+                        activity: Some(QActivityState {
+                            lact_milliseconds: "-1",
+                            watch_ambient_mode_context: QWatchAmbientMode {
+                                watch_ambient_mode_enabled: true,
+                            },
+                        }),
+                    },
+                    device_playback_capabilities: Some(QDevicePlaybackCapabilities {
+                        supports_vp9_encoding: true,
+                        support_xhr: true,
+                    }),
+                }
+            } else {
+                QPlaybackContext {
+                    content_playback_context: QContentPlaybackContext {
+                        current_url: None,
+                        page: None,
+                        signature_timestamp: SignatureTimestamp::Text(&deobf.sts),
+                        autoplay: None,
+                        referer: format!("https://www.youtube.com/watch?v={video_id}"),
+                        activity: None,
+                    },
+                    device_playback_capabilities: None,
+                }
+            }
         });
 
         let request_body = QPlayer {
-            playback_context,
             video_id,
-            content_check_ok: true,
+            playback_context,
             racy_check_ok: true,
+            content_check_ok: true,
             service_integrity_dimensions: player_po.content_po_token,
         };
 
@@ -234,6 +336,7 @@ impl RustyPipeQuery {
                 deobf: deobf.as_ref(),
                 unlocalized: true,
                 session_po_token: player_po.session_po_token,
+                page: browser.then_some(page.as_str()),
                 ..Default::default()
             },
         )

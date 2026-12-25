@@ -709,6 +709,29 @@ pub fn sabr_client_identity(
     rustypipe::client::innertube_client_identity(client.client_type())
 }
 
+/// The headers besides the user agent that a SABR session of `client`
+/// sends: the desktop WEB client's are its browser's (client hints and
+/// `Accept-Language`, the same browser as its player request); the app
+/// clients send none.
+#[must_use]
+pub fn sabr_browser_headers(client: SabrPlayerClient) -> Option<Vec<(String, String)>> {
+    if client != SabrPlayerClient::Desktop {
+        return None;
+    }
+    let profile = rustypipe::client::browser_profile();
+    let mut headers = vec![(
+        "accept-language".to_owned(),
+        profile.accept_language.clone(),
+    )];
+    headers.extend(
+        profile
+            .client_hints()
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value)),
+    );
+    Some(headers)
+}
+
 /// Writes `message` to stderr at warn level, in the server log's format
 /// (this crate has no logger).
 fn warn(message: &str) {

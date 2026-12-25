@@ -69,6 +69,9 @@ struct State {
     /// Owner → their context and the last cookies read from (or seeded
     /// into) it, kept to seed a new browser after a crash.
     held: HashMap<String, Held>,
+    /// The running browser's profile was read from a held page and stated
+    /// for the WEB requests ([`crate::keeper_profile`]).
+    profile_stated: bool,
 }
 
 struct Held {
@@ -141,6 +144,14 @@ impl SessionKeeper {
                 return Err(error);
             }
         };
+        if !state.profile_stated
+            && let Some(browser) = state.browser.as_mut()
+            && let Some(profile) =
+                crate::keeper_profile::read_profile(&mut browser.cdp, &context_id).await
+        {
+            rustypipe::client::set_browser_profile(profile);
+            state.profile_stated = true;
+        }
         let session = session_from_jar(&jar);
         if let (KeptSession::Cookie(cookie), Some(held)) = (&session, state.held.get_mut(owner)) {
             held.last_cookie.clone_from(cookie);
@@ -192,6 +203,7 @@ impl SessionKeeper {
         )
         .await?;
         state.browser = Some(browser);
+        state.profile_stated = false;
         let owners: Vec<(String, String)> = state
             .held
             .iter()

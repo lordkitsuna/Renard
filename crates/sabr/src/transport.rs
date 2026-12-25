@@ -152,6 +152,9 @@ impl std::fmt::Debug for TransportResponse {
 pub struct HttpSabrTransport {
     client: std::sync::OnceLock<reqwest::Client>,
     user_agent: Option<String>,
+    /// The browser's own headers (client hints, `Accept-Language`), set for
+    /// a session that presents a browser.
+    browser_headers: Option<Vec<(String, String)>>,
 }
 
 impl HttpSabrTransport {
@@ -160,7 +163,18 @@ impl HttpSabrTransport {
         Self {
             client: std::sync::OnceLock::new(),
             user_agent: None,
+            browser_headers: None,
         }
+    }
+
+    /// Send what the browser's `fetch` of a SABR request sends besides its
+    /// user agent (capture 2026-12-24): `Accept: */*`, no content type,
+    /// the fetch metadata of a cross-site request from the watch page and
+    /// `headers` (the browser's client hints and `Accept-Language`).
+    #[must_use]
+    pub fn with_browser_headers(mut self, headers: Vec<(String, String)>) -> Self {
+        self.browser_headers = Some(headers);
+        self
     }
 
     /// Send `user_agent` on every request. A SABR session must present
@@ -219,10 +233,29 @@ impl SabrTransport for HttpSabrTransport {
         body: Vec<u8>,
     ) -> Result<TransportResponse, TransportError> {
         let client = self.client()?;
-        let mut request = client
-            .post(url)
-            .header(reqwest::header::ACCEPT, ACCEPT_CONTENT_TYPE)
-            .header(reqwest::header::CONTENT_TYPE, REQUEST_CONTENT_TYPE);
+        let mut request = client.post(url);
+        match &self.browser_headers {
+            Some(headers) => {
+                request = request
+                    .header(reqwest::header::ACCEPT, "*/*")
+                    .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                    .header(reqwest::header::ORIGIN, BROWSER_ORIGIN)
+                    .header(reqwest::header::PRAGMA, "no-cache")
+                    .header(reqwest::header::REFERER, BROWSER_REFERER)
+                    .header("sec-fetch-dest", "empty")
+                    .header("sec-fetch-mode", "cors")
+                    .header("sec-fetch-site", "cross-site")
+                    .header("sec-fetch-storage-access", "active");
+                for (name, value) in headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+            }
+            None => {
+                request = request
+                    .header(reqwest::header::ACCEPT, ACCEPT_CONTENT_TYPE)
+                    .header(reqwest::header::CONTENT_TYPE, REQUEST_CONTENT_TYPE);
+            }
+        }
         if let Some(user_agent) = &self.user_agent {
             request = request.header(reqwest::header::USER_AGENT, user_agent);
         }
@@ -262,6 +295,10 @@ impl SabrTransport for HttpSabrTransport {
         })
     }
 }
+
+/// The page a browser's SABR requests come from.
+const BROWSER_ORIGIN: &str = "https://www.youtube.com";
+const BROWSER_REFERER: &str = "https://www.youtube.com/";
 
 /// The two content types this transport can ask for or receive.
 pub const REQUEST_CONTENT_TYPE: &str = "application/octet-stream";
