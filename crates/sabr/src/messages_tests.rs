@@ -69,6 +69,7 @@ fn full_request() -> VideoPlaybackAbrRequest {
             audio_track_id: "en".to_string(),
             byte_budget_audio_bytes: 1_048_576,
             byte_budget_video_bytes: 2_097_152,
+            browser: None,
         }),
         initialization_format_ids: vec![FormatId {
             itag: 140,
@@ -117,6 +118,7 @@ fn full_request() -> VideoPlaybackAbrRequest {
         }),
         last_video_itag: 137,
         last_audio_itag: 251,
+        browser_encoding: false,
     }
 }
 

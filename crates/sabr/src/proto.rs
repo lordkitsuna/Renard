@@ -210,6 +210,33 @@ impl Writer {
     pub fn put_message(&mut self, field: u32, child: &Writer) {
         self.put_bytes(field, child.as_slice());
     }
+
+    /// `bytes` field whose length prefix takes `width` bytes: a padded
+    /// (non-minimal) varint, the way the browser's encoder writes some
+    /// lengths (sabr-web-3). A length too large for `width` takes the
+    /// bytes it needs. Decoders read it like any varint.
+    pub fn put_bytes_padded(&mut self, field: u32, value: &[u8], width: usize) {
+        self.put_tag(field, 2);
+        let mut length = value.len() as u64;
+        let mut written = 0;
+        loop {
+            let byte = (length & 0x7F) as u8;
+            length >>= 7;
+            written += 1;
+            if length == 0 && written >= width {
+                self.buf.push(byte);
+                break;
+            }
+            self.buf.push(byte | 0x80);
+        }
+        self.buf.extend_from_slice(value);
+    }
+
+    /// [`Writer::put_message`] with a padded length prefix
+    /// ([`Writer::put_bytes_padded`]).
+    pub fn put_message_padded(&mut self, field: u32, child: &Writer, width: usize) {
+        self.put_bytes_padded(field, child.as_slice(), width);
+    }
 }
 
 /// Iterator over the `(field number, value)` pairs of one encoded message.

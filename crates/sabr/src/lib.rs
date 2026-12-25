@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod browser_state;
 pub mod messages;
 pub mod po_token_refresh;
 pub mod proto;
@@ -47,3 +48,6 @@ pub use ump::{
     MAX_COMPACT_INT_VALUE, MAX_PART_PAYLOAD_BYTES, Part, UmpError, UmpReader, part_type,
     read_compact_int, write_compact_int,
 };
+
+#[cfg(test)]
+mod browser_layout_tests;

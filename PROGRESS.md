@@ -1,6 +1,11 @@
 # PROGRESS
 
 ## State
+sabr-web-3 (12-24): WEB-client SABR sessions (signed-in, or guests with
+`player_client = "desktop"`) send the browser's request layout: the live
+client version, `en_US`/`X11`, the full player state with the video's
+capability block, the browser's padded length prefixes, `cver` and `rn`
+from 1. IOS/MWEB sessions are unchanged.
 sabr-web-4 (12-24): a viewer whose session the keeper holds gets every
 video's /x/dash over SABR as themselves (cookie read live from the
 keeper), without `prefer_sabr` or the attestor; a refused session falls
@@ -246,9 +251,10 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-sabr-web-3 (PLAN.md "Now"): requests that look like the browser's (the
-captures in .agent-tmp/re/raw are the reference). Owner's server: enable
-`[youtube.keeper]` and re-save cookies from a private window.
+sabr-web-5 (PLAN.md "Now"): the browser's request behaviour (no media
+start time, no preferred video formats, latency and format reports).
+Owner's server: enable `[youtube.keeper]` and re-save cookies from a
+private window.
 Owner's server: after updating, watch the attestor log lines (timeouts
 should stop) and play jnKVe2eIlGo past a few minutes. BBB's own SABR
 session lacks audio for unknown reasons (falls back; not investigated).

@@ -44,6 +44,7 @@ use sabr::StreamError;
 use sabr::StreamLimits;
 use sabr::StreamReadiness;
 use sabr::TableLimits;
+use sabr::browser_state::{CapabilityFormat, MediaCapabilities};
 
 use crate::api_error::ApiError;
 
@@ -418,8 +419,9 @@ impl SabrServe {
                         },
                     },
                 };
-                let mut input =
-                    sabr_input_from_streams(&fresh, identity).ok_or(SabrServeError::Unavailable)?;
+                let live_version = extractor.live_client_version(identity);
+                let mut input = sabr_input_with_version(&fresh, identity, live_version.as_deref())
+                    .ok_or(SabrServeError::Unavailable)?;
                 // web-1: an anonymous session whose token came from
                 // botguard re-mints it when YouTube refuses it mid-stream
                 // (the signed-in token is bound to the login, not the
@@ -699,6 +701,18 @@ pub fn sabr_input_from_streams(
     streams: &Streams,
     client: extractor::SabrPlayerClient,
 ) -> Option<SabrStartInput> {
+    sabr_input_with_version(streams, client, None)
+}
+
+/// [`sabr_input_from_streams`] naming `live_version` (the version the
+/// player request sent, [`extractor::Extractor::live_client_version`])
+/// instead of the hard-coded one. A WEB session also reports the video's
+/// capability block (sabr-web-3).
+pub fn sabr_input_with_version(
+    streams: &Streams,
+    client: extractor::SabrPlayerClient,
+    live_version: Option<&str>,
+) -> Option<SabrStartInput> {
     let url = streams.server_abr_streaming_url.clone()?;
     let video_formats: Vec<SabrFormat> =
         requested_streams(&streams.video_streams, SABR_MAX_REQUESTED_VIDEO_FORMATS)
@@ -724,7 +738,9 @@ pub fn sabr_input_from_streams(
             .unwrap_or_default(),
         video_formats,
         audio_formats,
-        identity: sabr_identity(client),
+        identity: sabr_identity(client)
+            .with_client_version(live_version.unwrap_or_default())
+            .with_media_capabilities(media_capabilities(streams)),
         player_response_context: None,
         // The content PO token minted for this video (botguard only;
         // `None` without it or when minting failed, exactly the old
@@ -758,6 +774,27 @@ fn sabr_identity(client: extractor::SabrPlayerClient) -> SabrClientIdentity {
         device_model: client.device_model,
         user_agent: &client.user_agent,
     })
+}
+
+/// The video's capability block (SABR state field 38) from all of its
+/// adaptive formats, as the browser derives it.
+fn media_capabilities(streams: &Streams) -> MediaCapabilities {
+    let formats: Vec<CapabilityFormat<'_>> = streams
+        .video_streams
+        .iter()
+        .chain(&streams.audio_streams)
+        .filter(|stream| stream.itag > 0)
+        .filter_map(|stream| {
+            Some(CapabilityFormat {
+                codec: stream.codec.as_deref()?,
+                width: stream.width.max(0),
+                height: stream.height.max(0),
+                fps: stream.fps.max(0),
+                bitrate: i64::from(stream.bitrate.max(0)),
+            })
+        })
+        .collect();
+    MediaCapabilities::from_formats(&formats)
 }
 
 /// The session's format entry for one adaptive stream, or `None` when it

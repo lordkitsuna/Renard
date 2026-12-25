@@ -170,6 +170,10 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
         (**self).sabr_player_client()
     }
 
+    fn live_client_version(&self, client: SabrPlayerClient) -> Option<String> {
+        (**self).live_client_version(client)
+    }
+
     fn fresh_po_token(
         &self,
         video_id: &VideoId,

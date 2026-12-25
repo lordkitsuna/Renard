@@ -7,6 +7,7 @@ mod attestor;
 mod botguard;
 mod cached_extractor;
 mod channel_convert;
+mod client_versions;
 mod comments_convert;
 mod convert;
 pub mod extract_error;

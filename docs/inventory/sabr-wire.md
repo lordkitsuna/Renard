@@ -775,7 +775,29 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
   `SabrStream::server_wait_until` exposes it; `wait_for` and the DASH
   manifest wait stretch their deadlines past it (`MAX_BACKOFF_MS` 30 s
   still ends the session). The web player's manifest request allows 45 s.
-- Real-browser request fields Renard does not send yet: PLAN.md "Now"
-  sabr-web-3/5 (client state 29, 36, 38, 39, 57, 58, 59, 68, 71, 72, 76,
-  79, 80, 85; request f6; streamerContext f4; the browser numbers `rn`
-  from 1 and adds `cver` to the URL).
+- Real-browser request fields: sabr-web-3 below; what is left is
+  PLAN.md "Now" sabr-web-5.
+
+## Browser layout (sabr-web-3, capture 2026-12-24)
+- Client state, desktop Chromium: 18/19 player size, 21 = 0, 23
+  bandwidth, 28 player time, 29 ms since seek, 34 = 5 inline player /
+  0 large, 36 ms since start, 38 capabilities, 39 ms since the last user
+  action, 40 = 3, 46 = 1, 57 latency (ms, from the second request), 58 =
+  0, 59 = 2160 on a video's first request else 8192, 68 = 0, 71 = 1, 72
+  display {1:0 2:q 3:480|0 4:720|0 5:q 6:0} (q = the short side of the
+  best format), 76 = 0, 79 {1:{1:1 2:0} 1:{1:2 2:0} 1:{1:2 2:1}}, 80 = 1
+  on the first request, 4 on a later one with no initialized format, 85
+  = 1. No 35 (playback rate), no 69.
+- 38: per video codec (AV1 8, VP9 4, H.264 2, in that order) {1 codec,
+  2:1, 3 height, 4 width, 11 fps, 12 bitrate, 15:0} of its tallest
+  format; per audio codec (AAC 1, Opus 3) {1 codec, 2:2, 6:0}; then
+  4:{1:249 1:350} and 5:3 (constant).
+- Encoding: the browser writes message lengths as padded varints: 3
+  bytes for fields 1, 2, 3, 3.1, 6, 16, 17, 19, 19.1, 19.5, state 38,
+  38.4 and 79; 2 bytes for a format id's xtags; strings, bytes (5, 19.2,
+  19.3) and the small blocks (38.1, 38.2, 72, 79.1) minimal.
+- Client info: 1 `en_US`, 16 = 1, 17 version, 18 `X11`; no device or OS
+  version. URL tail `cpn, cver, rn, alr`; `rn` counts from 1 per page.
+- Behaviour (not layout, sabr-web-5): no field 4 ever; no 17; 16 only for
+  videos with several audio tracks (then streamer context 4 =
+  {5:{1:{2:"en"}}}); field 6 on some requests.

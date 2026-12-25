@@ -38,6 +38,8 @@ pub struct RustyPipeExtractor {
     resolved_cookies: crate::resolved_cookies::ResolvedCookies<UserAuthCookie>,
     /// The visitor attestor (web-2), when `[youtube.attestor]` enabled one.
     attestor: Option<crate::attestor::Attestor>,
+    /// The live client versions from rustypipe's cache (sabr-web-3).
+    client_versions: crate::client_versions::ClientVersions,
 }
 
 /// The player clients of the plain `/streams` path, in order: the same
@@ -151,8 +153,10 @@ impl RustyPipeExtractor {
     /// otherwise auto-detect a `rustypipe-botguard` binary next to the
     /// server and silently change the client order.
     pub fn new(storage_dir: &Path) -> Result<Self, ExtractError> {
+        let client_versions = crate::client_versions::ClientVersions::default();
         let client = RustyPipe::builder()
             .storage_dir(storage_dir)
+            .storage(client_versions.storage(storage_dir))
             .no_botguard()
             .build()
             .map_err(|source| ExtractError::Upstream(Arc::new(source)))?;
@@ -162,6 +166,7 @@ impl RustyPipeExtractor {
             sabr_player_client: SabrPlayerClient::Ios,
             resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
             attestor: None,
+            client_versions,
         })
     }
 
@@ -188,8 +193,10 @@ impl RustyPipeExtractor {
         config: crate::botguard::BotguardConfig,
         sabr_player_client: SabrPlayerClient,
     ) -> Result<Self, ExtractError> {
+        let client_versions = crate::client_versions::ClientVersions::default();
         let client = RustyPipe::builder()
             .storage_dir(storage_dir)
+            .storage(client_versions.storage(storage_dir))
             .botguard_bin(config.bin.clone())
             .botguard_snapshot_file(config.snapshot_file.clone())
             .build()
@@ -210,6 +217,7 @@ impl RustyPipeExtractor {
             sabr_player_client,
             resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
             attestor: None,
+            client_versions,
         })
     }
 
@@ -656,6 +664,10 @@ impl Extractor for RustyPipeExtractor {
 
     fn sabr_player_client(&self) -> SabrPlayerClient {
         self.sabr_player_client
+    }
+
+    fn live_client_version(&self, client: SabrPlayerClient) -> Option<String> {
+        self.client_versions.get(client)
     }
 
     async fn fresh_po_token(&self, video_id: &VideoId) -> Option<model::streams::PoToken> {

@@ -37,6 +37,7 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
+use crate::browser_state::{BrowserAbrState, MediaCapabilities, RequestStage};
 use crate::messages::{
     self, CONTEXT_WRITE_POLICY_KEEP_EXISTING, ClientAbrState, ClientInfo, DecodedPart, FormatId,
     FormatInitializationMetadata, ProtectionState, StreamerContext, VISIBILITY_VISIBLE,
@@ -171,6 +172,9 @@ fn new_content_playback_nonce() -> String {
 pub struct SabrClientIdentity {
     client_info: ClientInfo,
     user_agent: String,
+    /// sabr-web-3: the desktop WEB client sends the browser's request
+    /// layout ([`crate::browser_state`]); `None` for every other client.
+    browser: Option<MediaCapabilities>,
 }
 
 /// One Innertube client's identity values, the input to
@@ -197,8 +201,26 @@ impl SabrClientIdentity {
     /// `"en"`: Renard's extraction runs with the default en/US
     /// localization and the SABR `ClientInfo` carries no country field
     /// (verified: googlevideo 5.0.1 `streamer_context.proto`).
+    ///
+    /// The desktop WEB client (1) presents itself like the browser
+    /// (sabr-web-3, capture 2026-12-24): `hl` `"en_US"`, the OS name of
+    /// its X11 user agent, and the browser's player state.
     pub fn from_innertube(client: SabrInnertubeClient<'_>) -> Self {
+        if client.client_name == WEB_CLIENT_NAME {
+            let mut identity = Self::from_innertube(SabrInnertubeClient {
+                client_name: 0,
+                ..client
+            });
+            identity.client_info.client_name = WEB_CLIENT_NAME;
+            identity.client_info.hl = "en_US".to_string();
+            if identity.client_info.os_name.is_empty() {
+                identity.client_info.os_name = "X11".to_string();
+            }
+            identity.browser = Some(MediaCapabilities::default());
+            return identity;
+        }
         Self {
+            browser: None,
             client_info: ClientInfo {
                 hl: "en".to_string(),
                 // The Innertube context sends no deviceMake for the app
@@ -219,10 +241,87 @@ impl SabrClientIdentity {
         self.client_info.clone()
     }
 
+    /// The video's capability block for the browser layout (state field
+    /// 38); ignored by an identity that does not send that layout.
+    #[must_use]
+    pub fn with_media_capabilities(mut self, capabilities: MediaCapabilities) -> Self {
+        if let Some(browser) = self.browser.as_mut() {
+            *browser = capabilities;
+        }
+        self
+    }
+
+    /// The client version to name instead of the hard-coded one: the
+    /// live version the player request sent (sabr-web-3). Empty keeps it.
+    #[must_use]
+    pub fn with_client_version(mut self, version: &str) -> Self {
+        if !version.is_empty() {
+            self.client_info.client_version = version.to_string();
+        }
+        self
+    }
+
+    /// Whether this identity sends the browser's request layout.
+    pub fn is_browser(&self) -> bool {
+        self.browser.is_some()
+    }
+
     /// The user agent this identity's client sends (for the transport).
     pub fn user_agent(&self) -> &str {
         &self.user_agent
     }
+}
+
+/// The numeric WEB `clientName`: the client whose sessions send the
+/// browser's request layout.
+const WEB_CLIENT_NAME: i32 = 1;
+
+/// The browser layout's per-session clock (sabr-web-3).
+#[derive(Debug, Clone)]
+struct BrowserClock {
+    capabilities: MediaCapabilities,
+    opened: std::time::Instant,
+    last_seek: std::time::Instant,
+}
+
+impl BrowserClock {
+    fn new(capabilities: MediaCapabilities) -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            capabilities,
+            opened: now,
+            last_seek: now,
+        }
+    }
+}
+
+/// Fills the browser part of a request's player state: the viewport,
+/// bandwidth and track types on every request (the browser sends them on
+/// its first one too), the clock, and `stage`.
+fn browser_state(
+    state: &mut ClientAbrState,
+    clock: &BrowserClock,
+    vars: &DriverVars,
+    stage: RequestStage,
+) {
+    let millis = |since: std::time::Instant| since.elapsed().as_millis() as i64;
+    state.viewport_width = vars.viewport_width;
+    state.viewport_height = vars.viewport_height;
+    state.bandwidth_estimate = vars.bandwidth_estimate();
+    if state.enabled_track_types == 0 {
+        state.enabled_track_types = TRACK_MODE_AUDIO_ONLY | TRACK_MODE_VIDEO_ONLY;
+    }
+    let since_seek_ms = millis(clock.last_seek);
+    state.browser = Some(BrowserAbrState {
+        since_seek_ms,
+        elapsed_ms: millis(clock.opened),
+        // Renard's only viewer actions on a session are seeks.
+        since_action_ms: since_seek_ms,
+        // The viewport is the active format's size: a large player.
+        small_player: vars.viewport_width.max(vars.viewport_height) <= 640,
+        capabilities: clock.capabilities.clone(),
+        stage,
+    });
 }
 
 /// One format selected for this session. Mirrors [`FormatId`]; `None`
@@ -581,6 +680,8 @@ struct DriverVars {
     po_token: Vec<u8>,
     /// The client identity.
     client_info: ClientInfo,
+    /// The browser layout's clock and capabilities (WEB identity only).
+    browser: Option<BrowserClock>,
     /// The opaque player response context to echo, if any.
     player_response_context: Vec<u8>,
     /// Selected formats as wire ids.
@@ -729,6 +830,7 @@ impl DriverVars {
             playback_cookie: Vec::new(),
             po_token: input.po_token.clone().unwrap_or_default(),
             client_info: input.identity.to_client_info(),
+            browser: input.identity.browser.clone().map(BrowserClock::new),
             player_response_context: input.player_response_context.clone().unwrap_or_default(),
             video_formats: input
                 .video_formats
@@ -781,6 +883,9 @@ impl DriverVars {
     /// Reset everything a seek invalidates. Init segments stay valid: the
     /// player keeps them across a seek.
     fn apply_seek(&mut self, milliseconds: i64) {
+        if let Some(clock) = self.browser.as_mut() {
+            clock.last_seek = std::time::Instant::now();
+        }
         self.requested_start_ms = Some(milliseconds.max(0));
         self.drive_target_ms = None;
         self.player_time_ms = milliseconds.max(0);
@@ -969,6 +1074,16 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
             value: vars.player_response_context.clone(),
         });
     }
+    if let Some(clock) = &vars.browser {
+        let stage = if first_request {
+            RequestStage::First
+        } else if active_format_ids.is_empty() {
+            RequestStage::AwaitingInits
+        } else {
+            RequestStage::Streaming
+        };
+        browser_state(&mut state, clock, vars, stage);
+    }
     let request = VideoPlaybackAbrRequest {
         client_abr_state: Some(state),
         initialization_format_ids: active_format_ids,
@@ -992,6 +1107,7 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
             sabr_contexts,
             unsent_sabr_context_types,
         }),
+        browser_encoding: vars.browser.is_some(),
         ..Default::default()
     };
     request.to_bytes()
@@ -1147,7 +1263,13 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
         vars.po_token = token;
     }
     let body = build_request(vars);
-    let query = SabrQuery::new(vars.cpn.clone(), vars.next_rn());
+    let rn = vars.next_rn();
+    let query = match vars.browser {
+        // The browser counts requests from 1 and names its version.
+        Some(_) => SabrQuery::new(vars.cpn.clone(), rn + 1)
+            .with_client_version(vars.client_info.client_version.clone()),
+        None => SabrQuery::new(vars.cpn.clone(), rn),
+    };
     let post = transport.post(vars.url.clone(), &query, body);
     tokio::pin!(post);
     // The wait for the response headers is steerable too: at the end of a

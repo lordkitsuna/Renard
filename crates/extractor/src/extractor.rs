@@ -178,4 +178,12 @@ pub trait Extractor {
     fn sabr_player_client(&self) -> SabrPlayerClient {
         SabrPlayerClient::Ios
     }
+
+    /// sabr-web-3: the version of `client` that player requests send
+    /// right now (YouTube's live one), when the extractor knows it. A
+    /// SABR session names it instead of the hard-coded fallback.
+    fn live_client_version(&self, client: SabrPlayerClient) -> Option<String> {
+        let _ = client;
+        None
+    }
 }

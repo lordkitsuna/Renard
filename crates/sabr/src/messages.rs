@@ -145,10 +145,49 @@ mod field {
 }
 
 /// Writes one nested `FormatId` field.
-fn put_format(writer: &mut proto::Writer, number: u32, format: &FormatId) {
+/// Length-prefix widths of the browser's encoder (capture 2026-12-24,
+/// every request alike): request-level and context messages take 3 bytes,
+/// a format's xtags 2; strings, opaque bytes and the small state blocks
+/// stay minimal.
+pub(crate) const BROWSER_MESSAGE_WIDTH: usize = 3;
+const BROWSER_XTAGS_WIDTH: usize = 2;
+
+/// A format id field, in the browser's encoding when `browser` is set.
+fn put_format_styled(writer: &mut proto::Writer, number: u32, format: &FormatId, browser: bool) {
     let mut child = proto::Writer::new();
-    format.to_writer(&mut child);
-    writer.put_message(number, &child);
+    if browser {
+        if format.itag != 0 {
+            child.put_int32(field::FORMAT_ITAG, format.itag);
+        }
+        if format.last_modified != 0 {
+            child.put_varint(field::FORMAT_LAST_MODIFIED, format.last_modified);
+        }
+        if !format.xtags.is_empty() {
+            child.put_bytes_padded(
+                field::FORMAT_XTAGS,
+                format.xtags.as_bytes(),
+                BROWSER_XTAGS_WIDTH,
+            );
+        }
+        writer.put_message_padded(number, &child, BROWSER_MESSAGE_WIDTH);
+    } else {
+        format.to_writer(&mut child);
+        writer.put_message(number, &child);
+    }
+}
+
+/// A message field, with the browser's padded length when `browser`.
+fn put_message_styled(
+    writer: &mut proto::Writer,
+    number: u32,
+    child: &proto::Writer,
+    browser: bool,
+) {
+    if browser {
+        writer.put_message_padded(number, child, BROWSER_MESSAGE_WIDTH);
+    } else {
+        writer.put_message(number, child);
+    }
 }
 
 /// Reads every field of an encoded message and hands it to `on_field`;
@@ -314,11 +353,16 @@ pub struct StreamerContext {
 impl StreamerContext {
     /// Encodes this streamer context.
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.to_bytes_styled(false)
+    }
+
+    /// Encodes it, in the browser's encoding when `browser` is set.
+    fn to_bytes_styled(&self, browser: bool) -> Vec<u8> {
         let mut writer = proto::Writer::new();
         if let Some(client_info) = &self.client_info {
             let mut child = proto::Writer::new();
             client_info.to_writer(&mut child);
-            writer.put_message(field::CONTEXT_CLIENT_INFO, &child);
+            put_message_styled(&mut writer, field::CONTEXT_CLIENT_INFO, &child, browser);
         }
         if !self.po_token.is_empty() {
             writer.put_bytes(field::CONTEXT_PO_TOKEN, &self.po_token);
@@ -329,7 +373,7 @@ impl StreamerContext {
         for context in &self.sabr_contexts {
             let mut child = proto::Writer::new();
             context.to_writer(&mut child);
-            writer.put_message(field::CONTEXT_SABR_CONTEXTS, &child);
+            put_message_styled(&mut writer, field::CONTEXT_SABR_CONTEXTS, &child, browser);
         }
         for context_type in &self.unsent_sabr_context_types {
             writer.put_int32(field::CONTEXT_UNSENT_CONTEXT_TYPES, *context_type);
@@ -406,10 +450,8 @@ pub struct BufferedRange {
 }
 
 impl BufferedRange {
-    fn to_writer(&self, writer: &mut proto::Writer) {
-        let mut format_writer = proto::Writer::new();
-        self.format.to_writer(&mut format_writer);
-        writer.put_message(field::BUFFERED_FORMAT, &format_writer);
+    fn to_writer(&self, writer: &mut proto::Writer, browser: bool) {
+        put_format_styled(writer, field::BUFFERED_FORMAT, &self.format, browser);
         if self.start_time_ms != 0 {
             writer.put_int64(field::BUFFERED_START_TIME_MS, self.start_time_ms);
         }
@@ -454,6 +496,11 @@ pub struct ClientAbrState {
     pub byte_budget_audio_bytes: i64,
     /// UNVERIFIED (PipePipe only): video buffer byte budget.
     pub byte_budget_video_bytes: i64,
+    /// sabr-web-3: the desktop browser's extra fields. With them the
+    /// state is written in the browser's layout
+    /// ([`crate::browser_state`]): the byte budgets, visibility and
+    /// playback rate above are then not sent.
+    pub browser: Option<crate::browser_state::BrowserAbrState>,
 }
 
 impl Default for ClientAbrState {
@@ -471,12 +518,17 @@ impl Default for ClientAbrState {
             audio_track_id: String::new(),
             byte_budget_audio_bytes: 0,
             byte_budget_video_bytes: 0,
+            browser: None,
         }
     }
 }
 
 impl ClientAbrState {
     fn to_writer(&self, writer: &mut proto::Writer) {
+        if let Some(browser) = &self.browser {
+            browser.write_state(self, writer);
+            return;
+        }
         if self.viewport_width != 0 {
             writer.put_int32(field::STATE_VIEWPORT_WIDTH, self.viewport_width);
         }
@@ -550,24 +602,33 @@ pub struct VideoPlaybackAbrRequest {
     pub last_video_itag: i32,
     /// Audio itag last played.
     pub last_audio_itag: i32,
+    /// sabr-web-3: write the length prefixes the way the browser's
+    /// encoder does ([`crate::proto::Writer::put_bytes_padded`]).
+    pub browser_encoding: bool,
 }
 
 impl VideoPlaybackAbrRequest {
     /// Encodes the request body.
     pub fn to_bytes(&self) -> Vec<u8> {
+        let browser = self.browser_encoding;
         let mut writer = proto::Writer::new();
         if let Some(state) = &self.client_abr_state {
             let mut child = proto::Writer::new();
             state.to_writer(&mut child);
-            writer.put_message(field::ABR_CLIENT_STATE, &child);
+            put_message_styled(&mut writer, field::ABR_CLIENT_STATE, &child, browser);
         }
         for format in &self.initialization_format_ids {
-            put_format(&mut writer, field::ABR_INITIALIZATION_FORMAT_IDS, format);
+            put_format_styled(
+                &mut writer,
+                field::ABR_INITIALIZATION_FORMAT_IDS,
+                format,
+                browser,
+            );
         }
         for range in &self.buffered_ranges {
             let mut child = proto::Writer::new();
-            range.to_writer(&mut child);
-            writer.put_message(field::ABR_BUFFERED_RANGES, &child);
+            range.to_writer(&mut child, browser);
+            put_message_styled(&mut writer, field::ABR_BUFFERED_RANGES, &child, browser);
         }
         if let Some(milliseconds) = self.media_start_time_ms {
             writer.put_int64(field::ABR_MEDIA_START_TIME_MS, milliseconds);
@@ -579,17 +640,40 @@ impl VideoPlaybackAbrRequest {
             );
         }
         for format in &self.selected_audio_format_ids {
-            put_format(&mut writer, field::ABR_SELECTED_AUDIO_FORMAT_IDS, format);
+            put_format_styled(
+                &mut writer,
+                field::ABR_SELECTED_AUDIO_FORMAT_IDS,
+                format,
+                browser,
+            );
         }
         for format in &self.selected_video_format_ids {
-            put_format(&mut writer, field::ABR_SELECTED_VIDEO_FORMAT_IDS, format);
+            put_format_styled(
+                &mut writer,
+                field::ABR_SELECTED_VIDEO_FORMAT_IDS,
+                format,
+                browser,
+            );
         }
         for format in &self.selected_caption_format_ids {
-            put_format(&mut writer, field::ABR_SELECTED_CAPTION_FORMAT_IDS, format);
+            put_format_styled(
+                &mut writer,
+                field::ABR_SELECTED_CAPTION_FORMAT_IDS,
+                format,
+                browser,
+            );
         }
         if let Some(context) = &self.streamer_context {
-            let child_bytes = context.to_bytes();
-            writer.put_bytes(field::ABR_STREAMER_CONTEXT, &child_bytes);
+            let child_bytes = context.to_bytes_styled(browser);
+            if browser {
+                writer.put_bytes_padded(
+                    field::ABR_STREAMER_CONTEXT,
+                    &child_bytes,
+                    BROWSER_MESSAGE_WIDTH,
+                );
+            } else {
+                writer.put_bytes(field::ABR_STREAMER_CONTEXT, &child_bytes);
+            }
         }
         if self.last_video_itag != 0 {
             writer.put_int32(field::ABR_LAST_VIDEO_ITAG, self.last_video_itag);

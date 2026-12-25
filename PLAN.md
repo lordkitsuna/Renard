@@ -106,13 +106,14 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 
 ## Now (owner-approved 12-24: signed-in SABR, see docs/DECISIONS.md)
 Findings: HISTORY.md sabr-web-2. In order:
-1. sabr-web-3 — the request looks like the browser's: client version from
-   the live player, `hl` en_US, `osName`, viewport, measured bandwidth,
-   the three timers, track types 3, no playback rate 1.0; the capability
-   blocks (state 38, 72, 79, streamer context 4) copied from a capture;
-   a test compares the request layout with a stored browser capture.
-2. sabr-web-5 — per-format reports (request field 6) and browser pacing.
-Done: sabr-web-2 (12-24) — wait tickets honoured; sabr-web-1 (12-24) —
+1. sabr-web-5 — what the browser does differently in behaviour: it never
+   sends the media start time (field 4) nor preferred video formats (17),
+   and preferred audio (16) only for videos with several audio tracks
+   (with streamer context 4, the language); it reports a per-request
+   latency (state 57) and per-format reports (field 6); browser pacing.
+   The layout test's `KNOWN_GAPS_STATE` / `KNOWN_EXTRA_TOP` list them.
+Done: sabr-web-3 (12-24) — WEB requests in the browser's layout;
+sabr-web-2 (12-24) — wait tickets honoured; sabr-web-1 (12-24) —
 session keeper (`[youtube.keeper]`); sabr-web-4 (12-24) — kept viewers
 watch every video signed in.
 

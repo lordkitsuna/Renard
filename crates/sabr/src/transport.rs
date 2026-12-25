@@ -85,24 +85,37 @@ impl std::error::Error for TransportError {}
 /// They are not secret.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SabrQuery {
-    /// The "allow SABR" flag: always `yes` on SABR endpoints.
-    #[serde(rename = "alr")]
-    pub alr: &'static str,
     /// The per-session nonce (`cpn` on the wire).
     #[serde(rename = "cpn")]
     pub content_playback_nonce: String,
-    /// The per-session request counter (`rn` on the wire), from 0.
+    /// The client version (`cver`), which the browser adds; `None` sends
+    /// nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cver: Option<String>,
+    /// The per-session request counter (`rn` on the wire).
     pub rn: u64,
+    /// The "allow SABR" flag: always `yes` on SABR endpoints. The fields
+    /// are in the browser's order (cpn, cver, rn, alr; capture 12-24).
+    #[serde(rename = "alr")]
+    pub alr: &'static str,
 }
 
 impl SabrQuery {
     /// Build the query for request number `rn` in this session.
     pub fn new(content_playback_nonce: String, rn: u64) -> Self {
         Self {
-            alr: ALR_PARAMETER,
             content_playback_nonce,
+            cver: None,
             rn,
+            alr: ALR_PARAMETER,
         }
+    }
+
+    /// Adds the client version (`cver`) the browser sends.
+    #[must_use]
+    pub fn with_client_version(mut self, version: String) -> Self {
+        self.cver = Some(version);
+        self
     }
 }
 

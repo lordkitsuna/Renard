@@ -1862,3 +1862,23 @@ sabr-web-4 (12-24): kept sessions watch every video signed in.
   `prefer_sabr` off and no attestor a kept viewer got a SABR manifest for
   dQw4w9WgXcQ (716 segment URLs), segments loaded, and the write-back
   stored a renewed cookie within the 3-minute interval.
+
+sabr-web-3 (12-24): WEB requests in the browser's layout.
+- Reference: a signed-in Chromium's 88 SABR requests over 20 videos,
+  redacted to `crates/sabr/tests/fixtures/browser_layout.txt` (field
+  numbers, constants, capability blobs; no token, cookie or URL). The
+  test `browser_layout_tests` compares a WEB session against it.
+- `SabrClientIdentity::from_innertube` gives the WEB client the browser's
+  client info (`en_US`, `X11` from its user agent) and the browser state
+  (`crate::browser_state`): every field the browser sends, zeros written
+  out, no playback rate, timers since start/seek, the per-video
+  capability block (state 38, per codec the tallest format, from all
+  adaptive formats) and display block (72). Length prefixes are padded
+  the way the browser's encoder pads them (3 bytes for request and
+  context messages, 2 for xtags). URL: `cpn, cver, rn, alr`, `rn` from 1.
+- The client version is the live one rustypipe uses for its player
+  request (read from its cache file, `extractor::client_versions`), not
+  the year-old fallback.
+- Live: a signed-in WEB session streamed 30 audio + 30 video segments
+  (with a seek), protection status 1 on all 26 answers; the kept-session
+  end-to-end test passed.
