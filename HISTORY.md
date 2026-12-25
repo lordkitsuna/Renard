@@ -1883,6 +1883,12 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-vod-bytes (12-25): more of Twitch's past broadcasts play.
+- Twitch sends the playlists of many of them as `binary/octet-stream`
+  (seen 12-25: all of one large channel's), and they were refused with 502
+  "not a playlist". That label is accepted now, and every playlist must
+  start with `#EXTM3U`.
+
 api-app-5 (12-25): what the app needs for Twitch.
 - `/x/twitch/session` (G1): status, save and remove of the ad-free token,
   with the settings page's checks. The token is never sent back.

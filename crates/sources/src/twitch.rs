@@ -322,7 +322,8 @@ impl TwitchSource {
     }
 
     /// Fetches an HLS manifest (master or variant playlist) and returns its
-    /// text. Only playlist-shaped responses are accepted.
+    /// text. Only playlists are accepted: Twitch labels some of its past
+    /// broadcasts' playlists as plain bytes, so the text is checked too.
     pub async fn fetch_manifest(&self, url: &str) -> Result<String, SourceError> {
         let response = match self
             .http
@@ -344,20 +345,28 @@ impl TwitchSource {
         if !status.is_success() {
             return Err(SourceError::Other(format!("twitch playlist http {status}")));
         }
-        let is_playlist = response
+        let not_a_playlist = || SourceError::Other("twitch response is not a playlist".to_owned());
+        let may_be_playlist = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.contains("mpegurl") || value.starts_with("text/"));
-        if !is_playlist {
-            return Err(SourceError::Other(
-                "twitch response is not a playlist".to_owned(),
-            ));
+            .is_some_and(|value| {
+                value.contains("mpegurl")
+                    || value.starts_with("text/")
+                    || value == "binary/octet-stream"
+            });
+        if !may_be_playlist {
+            return Err(not_a_playlist());
         }
-        response
+        let text = response
             .text()
             .await
-            .map_err(|_| SourceError::Other("twitch playlist body unreadable".into()))
+            .map_err(|_| SourceError::Other("twitch playlist body unreadable".into()))?;
+        if text.starts_with("#EXTM3U") {
+            Ok(text)
+        } else {
+            Err(not_a_playlist())
+        }
     }
 
     /// Resolves many channel inputs (logins, `@handles` or `twitch.tv`

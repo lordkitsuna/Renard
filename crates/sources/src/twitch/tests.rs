@@ -556,12 +556,31 @@ async fn playback_rerun_counts_as_offline() {
 #[tokio::test]
 async fn fetch_manifest_rejects_non_playlists() {
     let stub = Stub::start().await;
-    stub.push_ct(200, "{}", "application/json");
     let url = format!("http://{}/api/channel/hls/x.m3u8", stub.addr);
-    assert!(matches!(
-        stub.source().fetch_manifest(&url).await,
-        Err(SourceError::Other(_))
-    ));
+    for (body, content_type) in [
+        ("{}", "application/json"),
+        ("<html>", "text/html"),
+        ("\u{1}bytes", "binary/octet-stream"),
+    ] {
+        stub.push_ct(200, body, content_type);
+        assert!(
+            matches!(
+                stub.source().fetch_manifest(&url).await,
+                Err(SourceError::Other(_))
+            ),
+            "{content_type}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn fetch_manifest_takes_playlists_labelled_as_bytes() {
+    let stub = Stub::start().await;
+    let playlist = "#EXTM3U\n#EXTINF:10,\n0.ts\n";
+    stub.push_ct(200, playlist, "binary/octet-stream");
+    let url = format!("http://{}/v/index-dvr.m3u8", stub.addr);
+    let fetched = stub.source().fetch_manifest(&url).await;
+    assert_eq!(fetched.expect("a playlist"), playlist);
 }
 
 #[test]
