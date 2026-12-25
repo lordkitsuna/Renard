@@ -3,6 +3,7 @@ package app.renard.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -52,6 +53,10 @@ class SettingsRepository(context: Context, private val accounts: AccountReposito
     val skipModes: StateFlow<Map<String, SkipMode>> = data.data.map(::skipModes)
         .stateIn(scope, SharingStarted.Eagerly, DEFAULT_SKIP_MODES)
 
+    /** Whether to play the sound without the picture. */
+    val audioOnly: StateFlow<Boolean> = data.data.map { it[AUDIO_ONLY] == true }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
     /** Gets the preferences, which the web UI may have changed. */
     suspend fun refresh(session: StoredSession) = try {
         keep(accounts.call(session) { prefs(it) })
@@ -66,6 +71,10 @@ class SettingsRepository(context: Context, private val accounts: AccountReposito
         data.edit { it[skipKey(category)] = mode.name }
     }
 
+    suspend fun setAudioOnly(on: Boolean) {
+        data.edit { it[AUDIO_ONLY] = on }
+    }
+
     /** Drops what belongs to the account; the device's settings stay. */
     suspend fun forgetAccount() {
         data.edit { it.remove(PREFS) }
@@ -77,6 +86,7 @@ class SettingsRepository(context: Context, private val accounts: AccountReposito
 
     private companion object {
         val PREFS = stringPreferencesKey("prefs")
+        val AUDIO_ONLY = booleanPreferencesKey("audio_only")
 
         fun skipKey(category: String) = stringPreferencesKey("skip_$category")
 

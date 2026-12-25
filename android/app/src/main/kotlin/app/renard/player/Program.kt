@@ -23,6 +23,8 @@ sealed interface Program {
         val video: Watch,
         /** Where it is on this device, if it is to be played from there. */
         val files: LocalFiles? = null,
+        /** Its sound on this device, for playing without the picture. */
+        val sound: LocalFiles? = null,
     ) : Program {
         override val isLive get() = video.kind == "live"
         override val target = PlayTarget.YouTube(video.id)

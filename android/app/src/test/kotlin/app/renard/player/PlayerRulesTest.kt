@@ -46,6 +46,20 @@ class PlayerRulesTest {
     }
 
     @Test
+    fun soundOnlyStreamsAreToldFromThoseWithAPicture() {
+        val cases = mapOf(
+            "mp4a.40.2" to true,
+            "opus" to true,
+            "avc1.4D401F,mp4a.40.2" to false,
+            "mp4a.40.2, hvc1.1.6.L93.B0" to false,
+            "avc1.4D401F" to false,
+            "" to false,
+            null to false,
+        )
+        for ((codecs, soundOnly) in cases) assertEquals("$codecs", soundOnly, isSoundOnly(codecs))
+    }
+
+    @Test
     fun theTokenGoesToTheServerOnly() {
         MockWebServer().use { server ->
             MockWebServer().use { other ->

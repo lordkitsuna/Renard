@@ -19,6 +19,8 @@ The first-party app for a Renard server. Plan and scope:
 - `player/Playback` is the one player, used from the main thread; screens
   observe `now`. `PlaybackService` keeps it going in the background.
   `ServerAuth` adds the session to media requests, for the server only.
+- Audio only leaves the video track out, so it is not loaded; for Twitch
+  `SoundOnlyPlaylists` picks the stream without a picture.
 - `SettingsRepository` holds the account's preferences (the server's, with
   a local copy) and this device's own settings.
 - `Queue` (in `LibraryRepository`) is the playlist a video was opened from;

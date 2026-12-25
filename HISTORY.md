@@ -1936,6 +1936,19 @@ fix-audio-only-bar (12-25): audio-only mode keeps the player's controls.
   the SponsorBlock bar). The browser smoke test now checks the bar's
   height; it failed before the fix (height 0).
 
+android-8 (12-25): audio only in the app.
+- The owner listens to podcasts where the signal is weak. A button on the
+  three player screens, remembered on the device, as in the web player.
+- The player turns its video track off (`setTrackTypeDisabled`), so its
+  segments are never asked for: `/x/dash`, and YouTube live, whose sound
+  has playlists of its own. Twitch mixes both, so there the player gets
+  only the `audio_only` variant of the playlist (`SoundOnlyPlaylists`).
+- A video of which only the sound was downloaded plays from the device.
+- No small window, and the screen may turn off.
+- Measured in the emulator by logging its requests: no video after the
+  switch, after a seek or after a restart; the picture comes back at the
+  same place. Plain links only; not tried with SABR.
+
 android-7b (12-25): wide screens and the release build.
 - From 600 dp the tabs are at the side; from 840 dp comments, related
   videos or the chat have a column beside the player.

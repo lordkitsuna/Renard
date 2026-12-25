@@ -11,11 +11,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import app.renard.R
 import app.renard.player.Playback
 
 /** The picture with Media3's controls: seeking, quality, speed, captions. */
@@ -27,6 +29,8 @@ fun VideoSurface(
     chapters: List<Long>,
     fullscreen: Boolean,
     controls: Boolean,
+    /** Without it the screen may turn off. */
+    picture: Boolean,
     setFullscreen: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -38,6 +42,8 @@ fun VideoSurface(
                 setShowPreviousButton(false)
                 setShowSubtitleButton(true)
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                // Shown while there is no picture.
+                defaultArtwork = ContextCompat.getDrawable(context, R.drawable.no_picture)
                 player = playback.player
             }
         },
@@ -45,7 +51,7 @@ fun VideoSurface(
         onRelease = { it.player = null },
         update = { view ->
             view.useController = controls
-            view.keepScreenOn = true
+            view.keepScreenOn = picture
             view.setFullscreenButtonClickListener(setFullscreen)
             view.setFullscreenButtonState(fullscreen)
             val starts = chapters.map { it * 1000 }.toLongArray()

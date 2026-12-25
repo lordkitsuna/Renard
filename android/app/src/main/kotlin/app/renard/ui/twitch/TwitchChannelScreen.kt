@@ -39,6 +39,7 @@ import app.renard.ui.common.CardActions
 import app.renard.ui.common.CardList
 import app.renard.ui.common.compact
 import app.renard.ui.common.relativeTime
+import app.renard.ui.watch.AudioOnlyChip
 import app.renard.ui.watch.PlayerScreen
 
 /** A Twitch channel: its stream if it is live, the chat, past broadcasts. */
@@ -61,6 +62,7 @@ fun TwitchChannelScreen(model: TwitchChannelViewModel, playback: Playback, actio
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Header(model.target, state, model::toggleFollow)
             AlertChips(model.alerts)
+            if (state.stream != null) AudioOnlyChip(playback)
             state.problem?.let {
                 Problem(it, retry = model::load)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }

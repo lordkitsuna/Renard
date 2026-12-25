@@ -24,7 +24,8 @@ class WatchRepository(
         return try {
             // What this device knows but could not send yet must count too.
             sendProgress(session)
-            Program.Video(accounts.call(session) { watch(it, videoId) }, files?.takeIf { it.picture != null })
+            val video = accounts.call(session) { watch(it, videoId) }
+            Program.Video(video, files?.takeIf { it.picture != null }, sound = files)
         } catch (error: ApiException.Unreachable) {
             if (download == null) throw error
             val position = downloads.position(videoId) ?: download.video.position

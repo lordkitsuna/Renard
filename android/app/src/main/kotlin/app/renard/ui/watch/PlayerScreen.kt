@@ -57,11 +57,12 @@ fun PlayerScreen(
     below: @Composable ColumnScope.(now: NowPlaying?, wide: Boolean) -> Unit,
 ) {
     val now by playback.now.collectAsStateWithLifecycle()
+    val audioOnly by playback.audioOnly.collectAsStateWithLifecycle()
     var chosen by rememberSaveable { mutableStateOf(false) }
     // Another video may still play while this one loads.
     val current = now?.takeIf { it.program.target == target }
     var picture by remember { mutableStateOf<Rect?>(null) }
-    val small = pictureInPicture(playing = current?.playing == true, picture, closed = playback.player::pause)
+    val small = pictureInPicture(playing = current?.playing == true && !audioOnly, picture, closed = playback.player::pause)
     val window = LocalWindowInfo.current.containerDpSize
     val sideways = window.width > window.height && window.height < COMPACT_HEIGHT
     val fullscreen = current != null && (chosen || sideways)
@@ -84,6 +85,7 @@ fun PlayerScreen(
                     chapters,
                     chosen,
                     controls = !small && !current.failed,
+                    picture = !audioOnly,
                     { chosen = it },
                     Modifier.matchParentSize().onGloballyPositioned {
                         if (!small) picture = it.boundsInWindow().roundToIntRect().toAndroidRect()

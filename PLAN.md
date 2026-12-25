@@ -158,6 +158,8 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] android-7a (12-25) — YouTube and Twitch links shared with or opened in the app.
 - [x] android-7b (12-25) — tablet layouts, a shrunk release build, signing notes
   (`docs/android/RELEASE.md`). Not tried yet: any real phone or tablet.
+- [x] android-8 (12-25) — audio only: no video reaches the phone. Not tried yet: a SABR
+  stream of a kept session.
 Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.
 
 ## Later (after Phase 7, decided)
@@ -195,6 +197,11 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   lib-2; vendor tests are outside the checks).
 
 ## Known gaps
+- YouTube live: the playlist of a stream that has run for hours is large (about 900 KB
+  measured, uncompressed) and is loaded again every few seconds: in audio only far
+  more than the sound itself.
+- Twitch puts ads with a picture into its `audio_only` stream too, so audio only saves
+  nothing while they run (about 30 s at the start without the ad-free token).
 - `GET /x/twitch/link/{linkId}` asked too early answers 429 with milliseconds in
   `Retry-After`, which counts seconds. The body's `interval` is right; the app uses it.
 - Security audit 12-14, decided 12-19 (docs/DECISIONS.md): `?authToken=` in nginx

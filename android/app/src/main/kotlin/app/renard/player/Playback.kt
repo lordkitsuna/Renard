@@ -16,6 +16,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -99,9 +100,17 @@ class Playback(
     private var others: List<Source> = emptyList()
     private var watching: Job? = null
 
+    /** What the player was given last. */
+    private var opened: Opened? = null
+
+    /** Whether the sound plays without the picture, which is then not loaded. */
+    val audioOnly: StateFlow<Boolean> get() = settings.audioOnly
+
+    private val network = OkHttpDataSource.Factory(client)
+
     val player: ExoPlayer by lazy {
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(network))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 /* handleAudioFocus = */ true,
@@ -114,6 +123,7 @@ class Playback(
             .also { player ->
                 player.addListener(Events())
                 scope.launch { settings.prefs.filterNotNull().collect { player.follow(it) } }
+                scope.launch { settings.audioOnly.collect { player.leaveOutPicture(it) } }
             }
     }
 
@@ -148,6 +158,10 @@ class Playback(
 
     fun seekTo(seconds: Double) = player.seekTo((seconds * MS).toLong())
 
+    fun setAudioOnly(on: Boolean) {
+        scope.launch { settings.setAudioOnly(on) }
+    }
+
     fun skipOffered() {
         val segment = mutableNow.value?.offer ?: return
         seekTo(segment.end)
@@ -162,6 +176,7 @@ class Playback(
     fun discard() {
         if (mutableNow.value == null) return
         mutableNow.value = null
+        opened = null
         player.stop()
         player.clearMediaItems()
         auth.credentials = null
@@ -178,21 +193,33 @@ class Playback(
         data class Server(val url: String) : Source
     }
 
+    private data class Opened(val source: Source, val audioOnly: Boolean)
+
     /** Where the program can be had, the best first. */
     private fun sources(program: Program): List<Source> = listOfNotNull(
-        (program as? Program.Video)?.files?.let(Source::Device),
+        (program as? Program.Video)?.run { files ?: sound?.takeIf { audioOnly.value } }?.let(Source::Device),
         program.media?.url?.let(Source::Server),
         program.media?.fallbackUrl?.let(Source::Server),
     )
 
-    private fun open(program: Program, source: Source, positionMs: Long) {
+    private fun open(program: Program, source: Source, positionMs: Long, play: Boolean = true) {
+        val soundOnly = audioOnly.value
+        val start = if (program.isLive) C.TIME_UNSET else positionMs
         when (source) {
             is Source.Device -> player.setMediaSource(deviceSource(program, source.files), positionMs)
-            is Source.Server ->
-                player.setMediaItem(mediaItem(program, source.url), if (program.isLive) C.TIME_UNSET else positionMs)
+            is Source.Server -> {
+                val item = mediaItem(program, source.url)
+                if (soundOnly && program.media?.type == "hls") {
+                    val playlists = HlsMediaSource.Factory(network).setPlaylistParserFactory(SoundOnlyPlaylists())
+                    player.setMediaSource(playlists.createMediaSource(item), start)
+                } else {
+                    player.setMediaItem(item, start)
+                }
+            }
         }
+        opened = Opened(source, soundOnly)
         player.prepare()
-        player.play()
+        player.playWhenReady = play
     }
 
     private fun details(program: Program) = MediaMetadata.Builder()
@@ -249,6 +276,22 @@ class Playback(
             .setMaxVideoSize(Int.MAX_VALUE, prefs.quality ?: Int.MAX_VALUE)
             .setPreferredTextLanguage(prefs.subtitles)
             .build()
+    }
+
+    /** A track left out is not loaded either, where it has files of its own. */
+    private fun ExoPlayer.leaveOutPicture(leaveOut: Boolean) {
+        trackSelectionParameters = trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, leaveOut)
+            .build()
+        val before = opened ?: return
+        val now = mutableNow.value ?: return
+        if (now.failed || before.audioOnly == leaveOut) return
+        opened = before.copy(audioOnly = leaveOut)
+        val sources = sources(now.program)
+        // Twitch's sound without the picture is another stream.
+        if (now.program is Program.Video && sources.first() is Source.Device == before.source is Source.Device) return
+        others = sources.drop(1)
+        open(now.program, sources.first(), currentPosition, playWhenReady)
     }
 
     /** Goes on with the next video if the user wants that. */

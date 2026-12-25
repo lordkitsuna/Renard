@@ -95,12 +95,16 @@ fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions,
         // The chat scrolls by itself, so it gets the room below the title.
         if (!wide && part == Part.CHAT && chat != null) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    video.title.orEmpty(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        video.title.orEmpty(),
+                        Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (video.media != null) AudioOnlyChip(playback)
+                }
                 PartChips(model, part, choose = { chosen = it })
             }
             ChatPanel(chat, ChatPictures())
@@ -163,7 +167,14 @@ private fun details(
     return {
         item(key = "about") { About(video, expanded, toggle = { expanded = !expanded }, open) }
         item(key = "channel") { ChannelRow(video.channel, actions, save = { saving = true }) }
-        if (video.kind == "video") item(key = "download") { DownloadButton(model.downloader, video) }
+        if (video.media != null) {
+            item(key = "tools") {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AudioOnlyChip(playback)
+                    if (video.kind == "video") DownloadButton(model.downloader, video)
+                }
+            }
+        }
         if (queue != null) item(key = "queue") { QueueList(queue, video.id, open = { watchIn(it, queue.list) }) }
         if (video.chapters.isNotEmpty()) {
             item(key = "chapters") { Chapters(video.chapters, seek = { playback.seekTo(it.toDouble()) }) }
