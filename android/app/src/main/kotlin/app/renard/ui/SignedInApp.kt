@@ -35,6 +35,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.renard.AppContainer
 import app.renard.R
+import app.renard.data.PlayTarget
 import app.renard.data.StoredSession
 import app.renard.ui.channel.ChannelScreen
 import app.renard.ui.channel.ChannelViewModel
@@ -53,6 +54,12 @@ import app.renard.ui.search.SearchScreen
 import app.renard.ui.search.SearchViewModel
 import app.renard.ui.settings.SettingsScreen
 import app.renard.ui.settings.SettingsViewModel
+import app.renard.ui.twitch.BroadcastScreen
+import app.renard.ui.twitch.BroadcastViewModel
+import app.renard.ui.twitch.TwitchAccountScreen
+import app.renard.ui.twitch.TwitchAccountViewModel
+import app.renard.ui.twitch.TwitchChannelScreen
+import app.renard.ui.twitch.TwitchChannelViewModel
 import app.renard.ui.watch.MiniPlayer
 import app.renard.ui.watch.WatchScreen
 import app.renard.ui.watch.WatchViewModel
@@ -83,6 +90,15 @@ private data class PlaylistRoute(val id: String)
 private data class ChannelRoute(val id: String)
 
 @Serializable
+private data object TwitchAccountRoute
+
+@Serializable
+private data class TwitchChannelRoute(val login: String)
+
+@Serializable
+private data class BroadcastRoute(val id: String)
+
+@Serializable
 private data class WatchRoute(val id: String, val list: String? = null)
 
 private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
@@ -99,9 +115,8 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
     val context = LocalContext.current
     val actions = remember(navigation, context, session) {
         CardActions(
-            openPage = { page -> context.openInBrowser(session, page) },
+            play = { target -> navigation.navigate(route(target)) },
             openChannel = { id -> navigation.navigate(ChannelRoute(id)) },
-            watch = { id -> navigation.navigate(WatchRoute(id)) },
             openWeb = context::browse,
             openPlaylist = { id -> navigation.navigate(PlaylistRoute(id)) },
         )
@@ -117,18 +132,18 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
         }
     }
     val entry by navigation.currentBackStackEntryAsState()
-    val watching = entry?.destination?.hasRoute(WatchRoute::class) == true
+    val watching = PLAYER_ROUTES.any { entry?.destination?.hasRoute(it) == true }
     Scaffold(
         bottomBar = {
             if (!watching) {
                 Column {
-                    MiniPlayer(container.playback, open = actions.watch)
+                    MiniPlayer(container.playback, open = actions.play)
                     BottomBar(navigation)
                 }
             }
         },
     ) { insets ->
-        // The watch screen handles the insets itself, for fullscreen.
+        // The player screens handle the insets themselves, for fullscreen.
         val inside = if (watching) Modifier else Modifier.padding(insets).consumeWindowInsets(insets)
         NavHost(navigation, startDestination = FeedRoute, modifier = inside) {
             composable<FeedRoute> {
@@ -140,6 +155,7 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
                     viewModel { MeViewModel(container.accounts, session) },
                     openSettings = { navigation.navigate(SettingsRoute) },
                     openCookies = { navigation.navigate(CookiesRoute) },
+                    openTwitch = { navigation.navigate(TwitchAccountRoute) },
                 )
             }
             composable<CookiesRoute> {
@@ -151,7 +167,8 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
             composable<PlaylistRoute> { entry ->
                 val id = entry.toRoute<PlaylistRoute>().id
                 val model = viewModel { PlaylistViewModel(container.library, session, id) }
-                PlaylistScreen(model, actions.copy(watch = { watchIn(it, id) }), back = { navigation.popBackStack() })
+                val inList = actions.copy(play = { if (it is PlayTarget.YouTube) watchIn(it.id, id) else actions.play(it) })
+                PlaylistScreen(model, inList, back = { navigation.popBackStack() })
             }
             composable<SettingsRoute> {
                 val model = viewModel { SettingsViewModel(container.settings, session) }
@@ -164,8 +181,25 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
             }
             composable<WatchRoute> { entry ->
                 val (id, list) = entry.toRoute<WatchRoute>()
-                val model = viewModel { WatchViewModel(container.watch, container.library, container.playback, session, id, list) }
+                val model = viewModel { WatchViewModel(container.watch, container.library, container.chats, container.playback, session, id, list) }
                 WatchScreen(model, container.playback, actions, watchIn)
+            }
+            composable<TwitchChannelRoute> { entry ->
+                val login = entry.toRoute<TwitchChannelRoute>().login
+                val model = viewModel {
+                    TwitchChannelViewModel(container.twitch, container.accounts, container.chats, container.playback, session, login)
+                }
+                val linkAccount = { navigation.navigate(TwitchAccountRoute) }
+                TwitchChannelScreen(model, container.playback, actions, linkAccount)
+            }
+            composable<BroadcastRoute> { entry ->
+                val id = entry.toRoute<BroadcastRoute>().id
+                val model = viewModel { BroadcastViewModel(container.watch, container.chats, container.playback, session, id) }
+                BroadcastScreen(model, container.playback, actions)
+            }
+            composable<TwitchAccountRoute> {
+                val model = viewModel { TwitchAccountViewModel(container.twitch, container.accounts, session) }
+                TwitchAccountScreen(model, actions, back = { navigation.popBackStack() })
             }
         }
     }
@@ -192,9 +226,14 @@ private fun BottomBar(navigation: NavController) {
     }
 }
 
-/** Shows a page of the server's web UI: what the app has no screen for yet. */
-private fun Context.openInBrowser(session: StoredSession, page: String) =
-    browse(session.credentials.server.toString() + page)
+private fun route(target: PlayTarget): Any = when (target) {
+    is PlayTarget.YouTube -> WatchRoute(target.id)
+    is PlayTarget.TwitchChannel -> TwitchChannelRoute(target.login)
+    is PlayTarget.TwitchBroadcast -> BroadcastRoute(target.id)
+}
+
+/** The screens with the player on them. */
+private val PLAYER_ROUTES = listOf(WatchRoute::class, TwitchChannelRoute::class, BroadcastRoute::class)
 
 private fun Context.browse(address: String) {
     try {

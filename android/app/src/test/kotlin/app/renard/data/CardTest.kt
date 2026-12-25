@@ -10,17 +10,18 @@ class CardTest {
     private val item = FeedItem("youtube", "UCabc", "vid", "video", title = "T", uploaderName = "C")
 
     @Test
-    fun aFeedItemLeadsToItsWatchPage() {
+    fun aFeedItemLeadsToWhatPlaysIt() {
         val twitch = item.copy(service = "twitch", channelId = "77", login = "streamer", vodId = "123")
         val cases = mapOf(
-            item to "ui/watch?v=vid",
-            twitch.copy(kind = "live") to "ui/tw/streamer",
-            twitch.copy(kind = "vod") to "ui/tw/v/123",
-            twitch.copy(kind = "ended", vodId = null) to "ui/tw/streamer",
+            item to PlayTarget.YouTube("vid"),
+            twitch.copy(kind = "live") to PlayTarget.TwitchChannel("streamer"),
+            twitch.copy(kind = "vod") to PlayTarget.TwitchBroadcast("123"),
+            twitch.copy(kind = "ended", vodId = null) to PlayTarget.TwitchChannel("streamer"),
         )
-        for ((given, page) in cases) assertEquals(page, given.toCard().page)
+        for ((given, target) in cases) assertEquals(target, given.toCard().target)
         assertEquals("UCabc", item.toCard().channel?.id)
-        assertNull("no app page for Twitch channels yet", twitch.toCard().channel?.id)
+        assertEquals("streamer", twitch.toCard().channel?.login)
+        assertNull("a Twitch id is no YouTube channel", twitch.toCard().channel?.id)
     }
 
     @Test
@@ -35,7 +36,7 @@ class CardTest {
     @Test
     fun searchEntriesBecomeCards() {
         val video = ContentItem(url = "/watch?v=a-b", uploaderName = "C", uploaderUrl = "/channel/UCx").toCard()
-        assertEquals("ui/watch?v=a-b", (video as Card.Video).page)
+        assertEquals("a-b", (video as Card.Video).youTubeId)
         assertEquals("UCx", video.channel?.id)
         val channel = ContentItem(type = "channel", url = "/channel/UCx", name = "C").toCard()
         assertEquals("UCx", (channel as Card.Channel).link.id)

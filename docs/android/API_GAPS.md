@@ -118,8 +118,9 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
   the routes accept YouTube ids only. Built in api-app-5.
 - **G3. Schema coverage:** `docs/openapi.json` (served at `/x/openapi.json`;
   `openapi.rs` only includes it) describes 18 paths for a media server.
-  Missing: preferences, cookies, Twitch linking, chat, transcripts, DASH,
-  downloads, playlists, groups, search, channels and comments. Each api-app
+  Missing then: preferences, cookies, Twitch linking, chat, transcripts,
+  DASH, downloads, playlists, groups, search, channels and comments.
+  Preferences, cookies, Twitch linking and chat are in now. Each api-app
   step must add what its screens use, else generated models are incomplete.
 - **G4. Private caching:** `/x/feed`, `/x/live`, `/x/history`,
   `/x/subscriptions`, `/x/preferences` and `/x/youtube/cookies` send no

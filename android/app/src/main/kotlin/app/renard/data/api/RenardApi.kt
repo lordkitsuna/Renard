@@ -3,6 +3,10 @@ package app.renard.data.api
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
@@ -61,6 +65,12 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     /** For answers that wait for YouTube. */
     private val patientClient = this.client.newBuilder()
         .callTimeout(PATIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(PATIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
+    /** For answers that go on; the server sends something every 15 seconds. */
+    private val streamClient = this.client.newBuilder()
+        .callTimeout(0, TimeUnit.SECONDS)
         .readTimeout(PATIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
@@ -167,6 +177,94 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         send(credentials.request("x/youtube/cookies").delete().build())
     }
 
+    /** What the channel [login] streams; refused as `offline` if nothing. */
+    suspend fun twitchStream(credentials: Credentials, login: String): TwitchStream =
+        credentials.get(TwitchStream.serializer(), "x/streams/twitch/$login")
+
+    suspend fun twitchVideo(credentials: Credentials, id: String): TwitchVideo =
+        credentials.get(TwitchVideo.serializer(), "x/streams/twitch/vod/$id")
+
+    suspend fun broadcastPosition(credentials: Credentials, id: String): BroadcastPosition =
+        credentials.get(BroadcastPosition.serializer(), "x/app/v1/progress/twitch/$id")
+
+    suspend fun broadcasts(credentials: Credentials, login: String, cursor: String?): BroadcastPage =
+        credentials.get(BroadcastPage.serializer(), "x/channels/twitch/$login/videos", "cursor" to cursor)
+
+    suspend fun followedChannels(credentials: Credentials): List<FollowedChannel> =
+        credentials.get(ListSerializer(FollowedChannel.serializer()), "x/subscriptions")
+
+    suspend fun followOnTwitch(credentials: Credentials, login: String): FollowResult {
+        val body = json.encodeToString(FollowRequest.serializer(), FollowRequest(listOf(login))).toRequestBody(JSON_TYPE)
+        return call(credentials.request("x/import/twitch").post(body).build(), FollowResult.serializer())
+    }
+
+    suspend fun unfollowOnTwitch(credentials: Credentials, id: String) {
+        send(credentials.request("x/subscriptions/twitch/$id").delete().build())
+    }
+
+    suspend fun startTwitchLink(credentials: Credentials): LinkStart =
+        call(credentials.request("x/twitch/link/start").post(ByteArray(0).toRequestBody()).build(), LinkStart.serializer())
+
+    suspend fun twitchLink(credentials: Credentials, id: String): LinkState =
+        credentials.get(LinkState.serializer(), "x/twitch/link/$id")
+
+    suspend fun unlinkTwitch(credentials: Credentials) {
+        send(credentials.request("x/twitch/account").delete().build())
+    }
+
+    suspend fun saveTwitchToken(credentials: Credentials, token: String): TwitchSessionStatus {
+        val body = json.encodeToString(TwitchToken.serializer(), TwitchToken(token)).toRequestBody(JSON_TYPE)
+        return call(credentials.request("x/twitch/session").put(body).build(), TwitchSessionStatus.serializer())
+    }
+
+    suspend fun removeTwitchToken(credentials: Credentials) {
+        send(credentials.request("x/twitch/session").delete().build())
+    }
+
+    /** What happens in the live chat at [path], until the connection ends. */
+    fun chat(credentials: Credentials, path: String): Flow<ChatEvent> = callbackFlow {
+        val call = streamClient.newCall(credentials.request(path).build())
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                close(e.toApiException())
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val end = try {
+                    response.use { if (it.isSuccessful) it.sendEvents() else refusal(it.code, it.body.string()) }
+                } catch (error: IOException) {
+                    error.toApiException()
+                }
+                close(end)
+            }
+
+            /** Null when the server ended the stream. */
+            private fun Response.sendEvents(): ApiException? {
+                while (true) {
+                    val line = body.source().readUtf8Line() ?: return null
+                    if (!line.startsWith(EVENT_DATA)) continue
+                    val event = chatEvent(line.removePrefix(EVENT_DATA)) ?: continue
+                    if (trySendBlocking(event).isFailure) return null
+                }
+            }
+        })
+        awaitClose { call.cancel() }
+    }
+
+    /** Part of the chat of a finished stream: from [offset] seconds, or [cursor]'s. */
+    suspend fun chatPage(credentials: Credentials, path: String, offset: Long, cursor: String?): ChatPage =
+        credentials.get(ChatPage.serializer(), path, "cursor" to cursor, "offset" to "$offset".takeIf { cursor == null })
+
+    suspend fun chatAssets(credentials: Credentials, login: String): ChatAssets =
+        credentials.get(ChatAssets.serializer(), "x/chat/twitch/$login/assets")
+
+    suspend fun sendChat(credentials: Credentials, login: String, text: String) {
+        val body = json.encodeToString(ChatText.serializer(), ChatText(text)).toRequestBody(JSON_TYPE)
+        send(credentials.request("x/chat/twitch/$login/send").post(body).build())
+    }
+
+    suspend fun config(credentials: Credentials): ServerConfig = credentials.get(ServerConfig.serializer(), "config")
+
     suspend fun live(credentials: Credentials): LiveNow = credentials.get(LiveNow.serializer(), "x/live")
 
     suspend fun groups(credentials: Credentials): List<GroupEntry> =
@@ -226,23 +324,18 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     private suspend fun send(request: Request, client: OkHttpClient = this.client): String = withContext(Dispatchers.IO) {
         val (response, text) = try {
             client.newCall(request).await().use { it to it.body.string() }
-        } catch (error: LocalNetworkException) {
-            throw ApiException.LocalNetworkBlocked(error)
         } catch (error: IOException) {
-            throw ApiException.Unreachable(error)
+            throw error.toApiException()
         }
-        if (response.isSuccessful) return@withContext text
-        val error = try {
-            json.decodeFromString(ErrorBody.serializer(), text)
-        } catch (_: SerializationException) {
-            // A proxy's error page, or another web server altogether.
-            throw if (response.code == HTTP_NOT_FOUND) {
-                ApiException.NotRenard()
-            } else {
-                ApiException.Refused(response.code, null, "HTTP ${response.code}")
-            }
-        }
-        throw ApiException.Refused(response.code, error.code, error.message)
+        if (response.isSuccessful) text else throw refusal(response.code, text)
+    }
+
+    private fun refusal(status: Int, body: String): ApiException = try {
+        val error = json.decodeFromString(ErrorBody.serializer(), body)
+        ApiException.Refused(status, error.code, error.message)
+    } catch (_: SerializationException) {
+        // A proxy's error page, or another web server altogether.
+        if (status == HTTP_NOT_FOUND) ApiException.NotRenard() else ApiException.Refused(status, null, "HTTP $status")
     }
 
     companion object {
@@ -255,8 +348,12 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         private const val CALL_TIMEOUT_SECONDS = 30L
         const val PATIENT_TIMEOUT_SECONDS = 45L
         private const val HTTP_NOT_FOUND = 404
+        private const val EVENT_DATA = "data: "
     }
 }
+
+private fun IOException.toApiException(): ApiException =
+    if (this is LocalNetworkException) ApiException.LocalNetworkBlocked(this) else ApiException.Unreachable(this)
 
 /** The URL of [path] below a server address, which ends in a slash. */
 private fun HttpUrl.at(path: String): HttpUrl = newBuilder().addPathSegments(path).build()

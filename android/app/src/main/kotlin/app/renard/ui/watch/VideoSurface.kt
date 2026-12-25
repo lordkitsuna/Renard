@@ -16,7 +16,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
-import app.renard.data.api.Watch
 import app.renard.player.Playback
 
 /** The picture with Media3's controls: seeking, quality, speed, captions. */
@@ -24,7 +23,8 @@ import app.renard.player.Playback
 @Composable
 fun VideoSurface(
     playback: Playback,
-    video: Watch,
+    /** Seconds to mark on the time bar. */
+    chapters: List<Long>,
     fullscreen: Boolean,
     controls: Boolean,
     setFullscreen: (Boolean) -> Unit,
@@ -48,8 +48,7 @@ fun VideoSurface(
             view.keepScreenOn = true
             view.setFullscreenButtonClickListener(setFullscreen)
             view.setFullscreenButtonState(fullscreen)
-            // Marks on the time bar where the chapters start.
-            val starts = video.chapters.map { it.start * 1000 }.toLongArray()
+            val starts = chapters.map { it * 1000 }.toLongArray()
             view.setExtraAdGroupMarkers(starts, BooleanArray(starts.size))
         },
     )

@@ -62,7 +62,7 @@ fun PlaylistScreen(model: PlaylistViewModel, actions: CardActions, back: () -> U
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Title(playlist)
                     if (first != null) {
-                        Button(onClick = { actions.open(first) }) { Text(stringResource(R.string.play_all)) }
+                        Button(onClick = { actions.play(first.target) }) { Text(stringResource(R.string.play_all)) }
                     }
                     state.remember?.let { Remember(it, model::setRemember) }
                     if (state.own) OwnerActions(playlist.name.orEmpty(), model)

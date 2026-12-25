@@ -22,9 +22,10 @@ data class FeedRow(val filter: String, val position: Int, val json: String)
 data class FeedEnd(@PrimaryKey val filter: String, val nextBefore: String?)
 
 /** Where the user stopped, until the server has it. */
-@Entity(tableName = "progress")
+@Entity(tableName = "progress", primaryKeys = ["service", "videoId"])
 data class ProgressRow(
-    @PrimaryKey val videoId: String,
+    val service: String,
+    val videoId: String,
     val position: Long,
     val duration: Long?,
     val watchedAt: Long,
@@ -39,8 +40,8 @@ interface ProgressDao {
     suspend fun oldest(limit: Int): List<ProgressRow>
 
     /** Forgets a sent row, unless a newer one took its place. */
-    @Query("DELETE FROM progress WHERE videoId = :videoId AND watchedAt = :watchedAt")
-    suspend fun delete(videoId: String, watchedAt: Long)
+    @Query("DELETE FROM progress WHERE service = :service AND videoId = :videoId AND watchedAt = :watchedAt")
+    suspend fun delete(service: String, videoId: String, watchedAt: Long)
 
     @Query("DELETE FROM progress")
     suspend fun clear()
@@ -101,7 +102,7 @@ abstract class FeedDao {
 }
 
 /** The feed as last seen, for a start without network, and unsent progress. */
-@Database(entities = [FeedRow::class, FeedEnd::class, ProgressRow::class], version = 2, exportSchema = false)
+@Database(entities = [FeedRow::class, FeedEnd::class, ProgressRow::class], version = 3, exportSchema = false)
 abstract class FeedCache : RoomDatabase() {
     abstract fun dao(): FeedDao
 

@@ -24,10 +24,14 @@ data class Me(val account: Account, val youtube: YouTube, val twitch: Twitch, va
     data class YouTube(val state: String)
 
     @Serializable
-    data class Twitch(val linkedLogin: String?)
+    data class Twitch(val linkedLogin: String?, val adFreeLogin: String?)
 
     @Serializable
-    data class Server(val version: String)
+    data class Server(val version: String, val features: Features)
+
+    /** What this server offers. */
+    @Serializable
+    data class Features(val twitchChatSend: Boolean, val twitchAdFree: Boolean)
 }
 
 /** The error body of the `/x/` routes; every field may be missing. */
@@ -98,6 +102,7 @@ data class Watch(
     val upNext: String?,
     val related: List<ContentItem>,
     val segments: List<Segment>?,
+    val chat: Chat?,
 ) {
     @Serializable
     data class Channel(val id: String?, val name: String?, val avatar: String?, val subscribers: Long)
@@ -105,6 +110,10 @@ data class Watch(
     /** [type] is `dash` or `hls`. */
     @Serializable
     data class Media(val type: String, val url: String, val fallbackUrl: String?)
+
+    /** [type] is `live` or `replay`. */
+    @Serializable
+    data class Chat(val type: String)
 
     @Serializable
     data class Chapter(val title: String?, val start: Long)
@@ -131,7 +140,14 @@ data class Watch(
 data class ProgressReport(val entries: List<Entry>) {
     /** Seconds; [watchedAt] is Unix milliseconds. */
     @Serializable
-    data class Entry(val videoId: String, val position: Long, val duration: Long?, val watchedAt: Long)
+    data class Entry(
+        val videoId: String,
+        val position: Long,
+        val duration: Long?,
+        val watchedAt: Long,
+        /** `twitch` for a past broadcast. */
+        val service: String = "youtube",
+    )
 }
 
 /** The user's preferences, shared with the web UI; see the contract. */

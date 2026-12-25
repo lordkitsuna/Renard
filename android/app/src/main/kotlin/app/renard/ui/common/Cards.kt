@@ -28,21 +28,18 @@ import androidx.compose.ui.unit.dp
 import app.renard.R
 import app.renard.data.Card
 import app.renard.data.ChannelLink
+import app.renard.data.PlayTarget
 import coil3.compose.AsyncImage
 
 /** What tapping parts of a card does. */
 data class CardActions(
-    /** A page of the server's web UI. */
-    val openPage: (String) -> Unit,
+    /** Opens the screen of what a card leads to, which plays it. */
+    val play: (PlayTarget) -> Unit,
     val openChannel: (String) -> Unit,
-    /** A YouTube video, by its id. */
-    val watch: (String) -> Unit,
-    /** Any other address, in the browser. */
+    /** An address outside the app, in the browser. */
     val openWeb: (String) -> Unit,
     val openPlaylist: (String) -> Unit,
-) {
-    fun open(video: Card.Video) = if (video.youTubeId != null) watch(video.youTubeId) else openPage(video.page)
-}
+)
 
 /** A list entry, full width. */
 @Composable
@@ -63,19 +60,25 @@ fun CardRow(card: Card, actions: CardActions) {
 /** A video with its picture above its title. */
 @Composable
 fun VideoCard(card: Card.Video, actions: CardActions, modifier: Modifier = Modifier) {
-    val channelId = card.channel?.id
     Tile(
         thumbnail = card.thumbnail,
         badge = badge(card),
         title = card.title,
         details = details(card),
-        open = { actions.open(card) },
+        open = { actions.play(card.target) },
         modifier = modifier,
         live = card.status == Card.Status.LIVE,
         channel = card.channel,
-        openChannel = if (channelId == null) null else ({ actions.openChannel(channelId) }),
+        openChannel = card.channel?.let { opening(it, actions) },
         watched = card.watched,
     )
+}
+
+/** What opens the channel's page; null if it has none. */
+private fun opening(channel: ChannelLink, actions: CardActions): (() -> Unit)? = when {
+    channel.id != null -> ({ actions.openChannel(channel.id) })
+    channel.login != null -> ({ actions.play(PlayTarget.TwitchChannel(channel.login)) })
+    else -> null
 }
 
 @Composable

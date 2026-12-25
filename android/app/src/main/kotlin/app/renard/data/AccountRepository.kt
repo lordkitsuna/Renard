@@ -1,6 +1,7 @@
 package app.renard.data
 
 import app.renard.data.api.ApiException
+import app.renard.data.api.ChatEvent
 import app.renard.data.api.Credentials
 import app.renard.data.api.Me
 import app.renard.data.api.RenardApi
@@ -35,6 +36,8 @@ class AccountRepository(
         if (error.signedOut) forget(session)
         throw error
     }
+
+    fun chat(session: StoredSession, path: String): Flow<ChatEvent> = api.chat(session.credentials, path)
 
     /** Signs out here, and on the server if it can be reached. */
     suspend fun signOut(session: StoredSession) {

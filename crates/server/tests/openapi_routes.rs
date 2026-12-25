@@ -14,6 +14,12 @@ use tower::ServiceExt;
 
 /// A concrete value for each path placeholder.
 fn fill(path: &str) -> String {
+    // The live chats would be joined and never end: ids they refuse.
+    let path = if path.starts_with("/x/chat/") {
+        path.replace("{videoId}", "x").replace("{login}", "-")
+    } else {
+        path.to_owned()
+    };
     path.replace("{service}", "youtube")
         .replace("{id}", "1")
         .replace("{videoId}", "dQw4w9WgXcQ")
@@ -22,6 +28,7 @@ fn fill(path: &str) -> String {
         // refuse these before asking Twitch.
         .replace("{login}", "a")
         .replace("{vodId}", "abc")
+        .replace("{linkId}", "1")
 }
 
 #[tokio::test]

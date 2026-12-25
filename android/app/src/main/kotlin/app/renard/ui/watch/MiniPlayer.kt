@@ -19,20 +19,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.renard.R
+import app.renard.data.PlayTarget
 import app.renard.player.Playback
 
 /** What plays while the user looks at other screens; tapping it goes back. */
 @Composable
-fun MiniPlayer(playback: Playback, open: (String) -> Unit) {
+fun MiniPlayer(playback: Playback, open: (PlayTarget) -> Unit) {
     val now by playback.now.collectAsStateWithLifecycle()
     val current = now ?: return
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(
-            Modifier.fillMaxWidth().clickable { open(current.video.id) }.padding(start = 16.dp),
+            Modifier.fillMaxWidth().clickable { open(current.program.target) }.padding(start = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                current.video.title.orEmpty(),
+                current.program.title.orEmpty(),
                 Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

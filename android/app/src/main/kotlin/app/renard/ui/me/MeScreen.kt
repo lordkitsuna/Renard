@@ -30,7 +30,7 @@ import app.renard.ui.Problem
 
 /** Who is signed in and what their connections look like. */
 @Composable
-fun MeScreen(model: MeViewModel, openSettings: () -> Unit, openCookies: () -> Unit) {
+fun MeScreen(model: MeViewModel, openSettings: () -> Unit, openCookies: () -> Unit, openTwitch: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.load() }
     Column(
@@ -47,7 +47,7 @@ fun MeScreen(model: MeViewModel, openSettings: () -> Unit, openCookies: () -> Un
                 Problem(current.error, retry = model::load)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }
             }
-            is MeState.Loaded -> Details(current.me, model.server, openCookies)
+            is MeState.Loaded -> Details(current.me, model.server, openCookies, openTwitch)
         }
         Button(onClick = openSettings) { Text(stringResource(R.string.settings)) }
         OutlinedButton(onClick = model::signOut) { Text(stringResource(R.string.sign_out)) }
@@ -55,7 +55,7 @@ fun MeScreen(model: MeViewModel, openSettings: () -> Unit, openCookies: () -> Un
 }
 
 @Composable
-private fun Details(me: Me, server: String, openCookies: () -> Unit) {
+private fun Details(me: Me, server: String, openCookies: () -> Unit, openTwitch: () -> Unit) {
     Text(me.account.name, style = MaterialTheme.typography.headlineMedium)
     if (me.account.isAdmin) {
         Text(stringResource(R.string.admin), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -71,7 +71,9 @@ private fun Details(me: Me, server: String, openCookies: () -> Unit) {
     } else {
         stringResource(R.string.twitch_linked, login)
     }
-    Section(R.string.twitch, twitch)
+    Section(R.string.twitch, twitch) {
+        OutlinedButton(onClick = openTwitch) { Text(stringResource(R.string.twitch_manage)) }
+    }
     Section(R.string.server, stringResource(R.string.server_version, server, me.server.version))
 }
 

@@ -2,8 +2,13 @@ package app.renard.ui.watch
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.renard.chat.Chat
+import app.renard.chat.LiveChat
+import app.renard.chat.ReplayChat
 import app.renard.data.Card
+import app.renard.data.ChatRepository
 import app.renard.data.LibraryRepository
+import app.renard.data.PlayTarget
 import app.renard.data.Queue
 import app.renard.data.StoredSession
 import app.renard.data.WatchRepository
@@ -11,6 +16,7 @@ import app.renard.data.api.ApiException
 import app.renard.data.api.Watch
 import app.renard.data.toCard
 import app.renard.player.Playback
+import app.renard.player.Program
 import app.renard.ui.ErrorText
 import app.renard.ui.toErrorText
 import kotlinx.coroutines.async
@@ -30,6 +36,7 @@ data class WatchState(
 class WatchViewModel(
     private val watch: WatchRepository,
     private val library: LibraryRepository,
+    private val chats: ChatRepository,
     private val playback: Playback,
     private val session: StoredSession,
     private val id: String,
@@ -43,15 +50,21 @@ class WatchViewModel(
     val transcript = TranscriptLoader(viewModelScope) { language -> watch.transcript(session, id, language) }
     val saver = Saver(viewModelScope, library, session, id)
 
+    val target = PlayTarget.YouTube(id)
+
+    /** Null if the video has none. */
+    var chat: Chat? = null
+        private set
+
     init {
-        val playing = playback.now.value?.takeIf { it.video.id == id && (list == null || it.queue?.list == list) }
-        if (playing != null) show(playing.video) else load()
+        val playing = playback.now.value?.takeIf { list == null || it.queue?.list == list }?.video?.takeIf { it.id == id }
+        if (playing != null) show(playing) else load()
     }
 
     /** The screen is shown (again): another video may have played since. */
     fun shown() {
         val video = mutableState.value.video ?: return
-        if (video.media != null && playback.now.value?.video?.id != id) load()
+        if (video.media != null && playback.now.value?.program?.target != target) load()
     }
 
     fun load() {
@@ -62,7 +75,7 @@ class WatchViewModel(
                     val queue = async { queue() }
                     val video = watch.load(session, id)
                     show(video)
-                    playback.play(session, video, queue.await())
+                    playback.play(session, Program.Video(video), queue.await())
                 }
             } catch (error: ApiException) {
                 mutableState.value = WatchState(problem = error.toErrorText())
@@ -78,6 +91,15 @@ class WatchViewModel(
     }
 
     private fun show(video: Watch) {
+        chat = when (video.chat?.type) {
+            "live" -> LiveChat(viewModelScope) { chats.live(session, target) }
+            "replay" -> ReplayChat(
+                viewModelScope,
+                load = { offset, cursor -> chats.replay(session, target, offset, cursor) },
+                position = { playback.positionOf(target) },
+            )
+            else -> null
+        }
         mutableState.value = WatchState(video, video.related.mapNotNull { it.toCard() }.distinctBy { it.key })
     }
 }

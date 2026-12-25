@@ -1883,6 +1883,24 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-5 (12-25): Twitch and live chat in the app.
+- A Twitch channel's page plays its stream above its chat and its past
+  broadcasts; follow and unfollow are there too. Channels open from the
+  feed or by name or link on the new Twitch screen under Account.
+- Past broadcasts resume where they stopped, on any device
+  (`/x/app/v1/progress`), with their chat replayed at the player's position.
+- YouTube live streams show their chat, ended ones its replay.
+- Chats follow the newest message until one scrolls up, keep 200 lines,
+  and are only connected while they are on screen.
+- The Twitch screen links an account (needed to write in chats) and saves
+  the ad-free token, which the app does not keep.
+- `openapi.json` now has the chat, linking and follow routes. Its test asks
+  the chat routes with ids they refuse, as a live chat never ends.
+- Tried in the emulator against real streams, without a Twitch account:
+  linking, sending and the ad-free token are only covered by tests of the
+  server's side. YouTube's chat replay was not opened in the app either; it
+  shares the code of Twitch's, which was.
+
 fix-vod-bytes (12-25): more of Twitch's past broadcasts play.
 - Twitch sends the playlists of many of them as `binary/octet-stream`
   (seen 12-25: all of one large channel's), and they were refused with 502

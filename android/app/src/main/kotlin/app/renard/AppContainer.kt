@@ -6,11 +6,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import app.renard.data.AccountRepository
 import app.renard.data.BrowseRepository
+import app.renard.data.ChatRepository
 import app.renard.data.DataStoreSessionStore
 import app.renard.data.FeedRepository
 import app.renard.data.KeystoreCipher
 import app.renard.data.LibraryRepository
 import app.renard.data.SettingsRepository
+import app.renard.data.TwitchRepository
 import app.renard.data.WatchRepository
 import app.renard.data.api.LocalNetworkGuard
 import app.renard.data.api.RenardApi
@@ -34,6 +36,8 @@ class AppContainer(context: Context) {
     val feed = FeedRepository(accounts, cache.dao())
     val browse = BrowseRepository(accounts)
     val watch = WatchRepository(accounts, cache.progress())
+    val twitch = TwitchRepository(accounts)
+    val chats = ChatRepository(accounts)
     val library = LibraryRepository(accounts)
     val settings = SettingsRepository(context.applicationContext, accounts)
     val playback = Playback(context.applicationContext, http, watch, library, settings)

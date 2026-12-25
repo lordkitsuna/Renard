@@ -17,13 +17,13 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.renard.data.LibraryRepository
+import app.renard.data.PlayTarget
 import app.renard.data.Queue
 import app.renard.data.SettingsRepository
 import app.renard.data.StoredSession
 import app.renard.data.WatchRepository
 import app.renard.data.api.ApiException
 import app.renard.data.api.Prefs
-import app.renard.data.api.ProgressReport
 import app.renard.data.api.RenardApi
 import app.renard.data.api.Watch
 import java.util.concurrent.TimeUnit
@@ -47,14 +47,18 @@ import okhttp3.OkHttpClient
 /** What the player holds. */
 data class NowPlaying(
     val session: StoredSession,
-    val video: Watch,
+    val program: Program,
     /** The playlist it was started from. */
     val queue: Queue? = null,
     val playing: Boolean = false,
     /** A segment the user may skip. */
     val offer: SkipSegment? = null,
     val failed: Boolean = false,
-)
+) {
+    /** The YouTube video, if it is one. */
+    val video: Watch?
+        get() = (program as? Program.Video)?.video
+}
 
 /** The app's one player: it outlives the screens. For the main thread. */
 @MainThread
@@ -107,32 +111,31 @@ class Playback(
     }
 
     /**
-     * Plays [video] from where the user stopped, then the rest of [queue].
+     * Plays [program] from where the user stopped, then the rest of [queue].
      * If it already plays it goes on.
      */
-    fun play(session: StoredSession, video: Watch, queue: Queue? = null) {
+    fun play(session: StoredSession, program: Program, queue: Queue? = null) {
         val current = mutableNow.value
-        if (current?.video?.id == video.id && !current.failed) {
+        if (current?.program?.target == program.target && !current.failed) {
             if (queue != null) mutableNow.value = current.copy(queue = queue)
             return
         }
-        val media = video.media ?: return
+        val media = program.media ?: return
         recordProgress()
         auth.credentials = session.credentials
-        skipper = Skipper(video.segments.orEmpty(), settings.skipModes.value)
+        skipper = Skipper((program as? Program.Video)?.video?.segments.orEmpty(), settings.skipModes.value)
         triedFallback = false
-        mutableNow.value = NowPlaying(session, video, queue)
-        val start = if (queue?.remember == false) 0 else resumeAt(video.position, video.duration)
-        open(video, media.url, start * MS)
+        mutableNow.value = NowPlaying(session, program, queue)
+        open(program, media.url, if (queue?.remember == false) 0 else program.start() * MS)
         context.startService(Intent(context, PlaybackService::class.java))
     }
 
     fun retry() {
-        val video = mutableNow.value?.video ?: return
-        val media = video.media ?: return
+        val program = mutableNow.value?.program ?: return
+        val media = program.media ?: return
         triedFallback = false
         mutableNow.update { it?.copy(failed = false) }
-        open(video, media.url, player.currentPosition)
+        open(program, media.url, player.currentPosition)
     }
 
     fun seekTo(seconds: Double) = player.seekTo((seconds * MS).toLong())
@@ -157,20 +160,23 @@ class Playback(
         context.stopService(Intent(context, PlaybackService::class.java))
     }
 
-    private fun open(video: Watch, url: String, positionMs: Long) {
-        val live = video.kind == "live"
-        player.setMediaItem(mediaItem(video, url), if (live) C.TIME_UNSET else positionMs)
+    /** Where [target] is, in seconds; null unless it is what plays. */
+    fun positionOf(target: PlayTarget): Long? =
+        if (mutableNow.value?.program?.target == target) player.currentPosition / MS else null
+
+    private fun open(program: Program, url: String, positionMs: Long) {
+        player.setMediaItem(mediaItem(program, url), if (program.isLive) C.TIME_UNSET else positionMs)
         player.prepare()
         player.play()
     }
 
-    private fun mediaItem(video: Watch, url: String): MediaItem {
+    private fun mediaItem(program: Program, url: String): MediaItem {
         val details = MediaMetadata.Builder()
-            .setTitle(video.title)
-            .setArtist(video.channel.name)
-            .setArtworkUri(video.thumbnail?.toUri())
+            .setTitle(program.title)
+            .setArtist(program.channel)
+            .setArtworkUri(program.picture?.toUri())
             .build()
-        val captions = video.subtitles.mapNotNull { track ->
+        val captions = (program as? Program.Video)?.video?.subtitles.orEmpty().mapNotNull { track ->
             val address = track.url ?: return@mapNotNull null
             MediaItem.SubtitleConfiguration.Builder(address.toUri())
                 .setMimeType(track.mimeType)
@@ -179,9 +185,8 @@ class Playback(
                 .build()
         }
         return MediaItem.Builder()
-            .setMediaId(video.id)
             .setUri(url)
-            .setMimeType(if (video.media?.type == "hls") MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MPD)
+            .setMimeType(if (program.media?.type == "hls") MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MPD)
             .setMediaMetadata(details)
             .setSubtitleConfigurations(captions)
             .build()
@@ -213,7 +218,8 @@ class Playback(
 
     /** Goes on with the next video if the user wants that. */
     private fun advance() {
-        val (session, ended, queue) = mutableNow.value ?: return
+        val (session, program, queue) = mutableNow.value ?: return
+        val ended = (program as? Program.Video)?.video ?: return
         val inQueue = queue?.after(ended.id)
         val next = inQueue ?: ended.upNext ?: return
         if (settings.prefs.value?.autoplayNext != true) return
@@ -230,18 +236,17 @@ class Playback(
             }
             // Meanwhile the user may have chosen something else.
             if (mutableNow.value?.video?.id != ended.id || player.playbackState != Player.STATE_ENDED) return@launch
-            play(session, video, rest)
+            play(session, Program.Video(video), rest)
             mutableAdvanced.tryEmit(video.id)
         }
     }
 
     private fun recordProgress() {
-        val (session, video, queue) = mutableNow.value ?: return
+        val (session, program, queue) = mutableNow.value ?: return
         if (queue?.remember == false) return
         val position = player.currentPosition / MS
-        if (video.kind != "video" || position <= 0) return
-        val duration = video.duration.takeIf { it > 0 }
-        val progress = ProgressReport.Entry(video.id, position, duration, System.currentTimeMillis())
+        if (position <= 0) return
+        val progress = program.progress(position, System.currentTimeMillis()) ?: return
         scope.launch { watch.record(session, progress) }
     }
 
@@ -257,8 +262,8 @@ class Playback(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val video = mutableNow.value?.video ?: return
-            val fallback = video.media?.fallbackUrl
+            val program = mutableNow.value?.program ?: return
+            val fallback = program.media?.fallbackUrl
             when {
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     player.seekToDefaultPosition()
@@ -266,7 +271,7 @@ class Playback(
                 }
                 fallback != null && !triedFallback -> {
                     triedFallback = true
-                    open(video, fallback, player.currentPosition)
+                    open(program, fallback, player.currentPosition)
                 }
                 else -> mutableNow.update { it?.copy(failed = true) }
             }

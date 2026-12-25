@@ -1327,6 +1327,255 @@
           "login",
           "savedAt"
         ]
+      },
+      "TwitchStream": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "twitch"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "game": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "viewers": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "startedMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "playlistUrl": {
+            "type": "string"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "service",
+          "id",
+          "login",
+          "name",
+          "title",
+          "game",
+          "viewers",
+          "startedMs",
+          "playlistUrl",
+          "variants"
+        ]
+      },
+      "ChatMessage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Empty if unknown"
+          },
+          "tsMs": {
+            "type": "integer",
+            "description": "Unix ms; 0 if unknown"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "#rrggbb"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "version"
+              ]
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "emotes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "integer",
+                  "description": "First code point of the text, inclusive"
+                },
+                "end": {
+                  "type": "integer",
+                  "description": "Last code point, inclusive"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "Proxied URL; left out for Twitch's own emotes"
+                }
+              },
+              "required": [
+                "id",
+                "start",
+                "end"
+              ]
+            }
+          },
+          "replyTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the message it answers"
+          },
+          "isAction": {
+            "type": "boolean",
+            "description": "Written with /me"
+          },
+          "offsetSeconds": {
+            "type": "integer",
+            "description": "Seconds into the video; only in a replay"
+          }
+        },
+        "required": [
+          "id",
+          "tsMs",
+          "userId",
+          "login",
+          "displayName",
+          "color",
+          "badges",
+          "text",
+          "emotes",
+          "replyTo",
+          "isAction"
+        ]
+      },
+      "ChatPage": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "messages",
+          "nextCursor"
+        ],
+        "description": "Pages overlap: drop messages that were there before"
+      },
+      "LinkState": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "slow_down",
+              "linked",
+              "expired",
+              "failed"
+            ]
+          },
+          "interval": {
+            "type": "integer",
+            "description": "Seconds until the next request"
+          },
+          "login": {
+            "type": "string",
+            "description": "Only when linked"
+          }
+        },
+        "required": [
+          "status",
+          "interval"
+        ]
+      },
+      "ChatEmote": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Proxied URL"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "bttv",
+              "ffz",
+              "7tv"
+            ]
+          },
+          "zeroWidth": {
+            "type": "boolean",
+            "description": "Drawn over the emote before it"
+          }
+        },
+        "required": [
+          "url",
+          "provider",
+          "zeroWidth"
+        ]
       }
     }
   },
@@ -2190,7 +2439,7 @@
                 "schema": {
                   "type": "object",
                   "properties": {},
-                  "description": "YouTube: the feed item fields plus description, chapters [{title,image,start}], subtitles [{url,mimeType,name,code,autoGenerated}], hls and the Piped stream lists. Twitch: title, game, viewers, startedMs, playlistUrl, variants."
+                  "description": "YouTube: the feed item fields plus description, chapters [{title,image,start}], subtitles [{url,mimeType,name,code,autoGenerated}], hls and the Piped stream lists. Twitch: TwitchStream; an offline channel is refused with the code \"offline\"."
                 }
               }
             }
@@ -2239,6 +2488,15 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "service": {
+                      "type": "string",
+                      "enum": [
+                        "twitch"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
                     "title": {
                       "type": [
                         "string",
@@ -2246,7 +2504,8 @@
                       ]
                     },
                     "channel": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "The channel's login"
                     },
                     "lengthSeconds": {
                       "type": [
@@ -2255,22 +2514,52 @@
                       ]
                     },
                     "createdAt": {
-                      "type": "integer"
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Unix ms"
                     },
                     "expiresAt": {
-                      "type": "integer"
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Unix ms; when Twitch is expected to delete it"
                     },
                     "mutedSegments": {
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "properties": {}
+                        "properties": {
+                          "startSeconds": {
+                            "type": "integer"
+                          },
+                          "lengthSeconds": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "startSeconds",
+                          "lengthSeconds"
+                        ]
                       }
                     },
                     "hls": {
                       "type": "string"
                     }
-                  }
+                  },
+                  "required": [
+                    "service",
+                    "id",
+                    "title",
+                    "channel",
+                    "lengthSeconds",
+                    "createdAt",
+                    "expiresAt",
+                    "mutedSegments",
+                    "hls"
+                  ]
                 }
               }
             }
@@ -2768,10 +3057,15 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "imageProxyUrl": {
+                      "type": "string",
+                      "description": "The base of proxied image URLs"
                     }
                   },
                   "required": [
-                    "extensions"
+                    "extensions",
+                    "imageProxyUrl"
                   ]
                 }
               }
@@ -3265,6 +3559,579 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/chat/twitch/{login}": {
+      "get": {
+        "summary": "A Twitch channel's chat as it happens",
+        "security": [],
+        "parameters": [
+          {
+            "name": "login",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events named \"chat\". The data is \"connected\", or an object with one field: message (ChatMessage), notice {kind, text, user}, clearChat {login}, clearMsg {messageId}, roomState {slowSeconds, followersOnlyMinutes, emoteOnly, subsOnly}, disconnected {reason}",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/chat/twitch/{login}/assets": {
+      "get": {
+        "summary": "The channel's badges and BTTV, FFZ and 7TV emotes",
+        "security": [],
+        "parameters": [
+          {
+            "name": "login",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "badges": {
+                      "type": "object",
+                      "description": "Proxied URLs by <name>/<version>"
+                    },
+                    "emotes": {
+                      "type": "object",
+                      "description": "By the word they replace",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/ChatEmote"
+                      }
+                    }
+                  },
+                  "required": [
+                    "badges",
+                    "emotes"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/chat/twitch/{login}/send": {
+      "post": {
+        "summary": "Write in a Twitch chat as the linked account",
+        "parameters": [
+          {
+            "name": "login",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": "Up to 500 characters"
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Sent"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/chat/twitch/vod/{vodId}": {
+      "get": {
+        "summary": "The chat of a past Twitch broadcast",
+        "security": [],
+        "parameters": [
+          {
+            "name": "vodId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Seconds into the video"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "nextCursor of the page before; not together with offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/chat/youtube/{videoId}": {
+      "get": {
+        "summary": "The chat of a live YouTube video",
+        "security": [],
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events named \"chat\". The data is \"connected\", or an object with one field: message (ChatMessage), notice {kind, text, user}, clearChat {login}, clearMsg {messageId}, roomState {slowSeconds, followersOnlyMinutes, emoteOnly, subsOnly}, disconnected {reason}",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/chat/youtube/replay/{videoId}": {
+      "get": {
+        "summary": "The chat of a finished YouTube stream",
+        "security": [],
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Seconds into the video"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "nextCursor of the page before; not together with offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/twitch/link/start": {
+      "post": {
+        "summary": "Ask Twitch for a code that links the user's account for chat",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "linkId": {
+                      "type": "string"
+                    },
+                    "userCode": {
+                      "type": "string",
+                      "description": "What the user enters at verificationUri"
+                    },
+                    "verificationUri": {
+                      "type": "string"
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Seconds"
+                    },
+                    "interval": {
+                      "type": "integer",
+                      "description": "Seconds between requests of the link's state"
+                    }
+                  },
+                  "required": [
+                    "linkId",
+                    "userCode",
+                    "verificationUri",
+                    "expiresIn",
+                    "interval"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/twitch/link/{linkId}": {
+      "get": {
+        "summary": "Whether the user entered the code; this request completes the link",
+        "parameters": [
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkState"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Asked before the interval was over",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/twitch/account": {
+      "get": {
+        "summary": "The linked Twitch account; 404 if there is none",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "login": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "scopes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "login",
+                    "displayName",
+                    "scopes"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Unlink the Twitch account",
+        "responses": {
+          "204": {
+            "description": "Unlinked"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/import/twitch": {
+      "post": {
+        "summary": "Follow Twitch channels",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "logins": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Logins, @names or twitch.tv links"
+                  }
+                },
+                "required": [
+                  "logins"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "added": {
+                      "type": "integer"
+                    },
+                    "existing": {
+                      "type": "integer"
+                    },
+                    "notFound": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "added",
+                    "existing",
+                    "notFound"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/subscriptions/{service}/{id}": {
+      "delete": {
+        "summary": "Unfollow a channel",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "youtube or twitch"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Not followed any more"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
             "$ref": "#/components/responses/Error"
           }
         }

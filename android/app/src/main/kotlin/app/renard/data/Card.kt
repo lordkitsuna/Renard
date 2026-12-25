@@ -29,13 +29,14 @@ sealed interface Card {
         /** The time as the server words it, where [time] is unknown. */
         val timeText: String?,
         val membersOnly: Boolean,
-        /** The server's watch page, relative to its address. */
-        val page: String,
-        /** The id if it is a YouTube video, which the app plays itself. */
-        val youTubeId: String? = null,
+        val target: PlayTarget,
         /** How much of it the user watched, from 0 to 1; null if unknown. */
         val watched: Float? = null,
-    ) : Card
+    ) : Card {
+        /** The id if it is a YouTube video. */
+        val youTubeId: String?
+            get() = (target as? PlayTarget.YouTube)?.id
+    }
 
     data class Channel(
         override val key: String,
@@ -55,8 +56,15 @@ sealed interface Card {
     enum class Status { VIDEO, SHORT, LIVE, UPCOMING }
 }
 
-/** A channel's name and picture; [id] is null where the app has no page. */
-data class ChannelLink(val id: String?, val name: String, val avatar: String?)
+/** A channel's name and picture; one of [id] and [login] leads to its page. */
+data class ChannelLink(
+    /** Of a YouTube channel. */
+    val id: String?,
+    val name: String,
+    val avatar: String?,
+    /** Of a Twitch channel. */
+    val login: String? = null,
+)
 
 fun FeedItem.toCard(): Card.Video {
     val youTube = service == "youtube"
@@ -70,7 +78,7 @@ fun FeedItem.toCard(): Card.Video {
         key = "$service:$channelId:$id",
         title = title.orEmpty(),
         thumbnail = thumbnail,
-        channel = uploaderName?.let { ChannelLink(channelId.takeIf { youTube }, it, uploaderAvatar) },
+        channel = uploaderName?.let { ChannelLink(channelId.takeIf { youTube }, it, uploaderAvatar, login) },
         status = status,
         duration = duration.takeIf { it > 0 },
         views = views.takeIf { it >= 0 },
@@ -78,12 +86,11 @@ fun FeedItem.toCard(): Card.Video {
         time = scheduledStartMs ?: uploaded.takeIf { it > 0 },
         timeText = null,
         membersOnly = membersOnly == true,
-        page = when {
-            youTube -> youTubePage(id)
-            status != Card.Status.LIVE && vodId != null -> "ui/tw/v/$vodId"
-            else -> "ui/tw/${login ?: channelId}"
+        target = when {
+            youTube -> PlayTarget.YouTube(id)
+            status != Card.Status.LIVE && vodId != null -> PlayTarget.TwitchBroadcast(vodId)
+            else -> PlayTarget.TwitchChannel(login ?: channelId)
         },
-        youTubeId = id.takeIf { youTube },
     )
 }
 
@@ -93,7 +100,7 @@ fun LiveEntry.toCard(): Card.Video {
         key = "$service:$id:$itemId",
         title = title.orEmpty(),
         thumbnail = thumbnail,
-        channel = ChannelLink(id.takeIf { youTube }, name ?: login ?: id, avatar),
+        channel = ChannelLink(id.takeIf { youTube }, name ?: login ?: id, avatar, login.takeUnless { youTube }),
         status = Card.Status.LIVE,
         duration = null,
         views = null,
@@ -101,8 +108,7 @@ fun LiveEntry.toCard(): Card.Video {
         time = null,
         timeText = null,
         membersOnly = false,
-        page = if (youTube) youTubePage(itemId) else "ui/tw/${login ?: id}",
-        youTubeId = itemId.takeIf { youTube },
+        target = if (youTube) PlayTarget.YouTube(itemId) else PlayTarget.TwitchChannel(login ?: id),
     )
 }
 
@@ -132,8 +138,7 @@ fun ContentItem.toCard(): Card? {
                 time = uploaded.takeIf { it > 0 },
                 timeText = uploadedDate,
                 membersOnly = false,
-                page = youTubePage(id),
-                youTubeId = id,
+                target = PlayTarget.YouTube(id),
             )
         }
         else -> null
@@ -152,14 +157,11 @@ fun HistoryItem.toCard() = Card.Video(
     time = watchedAt,
     timeText = null,
     membersOnly = false,
-    page = youTubePage(id),
-    youTubeId = id,
+    target = PlayTarget.YouTube(id),
     watched = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else null,
 )
 
 fun OwnPlaylist.toCard() = Card.Playlist(id, name, thumbnail, owner = null, videos.takeIf { it >= 0 }, id)
-
-private fun youTubePage(id: String) = "ui/watch?v=$id"
 
 // Piped's list entries carry paths such as `/watch?v=...`.
 private fun parse(path: String): HttpUrl? = "https://renard.invalid$path".toHttpUrlOrNull()

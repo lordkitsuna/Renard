@@ -141,7 +141,9 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] android-4b (12-25) — history, playlists and their queue, YouTube cookies.
 - [x] api-app-5 (12-25) — G1 ad-free token (`/x/twitch/session`), G2 positions of past
   broadcasts (`/x/app/v1/progress`).
-- [ ] android-5 — Twitch live, VODs, chat, YouTube live chat.
+- [x] android-5 (12-25) — Twitch live, past broadcasts, chat, YouTube live chat and replay,
+  Twitch account screen. Not tried yet, for want of an account: linking, sending, the
+  ad-free token.
 - [ ] api-app-4, android-6 — A7 notifications, A5 downloads.
 - [ ] android-7 — shared links, tablets, polish, release build notes.
 Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.
@@ -181,6 +183,8 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   lib-2; vendor tests are outside the checks).
 
 ## Known gaps
+- `GET /x/twitch/link/{linkId}` asked too early answers 429 with milliseconds in
+  `Retry-After`, which counts seconds. The body's `interval` is right; the app uses it.
 - Security audit 12-14, decided 12-19 (docs/DECISIONS.md): `?authToken=` in nginx
   logs is the operator's to configure (INSTALL.md); `hash_secret` is required
   (secret-required-1); `qhash` stays 32 bits.
