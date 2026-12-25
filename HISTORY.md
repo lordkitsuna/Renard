@@ -1883,6 +1883,16 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-kept-web (12-25): the web player plays as the signed-in viewer.
+- Bug (install agent, live): `rp_session` was `Path=/ui`, so the player's
+  `/streams`, `/x/dash` and `/proxy/sabr` requests never carried it and
+  every signed-in viewer played as a guest, kept session or not.
+- The cookie is now `Path=/`; login and logout also expire the old
+  `/ui` cookie (two cookies on `/ui` would be rejected). Existing
+  sessions need one sign-in again.
+- The keeper logs taking a session over and each cookie write-back
+  (`updated_at` stays the user's save time on purpose; a DB test pins it).
+
 sabr-web-6 (12-25): WEB requests present the keeper's browser.
 - rustypipe patch 21: `BrowserProfile` (stated by the keeper, default
   Chrome 159 Linux) drives the desktop WEB user agent, client hints,

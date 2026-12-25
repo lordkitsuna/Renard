@@ -66,7 +66,7 @@ fn cookie_parse_rejects_duplicates_and_bad_values() {
 fn cookie_attributes_without_secure() {
     assert_eq!(
         cookie_attributes(3600, false),
-        "HttpOnly; SameSite=Lax; Path=/ui; Max-Age=3600"
+        "HttpOnly; SameSite=Lax; Path=/; Max-Age=3600"
     );
 }
 
@@ -87,7 +87,7 @@ fn cookie_attributes_with_secure_for_forwarded_https() {
     assert!(is_https_request(&headers, private, false));
     assert_eq!(
         cookie_attributes(60, is_https_request(&headers, private, false)),
-        "HttpOnly; SameSite=Lax; Path=/ui; Max-Age=60; Secure"
+        "HttpOnly; SameSite=Lax; Path=/; Max-Age=60; Secure"
     );
     // From a public peer the forwarded proto is ignored.
     assert!(!is_https_request(&headers, public, false));
