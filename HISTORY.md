@@ -1883,6 +1883,19 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-kept-streams (12-25): kept viewers skip the guest fetch.
+- Live (install agent): the player's `/streams` call met the guest bot
+  check five times (12.5 s) before the manifest, which then made its own
+  guest fetch first too.
+- `api::viewer_streams`: a viewer whose session the keeper holds is
+  fetched as themselves at once; others as a guest with one signed-in
+  retry after a wall. Used by `/streams`, the watch page and (for kept
+  viewers) the manifest, which opens their SABR stream without the
+  guest fetch; prefetch skips the guest streams for them.
+- A signed-in `/streams` answer is `private, no-store`; every `/streams`
+  answer has `Vary: Cookie, Authorization`; the cache middleware keeps
+  a handler's own `Cache-Control`.
+
 repo-public-1 (12-25): the repository is set up for outside contributors.
 - `AGENTS.md` is the contributor and agent guide (layout after the
   owner's Foxden repository): files to read, working notes in

@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use extractor::Extractor;
 use model::VideoId;
@@ -20,6 +20,7 @@ use api::ApiState;
 /// failed: a prefetch never reports errors); 400 for a missing or bad id.
 pub async fn prefetch<E>(
     state: State<ApiState<E>>,
+    headers: HeaderMap,
     query: Query<HashMap<String, String>>,
 ) -> Response
 where
@@ -34,7 +35,13 @@ where
     // The streams first: the watch page's slow part. The comments page
     // only if the video answered (no second upstream call for a refusal).
     let extractor = &state.0.extractor;
-    if Box::pin(extractor.streams(&video)).await.is_ok() {
+    // A viewer whose session the keeper holds watches signed in, which
+    // no shared cache holds: warming the guest answer would only meet the
+    // bot check from a flagged address (fix-kept-streams).
+    let kept = api::kept_viewer_credentials(&state.0, &headers)
+        .await
+        .is_some();
+    if kept || Box::pin(extractor.streams(&video)).await.is_ok() {
         let _ = Box::pin(extractor.comments(&video)).await;
     }
     StatusCode::NO_CONTENT.into_response()

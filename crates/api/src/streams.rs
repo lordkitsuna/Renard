@@ -2,7 +2,8 @@
 
 use axum::extract::Path;
 use axum::extract::State;
-use axum::response::Json;
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::{IntoResponse, Json, Response};
 
 use extractor::Extractor;
 use model::streams::Streams;
@@ -15,10 +16,16 @@ use crate::stream_urls::proxy_streams;
 
 /// The GET /streams/{videoId} handler: fetches the stream metadata through the
 /// extractor and returns it with every media and image URL proxied.
+///
+/// A signed-in viewer whose session the keeper holds (or who saved
+/// cookies, after a guest wall) gets their own answer, marked
+/// `private, no-store`; every answer varies on the credentials, so a shared
+/// cache never hands one viewer's answer to another.
 pub async fn streams<E>(
     State(state): State<ApiState<E>>,
+    headers: HeaderMap,
     Path(video_id): Path<String>,
-) -> Result<Json<Streams>, ApiError>
+) -> Result<Response, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
@@ -33,7 +40,8 @@ where
     } else {
         None
     };
-    let mut streams = Box::pin(state.extractor.streams(&video_id)).await?;
+    let viewer = crate::viewer_streams::viewer_streams(&state, &headers, &video_id).await?;
+    let mut streams = viewer.streams;
     // rustypipe never fills `category`, and LibreTube reads it without a null
     // check; hand out an empty string rather than null.
     streams.category.get_or_insert_with(String::new);
@@ -54,7 +62,19 @@ where
         state.hash_secret.as_deref(),
     );
     let streams = with_sabr_dash(streams, &state, &video_id);
-    Ok(Json(streams))
+    let mut response = Json(streams).into_response();
+    let answer = response.headers_mut();
+    answer.insert(
+        header::VARY,
+        HeaderValue::from_static("Cookie, Authorization"),
+    );
+    if viewer.signed_in {
+        answer.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    Ok(response)
 }
 
 /// For a video whose only adaptive formats are SABR ones (no plain
