@@ -131,8 +131,9 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] android-2 (12-25) — feed (groups, hide watched, live first, offline cache),
   channel pages with tabs and subscribe, search with suggestions. Videos and
   playlists open the server's web page until android-3 and android-4.
-- [ ] api-app-3 — A3 watch bundle (with the web page's signed-in retry), A4 media
-  requests checked with a kept session.
+- [x] api-app-3 (12-25) — A3 watch bundle (`/x/app/v1/watch/{id}`, fetched as the
+  viewer), A4 media requests tested with the app's header, A6 offline progress
+  (`/x/app/v1/progress`). Not tried yet: playback with a real kept session.
 - [ ] android-3 — player: DASH/HLS, background, PiP, SponsorBlock, chapters, resume.
 - [ ] android-4 — comments, transcript, playlists, queue, history, preferences, cookies.
 - [ ] android-5 — Twitch live, VODs, chat, YouTube live chat; G1 ad-free token, G2 VOD resume.

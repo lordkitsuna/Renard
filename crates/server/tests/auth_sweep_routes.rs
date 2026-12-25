@@ -121,6 +121,8 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/x/app/v1/me", ""),
     ("GET", "/x/app/v1/feed", ""),
     ("GET", "/x/app/v1/sessions", ""),
+    ("GET", "/x/app/v1/watch/dQw4w9WgXcQ", ""),
+    ("POST", "/x/app/v1/progress", "{\"entries\":[]}"),
     (
         "DELETE",
         "/x/app/v1/sessions/00000000-0000-0000-0000-000000000000",

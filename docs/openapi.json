@@ -693,6 +693,274 @@
           "expiresAt",
           "current"
         ]
+      },
+      "Media": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "dash",
+              "hls"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "Send the session's Authorization header with the manifest and with every segment"
+          },
+          "fallbackUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A manifest of plain links, to try once when url stops working"
+          }
+        },
+        "required": [
+          "type",
+          "url",
+          "fallbackUrl"
+        ]
+      },
+      "Chat": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "live",
+              "replay"
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "url"
+        ]
+      },
+      "Watch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "video",
+              "live",
+              "upcoming"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thumbnail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "avatar": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified": {
+                "type": "boolean"
+              },
+              "subscribers": {
+                "type": "integer",
+                "description": "-1 unknown"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "avatar",
+              "verified",
+              "subscribers"
+            ]
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Seconds"
+          },
+          "views": {
+            "type": "integer",
+            "description": "-1 unknown"
+          },
+          "likes": {
+            "type": "integer",
+            "description": "-1 unknown"
+          },
+          "dislikes": {
+            "type": "integer",
+            "description": "-1 unknown; may be an estimate"
+          },
+          "uploaded": {
+            "type": "integer",
+            "description": "Unix ms; the planned start of an upcoming video"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "type": "integer",
+                  "description": "Seconds"
+                }
+              },
+              "required": [
+                "title",
+                "start"
+              ]
+            }
+          },
+          "previewFrames": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Piped's storyboard entries"
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Piped's subtitle entries"
+          },
+          "loudnessDb": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Seconds; null when not in the history"
+          },
+          "chat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Chat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "upNext": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The video autoplay plays outside a playlist"
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Piped's list entries"
+          },
+          "segments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object"
+            },
+            "description": "SponsorBlock segments of every category; null when it did not answer"
+          },
+          "deArrow": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "DeArrow's entry; null when it did not answer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "thumbnail",
+          "channel",
+          "duration",
+          "views",
+          "likes",
+          "dislikes",
+          "uploaded",
+          "media",
+          "chapters",
+          "previewFrames",
+          "subtitles",
+          "loudnessDb",
+          "position",
+          "chat",
+          "upNext",
+          "related",
+          "segments",
+          "deArrow"
+        ]
       }
     }
   },
@@ -1015,6 +1283,111 @@
             "$ref": "#/components/responses/Error"
           },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/watch/{videoId}": {
+      "get": {
+        "summary": "What a watch screen needs in one answer, fetched as the viewer; allow it 45 seconds",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watch"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/progress": {
+      "post": {
+        "summary": "Watch progress recorded while offline; an entry older than the stored watch is ignored. 204 also when the user's history is off",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entries": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "videoId": {
+                          "type": "string"
+                        },
+                        "position": {
+                          "type": "integer",
+                          "description": "Seconds"
+                        },
+                        "duration": {
+                          "type": "integer",
+                          "description": "Seconds"
+                        },
+                        "watchedAt": {
+                          "type": "integer",
+                          "description": "Unix ms"
+                        }
+                      },
+                      "required": [
+                        "videoId",
+                        "position",
+                        "watchedAt"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "entries"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
             "$ref": "#/components/responses/Error"
           },
           "503": {

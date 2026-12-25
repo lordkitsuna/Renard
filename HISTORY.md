@@ -1883,6 +1883,16 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+api-app-3 (12-25): what the app's player needs.
+- `GET /x/app/v1/watch/{id}`: one answer with the video, its channel,
+  where to play it, chapters, captions, the user's position, chat, up next,
+  SponsorBlock and DeArrow. Fetched as the viewer, like the web page, so
+  a video that bot-checks guests works with the viewer's own session.
+- The extras come from other servers: 4 s at most, and null when missing.
+- `POST /x/app/v1/progress`: progress recorded offline, up to 50 entries
+  with their time. A stored newer watch wins; a future time counts as now.
+- SABR segments answer only the viewer's own header: now tested.
+
 fix-image-scheme (12-25): channel pictures without a scheme are proxied.
 - YouTube sends some channel pictures in search results as
   `//yt3.ggpht.com/...`. `/search` passed them on unproxied, so the app

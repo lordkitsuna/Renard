@@ -547,6 +547,14 @@ where
         .route("/x/app/v1/feed", get(crate::app_feed::app_feed))
         .route("/x/app/v1/me", get(crate::app_me::app_me))
         .merge(crate::app_sessions::session_routes::<E>())
+        .route(
+            "/x/app/v1/progress",
+            post(crate::app_progress::app_progress),
+        )
+        .route(
+            "/x/app/v1/watch/{videoId}",
+            get(crate::app_watch::app_watch),
+        )
         .route("/x/admin/overview", get(crate::admin::admin_overview_route))
         .route(
             "/x/preferences",

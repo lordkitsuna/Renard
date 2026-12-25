@@ -11,6 +11,7 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 
 use extractor::Extractor;
+use model::streams::Streams;
 use model::video_id::VideoId;
 
 use crate::accounts::NOT_ENABLED;
@@ -303,14 +304,8 @@ where
     );
     let streams = crate::streams::with_sabr_dash(streams, &state, &id);
     let now_millis = now_millis();
-    let upcoming = !streams.livestream && streams.uploaded > now_millis;
-    let kind = if streams.livestream {
-        "live"
-    } else if upcoming {
-        "upcoming"
-    } else {
-        "video"
-    };
+    let kind = stream_kind(&streams, now_millis);
+    let upcoming = kind == "upcoming";
     let channel_id = streams
         .uploader_url
         .as_deref()
@@ -517,11 +512,22 @@ fn stored_item_value(
 }
 
 /// The current time in epoch milliseconds.
-fn now_millis() -> i64 {
+pub(crate) fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|age| age.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// The `kind` of a YouTube video whose streams were fetched.
+pub(crate) fn stream_kind(streams: &Streams, now_millis: i64) -> &'static str {
+    if streams.livestream {
+        "live"
+    } else if streams.uploaded > now_millis {
+        "upcoming"
+    } else {
+        "video"
+    }
 }
 
 /// The /x/feed cursor of an item.

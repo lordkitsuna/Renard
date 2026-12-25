@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::Db;
 use crate::DbError;
+use crate::PlaylistVideoInput;
 
 /// One watch-history entry for a user.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -71,6 +72,65 @@ impl Db {
         .bind(thumbnail_url)
         .bind(duration)
         .bind(position)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Record a watch that happened at `watched_at`, reported later (an app
+    /// that was offline). A stored watch that is as new or newer is kept.
+    /// Answers whether the stored row still lacks its title.
+    pub async fn record_past_watch(
+        &self,
+        user_id: Uuid,
+        video_id: &str,
+        position_seconds: i64,
+        duration: Option<i64>,
+        watched_at: OffsetDateTime,
+    ) -> Result<bool, DbError> {
+        let untitled: Option<bool> = sqlx::query_scalar(
+            "INSERT INTO watch_history \
+                 (user_id, service, video_id, duration, position_seconds, watched_at) \
+             VALUES ($1, 'youtube', $2, $3, $4, $5) \
+             ON CONFLICT (user_id, service, video_id) DO UPDATE SET \
+                 position_seconds = EXCLUDED.position_seconds, \
+                 duration = COALESCE(EXCLUDED.duration, watch_history.duration), \
+                 watched_at = EXCLUDED.watched_at \
+             WHERE watch_history.watched_at < EXCLUDED.watched_at \
+             RETURNING title IS NULL",
+        )
+        .bind(user_id)
+        .bind(video_id)
+        .bind(duration)
+        .bind(clamp_position(position_seconds, duration))
+        .bind(watched_at)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(untitled.unwrap_or(false))
+    }
+
+    /// Fill in the details a stored watch lacks; its position and time stay.
+    pub async fn describe_watch(
+        &self,
+        user_id: Uuid,
+        details: &PlaylistVideoInput,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE watch_history SET \
+                 title = COALESCE(title, $3), \
+                 uploader_name = COALESCE(uploader_name, $4), \
+                 uploader_url = COALESCE(uploader_url, $5), \
+                 thumbnail_url = COALESCE(thumbnail_url, $6), \
+                 duration = COALESCE(duration, $7) \
+             WHERE user_id = $1 AND service = 'youtube' AND video_id = $2",
+        )
+        .bind(user_id)
+        .bind(&details.video_id)
+        .bind(&details.title)
+        .bind(&details.uploader_name)
+        .bind(&details.uploader_url)
+        .bind(&details.thumbnail_url)
+        .bind(details.duration)
         .execute(&self.pool)
         .await?;
         Ok(())

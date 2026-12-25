@@ -58,8 +58,8 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 
 | Web feature | Endpoint | Coverage | Gap |
 | --- | --- | --- | --- |
-| Title, description, chapters, related, captions, storyboards, loudness | `/x/streams/youtube/{id}` | part | Always fetched as a guest. For a video YouTube bot-checks, the web page retries signed in (`watch_streams` in `crates/web/src/watch.rs`); the app gets an error although `/x/dash` could play it. A3, needed for "signed-in first" |
-| Playback | `/x/dash/{id}.mpd`, `/proxy/sabr/...` | part | See "Media requests" below. A4 |
+| Title, description, chapters, related, captions, storyboards, loudness | `/x/streams/youtube/{id}` | part | Always fetched as a guest. For a video YouTube bot-checks, the web page retries signed in (`watch_streams` in `crates/web/src/watch.rs`); the app gets an error although `/x/dash` could play it. Done (A3): `/x/app/v1/watch/{id}` fetches as the viewer |
+| Playback | `/x/dash/{id}.mpd`, `/proxy/sabr/...` | part | See "Media requests" below; tested with the app's header (A4) |
 | Live playback (YouTube) | `hls` in `/x/streams/youtube/{id}` | yes | `/x/dash` answers 404 for live videos |
 | Fallback when a SABR stream dies | `/x/dash/{id}.mpd?plain=1` | yes | The app must do this itself, as `player.js` does |
 | Quality, speed, audio language, sleep timer, audio only | none needed | yes | Player features |
@@ -67,9 +67,9 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 | DeArrow | `GET /dearrow` | yes | **The web UI does not use it**: new in the app, not parity |
 | Transcript | `/x/transcript/{id}` | yes | |
 | Comments, replies | `/comments/{id}`, `/nextpage/comments/{id}` | yes | |
-| Up next, autoplay, playlist queue | computed in `watch_next.rs` and `playlist_queue.rs` | part | The rule is simple (next in the playlist, else first related video); return it in A3 so both stay equal |
-| Resume position, recording progress | `GET /x/history/{id}`, `POST /x/history` | yes | Whole seconds; no batch for progress made offline. A6 |
-| Everything in one request | none | no | About five requests per video today. A3 |
+| Up next, autoplay, playlist queue | computed in `watch_next.rs` and `playlist_queue.rs` | part | The rule is simple (next in the playlist, else first related video); `upNext` in A3 is the related-video half; the app knows its own playlist |
+| Resume position, recording progress | `GET /x/history/{id}`, `POST /x/history` | yes | Whole seconds. Done (A6): `POST /x/app/v1/progress` for progress made offline |
+| Everything in one request | `/x/app/v1/watch/{id}` | yes | Done (A3); comments and transcript stay separate |
 
 ## Live chat and Twitch
 
@@ -106,8 +106,9 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
   host after a redirect.
 - A first SABR open can take about 15 s; the app's manifest timeout must
   allow for wait tickets (the web player allows 45 s).
-- Not checked yet: seeking and ranges with ExoPlayer against a real kept
-  session. That is api-app-3.
+- api-app-3 tests the header rule with a fake stream (owner, other user,
+  nobody; with a range). Not checked yet: ExoPlayer seeking against a real
+  kept session. That comes with android-3.
 
 ## Gaps this audit adds
 

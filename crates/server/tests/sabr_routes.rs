@@ -563,3 +563,48 @@ async fn manifest_route_serves_the_plain_mpd_for_plain_videos() {
     let text = String::from_utf8(body).expect("valid UTF-8");
     assert!(text.starts_with("<?xml"), "an MPD document");
 }
+
+/// api-app-3 (A4): a stream opened by a signed-in viewer is served to that
+/// viewer's `Authorization: Bearer` header, sent with every request. The
+/// signed URL alone, or another session's header, is not enough.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_signed_in_viewers_segments_need_their_bearer_token() {
+    let test_db = db::TestDb::new().await;
+    let mut state = state(Some("route-test-secret"));
+    state.db = Some(test_db.db().clone());
+    let mut owners = Vec::new();
+    for name in ["alice", "bob"] {
+        let user = test_db.db().create_user(name, "hash", false).await;
+        let user = user.expect("the user is created");
+        let hash = auth::hash_token(name);
+        let session = test_db.db().create_session(user.id, &hash, 3_600).await;
+        session.expect("the session is created");
+        owners.push(format!("u{}", user.id));
+    }
+    let source = Arc::new(FakeSource { fail: None });
+    let sid = state
+        .sabr
+        .register_fake(owners[0].clone(), &video_id(), source);
+    let url = url_for(&state, &sid, "7");
+    let router = api::router(state);
+
+    let cases = [
+        (Some("Bearer alice"), StatusCode::PARTIAL_CONTENT),
+        (Some("Bearer bob"), StatusCode::NOT_FOUND),
+        (None, StatusCode::NOT_FOUND),
+    ];
+    for (authorization, expected) in cases {
+        let mut request = Request::builder()
+            .uri(&url)
+            .header(header::RANGE, "bytes=2-5");
+        if let Some(value) = authorization {
+            request = request.header(header::AUTHORIZATION, value);
+        }
+        let request = request.body(Body::empty()).expect("the request builds");
+        let response = router.clone().oneshot(request).await;
+        let status = response.expect("the request runs").status();
+        assert_eq!(status, expected, "{authorization:?}");
+    }
+    test_db.drop_schema().await;
+}
