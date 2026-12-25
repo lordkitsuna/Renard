@@ -1,0 +1,214 @@
+package app.renard.player
+
+import android.content.Context
+import android.content.Intent
+import androidx.annotation.MainThread
+import androidx.annotation.OptIn
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.renard.data.StoredSession
+import app.renard.data.WatchRepository
+import app.renard.data.api.ProgressReport
+import app.renard.data.api.RenardApi
+import app.renard.data.api.Watch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+
+/** What the player holds. */
+data class NowPlaying(
+    val session: StoredSession,
+    val video: Watch,
+    val playing: Boolean = false,
+    /** A segment the user may skip. */
+    val offer: SkipSegment? = null,
+    val failed: Boolean = false,
+)
+
+/** The app's one player: it outlives the screens. For the main thread. */
+@MainThread
+@OptIn(UnstableApi::class)
+class Playback(private val context: Context, http: OkHttpClient, private val watch: WatchRepository) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val auth = ServerAuth()
+    private val client = http.newBuilder()
+        .addInterceptor(auth)
+        // Never from https to http.
+        .followSslRedirects(false)
+        // The first answer about a stream waits for YouTube.
+        .readTimeout(RenardApi.PATIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
+    private val mutableNow = MutableStateFlow<NowPlaying?>(null)
+    val now: StateFlow<NowPlaying?> = mutableNow.asStateFlow()
+
+    private var skipper = Skipper(emptyList())
+    private var triedFallback = false
+    private var watching: Job? = null
+
+    val player: ExoPlayer by lazy {
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setSeekBackIncrementMs(SEEK_MS)
+            .setSeekForwardIncrementMs(SEEK_MS)
+            .build()
+            .also { it.addListener(Events()) }
+    }
+
+    /** Plays [video] from where the user stopped; goes on if it already plays. */
+    fun play(session: StoredSession, video: Watch) {
+        val current = mutableNow.value
+        if (current?.video?.id == video.id && !current.failed) return
+        val media = video.media ?: return
+        recordProgress()
+        auth.credentials = session.credentials
+        skipper = Skipper(video.segments.orEmpty())
+        triedFallback = false
+        mutableNow.value = NowPlaying(session, video)
+        open(video, media.url, resumeAt(video.position, video.duration) * MS)
+        context.startService(Intent(context, PlaybackService::class.java))
+    }
+
+    fun retry() {
+        val video = mutableNow.value?.video ?: return
+        val media = video.media ?: return
+        triedFallback = false
+        mutableNow.update { it?.copy(failed = false) }
+        open(video, media.url, player.currentPosition)
+    }
+
+    fun seekTo(seconds: Double) = player.seekTo((seconds * MS).toLong())
+
+    fun skipOffered() {
+        val segment = mutableNow.value?.offer ?: return
+        seekTo(segment.end)
+    }
+
+    fun stop() {
+        recordProgress()
+        discard()
+    }
+
+    /** Stops without recording: the account is gone. */
+    fun discard() {
+        if (mutableNow.value == null) return
+        mutableNow.value = null
+        player.stop()
+        player.clearMediaItems()
+        auth.credentials = null
+        context.stopService(Intent(context, PlaybackService::class.java))
+    }
+
+    private fun open(video: Watch, url: String, positionMs: Long) {
+        val live = video.kind == "live"
+        player.setMediaItem(mediaItem(video, url), if (live) C.TIME_UNSET else positionMs)
+        player.prepare()
+        player.play()
+    }
+
+    private fun mediaItem(video: Watch, url: String): MediaItem {
+        val details = MediaMetadata.Builder()
+            .setTitle(video.title)
+            .setArtist(video.channel.name)
+            .setArtworkUri(video.thumbnail?.toUri())
+            .build()
+        val captions = video.subtitles.mapNotNull { track ->
+            val address = track.url ?: return@mapNotNull null
+            MediaItem.SubtitleConfiguration.Builder(address.toUri())
+                .setMimeType(track.mimeType)
+                .setLanguage(track.code)
+                .setLabel(track.name)
+                .build()
+        }
+        return MediaItem.Builder()
+            .setMediaId(video.id)
+            .setUri(url)
+            .setMimeType(if (video.media?.type == "hls") MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MPD)
+            .setMediaMetadata(details)
+            .setSubtitleConfigurations(captions)
+            .build()
+    }
+
+    /** Skips segments and records progress while the video plays. */
+    private suspend fun follow() {
+        var ticks = 0
+        while (scope.isActive) {
+            delay(TICK_MS)
+            applySkip()
+            if (++ticks % TICKS_PER_RECORD == 0) recordProgress()
+        }
+    }
+
+    private fun applySkip() {
+        val action = skipper.at(player.currentPosition / MS.toDouble())
+        if (action is Skipper.Action.Skip) seekTo(action.segment.end)
+        val offer = (action as? Skipper.Action.Offer)?.segment
+        mutableNow.update { it?.copy(offer = offer) }
+    }
+
+    private fun recordProgress() {
+        val (session, video) = mutableNow.value ?: return
+        val position = player.currentPosition / MS
+        if (video.kind != "video" || position <= 0) return
+        val duration = video.duration.takeIf { it > 0 }
+        val progress = ProgressReport.Entry(video.id, position, duration, System.currentTimeMillis())
+        scope.launch { watch.record(session, progress) }
+    }
+
+    private inner class Events : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            mutableNow.update { it?.copy(playing = isPlaying) }
+            watching?.cancel()
+            if (isPlaying) watching = scope.launch { follow() } else recordProgress()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val video = mutableNow.value?.video ?: return
+            val fallback = video.media?.fallbackUrl
+            when {
+                error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                    player.seekToDefaultPosition()
+                    player.prepare()
+                }
+                fallback != null && !triedFallback -> {
+                    triedFallback = true
+                    open(video, fallback, player.currentPosition)
+                }
+                else -> mutableNow.update { it?.copy(failed = true) }
+            }
+        }
+    }
+
+    private companion object {
+        const val MS = 1000L
+        const val SEEK_MS = 10_000L
+        const val TICK_MS = 250L
+        const val TICKS_PER_RECORD = 60 // 15 s
+    }
+}

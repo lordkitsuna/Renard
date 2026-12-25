@@ -70,6 +70,12 @@ dependencies {
     implementation(libs.navigation.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.dash)
+    implementation(libs.media3.hls)
+    implementation(libs.media3.okhttp)
+    implementation(libs.media3.session)
+    implementation(libs.media3.ui)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

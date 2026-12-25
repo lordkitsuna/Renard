@@ -57,6 +57,12 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
+    /** For answers that wait for YouTube. */
+    private val patientClient = this.client.newBuilder()
+        .callTimeout(PATIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(PATIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     suspend fun signIn(server: HttpUrl, request: SignInRequest): SignedIn {
         val body = json.encodeToString(SignInRequest.serializer(), request).toRequestBody(JSON_TYPE)
         return call(Request.Builder().url(server.at("x/app/v1/sessions")).post(body).build(), SignedIn.serializer())
@@ -73,6 +79,16 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
 
     suspend fun feed(credentials: Credentials, group: String?, hideWatched: Boolean, before: String?): FeedPage =
         credentials.get(FeedPage.serializer(), "x/app/v1/feed", "group" to group, "hideWatched" to "$hideWatched", "before" to before)
+
+    suspend fun watch(credentials: Credentials, videoId: String): Watch {
+        val request = credentials.request("x/app/v1/watch/$videoId").build()
+        return call(request, Watch.serializer(), patientClient)
+    }
+
+    suspend fun reportProgress(credentials: Credentials, report: ProgressReport) {
+        val body = json.encodeToString(ProgressReport.serializer(), report).toRequestBody(JSON_TYPE)
+        send(credentials.request("x/app/v1/progress").post(body).build())
+    }
 
     suspend fun live(credentials: Credentials): LiveNow = credentials.get(LiveNow.serializer(), "x/live")
 
@@ -116,8 +132,12 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         return call(request(path).url(url.build()).build(), body)
     }
 
-    private suspend fun <T> call(request: Request, body: DeserializationStrategy<T>): T {
-        val text = send(request)
+    private suspend fun <T> call(
+        request: Request,
+        body: DeserializationStrategy<T>,
+        client: OkHttpClient = this.client,
+    ): T {
+        val text = send(request, client)
         return try {
             json.decodeFromString(body, text)
         } catch (error: SerializationException) {
@@ -126,7 +146,7 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     }
 
     /** The body of a successful answer. */
-    private suspend fun send(request: Request): String = withContext(Dispatchers.IO) {
+    private suspend fun send(request: Request, client: OkHttpClient = this.client): String = withContext(Dispatchers.IO) {
         val (response, text) = try {
             client.newCall(request).await().use { it to it.body.string() }
         } catch (error: LocalNetworkException) {
@@ -156,6 +176,7 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         }
         private val JSON_TYPE = "application/json".toMediaType()
         private const val CALL_TIMEOUT_SECONDS = 30L
+        const val PATIENT_TIMEOUT_SECONDS = 45L
         private const val HTTP_NOT_FOUND = 404
     }
 }

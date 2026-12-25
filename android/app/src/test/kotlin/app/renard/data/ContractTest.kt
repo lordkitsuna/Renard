@@ -3,9 +3,11 @@ package app.renard.data
 import app.renard.data.api.FeedPage
 import app.renard.data.api.LiveNow
 import app.renard.data.api.Me
+import app.renard.data.api.ProgressReport
 import app.renard.data.api.RenardApi
 import app.renard.data.api.SignInRequest
 import app.renard.data.api.SignedIn
+import app.renard.data.api.Watch
 import java.io.File
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.StructureKind
@@ -33,14 +35,22 @@ class ContractTest {
         reads(SignedIn.serializer().descriptor, answer("/x/app/v1/sessions", "post", "201"), "SignedIn")
         reads(FeedPage.serializer().descriptor, answer("/x/app/v1/feed", "get", "200"), "FeedPage")
         reads(LiveNow.serializer().descriptor, answer("/x/live", "get", "200"), "LiveNow")
+        reads(Watch.serializer().descriptor, answer("/x/app/v1/watch/{videoId}", "get", "200"), "Watch")
     }
 
     @Test
     fun requestsSendWhatTheServerRequires() {
         val body = operation("/x/app/v1/sessions", "post").obj("requestBody").schema()
-        val sent = SignInRequest.serializer().descriptor
-        assertEquals(required(body), (0 until sent.elementsCount).map(sent::getElementName).toSet())
+        assertEquals(required(body), names(SignInRequest.serializer().descriptor))
+        val report = operation("/x/app/v1/progress", "post").obj("requestBody").schema()
+        assertEquals(required(report), names(ProgressReport.serializer().descriptor))
+        val entry = resolve(report.obj("properties").obj("entries").obj("items"))
+        val sent = names(ProgressReport.Entry.serializer().descriptor)
+        assertTrue("$sent has all required", sent.containsAll(required(entry)))
+        assertTrue("$sent are all known", entry.obj("properties").keys.containsAll(sent))
     }
+
+    private fun names(model: SerialDescriptor) = (0 until model.elementsCount).map(model::getElementName).toSet()
 
     private fun operation(path: String, method: String) = contract.obj("paths").obj(path).obj(method)
 
@@ -67,7 +77,12 @@ class ContractTest {
         for (index in 0 until model.elementsCount) {
             val name = model.getElementName(index)
             val field = model.getElementDescriptor(index)
-            val property = resolve(schema.obj("properties").obj(name))
+            // An optional object is written as "anyOf": the object, or null.
+            val written = schema.obj("properties").obj(name)
+            val variants = written["anyOf"]?.jsonArray?.map { it.jsonObject } ?: listOf(written)
+            val (nulls, others) = variants.partition { it["type"] == JsonPrimitive("null") }
+            assertTrue("$at.$name may be null", nulls.isEmpty() || field.isNullable)
+            val property = resolve(others.single())
             if (!model.isElementOptional(index)) {
                 assertTrue("$at.$name is always sent", name in required(schema))
             }

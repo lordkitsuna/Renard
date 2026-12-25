@@ -4,7 +4,7 @@ The first-party app for a Renard server. Plan and scope:
 `docs/android/`; the server never needs this directory.
 
 - Kotlin, Compose with Material 3, OkHttp, kotlinx.serialization,
-  DataStore, Room, Navigation, Coil. Android 8.0 (API 26) or newer, no Google services.
+  DataStore, Room, Navigation, Coil, Media3. Android 8.0 (API 26) or newer, no Google services.
 - Build: JDK 17 or newer, Android SDK platform 37.2 and Build Tools
   36.0.0, `ANDROID_HOME` set. Then, in this directory:
   `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`
@@ -16,6 +16,11 @@ The first-party app for a Renard server. Plan and scope:
 - Lists are made of `Card`s, whatever route they come from. `Pager` loads
   them page by page; the feed goes through the Room cache instead, which
   is dropped on a schema change and on sign-out.
+- `player/Playback` is the one player, used from the main thread; screens
+  observe `now`. `PlaybackService` keeps it going in the background.
+  `ServerAuth` adds the session to media requests, for the server only.
+- Watch progress goes through a table (`ProgressDao`) that is emptied when
+  the server has it. It shares the feed cache's database and its fate.
 - The session token is encrypted with an Android Keystore key and left
   out of backups. The app only talks `https`; debug builds also accept
   certificates the user installed, for test servers.

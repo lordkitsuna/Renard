@@ -5,6 +5,7 @@ import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.text.HtmlCompat
 
 /** A count in short form, such as "1.2M". */
 @Composable
@@ -22,3 +23,6 @@ fun relativeTime(millis: Long): String = DateUtils.getRelativeTimeSpanString(
     System.currentTimeMillis(),
     DateUtils.MINUTE_IN_MILLIS,
 ).toString()
+
+/** The text of the server's HTML. */
+fun plainText(html: String): String = HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()

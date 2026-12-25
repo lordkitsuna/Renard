@@ -1883,6 +1883,19 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-3 (12-25): the app plays YouTube videos.
+- One ExoPlayer (Media3) for the whole app, in `Playback`; the service
+  only shows it to the system. It plays on under other screens (mini
+  player), in the small window and with the screen off.
+- The session goes with every media request, to the server's own origin
+  only. If the stream dies, the plain manifest is tried once.
+- Skipping follows the web player's defaults, resuming its limits.
+  Progress is stored on the phone first, so none is lost offline.
+- Emulator, as a guest: video, live, chapters, skip, fullscreen, resume,
+  offline. YouTube answered 403 inside some videos without a PO token,
+  for plain requests too; the app then offers to try again.
+- `openapi.json` describes the watch bundle's lists.
+
 fix-kept-dash (12-25): the kept viewer's manifest is built from their own streams.
 - Live (install agent, after fix-kept-streams): `/x/dash` answered 500
   and the player fell back to one progressive stream. The kept-first

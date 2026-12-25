@@ -9,9 +9,13 @@ import app.renard.data.BrowseRepository
 import app.renard.data.DataStoreSessionStore
 import app.renard.data.FeedRepository
 import app.renard.data.KeystoreCipher
+import app.renard.data.WatchRepository
 import app.renard.data.api.LocalNetworkGuard
 import app.renard.data.api.RenardApi
 import app.renard.data.cache.FeedCache
+import app.renard.player.Playback
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /** The app's dependencies, wired by hand. */
@@ -24,9 +28,17 @@ class AppContainer(context: Context) {
 
     private val cache = FeedCache.open(context.applicationContext)
 
-    val accounts = AccountRepository(api, sessions, deviceName(), cache.dao()::clear)
+    val accounts = AccountRepository(api, sessions, deviceName(), ::forgetAccount)
     val feed = FeedRepository(accounts, cache.dao())
     val browse = BrowseRepository(accounts)
+    val watch = WatchRepository(accounts, cache.progress())
+    val playback = Playback(context.applicationContext, http, watch)
+
+    private suspend fun forgetAccount() {
+        withContext(Dispatchers.Main) { playback.discard() }
+        cache.dao().clear()
+        cache.progress().clear()
+    }
 }
 
 /** Before Android 17 every app with internet access may. */

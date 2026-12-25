@@ -134,8 +134,10 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] api-app-3 (12-25) — A3 watch bundle (`/x/app/v1/watch/{id}`, fetched as the
   viewer), A4 media requests tested with the app's header, A6 offline progress
   (`/x/app/v1/progress`). Not tried yet: playback with a real kept session.
-- [ ] android-3 — player: DASH/HLS, background, PiP, SponsorBlock, chapters, resume.
-- [ ] android-4 — comments, transcript, playlists, queue, history, preferences, cookies.
+- [x] android-3 (12-25) — player: DASH/HLS, background, PiP, SponsorBlock, chapters,
+  resume, offline progress. Not tried yet: a kept YouTube session, Android below 17.
+- [ ] android-4 — comments, transcript, playlists, queue, history, preferences, cookies;
+  autoplay, skip settings, links and times in descriptions.
 - [ ] android-5 — Twitch live, VODs, chat, YouTube live chat; G1 ad-free token, G2 VOD resume.
 - [ ] api-app-4, android-6 — A7 notifications, A5 downloads.
 - [ ] android-7 — shared links, tablets, polish, release build notes.

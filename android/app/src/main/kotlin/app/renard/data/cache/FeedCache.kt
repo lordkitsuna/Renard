@@ -21,6 +21,31 @@ data class FeedRow(val filter: String, val position: Int, val json: String)
 @Entity(tableName = "feed_ends")
 data class FeedEnd(@PrimaryKey val filter: String, val nextBefore: String?)
 
+/** Where the user stopped, until the server has it. */
+@Entity(tableName = "progress")
+data class ProgressRow(
+    @PrimaryKey val videoId: String,
+    val position: Long,
+    val duration: Long?,
+    val watchedAt: Long,
+)
+
+@Dao
+interface ProgressDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(row: ProgressRow)
+
+    @Query("SELECT * FROM progress ORDER BY watchedAt LIMIT :limit")
+    suspend fun oldest(limit: Int): List<ProgressRow>
+
+    /** Forgets a sent row, unless a newer one took its place. */
+    @Query("DELETE FROM progress WHERE videoId = :videoId AND watchedAt = :watchedAt")
+    suspend fun delete(videoId: String, watchedAt: Long)
+
+    @Query("DELETE FROM progress")
+    suspend fun clear()
+}
+
 @Dao
 abstract class FeedDao {
     @Query("SELECT json FROM feed WHERE filter = :filter ORDER BY position")
@@ -75,10 +100,12 @@ abstract class FeedDao {
     protected abstract suspend fun deleteAllEnds()
 }
 
-/** The feed as last seen, for a start without waiting and without network. */
-@Database(entities = [FeedRow::class, FeedEnd::class], version = 1, exportSchema = false)
+/** The feed as last seen, for a start without network, and unsent progress. */
+@Database(entities = [FeedRow::class, FeedEnd::class, ProgressRow::class], version = 2, exportSchema = false)
 abstract class FeedCache : RoomDatabase() {
     abstract fun dao(): FeedDao
+
+    abstract fun progress(): ProgressDao
 
     companion object {
         fun open(context: Context): FeedCache =

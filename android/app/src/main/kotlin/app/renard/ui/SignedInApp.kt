@@ -6,6 +6,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -43,6 +44,9 @@ import app.renard.ui.me.MeScreen
 import app.renard.ui.me.MeViewModel
 import app.renard.ui.search.SearchScreen
 import app.renard.ui.search.SearchViewModel
+import app.renard.ui.watch.MiniPlayer
+import app.renard.ui.watch.WatchScreen
+import app.renard.ui.watch.WatchViewModel
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -56,6 +60,9 @@ private data object AccountRoute
 
 @Serializable
 private data class ChannelRoute(val id: String)
+
+@Serializable
+private data class WatchRoute(val id: String)
 
 private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     FEED(FeedRoute, R.string.feed, R.drawable.ic_feed),
@@ -72,10 +79,23 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
         CardActions(
             openPage = { page -> context.openInBrowser(session, page) },
             openChannel = { id -> navigation.navigate(ChannelRoute(id)) },
+            watch = { id -> navigation.navigate(WatchRoute(id)) },
         )
     }
-    Scaffold(bottomBar = { BottomBar(navigation) }) { insets ->
-        val inside = Modifier.padding(insets).consumeWindowInsets(insets)
+    val entry by navigation.currentBackStackEntryAsState()
+    val watching = entry?.destination?.hasRoute(WatchRoute::class) == true
+    Scaffold(
+        bottomBar = {
+            if (!watching) {
+                Column {
+                    MiniPlayer(container.playback, open = actions.watch)
+                    BottomBar(navigation)
+                }
+            }
+        },
+    ) { insets ->
+        // The watch screen handles the insets itself, for fullscreen.
+        val inside = if (watching) Modifier else Modifier.padding(insets).consumeWindowInsets(insets)
         NavHost(navigation, startDestination = FeedRoute, modifier = inside) {
             composable<FeedRoute> { FeedScreen(viewModel { FeedViewModel(container.feed, session) }, actions) }
             composable<SearchRoute> { SearchScreen(viewModel { SearchViewModel(container.browse, session) }, actions) }
@@ -84,6 +104,11 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
                 val id = entry.toRoute<ChannelRoute>().id
                 val model = viewModel { ChannelViewModel(container.browse, session, id) }
                 ChannelScreen(model, actions, back = { navigation.popBackStack() })
+            }
+            composable<WatchRoute> { entry ->
+                val id = entry.toRoute<WatchRoute>().id
+                val model = viewModel { WatchViewModel(container.watch, container.playback, session, id) }
+                WatchScreen(model, container.playback, actions)
             }
         }
     }
@@ -110,7 +135,7 @@ private fun BottomBar(navigation: NavController) {
     }
 }
 
-/** Shows a page of the server's web UI, until the app has its own player. */
+/** Shows a page of the server's web UI: what the app has no screen for yet. */
 private fun Context.openInBrowser(session: StoredSession, page: String) {
     val address = session.credentials.server.toString() + page
     try {

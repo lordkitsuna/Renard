@@ -30,7 +30,15 @@ import app.renard.data.ChannelLink
 import coil3.compose.AsyncImage
 
 /** What tapping parts of a card does. */
-class CardActions(val openPage: (String) -> Unit, val openChannel: (String) -> Unit)
+class CardActions(
+    /** A page of the server's web UI. */
+    val openPage: (String) -> Unit,
+    val openChannel: (String) -> Unit,
+    /** A YouTube video, by its id. */
+    val watch: (String) -> Unit,
+) {
+    fun open(video: Card.Video) = if (video.youTubeId != null) watch(video.youTubeId) else openPage(video.page)
+}
 
 /** A list entry, full width. */
 @Composable
@@ -57,7 +65,7 @@ fun VideoCard(card: Card.Video, actions: CardActions, modifier: Modifier = Modif
         badge = badge(card),
         title = card.title,
         details = details(card),
-        open = { actions.openPage(card.page) },
+        open = { actions.open(card) },
         modifier = modifier,
         live = card.status == Card.Status.LIVE,
         channel = card.channel,

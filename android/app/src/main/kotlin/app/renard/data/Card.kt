@@ -29,6 +29,8 @@ sealed interface Card {
         val membersOnly: Boolean,
         /** The server's watch page, relative to its address. */
         val page: String,
+        /** The id if it is a YouTube video, which the app plays itself. */
+        val youTubeId: String? = null,
     ) : Card
 
     data class Channel(
@@ -77,6 +79,7 @@ fun FeedItem.toCard(): Card.Video {
             status != Card.Status.LIVE && vodId != null -> "ui/tw/v/$vodId"
             else -> "ui/tw/${login ?: channelId}"
         },
+        youTubeId = id.takeIf { youTube },
     )
 }
 
@@ -95,6 +98,7 @@ fun LiveEntry.toCard(): Card.Video {
         timeText = null,
         membersOnly = false,
         page = if (youTube) youTubePage(itemId) else "ui/tw/${login ?: id}",
+        youTubeId = itemId.takeIf { youTube },
     )
 }
 
@@ -125,6 +129,7 @@ fun ContentItem.toCard(): Card? {
                 timeText = uploadedDate,
                 membersOnly = false,
                 page = youTubePage(id),
+                youTubeId = id,
             )
         }
         else -> null

@@ -48,6 +48,23 @@
     <string name="views">%1$s views</string>
     <string name="subscribers">%1$s subscribers</string>
     <string name="video_count">%1$s videos</string>
+    <string name="likes">%1$s likes</string>
+    <string name="chapters">Chapters</string>
+    <string name="related">Up next</string>
+    <string name="starts">Starts %1$s</string>
+    <string name="not_playable">There is nothing to play yet.</string>
+    <string name="playback_failed">The video stopped and could not be started again.</string>
+    <string name="skip">Skip: %1$s</string>
+    <string name="skip_sponsor">Sponsor</string>
+    <string name="skip_selfpromo">Self-promotion</string>
+    <string name="skip_interaction">Like and subscribe</string>
+    <string name="skip_intro">Intro</string>
+    <string name="skip_outro">Endcards and credits</string>
+    <string name="skip_preview">Preview or recap</string>
+    <string name="skip_music">Non-music part</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="close">Close</string>
     <string name="no_browser">No app can open this page.</string>
 
     <string name="admin">Administrator</string>
