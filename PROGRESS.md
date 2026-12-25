@@ -1,6 +1,10 @@
 # PROGRESS
 
 ## State
+android-0 (12-25): documents only. The owner decided on a first-party
+Android app (docs/DECISIONS.md); web features against the API:
+docs/android/API_GAPS.md; tools: docs/android/TOOLING.md; order: PLAN.md
+"Android app". The workspace builds and passes its tests without `android/`.
 sabr-web-6 (12-25): every desktop WEB request (player, other Innertube
 calls, SABR) presents one browser: the keeper's Chromium as its held
 youtube.com page states it (`extractor::keeper_profile`), else Chrome 159
@@ -262,6 +266,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
+Android app: api-app-1 (A1, A8, G4). The app session works on `Plex` through
+labelled Docker images (docs/android/TOOLING.md).
 Owner: decide whether IOS/MWEB redirects should also keep the target's
 query (sabr-wire.md "Browser behaviour").
 Owner's server: enable `[youtube.keeper]` and re-save cookies from a

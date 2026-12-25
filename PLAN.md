@@ -117,6 +117,23 @@ sabr-web-2 (12-24) — wait tickets honoured; sabr-web-1 (12-24) —
 session keeper (`[youtube.keeper]`); sabr-web-4 (12-24) — kept viewers
 watch every video signed in.
 
+## Android app (owner 12-25, see docs/DECISIONS.md)
+One sub-step per session. Scope of each: `docs/android/STARTER_PROMPT.md`; gaps A1-A9
+and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOOLING.md`.
+- [x] android-0 (12-25) — decision, API audit, tooling report, isolation baseline.
+- [ ] api-app-1 — A1 me and capabilities, A8 error codes, G4 explicit private caching.
+- [ ] android-1 — scaffold, theme, sign-in, token storage, "me" screen (SDK: Docker image).
+- [ ] api-app-2 — A2 device sessions, A6 feed sync (with a newest-first start).
+- [ ] android-2 — feed, channel, search, Room cache.
+- [ ] api-app-3 — A3 watch bundle (with the web page's signed-in retry), A4 media
+  requests checked with a kept session.
+- [ ] android-3 — player: DASH/HLS, background, PiP, SponsorBlock, chapters, resume.
+- [ ] android-4 — comments, transcript, playlists, queue, history, preferences, cookies.
+- [ ] android-5 — Twitch live, VODs, chat, YouTube live chat; G1 ad-free token, G2 VOD resume.
+- [ ] api-app-4, android-6 — A7 notifications, A5 downloads.
+- [ ] android-7 — shared links, tablets, polish, release build notes.
+Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.
+
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,
   PiP, sleep timer; clickable timestamps (done: rich-text-1, 12-07; sleep
@@ -130,8 +147,8 @@ watch every video signed in.
   botguard content token as `pot` (with and without `c=WEB`) on the
   caption URL `/streams` returns; untried: a caption URL from a WEB-client player
   response.
-- Feed paging/filters + `/x/streams?ids=` together with the LibreTube fork work (parked
-  12-19: the fork is not ready).
+- Feed paging/filters + `/x/streams?ids=`: was tied to the LibreTube fork, which the
+  Android app replaces (12-25); see "Android app" above.
 - Admin health/metrics (done: admin-metrics-1, 12-07 — `/ui/admin` +
   `/x/admin/overview`). Server-side SABR only if the canary test fires.
 

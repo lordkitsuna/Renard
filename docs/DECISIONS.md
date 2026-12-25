@@ -210,7 +210,24 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   and lights up if a source ever appears. BTTV quirks: `/3/cached/emotes/global`
   works but `/3/cached/global` is 404; the user endpoint 404s for some real logins
   (pajlada) — treat NotFound as "channel has none", not an error.
-## LibreTube fork (separate project, after the rewrite)
+## First-party Android app (owner 12-25)
+- Renard gets its own Android app (Kotlin) that offers what the web UI does,
+  made for phones. It replaces work for legacy clients: LibreTube and old
+  Piped clients keep the Piped-compatible API as it is, but get no new
+  features. App features go into the extended API (`/x/...`), never into
+  Piped-shaped responses.
+- Renard stays the only backend: the app talks only to the Renard server the
+  user enters, never to YouTube, Twitch or googlevideo.
+- The app lives in `android/` in this repository and must never be required
+  to develop, build, test or deploy Renard: no Cargo member, `build.rs`, path
+  dependency or `include_str!` points into it, and everything works with it
+  deleted and without a JDK or Android SDK. The app reads the server's
+  contract (`/x/openapi.json`); the server never reads app files. App checks
+  are separate and opt-in.
+- No Google services (no Firebase). The release signing key is the owner's.
+- Plan and audit: `docs/android/`.
+
+## LibreTube fork (replaced 12-25 by "First-party Android app")
 - Revert e7812c76b and abd907390, resolve the three conflicts, Piped vs NewPipe as a
   setting, keep the `/proxy` path prefix, remove the Trending tab, later use the extended API.
 
