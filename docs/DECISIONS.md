@@ -274,6 +274,10 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   video, and the account's watch history may fill.
 - Long term the requests should look as much like the real browser's as
   possible, even where not needed today (PLAN.md "Now", sabr-web-*).
+- Audio only (owner 12-25): the player drops the video track
+  (fix-audio-only-video), so the client receives no video. The server's
+  SABR session keeps asking YouTube for audio and video, as the web
+  player does; no audio-only SABR session.
 
 ## Name and look (owner 12-19)
 - The project is **Renard** (was rustpiped). Program, packages, paths and the
