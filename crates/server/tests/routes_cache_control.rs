@@ -79,3 +79,26 @@ async fn an_invalid_video_id_has_no_cache_header() {
         "a 400 response is not cached"
     );
 }
+
+/// A guest's `/streams` answer stays shareable, but says it depends on
+/// the credentials: a signed-in viewer's own answer (`private, no-store`)
+/// must never come out of a shared cache for someone else
+/// (fix-kept-streams).
+#[tokio::test]
+async fn a_guest_streams_answer_is_shared_but_varies_on_credentials() {
+    let response = get(&format!("/streams/{}", common::WATCHABLE_VIDEO)).await;
+    assert_eq!(response.status(), StatusCode::OK, "/streams returns 200");
+    assert_eq!(
+        cache_control(&response).as_deref(),
+        Some("public, s-maxage=21540, max-age=30"),
+        "a guest answer keeps its shared cache time"
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get(axum::http::header::VARY)
+            .and_then(|value| value.to_str().ok()),
+        Some("Cookie, Authorization"),
+        "the answer varies on the viewer's credentials"
+    );
+}

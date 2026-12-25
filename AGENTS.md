@@ -70,9 +70,11 @@ reach a commit), and keep them current.
   fields and status codes follow Piped, because existing apps depend on
   them. New features go into `/x/` routes, documented in
   `docs/openapi.json`.
-- A per-user answer is never publicly cacheable: nginx caches the Piped
-  routes listed in `crates/api/src/cache_control.rs`, so per-user data
-  must not live under them.
+- A per-user answer is never publicly cacheable. The Piped routes in
+  `crates/api/src/cache_control.rs` are marked cacheable for shared
+  caches (`public`, `s-maxage`); an answer built from one viewer's
+  credentials sets `Cache-Control: private, no-store` itself, which the
+  middleware then keeps.
 - A design decision goes into `docs/DECISIONS.md`; facts that will still
   matter (wire quirks, traps) go into the matching `docs/inventory/`
   file. Update `PLAN.md` and add a `HISTORY.md` entry for each step.

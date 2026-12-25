@@ -553,21 +553,9 @@ async fn watch_streams<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    match Box::pin(state.extractor.streams(video_id)).await {
-        Err(error) if error.is_login_wall() && !error.is_age_restricted() => {
-            let Some(credentials) = api::viewer_credentials(state, headers).await else {
-                return Err(error);
-            };
-            Box::pin(
-                state
-                    .extractor
-                    .streams_with_credentials(video_id, &credentials),
-            )
-            .await
-            .map_err(|_| error)
-        }
-        other => other,
-    }
+    api::viewer_streams(state, headers, video_id)
+        .await
+        .map(|viewer| viewer.streams)
 }
 
 /// `GET /ui/watch?v=<id>`: the full watch page. A missing or invalid ID is a

@@ -112,7 +112,27 @@ where
         VideoId::try_new(id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
     // sabr-web-4: a viewer whose session the keeper holds watches every
     // video as themselves.
-    let kept = crate::x_youtube_cookies::kept_viewer_credentials(&state, &headers).await;
+    let mut kept = crate::x_youtube_cookies::kept_viewer_credentials(&state, &headers).await;
+    // fix-kept-streams: their own SABR stream first, without the guest
+    // fetch (from a flagged address it only meets the bot check). If that
+    // fails, the guest path below may still offer plain links.
+    if let Some(credentials) = kept.clone()
+        && query.plain.is_none()
+    {
+        match sabr_dash(
+            &state,
+            &headers,
+            peer,
+            &video_id,
+            &Streams::default(),
+            Viewer::Kept(credentials),
+        )
+        .await
+        {
+            Some(Ok(response)) => return Ok(response),
+            _ => kept = None,
+        }
+    }
     let streams = match Box::pin(state.extractor.streams(&video_id)).await {
         Ok(streams) => streams,
         // A guest wall (sign-in, bot or age): a signed-in viewer with

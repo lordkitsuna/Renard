@@ -67,7 +67,8 @@ pub(crate) async fn cache_control(request: Request, next: Next) -> Result<Respon
     let Some(value) = cache_control_for(&path) else {
         return Ok(response);
     };
-    if response.status().is_success() {
+    // A handler that chose its own (a private, per-viewer answer) keeps it.
+    if response.status().is_success() && !response.headers().contains_key(header::CACHE_CONTROL) {
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));

@@ -385,3 +385,42 @@ async fn the_watch_page_retries_a_bot_wall_signed_in() {
 
     test_db.drop_schema().await;
 }
+
+/// fix-kept-streams: the player's `/streams` call takes the same
+/// signed-in path as the watch page, and the viewer's own answer is
+/// marked private so no shared cache keeps it.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn streams_for_a_signed_in_viewer_are_their_own_and_private() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let path = format!("/streams/{BOT_WALLED_VIDEO}");
+
+    let (status, _, _) = send(&router, "GET", &path, None, None, "").await;
+    assert_ne!(status, StatusCode::OK, "guests: the refusal");
+
+    let (cookie, csrf) = signed_in(&router).await;
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    let (status, headers, body) = send(&router, "GET", &path, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains(BOT_WALLED_TITLE),
+        "the signed-in answer: {body}"
+    );
+    assert_eq!(
+        headers[axum::http::header::CACHE_CONTROL],
+        "private, no-store",
+        "the viewer's own answer is never shared"
+    );
+
+    test_db.drop_schema().await;
+}
