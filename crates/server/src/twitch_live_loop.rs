@@ -30,6 +30,13 @@ const VOD_LIMIT: i64 = 20;
 /// poll rounds, enough for Twitch to finish processing a long broadcast.
 pub const VOD_MAX_TRIES: i64 = 30;
 
+/// Poll rounds per full VOD backfill cycle (twitch-feed-1): every
+/// followed channel's saved broadcasts are listed once in this many
+/// rounds (30 minutes), a slice of the follows per round.
+pub const BACKFILL_CYCLE_TICKS: u64 = 15;
+/// The most channels listed in one round (one request each).
+const BACKFILL_MAX_PER_TICK: usize = 10;
+
 /// Whether a VOD thumbnail is Twitch's sized template on its CDN; while a
 /// VOD is processing Twitch answers a placeholder on another host.
 fn usable_vod_template(url: &str) -> bool {
@@ -88,6 +95,100 @@ pub async fn resolve_vods_once<S: api::VodInfoSource + Sync>(db: &Db, twitch: &S
         }
     }
     finished
+}
+
+/// The slice of `count` follows that round `tick` lists: about
+/// `count / BACKFILL_CYCLE_TICKS` of them (at least one, at most
+/// [`BACKFILL_MAX_PER_TICK`]), continuing where the last round stopped
+/// and wrapping around. Indices into the follow list.
+pub fn backfill_slice(count: usize, tick: u64) -> Vec<usize> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let cycle = usize::try_from(BACKFILL_CYCLE_TICKS).unwrap_or(1);
+    let per_tick = count.div_ceil(cycle).clamp(1, BACKFILL_MAX_PER_TICK);
+    let round = usize::try_from(tick % u64::try_from(count).unwrap_or(1)).unwrap_or(0);
+    let start = round.wrapping_mul(per_tick) % count;
+    (0..per_tick.min(count))
+        .map(|step| (start + step) % count)
+        .collect()
+}
+
+/// The feed row of one saved broadcast, in the shape the poller's items
+/// have after their VOD lookup; `None` without a publish time.
+pub fn vod_row(login: &str, vod: &api::VodItem) -> Option<db::TwitchVodRow> {
+    let created = vod.created_at_ms?;
+    // The list answers `{width}x{height}` like the VOD lookup; the channel
+    // page has seen `{w}x{h}` too.
+    let template = vod
+        .thumbnail
+        .as_deref()
+        .map(|url| url.replace("{w}x{h}", "{width}x{height}"))
+        .filter(|url| usable_vod_template(url));
+    Some(db::TwitchVodRow {
+        vod_id: vod.id.clone(),
+        uploaded_ms: created,
+        payload: serde_json::json!({
+            "type": "stream",
+            "title": vod.title,
+            "login": login,
+            "uploaderUrl": format!("/ui/tw/{login}"),
+            "game": vod.game,
+            "views": vod.view_count,
+            "ended": true,
+            "vodId": vod.id,
+            "vodChecked": true,
+            "vodThumbnail": template,
+            "duration": vod.length_seconds,
+            "vodCreatedMs": created,
+            "expiresAt": api::TwitchSource::vod_expires_at(created),
+        }),
+    })
+}
+
+/// Lists the saved broadcasts of this round's slice of the followed
+/// channels and stores the ones the poller has not (twitch-feed-1).
+/// A throttled answer ends the round; any other failure skips the channel
+/// until its next turn. Returns how many channels were stored.
+pub async fn backfill_vods_once<S: api::VodListSource + Sync>(
+    db: &Db,
+    twitch: &S,
+    tick: u64,
+) -> usize {
+    let mut follows = match db::twitch_follow_channels(db.pool()).await {
+        Ok(follows) => follows,
+        Err(error) => {
+            logging::warn(&format!(
+                "twitch vod backfill: follow lookup failed: {error}"
+            ));
+            return 0;
+        }
+    };
+    follows.sort_by(|a, b| a.channel_id.cmp(&b.channel_id));
+    let mut stored = 0;
+    for index in backfill_slice(follows.len(), tick) {
+        let follow = &follows[index];
+        let vods = match twitch.recent_vods(&follow.login).await {
+            Ok(vods) => vods,
+            Err(api::SourceError::Throttled) => {
+                logging::warn("twitch vod backfill: throttled, next round goes on");
+                break;
+            }
+            Err(error) => {
+                logging::warn(&format!("twitch vod backfill: listing failed: {error}"));
+                continue;
+            }
+        };
+        let rows: Vec<db::TwitchVodRow> = vods
+            .iter()
+            .filter_map(|vod| vod_row(&follow.login, vod))
+            .collect();
+        match db.store_twitch_vods(&follow.channel_id, &rows).await {
+            Ok(_) => stored += 1,
+            Err(error) => logging::warn(&format!("twitch vod backfill: storing failed: {error}")),
+        }
+    }
+    stored
 }
 
 /// Refreshes the display data (name, login, avatar, banner, description)
@@ -230,6 +331,7 @@ pub fn spawn_twitch_live_loop(
             interval.tick().await;
             poll_once(&db, &twitch).await;
             Box::pin(resolve_vods_once(&db, &twitch)).await;
+            Box::pin(backfill_vods_once(&db, &twitch, ticks)).await;
             if ticks.is_multiple_of(META_EVERY_TICKS) {
                 Box::pin(refresh_meta_once(&db, &twitch)).await;
             }

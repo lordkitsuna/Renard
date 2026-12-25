@@ -53,6 +53,7 @@ mod send_limit;
 mod sponsors;
 mod stream_urls;
 mod streams;
+mod twitch_feed;
 mod viewer_streams;
 mod vod_chat;
 // The routes using this module land in 4d-3b.
@@ -144,6 +145,7 @@ pub use crate::twitch_chat_ops::{
     twitch_link_start, twitch_linked_account, twitch_send_chat, twitch_unlink_account,
 };
 pub use crate::twitch_chat_send::TwitchChatSender;
+pub use crate::twitch_feed::{twitch_feed_items, twitch_stream_item};
 pub use crate::twitch_sessions::{
     TwitchSessionError, TwitchSessions, normalize_twitch_token, remove_twitch_session,
     store_twitch_session, twitch_session_status,
@@ -179,7 +181,7 @@ pub use model::streams::{ItemAccess, StreamItem};
 pub use model::video_id::VideoId;
 pub use sources::TwitchOAuthClient;
 pub use sources::TwitchSource;
-pub use sources::{ChannelMetaSource, Source, VodInfoSource, VodItem};
+pub use sources::{ChannelMetaSource, Source, VodInfoSource, VodItem, VodListSource};
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use sources::{SESSION_REJECTED, SourceError};
 pub use sources::{VodChatComment, VodChatPage};

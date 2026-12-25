@@ -7,8 +7,7 @@ use maud::Markup;
 use model::StreamItem;
 
 use crate::card::item_card;
-use crate::feed::order_feed;
-use crate::search::stream_card;
+use crate::feed::{feed_card, order_feed};
 
 /// One feed group: the heading data of a channel and its cards.
 pub struct FeedGroup {
@@ -32,14 +31,15 @@ pub fn group_by_channel(items: &[StreamItem]) -> Vec<FeedGroup> {
     let mut order: Vec<String> = Vec::new();
     let mut map: HashMap<String, Acc> = HashMap::new();
     for item in items {
-        let Some(raw) = item
-            .uploader_url
-            .as_deref()
-            .and_then(|url| url.strip_prefix("/channel/"))
-        else {
+        // A YouTube channel groups by its id, a Twitch one (twitch-feed-1)
+        // by its page; the key is also the heading's link.
+        let Some(id) = item.uploader_url.as_deref().and_then(|url| {
+            url.strip_prefix("/channel/")
+                .map(|id| format!("/ui/channel/{id}"))
+                .or_else(|| url.starts_with("/ui/tw/").then(|| url.to_owned()))
+        }) else {
             continue;
         };
-        let id = raw.to_string();
         if !map.contains_key(&id) {
             order.push(id.clone());
         }
@@ -65,12 +65,12 @@ pub fn group_by_channel(items: &[StreamItem]) -> Vec<FeedGroup> {
         };
         let cards: Vec<Markup> = order_feed(acc.items)
             .iter()
-            .map(|item| item_card(&stream_card(item)))
+            .map(|item| item_card(&feed_card(item)))
             .collect();
         let newest = acc.newest.unwrap_or(i64::MIN);
         groups.push(FeedGroup {
             channel_name: acc.name,
-            channel_url: format!("/ui/channel/{id}"),
+            channel_url: id,
             cards,
             order: (newest < 0, std::cmp::Reverse(newest)),
         });

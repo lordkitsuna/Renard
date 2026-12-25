@@ -241,3 +241,76 @@ fn live_strip_lists_youtube_streams() {
     assert!(strip.contains("Late show"), "{strip}");
     assert!(strip.contains("1200 watching"), "{strip}");
 }
+
+/// twitch-feed-1: a Twitch broadcast card links to its VOD or channel
+/// page, shows its length and age, and a live one its viewers.
+#[test]
+fn twitch_cards_link_to_twitch_pages() {
+    use crate::feed::feed_card;
+    let vod = StreamItem {
+        url: Some("/ui/tw/v/2611".to_owned()),
+        title: Some("Speedrun".to_owned()),
+        uploader_name: Some("Chan".to_owned()),
+        uploader_url: Some("/ui/tw/chan".to_owned()),
+        duration: 3_600,
+        views: 9,
+        uploaded: 1_700_000_000_000,
+        ..StreamItem::default()
+    };
+    let card = feed_card(&vod);
+    assert_eq!(card.url, "/ui/tw/v/2611");
+    assert_eq!(card.channel_url.as_deref(), Some("/ui/tw/chan"));
+    assert_eq!(card.duration_secs, Some(3_600));
+    assert!(card.published_text.is_some(), "the age is shown");
+
+    let live = StreamItem {
+        url: Some("/ui/tw/chan".to_owned()),
+        is_live: true,
+        duration: -1,
+        views: 120,
+        ..vod.clone()
+    };
+    let card = feed_card(&live);
+    assert_eq!(card.kind, ItemKind::Live);
+    assert_eq!(card.live_viewers, Some(120));
+    assert_eq!(card.views, None);
+
+    let ended = StreamItem {
+        url: Some("/ui/tw/chan".to_owned()),
+        duration: 0,
+        ..vod
+    };
+    assert_eq!(
+        feed_card(&ended).duration_secs,
+        None,
+        "an unknown length shows none"
+    );
+}
+
+/// The grouped view keeps a Twitch channel's broadcasts together, its
+/// heading linking to the channel page.
+#[test]
+fn grouping_puts_twitch_channels_in_their_own_groups() {
+    let mut youtube = item("yt", 60, 2_000);
+    youtube.uploader_url = Some("/channel/UCabc".to_owned());
+    youtube.uploader_name = Some("Tube".to_owned());
+    let mut twitch = item("tw", 60, 3_000);
+    twitch.url = Some("/ui/tw/v/1".to_owned());
+    twitch.uploader_url = Some("/ui/tw/chan".to_owned());
+    twitch.uploader_name = Some("Chan".to_owned());
+    let groups = group_by_channel(&[youtube, twitch.clone(), twitch]);
+    let headings: Vec<(&str, &str, usize)> = groups
+        .iter()
+        .map(|group| {
+            (
+                group.channel_name.as_str(),
+                group.channel_url.as_str(),
+                group.cards.len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        headings,
+        vec![("Chan", "/ui/tw/chan", 2), ("Tube", "/ui/channel/UCabc", 1)]
+    );
+}

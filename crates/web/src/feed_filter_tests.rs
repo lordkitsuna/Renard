@@ -145,6 +145,7 @@ fn since_newer_keeps_strictly_newer() {
 #[test]
 fn apply_filters_applies_both_filters() {
     let filters = FeedFilters {
+        source: crate::feed_filter::FeedSource::All,
         hide_watched: true,
         since: Some(1_000),
         subscription_group: None,
@@ -175,6 +176,7 @@ fn feed_query_lists_only_active_params() {
     assert_eq!(feed_query(false, &none), "");
     assert_eq!(feed_query(true, &none), "?group=channel");
     let watched = FeedFilters {
+        source: crate::feed_filter::FeedSource::All,
         hide_watched: true,
         since: None,
         subscription_group: None,
@@ -182,6 +184,7 @@ fn feed_query_lists_only_active_params() {
     };
     assert_eq!(feed_query(true, &watched), "?group=channel&hide_watched=1");
     let both = FeedFilters {
+        source: crate::feed_filter::FeedSource::All,
         hide_watched: true,
         since: Some(123),
         subscription_group: None,
@@ -227,6 +230,7 @@ fn video_id_round_trip_validates_test_ids() {
 #[test]
 fn load_more_carries_the_active_filters() {
     let filters = FeedFilters {
+        source: crate::feed_filter::FeedSource::All,
         hide_watched: true,
         since: Some(42),
         subscription_group: None,
@@ -251,6 +255,7 @@ fn load_more_without_filters_is_unchanged() {
 #[test]
 fn filter_toolbar_links_toggle_each_filter() {
     let filters = FeedFilters {
+        source: crate::feed_filter::FeedSource::All,
         hide_watched: true,
         since: Some(42),
         subscription_group: None,
@@ -336,4 +341,53 @@ fn a_pinned_view_names_the_plain_feed_explicitly() {
     };
     assert_eq!(feed_query(false, &hide), "?hide_watched=1");
     assert_eq!(feed_query(false, &FeedFilters::default()), "");
+}
+
+/// twitch-feed-1: `source=youtube|twitch` narrows the feed; anything else
+/// is both, and every feed link keeps the choice.
+#[test]
+fn the_source_filter_parses_and_carries_into_links() {
+    use crate::feed_filter::{FeedSource, source_requested, source_toggle};
+    let query = |value: &str| HashMap::from([("source".to_owned(), value.to_owned())]);
+    assert_eq!(source_requested(&query("youtube")), FeedSource::YouTube);
+    assert_eq!(source_requested(&query("twitch")), FeedSource::Twitch);
+    assert_eq!(source_requested(&query("TWITCH")), FeedSource::All);
+    assert_eq!(source_requested(&HashMap::new()), FeedSource::All);
+
+    let twitch = FeedFilters {
+        source: FeedSource::Twitch,
+        ..FeedFilters::default()
+    };
+    assert!(twitch.is_active(), "one service is a filter");
+    assert_eq!(feed_query(false, &twitch), "?source=twitch");
+    assert_eq!(feed_query(true, &twitch), "?group=channel&source=twitch");
+    assert!(
+        load_more(60, &twitch)
+            .into_string()
+            .contains("/ui/feed/more?offset=60&amp;source=twitch"),
+        "the next page stays on Twitch"
+    );
+    assert!(
+        filter_toolbar(false, &twitch)
+            .into_string()
+            .contains("source=twitch&amp;since=last"),
+        "new since last visit keeps the source"
+    );
+    assert_eq!(
+        feed_query(false, &FeedFilters::default()),
+        "",
+        "All adds nothing"
+    );
+
+    let toggle = source_toggle(false, &twitch).into_string();
+    assert!(toggle.contains(r#"href="/ui/feed">All</a>"#), "{toggle}");
+    assert!(
+        toggle.contains(r#"href="/ui/feed?source=youtube">YouTube</a>"#),
+        "{toggle}"
+    );
+    assert!(
+        toggle
+            .contains(r#"class="active" href="/ui/feed?source=twitch" aria-current="true">Twitch"#),
+        "{toggle}"
+    );
 }

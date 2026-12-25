@@ -52,6 +52,9 @@ pub struct NewestFeedQuery {
     pub before: Option<FeedBefore>,
     /// Only these YouTube channels (a subscription group).
     pub youtube_channels: Option<Vec<String>>,
+    /// Only this service's items (`youtube` or `twitch`); all when `None`
+    /// (twitch-feed-1).
+    pub service: Option<String>,
     /// Leave out YouTube videos in the user's watch history.
     pub hide_watched: bool,
     /// The page size.
@@ -163,6 +166,10 @@ impl Db {
             builder.push(" AND service = 'youtube' AND channel_id = ANY(");
             builder.push_bind(channels);
             builder.push(")");
+        }
+        if let Some(service) = &query.service {
+            builder.push(" AND service = ");
+            builder.push_bind(service);
         }
         if query.hide_watched {
             builder.push(

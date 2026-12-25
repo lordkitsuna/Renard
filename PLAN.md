@@ -117,6 +117,13 @@ sabr-web-2 (12-24) — wait tickets honoured; sabr-web-1 (12-24) —
 session keeper (`[youtube.keeper]`); sabr-web-4 (12-24) — kept viewers
 watch every video signed in.
 
+## Twitch in feed and search (owner 12-25, see docs/DECISIONS.md)
+- twitch-feed-1 (12-25, done): the web feed merges Twitch broadcasts, All /
+  YouTube / Twitch buttons, VOD backfill in the live poller.
+- twitch-search-1 (next): Twitch channels and live streams in search
+  (`searchUsers` + `searchStreams`, one page, no VOD search: the rest of
+  GQL search needs an integrity token), All / YouTube / Twitch buttons.
+
 ## Android app (owner 12-25, see docs/DECISIONS.md)
 One sub-step per session. Scope of each: `docs/android/STARTER_PROMPT.md`; gaps A1-A9
 and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOOLING.md`.

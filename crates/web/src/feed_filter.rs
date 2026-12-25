@@ -9,6 +9,48 @@ use maud::{Markup, html};
 use model::StreamItem;
 use model::video_id::VideoId;
 
+/// Which service's items the feed shows (twitch-feed-1): both by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FeedSource {
+    /// YouTube and Twitch together.
+    #[default]
+    All,
+    /// YouTube only.
+    YouTube,
+    /// Twitch only.
+    Twitch,
+}
+
+impl FeedSource {
+    /// The `source` parameter value; none for [`FeedSource::All`].
+    pub fn param(self) -> Option<&'static str> {
+        match self {
+            FeedSource::All => None,
+            FeedSource::YouTube => Some("youtube"),
+            FeedSource::Twitch => Some("twitch"),
+        }
+    }
+
+    /// Whether YouTube items are shown.
+    pub fn youtube(self) -> bool {
+        self != FeedSource::Twitch
+    }
+
+    /// Whether Twitch items are shown.
+    pub fn twitch(self) -> bool {
+        self != FeedSource::YouTube
+    }
+}
+
+/// The `source` parameter: `youtube` or `twitch`; anything else is both.
+pub fn source_requested(query: &HashMap<String, String>) -> FeedSource {
+    match query.get("source").map(String::as_str) {
+        Some("youtube") => FeedSource::YouTube,
+        Some("twitch") => FeedSource::Twitch,
+        _ => FeedSource::All,
+    }
+}
+
 /// The resolved feed filters of a request: the watched set to drop and the
 /// "newer than this" upload threshold, in unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -19,6 +61,8 @@ pub struct FeedFilters {
     pub since: Option<i64>,
     /// Keep only the channels of this subscription group of the user.
     pub subscription_group: Option<uuid::Uuid>,
+    /// Keep only this service's items.
+    pub source: FeedSource,
     /// The user's feed preferences differ from the plain defaults (prefs-2),
     /// so a bare `/ui/feed` redirects to their preferred view: a link to the
     /// plain newest-first view must then say `group=newest` explicitly. Not
@@ -29,7 +73,10 @@ pub struct FeedFilters {
 impl FeedFilters {
     /// Whether any filter is active.
     pub fn is_active(&self) -> bool {
-        self.hide_watched || self.since.is_some() || self.subscription_group.is_some()
+        self.hide_watched
+            || self.since.is_some()
+            || self.subscription_group.is_some()
+            || self.source != FeedSource::All
     }
 }
 
@@ -137,6 +184,9 @@ pub fn feed_query(group: bool, filters: &FeedFilters) -> String {
     if let Some(group) = filters.subscription_group {
         parts.push(format!("sgroup={group}"));
     }
+    if let Some(source) = filters.source.param() {
+        parts.push(format!("source={source}"));
+    }
     if parts.is_empty() && filters.pin_view {
         parts.push("group=newest".to_string());
     }
@@ -159,18 +209,30 @@ pub fn feed_url_last_visit(group: bool, hide_watched: bool) -> String {
 }
 
 /// [`feed_url_last_visit`] within a subscription group.
+#[cfg(test)]
 pub fn feed_url_last_visit_in(
     group: bool,
     hide_watched: bool,
     subscription_group: Option<uuid::Uuid>,
 ) -> String {
-    let base = feed_query(
+    feed_url_last_visit_with(
         group,
         &FeedFilters {
             hide_watched,
-            since: None,
             subscription_group,
+            ..FeedFilters::default()
+        },
+    )
+}
+
+/// [`feed_url_last_visit`] keeping `filters`' group and source.
+pub fn feed_url_last_visit_with(group: bool, filters: &FeedFilters) -> String {
+    let base = feed_query(
+        group,
+        &FeedFilters {
+            since: None,
             pin_view: false,
+            ..*filters
         },
     );
     if base.is_empty() {
@@ -191,6 +253,33 @@ pub fn load_more(offset: usize, filters: &FeedFilters) -> Markup {
     html! {
         button hx-get=(url) hx-target="this" hx-swap="outerHTML" type="button" class="load-more" {
             "Load more"
+        }
+    }
+}
+
+/// The All / YouTube / Twitch choice (twitch-feed-1), keeping the other
+/// view options.
+pub fn source_toggle(group: bool, filters: &FeedFilters) -> Markup {
+    let choices: Vec<(bool, String, &str)> = [
+        (FeedSource::All, "All"),
+        (FeedSource::YouTube, "YouTube"),
+        (FeedSource::Twitch, "Twitch"),
+    ]
+    .into_iter()
+    .map(|(source, label)| {
+        let url = feed_url(group, &FeedFilters { source, ..*filters });
+        (source == filters.source, url, label)
+    })
+    .collect();
+    html! {
+        div class="feed-toggle feed-source" role="group" aria-label="Show" {
+            @for (active, url, label) in choices {
+                @if active {
+                    a class="active" href=(url) aria-current="true" { (label) }
+                } @else {
+                    a href=(url) { (label) }
+                }
+            }
         }
     }
 }
@@ -217,6 +306,7 @@ fn toggle_pair(group: bool, filters: &FeedFilters) -> Markup {
 /// since last visit" filter.
 pub fn feed_header(group: bool, filters: &FeedFilters, no_previous_visit: bool) -> Markup {
     html! {
+        (source_toggle(group, filters))
         @if filters.is_active() {
             (filter_toolbar(group, filters))
         } @else {
@@ -258,8 +348,7 @@ pub fn filter_toolbar(group: bool, filters: &FeedFilters) -> Markup {
             ..*filters
         },
     );
-    let since_last =
-        feed_url_last_visit_in(group, filters.hide_watched, filters.subscription_group);
+    let since_last = feed_url_last_visit_with(group, filters);
     html! {
         div class="feed-toolbar" {
             div class="feed-toggle" {

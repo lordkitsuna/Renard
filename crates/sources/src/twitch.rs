@@ -15,7 +15,7 @@ use url::Url;
 use model::source::{ChannelMeta, ChannelRef, Item, LivePlayback, LiveStatus, Playback, Service};
 
 use crate::error::SourceError;
-use crate::source::{ChannelMetaSource, Source, VodInfoSource};
+use crate::source::{ChannelMetaSource, Source, VodInfoSource, VodListSource};
 use crate::twitch::gql::GqlUser;
 use crate::twitch::gql::{
     BATCH_SIZE, GqlPlaybackToken, GqlRequest, GqlResponse, PLAYBACK_QUERY, USERS_META_QUERY,
@@ -435,6 +435,16 @@ impl VodInfoSource for TwitchSource {
     ) -> impl Future<Output = Result<crate::VodItem, SourceError>> + Send {
         let vod_id = vod_id.to_owned();
         async move { TwitchSource::vod_info(self, &vod_id).await }
+    }
+}
+
+impl VodListSource for TwitchSource {
+    fn recent_vods(
+        &self,
+        login: &str,
+    ) -> impl Future<Output = Result<Vec<crate::VodItem>, SourceError>> + Send {
+        let login = login.to_owned();
+        async move { Ok(TwitchSource::list_vods(self, &login, None).await?.items) }
     }
 }
 

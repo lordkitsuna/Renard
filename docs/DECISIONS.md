@@ -202,6 +202,11 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
 - Optional ad-free viewing via a separately pasted Twitch session token, stored encrypted
   per user, with a clear warning; playback tokens cached per user. No ad filtering.
 - Clips, VODs with chat replay, low-latency toggle, theater mode. Mod actions maybe later.
+- Feed and search (owner 12-25): both show YouTube and Twitch together by default, with
+  All / YouTube / Twitch buttons. The feed gets each followed channel's saved broadcasts
+  in the background (one VOD list request per channel about every 30 minutes), not only
+  the streams the poller saw live. Search with All puts a row of Twitch live streams and
+  channels above the YouTube results.
 
 - Twitch chat badges (twitch-chat-3, verified live 2026-11-28): NO public no-auth badge
   endpoint exists (badges.twitch.tv has no DNS record — retired; Helix /chat/badges is

@@ -34,6 +34,16 @@ pub trait VodInfoSource {
     ) -> impl Future<Output = Result<crate::VodItem, SourceError>> + Send;
 }
 
+/// A source of a channel's recent saved broadcasts (twitch-feed-1): the
+/// Twitch source answers with one request.
+pub trait VodListSource {
+    /// The newest saved broadcasts of the channel `login`, newest first.
+    fn recent_vods(
+        &self,
+        login: &str,
+    ) -> impl Future<Output = Result<Vec<crate::VodItem>, SourceError>> + Send;
+}
+
 /// A source of items (videos, live streams, VODs and clips) from one service.
 pub trait Source {
     /// The service this source serves (e.g. [`Service::YouTube`]).

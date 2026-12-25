@@ -111,6 +111,7 @@ where
     let query = NewestFeedQuery {
         before,
         youtube_channels,
+        service: None,
         hide_watched: params.hide_watched,
         limit,
     };

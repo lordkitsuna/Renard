@@ -1883,6 +1883,24 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+twitch-feed-1 (12-25): Twitch in the web feed, with All / YouTube / Twitch.
+- The owner linked Twitch and found no way to see it in the feed: the web
+  feed read only YouTube subscriptions (Twitch was in "Live now" only).
+- The feed now merges the follows' stored Twitch broadcasts (live,
+  VOD, ended) with the YouTube uploads, newest first; `source=youtube` or
+  `source=twitch` shows one service. Links, load more, "new since last
+  visit" and the grouped view keep the choice; a one-service view does not
+  count as a feed visit. Twitch cards link to the VOD (`/ui/tw/v/{id}`) or
+  the channel; groups by Twitch channel work.
+- VOD backfill: each live-poller round lists the saved broadcasts of a
+  slice of the follows (every follow about every 30 minutes, at most 10
+  requests a round) and stores the ones the poller never saw as `vod-{id}`
+  items, newest 30 per channel. A VOD the poller's own item names, or the
+  archive of the stream live now, is skipped; the poller removes a
+  backfilled copy when it learns that VOD id.
+- `NewestFeedQuery.service` filters the newest-first query (the app feed
+  passes none).
+
 fix-audio-only-video (12-25): audio only loads no video.
 - The owner: audio only still showed (and so loaded) the video, only
   smaller. It had capped Shaka at 144p.

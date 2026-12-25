@@ -27,6 +27,7 @@ mod instance_counts;
 mod item_flags;
 mod twitch_live;
 mod twitch_sessions;
+mod twitch_vods;
 mod user_preferences;
 mod users;
 mod x_feed;
@@ -74,6 +75,7 @@ pub use twitch_live::{
     twitch_follow_channels, twitch_live_flags, twitch_live_for_user,
 };
 pub use twitch_sessions::{TwitchSession, TwitchSessionToken};
+pub use twitch_vods::{TwitchVodRow, VOD_ROWS_PER_CHANNEL, vod_item_id};
 pub use users::User;
 pub use x_feed::{FeedBefore, NewestFeedQuery, XFeedCursor, XFeedItem, XSubscription};
 pub use youtube_accounts::{YouTubeAccount, YouTubeCookie, YouTubeCookieTest};

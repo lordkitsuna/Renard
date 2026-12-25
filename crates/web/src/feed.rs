@@ -15,10 +15,10 @@ use model::StreamItem;
 
 use api::{ApiState, WebSession, WebSessionRejection};
 
-use crate::card::{item_card, safe_href};
+use crate::card::{CardItem, ItemKind, item_card, safe_href};
 use crate::feed_filter::{
     FeedFilters, SinceRequest, apply_filters, feed_header, feed_url, hide_watched_requested,
-    load_more, since_requested, subscription_group_requested,
+    load_more, since_requested, source_requested, subscription_group_requested,
 };
 use crate::layout::{SessionView, layout};
 use crate::search::stream_card;
@@ -31,6 +31,62 @@ const PAGE_SIZE: usize = 60;
 const GROUPED_LIMIT: usize = 300;
 /// The maximum load-more offset.
 const MAX_OFFSET: usize = 10_000;
+/// The most Twitch broadcasts the feed reads (twitch-feed-1).
+const TWITCH_LIMIT: u32 = 300;
+
+/// The card of a feed item: a Twitch broadcast (twitch-feed-1) links to
+/// its VOD or channel page as its item says, everything else is a YouTube
+/// card.
+pub fn feed_card(item: &StreamItem) -> CardItem {
+    let mut card = stream_card(item);
+    let Some(channel) = item
+        .uploader_url
+        .as_deref()
+        .filter(|url| url.starts_with("/ui/tw/"))
+    else {
+        return card;
+    };
+    card.url = item.url.clone().unwrap_or_default();
+    card.channel_url = Some(channel.to_owned());
+    card.duration_secs = u64::try_from(item.duration).ok().filter(|secs| *secs > 0);
+    if card.kind == ItemKind::Live {
+        card.live_viewers = card.views.take();
+    }
+    card.published_text =
+        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(item.uploaded) * 1_000_000)
+            .ok()
+            .filter(|_| item.uploaded > 0)
+            .map(|then| crate::format::time_ago(then, time::OffsetDateTime::now_utc()));
+    card
+}
+
+/// The feed's items for `filters.source` (twitch-feed-1): the YouTube
+/// uploads of `ids` (a subscription group already narrowed them) and the
+/// stored broadcasts of the user's Twitch follows. Subscription groups
+/// hold YouTube channels, so a group's feed has no Twitch part.
+async fn source_items<E>(
+    state: &ApiState<E>,
+    user_id: uuid::Uuid,
+    ids: Vec<String>,
+    filters: &FeedFilters,
+) -> Vec<StreamItem>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let Some(db) = &state.db else {
+        return Vec::new();
+    };
+    let mut items = if filters.source.youtube() {
+        Box::pin(api::authenticated_feed_items(state, db, ids)).await
+    } else {
+        Vec::new()
+    };
+    mark_youtube_live(state, &mut items).await;
+    if filters.source.twitch() && filters.subscription_group.is_none() {
+        items.extend(api::twitch_feed_items(state, db, user_id, TWITCH_LIMIT).await);
+    }
+    items
+}
 
 /// The feed items live-first: the live streams keep the core order at the
 /// top, then the known uploads newest-first, then the unknown dates.
@@ -90,7 +146,7 @@ pub fn feed_body(
     let cards: Vec<Markup> = ordered
         .iter()
         .take(PAGE_SIZE)
-        .map(|item| item_card(&stream_card(item)))
+        .map(|item| item_card(&feed_card(item)))
         .collect();
     html! {
         div class="feed" {
@@ -180,7 +236,7 @@ pub fn feed_fragment(ordered: &[StreamItem], offset: usize, filters: &FeedFilter
     let end = (offset + PAGE_SIZE).min(ordered.len());
     let cards: Vec<Markup> = ordered[offset..end]
         .iter()
-        .map(|item| item_card(&stream_card(item)))
+        .map(|item| item_card(&feed_card(item)))
         .collect();
     html! {
         div class="results" {
@@ -292,6 +348,7 @@ where
         hide_watched: hide_watched_requested(&query),
         since: None,
         subscription_group: selected.as_ref().map(|group| group.id),
+        source: source_requested(&query),
         pin_view,
     };
     let mut no_previous_visit = false;
@@ -315,8 +372,7 @@ where
     match api::subscription_ids(db, &user).await {
         Ok(ids) => {
             let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
-            let mut items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
-            mark_youtube_live(&state, &mut items).await;
+            let items = Box::pin(source_items(&state, user.id, ids, &filters)).await;
             let items = apply_filters(items, &filters, &watched);
             let view = SessionView::from_session(&session);
             if should_touch_feed_seen(&filters) {
@@ -326,10 +382,18 @@ where
             }
             // Best-effort like the visit record: a lookup failure just means
             // no strip.
-            let live = api::twitch_live_for_user(db.pool(), user.id)
-                .await
-                .unwrap_or_default();
-            let youtube_live = db.youtube_live_for_user(user.id).await.unwrap_or_default();
+            let live = if filters.source.twitch() {
+                api::twitch_live_for_user(db.pool(), user.id)
+                    .await
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let youtube_live = if filters.source.youtube() {
+                db.youtube_live_for_user(user.id).await.unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             Html(
                 layout(
                     "Feed",
@@ -386,6 +450,7 @@ where
             _ => None,
         },
         subscription_group: selected.as_ref().map(|group| group.id),
+        source: source_requested(&query),
         pin_view: false,
     };
     let watched = if filters.hide_watched {
@@ -397,8 +462,7 @@ where
         HashSet::new()
     };
     let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
-    let mut items = Box::pin(api::authenticated_feed_items(&state, db, ids)).await;
-    mark_youtube_live(&state, &mut items).await;
+    let items = Box::pin(source_items(&state, user.id, ids, &filters)).await;
     let ordered = order_feed(apply_filters(items, &filters, &watched));
     let offset = clamp_offset(query.get("offset").map(String::as_str));
     Html(feed_fragment(&ordered, offset, &filters).into_string()).into_response()
@@ -406,9 +470,12 @@ where
 
 /// Whether the feed visit should be recorded as "seen now": whenever the
 /// `since` filter is absent, even when "hide watched" is active — but not
-/// for one subscription group's feed, which shows only part of it.
+/// for one subscription group's feed or one service's, which show only
+/// part of it.
 pub(crate) fn should_touch_feed_seen(filters: &FeedFilters) -> bool {
-    filters.since.is_none() && filters.subscription_group.is_none()
+    filters.since.is_none()
+        && filters.subscription_group.is_none()
+        && filters.source == crate::feed_filter::FeedSource::All
 }
 
 #[cfg(test)]
@@ -418,6 +485,7 @@ mod tests {
     #[test]
     fn touches_when_since_absent_even_with_hide_watched() {
         let filters = FeedFilters {
+            source: crate::feed_filter::FeedSource::All,
             hide_watched: true,
             since: None,
             subscription_group: None,
@@ -429,10 +497,20 @@ mod tests {
     #[test]
     fn no_touch_when_since_present() {
         let filters = FeedFilters {
+            source: crate::feed_filter::FeedSource::All,
             hide_watched: false,
             since: Some(123),
             subscription_group: None,
             pin_view: false,
+        };
+        assert!(!should_touch_feed_seen(&filters));
+    }
+
+    #[test]
+    fn no_touch_for_one_services_feed() {
+        let filters = FeedFilters {
+            source: crate::feed_filter::FeedSource::Twitch,
+            ..FeedFilters::default()
         };
         assert!(!should_touch_feed_seen(&filters));
     }

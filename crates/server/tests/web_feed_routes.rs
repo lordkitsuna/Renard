@@ -803,3 +803,93 @@ async fn ui_feed_marks_youtube_live_streams() {
     );
     test_db.drop_schema().await;
 }
+
+/// twitch-feed-1: the feed shows the followed Twitch channels' broadcasts
+/// next to the YouTube uploads; `source=youtube` and `source=twitch` show
+/// one service, and the buttons offer all three.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_mixes_twitch_and_filters_by_service() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let uploads = [(CHANNEL_A, vec![item("Alpha Video One", 1_700_000_000_000)])];
+    let router = db_app(&test_db, feed_extractor(&uploads));
+    let (status, _body) = post(
+        router.clone(),
+        "/subscribe",
+        &json!({"channelId": CHANNEL_A}).to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the subscription succeeds");
+    let db = test_db.db();
+    let user = db
+        .user_by_username("alice")
+        .await
+        .expect("the user is read")
+        .expect("the user exists");
+    db.subscribe_twitch(user.id, "100000001", "Chan", "chan")
+        .await
+        .expect("the follow is stored");
+    db.store_twitch_vods(
+        "100000001",
+        &[db::TwitchVodRow {
+            vod_id: "2611".to_owned(),
+            uploaded_ms: 1_710_000_000_000,
+            payload: json!({
+                "type": "stream", "title": "Twitch Speedrun", "login": "chan",
+                "vodId": "2611", "vodChecked": true, "duration": 3600,
+                "expiresAt": i64::MAX,
+            }),
+        }],
+    )
+    .await
+    .expect("the broadcast is stored");
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+
+    let (status, _headers, body) = send(router.clone(), "/ui/feed", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the feed answers");
+    assert!(body.contains("Alpha Video One"), "YouTube is in the feed");
+    assert!(
+        body.contains("Twitch Speedrun"),
+        "Twitch is in the feed: {body}"
+    );
+    assert!(
+        body.contains(r#"href="/ui/tw/v/2611""#),
+        "the card opens the VOD"
+    );
+    assert!(
+        body.find("Twitch Speedrun") < body.find("Alpha Video One"),
+        "newest first across services"
+    );
+    assert!(
+        body.contains(r#"href="/ui/feed?source=twitch""#),
+        "the Twitch button"
+    );
+    assert!(
+        body.contains(r#"href="/ui/feed?source=youtube""#),
+        "the YouTube button"
+    );
+
+    let (_, _, body) = send(router.clone(), "/ui/feed?source=twitch", Some(&cookie)).await;
+    assert!(body.contains("Twitch Speedrun"));
+    assert!(
+        !body.contains("Alpha Video One"),
+        "no YouTube on the Twitch view"
+    );
+
+    let (_, _, body) = send(router.clone(), "/ui/feed?source=youtube", Some(&cookie)).await;
+    assert!(body.contains("Alpha Video One"));
+    assert!(
+        !body.contains("Twitch Speedrun"),
+        "no Twitch on the YouTube view"
+    );
+
+    let (_, _, body) = send(router, "/ui/feed?group=channel", Some(&cookie)).await;
+    assert!(
+        body.contains(r#"href="/ui/tw/chan""#),
+        "a Twitch channel group: {body}"
+    );
+
+    test_db.drop_schema().await;
+}

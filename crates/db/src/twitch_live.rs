@@ -279,6 +279,9 @@ pub async fn twitch_apply_round(
             .bind(&payload)
             .execute(&mut *tx)
             .await?;
+        if let Some(vod_id) = &status.vod_id {
+            crate::twitch_vods::drop_backfilled_vod(&mut *tx, &status.channel_id, vod_id).await?;
+        }
     }
     Ok(())
 }
@@ -300,6 +303,11 @@ async fn merge_item_payload(
         .bind(format!("live-{started_ms}"))
         .execute(&mut *tx)
         .await?;
+    // twitch-feed-1: the broadcast's own item now names its VOD, so a
+    // backfilled copy would list it twice.
+    if let Some(vod_id) = patch["vodId"].as_str() {
+        crate::twitch_vods::drop_backfilled_vod(&mut *tx, channel_id, vod_id).await?;
+    }
     Ok(())
 }
 
