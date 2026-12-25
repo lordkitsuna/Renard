@@ -6,6 +6,7 @@ import app.renard.chat.ChatPictures
 import app.renard.chat.LiveChat
 import app.renard.data.AccountRepository
 import app.renard.data.ChatRepository
+import app.renard.data.NewsRepository
 import app.renard.data.PlayTarget
 import app.renard.data.StoredSession
 import app.renard.data.TwitchRepository
@@ -16,6 +17,7 @@ import app.renard.player.Playback
 import app.renard.player.Program
 import app.renard.ui.ErrorText
 import app.renard.ui.chat.ChatSender
+import app.renard.ui.common.Alerts
 import app.renard.ui.common.Pager
 import app.renard.ui.toErrorText
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +51,7 @@ class TwitchChannelViewModel(
     private val twitch: TwitchRepository,
     private val accounts: AccountRepository,
     chats: ChatRepository,
+    news: NewsRepository,
     private val playback: Playback,
     private val session: StoredSession,
     private val login: String,
@@ -64,6 +67,7 @@ class TwitchChannelViewModel(
     val chat = LiveChat(viewModelScope) { chats.live(session, target) }
     val sender = ChatSender(viewModelScope) { chats.send(session, login, it) }
     val broadcasts = Pager(viewModelScope)
+    val alerts = Alerts(viewModelScope, news, session)
 
     init {
         load()
@@ -109,6 +113,8 @@ class TwitchChannelViewModel(
         try {
             val follow = twitch.followed(session, login)
             mutableState.update { it.copy(follow = follow, mayFollow = true) }
+            // Only a followed channel can be told about.
+            if (follow == null) alerts.clear() else alerts.load("twitch", follow.id)
         } catch (_: ApiException) {
             // The button stays away; the stream reports the problem.
         }

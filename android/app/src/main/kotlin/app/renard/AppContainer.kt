@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
 import app.renard.data.AccountRepository
 import app.renard.data.BrowseRepository
 import app.renard.data.ChatRepository
@@ -11,16 +14,21 @@ import app.renard.data.DataStoreSessionStore
 import app.renard.data.FeedRepository
 import app.renard.data.KeystoreCipher
 import app.renard.data.LibraryRepository
+import app.renard.data.NewsRepository
 import app.renard.data.SettingsRepository
 import app.renard.data.TwitchRepository
 import app.renard.data.WatchRepository
 import app.renard.data.api.LocalNetworkGuard
 import app.renard.data.api.RenardApi
 import app.renard.data.cache.FeedCache
+import app.renard.notify.NewsWorker
+import app.renard.notify.Notifier
 import app.renard.player.Playback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+
+private val Context.newsData: DataStore<Preferences> by preferencesDataStore("news")
 
 /** The app's dependencies, wired by hand. */
 class AppContainer(context: Context) {
@@ -39,6 +47,10 @@ class AppContainer(context: Context) {
     val twitch = TwitchRepository(accounts)
     val chats = ChatRepository(accounts)
     val library = LibraryRepository(accounts)
+    val notifier = Notifier(context.applicationContext)
+    val news = NewsRepository(accounts, context.applicationContext.newsData) {
+        NewsWorker.schedule(context.applicationContext, it)
+    }
     val settings = SettingsRepository(context.applicationContext, accounts)
     val playback = Playback(context.applicationContext, http, watch, library, settings)
 
@@ -47,6 +59,8 @@ class AppContainer(context: Context) {
         cache.dao().clear()
         cache.progress().clear()
         settings.forgetAccount()
+        news.forgetAccount()
+        notifier.clear()
     }
 }
 

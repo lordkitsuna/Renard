@@ -37,6 +37,7 @@ import app.renard.AppContainer
 import app.renard.R
 import app.renard.data.PlayTarget
 import app.renard.data.StoredSession
+import app.renard.data.api.ApiException
 import app.renard.ui.channel.ChannelScreen
 import app.renard.ui.channel.ChannelViewModel
 import app.renard.ui.common.CardActions
@@ -63,6 +64,8 @@ import app.renard.ui.twitch.TwitchChannelViewModel
 import app.renard.ui.watch.MiniPlayer
 import app.renard.ui.watch.WatchScreen
 import app.renard.ui.watch.WatchViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -108,9 +111,9 @@ private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:D
     ACCOUNT(AccountRoute, R.string.account, R.drawable.ic_account),
 }
 
-/** Everything behind the sign-in form. */
+/** Everything behind the sign-in form; it shows what is [asked] for. */
 @Composable
-fun SignedInApp(container: AppContainer, session: StoredSession) {
+fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableStateFlow<PlayTarget?>) {
     val navigation = rememberNavController()
     val context = LocalContext.current
     val actions = remember(navigation, context, session) {
@@ -123,6 +126,19 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
     }
     val watchIn = { id: String, list: String -> navigation.navigate(WatchRoute(id, list)) }
     LaunchedEffect(session) { container.settings.refresh(session) }
+    LaunchedEffect(session) {
+        try {
+            container.news.refresh(session)
+        } catch (_: ApiException) {
+            // The schedule stays as it is.
+        }
+    }
+    LaunchedEffect(navigation) {
+        asked.filterNotNull().collect { target ->
+            navigation.navigate(route(target))
+            asked.value = null
+        }
+    }
     LaunchedEffect(navigation) {
         container.playback.advanced.collect { id ->
             // The screen of the ended video goes on with the next one.
@@ -176,7 +192,7 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
             }
             composable<ChannelRoute> { entry ->
                 val id = entry.toRoute<ChannelRoute>().id
-                val model = viewModel { ChannelViewModel(container.browse, session, id) }
+                val model = viewModel { ChannelViewModel(container.browse, container.news, session, id) }
                 ChannelScreen(model, actions, back = { navigation.popBackStack() })
             }
             composable<WatchRoute> { entry ->
@@ -187,7 +203,15 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
             composable<TwitchChannelRoute> { entry ->
                 val login = entry.toRoute<TwitchChannelRoute>().login
                 val model = viewModel {
-                    TwitchChannelViewModel(container.twitch, container.accounts, container.chats, container.playback, session, login)
+                    TwitchChannelViewModel(
+                        container.twitch,
+                        container.accounts,
+                        container.chats,
+                        container.news,
+                        container.playback,
+                        session,
+                        login,
+                    )
                 }
                 val linkAccount = { navigation.navigate(TwitchAccountRoute) }
                 TwitchChannelScreen(model, container.playback, actions, linkAccount)

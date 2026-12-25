@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.renard.R
 import app.renard.data.api.ChannelPage
 import app.renard.ui.Problem
+import app.renard.ui.common.AlertChips
 import app.renard.ui.common.Avatar
 import app.renard.ui.common.CardActions
 import app.renard.ui.common.CardList
@@ -53,6 +54,7 @@ fun ChannelScreen(model: ChannelViewModel, actions: CardActions, back: () -> Uni
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Header(channel, state, model::toggleSubscribed)
                         state.problem?.let { Problem(it, retry = model::toggleSubscribed) }
+                        AlertChips(model.alerts)
                         Tabs(channel.tabs, state.tab, model::openTab)
                     }
                 }

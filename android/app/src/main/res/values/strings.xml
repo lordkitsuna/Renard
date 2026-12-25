@@ -159,6 +159,12 @@
     <string name="broadcast_muted">some parts have no sound</string>
     <string name="not_live">Not live right now.</string>
     <string name="refresh">Check again</string>
+    <string name="tell_uploads">Notify: new videos</string>
+    <string name="tell_live">Notify: goes live</string>
+    <string name="tell_refused">Android does not let Renard notify you. You can allow it in the system settings of the app.</string>
+    <string name="news_uploads_channel">New videos</string>
+    <string name="news_live_channel">Live streams</string>
+    <string name="news_live">%1$s is live</string>
     <string name="follow">Follow</string>
     <string name="unfollow">Unfollow</string>
 

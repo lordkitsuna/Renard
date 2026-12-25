@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.renard.data.BrowseRepository
 import app.renard.data.Card
+import app.renard.data.NewsRepository
 import app.renard.data.StoredSession
 import app.renard.data.api.ApiException
 import app.renard.data.api.ChannelPage
 import app.renard.data.videos
 import app.renard.ui.ErrorText
+import app.renard.ui.common.Alerts
 import app.renard.ui.common.Pager
 import app.renard.ui.toErrorText
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,12 +32,14 @@ data class ChannelState(
 
 class ChannelViewModel(
     private val browse: BrowseRepository,
+    news: NewsRepository,
     private val session: StoredSession,
     private val id: String,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ChannelState())
     val state: StateFlow<ChannelState> = mutableState.asStateFlow()
     val list = Pager(viewModelScope)
+    val alerts = Alerts(viewModelScope, news, session)
 
     init {
         openTab(null)
@@ -43,6 +47,7 @@ class ChannelViewModel(
             try {
                 val subscribed = browse.isSubscribed(session, id)
                 mutableState.update { it.copy(subscribed = subscribed) }
+                showAlerts(subscribed)
             } catch (_: ApiException) {
                 // The button stays away; the list reports the problem.
             }
@@ -65,6 +70,9 @@ class ChannelViewModel(
         }
     }
 
+    /** Only a followed channel can be told about. */
+    private fun showAlerts(subscribed: Boolean) = if (subscribed) alerts.load("youtube", id) else alerts.clear()
+
     /** The page's header names the channel already. */
     private fun withoutOwner(card: Card): Card =
         if (card is Card.Video && card.channel?.id == id) card.copy(channel = null) else card
@@ -77,6 +85,7 @@ class ChannelViewModel(
             try {
                 browse.setSubscribed(session, id, wanted)
                 mutableState.update { it.copy(subscribed = wanted, changing = false) }
+                showAlerts(wanted)
             } catch (error: ApiException) {
                 mutableState.update { it.copy(changing = false, problem = error.toErrorText()) }
             }

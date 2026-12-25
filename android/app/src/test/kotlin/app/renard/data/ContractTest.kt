@@ -17,6 +17,7 @@ import app.renard.data.api.LinkStart
 import app.renard.data.api.LinkState
 import app.renard.data.api.LiveNow
 import app.renard.data.api.Me
+import app.renard.data.api.News
 import app.renard.data.api.PlaylistPref
 import app.renard.data.api.Prefs
 import app.renard.data.api.ProgressReport
@@ -24,6 +25,7 @@ import app.renard.data.api.RenardApi
 import app.renard.data.api.ServerConfig
 import app.renard.data.api.SignInRequest
 import app.renard.data.api.SignedIn
+import app.renard.data.api.ToldChannels
 import app.renard.data.api.Transcript
 import app.renard.data.api.TwitchSessionStatus
 import app.renard.data.api.TwitchStream
@@ -56,6 +58,8 @@ class ContractTest {
         reads(Me.serializer().descriptor, answer("/x/app/v1/me", "get", "200"), "Me")
         reads(SignedIn.serializer().descriptor, answer("/x/app/v1/sessions", "post", "201"), "SignedIn")
         reads(FeedPage.serializer().descriptor, answer("/x/app/v1/feed", "get", "200"), "FeedPage")
+        reads(News.serializer().descriptor, answer("/x/app/v1/notifications", "get", "200"), "News")
+        reads(ToldChannels.serializer().descriptor, answer("/x/app/v1/notifications/channels", "get", "200"), "ToldChannels")
         reads(LiveNow.serializer().descriptor, answer("/x/live", "get", "200"), "LiveNow")
         reads(Watch.serializer().descriptor, answer("/x/app/v1/watch/{videoId}", "get", "200"), "Watch")
         reads(Prefs.serializer().descriptor, answer("/x/preferences", "get", "200"), "Prefs")
@@ -96,6 +100,9 @@ class ContractTest {
         assertEquals(required(follow), names(FollowRequest.serializer().descriptor))
         val chat = operation("/x/chat/twitch/{login}/send", "post").obj("requestBody").schema()
         assertEquals(required(chat), names(ChatText.serializer().descriptor))
+        val told = operation("/x/app/v1/notifications/channels", "put").obj("requestBody").schema()
+        val channel = resolve(told.obj("properties").obj("channels").obj("items"))
+        assertEquals(required(channel), names(ToldChannels.Channel.serializer().descriptor))
         val report = operation("/x/app/v1/progress", "post").obj("requestBody").schema()
         assertEquals(required(report), names(ProgressReport.serializer().descriptor))
         val entry = resolve(report.obj("properties").obj("entries").obj("items"))

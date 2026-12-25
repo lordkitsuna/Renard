@@ -91,6 +91,19 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     suspend fun feed(credentials: Credentials, group: String?, hideWatched: Boolean, before: String?): FeedPage =
         credentials.get(FeedPage.serializer(), "x/app/v1/feed", "group" to group, "hideWatched" to "$hideWatched", "before" to before)
 
+    /** What is new since [since], the cursor of the previous answer. */
+    suspend fun news(credentials: Credentials, since: String?): News =
+        credentials.get(News.serializer(), "x/app/v1/notifications", "since" to since)
+
+    suspend fun toldChannels(credentials: Credentials): ToldChannels =
+        credentials.get(ToldChannels.serializer(), "x/app/v1/notifications/channels")
+
+    /** Changes the channels named in [change] and answers all. */
+    suspend fun tellAbout(credentials: Credentials, change: ToldChannels): ToldChannels {
+        val body = json.encodeToString(ToldChannels.serializer(), change).toRequestBody(JSON_TYPE)
+        return call(credentials.request("x/app/v1/notifications/channels").put(body).build(), ToldChannels.serializer())
+    }
+
     suspend fun watch(credentials: Credentials, videoId: String): Watch {
         val request = credentials.request("x/app/v1/watch/$videoId").build()
         return call(request, Watch.serializer(), patientClient)

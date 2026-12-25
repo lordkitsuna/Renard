@@ -1883,6 +1883,19 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-6a (12-25): notifications in the app.
+- Channel pages have switches for new videos and for going live; Android
+  is asked for its permission with the first one.
+- WorkManager (new app dependency, androidx) asks the server every 15
+  minutes, Android's shortest interval, and only while a channel is
+  chosen. Android may delay it on a phone that lies still.
+- News counts as told once it is shown. Turning everything off forgets the
+  cursor, so turning it on again does not bring up what happened since.
+- A notification opens its video or channel through `renard://play/...`,
+  sent to the app's own activity only; the ids in it are checked.
+- Tried in the emulator with its clock moved ahead, not over a night on a
+  real phone.
+
 api-app-4 (12-25): notifications and video downloads for the app.
 - `/x/app/v1/notifications` (A7): new videos and started streams of the
   channels the user chose, since the cursor of the previous answer. The

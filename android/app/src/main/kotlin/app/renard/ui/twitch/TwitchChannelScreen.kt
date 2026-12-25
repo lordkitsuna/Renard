@@ -32,6 +32,7 @@ import app.renard.player.Playback
 import app.renard.ui.Problem
 import app.renard.ui.chat.ChatPanel
 import app.renard.ui.chat.SendBox
+import app.renard.ui.common.AlertChips
 import app.renard.ui.common.Avatar
 import app.renard.ui.common.CardActions
 import app.renard.ui.common.CardList
@@ -59,6 +60,7 @@ fun TwitchChannelScreen(model: TwitchChannelViewModel, playback: Playback, actio
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Header(model.target, state, model::toggleFollow)
+            AlertChips(model.alerts)
             state.problem?.let {
                 Problem(it, retry = model::load)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }
