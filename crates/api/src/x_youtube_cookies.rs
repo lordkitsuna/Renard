@@ -261,6 +261,26 @@ where
     Credentials::from_cookie_header(cookie.expose())
 }
 
+/// The viewer's YouTube session as the session keeper holds it right now
+/// (sabr-web-4): read live from the keeper's browser, not the database
+/// copy, which trails it by up to [`crate::KEEP_INTERVAL`]. `None` when no
+/// keeper runs, the viewer is anonymous, or their session is not kept (or
+/// was signed out).
+pub async fn kept_viewer_credentials<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+) -> Option<Credentials>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let keeper = state.youtube_cookies.keeper()?;
+    let user = crate::sabr_proxy::viewer_id(state, headers).await?;
+    match keeper.cookie(&user.to_string()).await {
+        Ok(Some(extractor::KeptSession::Cookie(cookie))) => Credentials::from_cookie_header(cookie),
+        _ => None,
+    }
+}
+
 /// Validates and stores the user's pasted cookies (a cookies.txt export or
 /// a `Cookie` header value), replacing any earlier ones.
 ///

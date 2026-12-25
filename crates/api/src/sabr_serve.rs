@@ -277,9 +277,50 @@ impl SabrServe {
         if let Some(open) = self.reused(&key) {
             return Ok(open);
         }
+        self.open_keyed(extractor, key, credentials, false).await
+    }
+
+    /// [`SabrServe::open_stream`] for a viewer whose YouTube session the
+    /// session keeper holds (sabr-web-4): the player response is fetched
+    /// AS the viewer first, for every video. When YouTube refuses it, the
+    /// guest fetch takes over, unless the attestor has no trusted visitor
+    /// (a guest web-client session would then be refused after a minute;
+    /// failing now lets the manifest serve plain links at once).
+    pub async fn open_stream_kept<E>(
+        &self,
+        extractor: &Arc<E>,
+        video_id: &VideoId,
+        owner: String,
+        credentials: Credentials,
+    ) -> Result<SabrOpen, SabrServeError>
+    where
+        E: Extractor + Send + Sync + 'static,
+    {
+        let key = SabrKey {
+            owner,
+            video_id: video_id.as_str().to_string(),
+        };
+        if let Some(open) = self.reused(&key) {
+            return Ok(open);
+        }
+        self.open_keyed(extractor, key, Some(credentials), true)
+            .await
+    }
+
+    /// Opens (or joins the open of) the stream for `key` and registers it.
+    async fn open_keyed<E>(
+        &self,
+        extractor: &Arc<E>,
+        key: SabrKey,
+        credentials: Option<Credentials>,
+        signed_in_first: bool,
+    ) -> Result<SabrOpen, SabrServeError>
+    where
+        E: Extractor + Send + Sync + 'static,
+    {
         let fallbacks = self.fallback_holder(&key);
         let opened = self
-            .open_table_stream(extractor, &key, &fallbacks, credentials)
+            .open_table_stream(extractor, &key, &fallbacks, credentials, signed_in_first)
             .await?;
         let source: Arc<dyn SabrSegmentSource> =
             Arc::new(StreamSource::new(opened.clone(), fallbacks));
@@ -331,6 +372,7 @@ impl SabrServe {
         key: &SabrKey,
         fallbacks: &Arc<Mutex<InitFallbacks>>,
         credentials: Option<Credentials>,
+        signed_in_first: bool,
     ) -> Result<Arc<SabrStream>, SabrServeError>
     where
         E: Extractor + Send + Sync + 'static,
@@ -346,18 +388,34 @@ impl SabrServe {
                 // Fresh on purpose: the SABR inputs are `serde(skip)`
                 // fields the cache strips, so only an uncached player
                 // response can carry them.
-                let (fresh, identity) = match extractor.streams_fresh(&id).await {
-                    Ok(fresh) => (fresh, identity_client),
-                    Err(error) => match credentials {
-                        Some(credentials) if error.is_login_wall() => (
-                            extractor
-                                .streams_with_credentials(&id, &credentials)
-                                .await
-                                .map_err(|_| SabrServeError::Unavailable)?,
-                            // The signed-in answer comes from this client.
-                            extractor::signed_in_player_client(),
-                        ),
-                        _ => return Err(SabrServeError::Unavailable),
+                let (fresh, identity) = match (signed_in_first, credentials) {
+                    // sabr-web-4: the kept session first.
+                    (true, Some(credentials)) => {
+                        match extractor.streams_with_credentials(&id, &credentials).await {
+                            Ok(fresh) => (fresh, extractor::signed_in_player_client()),
+                            Err(_) if !extractor.sabr_untrusted() => (
+                                extractor
+                                    .streams_fresh(&id)
+                                    .await
+                                    .map_err(|_| SabrServeError::Unavailable)?,
+                                identity_client,
+                            ),
+                            Err(_) => return Err(SabrServeError::Unavailable),
+                        }
+                    }
+                    (_, credentials) => match extractor.streams_fresh(&id).await {
+                        Ok(fresh) => (fresh, identity_client),
+                        Err(error) => match credentials {
+                            Some(credentials) if error.is_login_wall() => (
+                                extractor
+                                    .streams_with_credentials(&id, &credentials)
+                                    .await
+                                    .map_err(|_| SabrServeError::Unavailable)?,
+                                // The signed-in answer comes from this client.
+                                extractor::signed_in_player_client(),
+                            ),
+                            _ => return Err(SabrServeError::Unavailable),
+                        },
                     },
                 };
                 let mut input =

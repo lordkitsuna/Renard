@@ -106,16 +106,15 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 
 ## Now (owner-approved 12-24: signed-in SABR, see docs/DECISIONS.md)
 Findings: HISTORY.md sabr-web-2. In order:
-1. sabr-web-4 — the maintained session is the default path for every
-   video, not only after a sign-in/bot/age wall.
-2. sabr-web-3 — the request looks like the browser's: client version from
+1. sabr-web-3 — the request looks like the browser's: client version from
    the live player, `hl` en_US, `osName`, viewport, measured bandwidth,
    the three timers, track types 3, no playback rate 1.0; the capability
    blocks (state 38, 72, 79, streamer context 4) copied from a capture;
    a test compares the request layout with a stored browser capture.
-3. sabr-web-5 — per-format reports (request field 6) and browser pacing.
+2. sabr-web-5 — per-format reports (request field 6) and browser pacing.
 Done: sabr-web-2 (12-24) — wait tickets honoured; sabr-web-1 (12-24) —
-session keeper (`[youtube.keeper]`).
+session keeper (`[youtube.keeper]`); sabr-web-4 (12-24) — kept viewers
+watch every video signed in.
 
 ## Later (after Phase 7, decided)
 - Player extras: storyboards, loudness normalisation, auto-translated subtitles, audio-only,

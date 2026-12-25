@@ -1849,3 +1849,16 @@ sabr-web-1 (12-24): the session keeper.
 - Downtime: a written-back cookie left unused for 19 minutes was seeded
   into a new keeper, renewed and signed in. A cookie dies when another
   copy of the session renews it, not with age, so restarts keep sessions.
+
+sabr-web-4 (12-24): kept sessions watch every video signed in.
+- `/x/dash` reads the viewer's cookie live from the keeper
+  (`kept_viewer_credentials`; the database copy trails by up to 3 min) and
+  opens SABR with `SabrServe::open_stream_kept`: the signed-in player
+  response first; refused, the guest fetch, or nothing when the attestor
+  has no trusted visitor (the manifest then serves plain links at once).
+  Kept viewers need neither `prefer_sabr` nor the attestor; `?plain=1`
+  recovery is unchanged. Without the keeper nothing changes.
+- Live test `net_signin_kept_session_plays_every_video_signed_in`: with
+  `prefer_sabr` off and no attestor a kept viewer got a SABR manifest for
+  dQw4w9WgXcQ (716 segment URLs), segments loaded, and the write-back
+  stored a renewed cookie within the 3-minute interval.

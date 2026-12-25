@@ -582,6 +582,12 @@ Settings says "expired" and they paste new cookies.
 4. Restart and check the log for `session keeper enabled`. Its browser
    profile lives in `<data_dir>/session-keeper` and is cleared at every start.
 
+With the keeper, a user whose session it holds watches every video as
+themselves in the web player (over SABR, which a signed-in session gets
+without `prefer_sabr` and without the attestor). Their watch history on
+YouTube fills accordingly. If YouTube refuses the session for a video, the
+video plays the way it would for a guest.
+
 If Chromium fails to start, the log shows the reason. A warning that
 Renard "runs as process 1" means a container or unit runs it without an
 init: Chromium's leftover helper processes then pile up (set

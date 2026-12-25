@@ -21,6 +21,12 @@ use super::*;
 struct Recorder {
     fresh_error: ExtractError,
     signed_in: AtomicUsize,
+    /// Guest (fresh) fetches made.
+    fresh: AtomicUsize,
+    /// The signed-in answer's error, if it fails (sabr-web-4 tests).
+    signed_in_error: Option<ExtractError>,
+    /// What `sabr_untrusted` answers.
+    untrusted: bool,
 }
 
 impl Recorder {
@@ -28,6 +34,20 @@ impl Recorder {
         Arc::new(Self {
             fresh_error,
             signed_in: AtomicUsize::new(0),
+            fresh: AtomicUsize::new(0),
+            signed_in_error: None,
+            untrusted: false,
+        })
+    }
+
+    /// A recorder whose signed-in fetch fails with `error`.
+    fn refusing_the_viewer(error: ExtractError, untrusted: bool) -> Arc<Self> {
+        Arc::new(Self {
+            fresh_error: ExtractError::NotFound,
+            signed_in: AtomicUsize::new(0),
+            fresh: AtomicUsize::new(0),
+            signed_in_error: Some(error),
+            untrusted,
         })
     }
 }
@@ -38,6 +58,7 @@ impl Extractor for Recorder {
     }
 
     async fn streams_fresh(&self, _id: &VideoId) -> Result<Streams, ExtractError> {
+        self.fresh.fetch_add(1, Ordering::SeqCst);
         Err(self.fresh_error.clone())
     }
 
@@ -47,7 +68,14 @@ impl Extractor for Recorder {
         _credentials: &Credentials,
     ) -> Result<Streams, ExtractError> {
         self.signed_in.fetch_add(1, Ordering::SeqCst);
-        Ok(Streams::default())
+        match &self.signed_in_error {
+            Some(error) => Err(error.clone()),
+            None => Ok(Streams::default()),
+        }
+    }
+
+    fn sabr_untrusted(&self) -> bool {
+        self.untrusted
     }
 
     async fn comments(&self, _id: &VideoId) -> Result<CommentsPage, ExtractError> {
@@ -178,4 +206,47 @@ async fn other_failures_are_not_retried_signed_in() {
             "{error:?} is not a guest wall"
         );
     }
+}
+
+/// sabr-web-4: a kept session is fetched first, for any video; the guest
+/// fetch is not made when the viewer's answer came.
+#[tokio::test]
+async fn a_kept_session_is_fetched_first() {
+    let extractor = Recorder::failing_with(ExtractError::NotFound);
+    let result = serve()
+        .open_stream_kept(&extractor, &video(), "u1".to_owned(), credentials())
+        .await;
+    assert!(result.is_err(), "no SABR inputs in the fake answer");
+    assert_eq!(extractor.signed_in.load(Ordering::SeqCst), 1);
+    assert_eq!(extractor.fresh.load(Ordering::SeqCst), 0, "no guest fetch");
+}
+
+/// A refused kept session falls back to the guest fetch while the guest
+/// path is trusted.
+#[tokio::test]
+async fn a_refused_kept_session_falls_back_to_the_guest() {
+    let refused =
+        ExtractError::unavailable("YouTube did not accept the account credentials".to_owned());
+    let extractor = Recorder::refusing_the_viewer(refused, false);
+    let result = serve()
+        .open_stream_kept(&extractor, &video(), "u1".to_owned(), credentials())
+        .await;
+    assert!(result.is_err());
+    assert_eq!(extractor.signed_in.load(Ordering::SeqCst), 1);
+    assert_eq!(extractor.fresh.load(Ordering::SeqCst), 1, "the guest fetch");
+}
+
+/// Without a trusted guest path the open gives up at once (the manifest
+/// then serves plain links), instead of a guest session YouTube refuses
+/// after a minute.
+#[tokio::test]
+async fn a_refused_kept_session_without_a_trusted_guest_gives_up() {
+    let refused =
+        ExtractError::unavailable("YouTube did not accept the account credentials".to_owned());
+    let extractor = Recorder::refusing_the_viewer(refused, true);
+    let result = serve()
+        .open_stream_kept(&extractor, &video(), "u1".to_owned(), credentials())
+        .await;
+    assert!(matches!(result, Err(SabrServeError::Unavailable)));
+    assert_eq!(extractor.fresh.load(Ordering::SeqCst), 0, "no guest fetch");
 }

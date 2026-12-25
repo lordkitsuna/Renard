@@ -1,6 +1,10 @@
 # PROGRESS
 
 ## State
+sabr-web-4 (12-24): a viewer whose session the keeper holds gets every
+video's /x/dash over SABR as themselves (cookie read live from the
+keeper), without `prefer_sabr` or the attestor; a refused session falls
+back to the guest path (plain links at once when the attestor is untrusted).
 sabr-web-1 (12-24): `[youtube.keeper]` runs one Chromium that holds every
 saved YouTube session (a context each, seeded from the stored cookie, one
 YouTube page open) and writes the renewed cookies back every 3 minutes;
@@ -242,8 +246,9 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-sabr-web-4 (PLAN.md "Now"): the kept signed-in session becomes the
-default path for every video. Owner's server: enable `[youtube.keeper]`.
+sabr-web-3 (PLAN.md "Now"): requests that look like the browser's (the
+captures in .agent-tmp/re/raw are the reference). Owner's server: enable
+`[youtube.keeper]` and re-save cookies from a private window.
 Owner's server: after updating, watch the attestor log lines (timeouts
 should stop) and play jnKVe2eIlGo past a few minutes. BBB's own SABR
 session lacks audio for unknown reasons (falls back; not investigated).

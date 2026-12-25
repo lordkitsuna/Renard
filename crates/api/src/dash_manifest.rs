@@ -70,6 +70,14 @@ fn sabr_wanted(sabr_only: bool, prefer_sabr: bool, declined: bool) -> bool {
     sabr_only || (prefer_sabr && !declined)
 }
 
+/// How a SABR open uses the viewer's own YouTube session.
+enum Viewer {
+    /// The session keeper holds it: the viewer's session first (sabr-web-4).
+    Kept(Credentials),
+    /// Stored cookies, if any: only after a guest wall (yt-auth-4).
+    OnWall(Option<Credentials>),
+}
+
 /// The optional query of the DASH route.
 #[derive(Debug, Default, serde::Deserialize)]
 pub struct DashQuery {
@@ -102,21 +110,27 @@ where
         .ok_or_else(|| ApiError::invalid_request("missing .mpd suffix"))?;
     let video_id =
         VideoId::try_new(id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
+    // sabr-web-4: a viewer whose session the keeper holds watches every
+    // video as themselves.
+    let kept = crate::x_youtube_cookies::kept_viewer_credentials(&state, &headers).await;
     let streams = match Box::pin(state.extractor.streams(&video_id)).await {
         Ok(streams) => streams,
         // A guest wall (sign-in, bot or age): a signed-in viewer with
         // stored YouTube cookies gets one retry AS themselves, served
         // through their own SABR stream (yt-auth-4; web UI only).
         Err(error) if error.is_login_wall() => {
-            if let Some(credentials) =
-                crate::x_youtube_cookies::viewer_credentials(&state, &headers).await
+            let credentials = match kept {
+                Some(kept) => Some(kept),
+                None => crate::x_youtube_cookies::viewer_credentials(&state, &headers).await,
+            };
+            if let Some(credentials) = credentials
                 && let Some(Ok(response)) = sabr_dash(
                     &state,
                     &headers,
                     peer,
                     &video_id,
                     &Streams::default(),
-                    Some(credentials),
+                    Viewer::OnWall(Some(credentials)),
                 )
                 .await
             {
@@ -138,13 +152,29 @@ where
     // web-4: without a fresh attested visitor a web-client SABR session
     // is refused after about a minute: plain links play the whole video.
     let untrusted = state.extractor.sabr_untrusted();
-    if untrusted && !sabr_only && state.sabr.prefer_sabr() && !plain_asked {
+    if kept.is_none() && untrusted && !sabr_only && state.sabr.prefer_sabr() && !plain_asked {
         sabr_fallback_warning(
             &video_id,
             "the attestor has no fresh trusted visitor (see the attestor log lines)",
         );
     }
-    if sabr_wanted(
+    // A kept session needs neither `prefer_sabr` nor the attestor: the
+    // signed-in session is trusted on its own (2026-12-24).
+    if let Some(credentials) = kept {
+        if (sabr_only || !plain_asked)
+            && let Some(response) = sabr_dash(
+                &state,
+                &headers,
+                peer,
+                &video_id,
+                &streams,
+                Viewer::Kept(credentials),
+            )
+            .await
+        {
+            return response;
+        }
+    } else if sabr_wanted(
         sabr_only,
         state.sabr.prefer_sabr(),
         plain_asked || untrusted,
@@ -154,7 +184,7 @@ where
         peer,
         &video_id,
         &streams,
-        crate::x_youtube_cookies::viewer_credentials(&state, &headers).await,
+        Viewer::OnWall(crate::x_youtube_cookies::viewer_credentials(&state, &headers).await),
     )
     .await
     {
@@ -182,7 +212,7 @@ async fn sabr_dash<E>(
     peer: PeerAddr,
     video_id: &VideoId,
     streams: &Streams,
-    credentials: Option<Credentials>,
+    viewer: Viewer,
 ) -> Option<Result<Response, ApiError>>
 where
     E: Extractor + Send + Sync + 'static,
@@ -198,8 +228,16 @@ where
     let extractor = Arc::clone(&state.extractor);
     let id = video_id.clone();
     let opening = tokio::spawn(async move {
-        sabr.open_stream_signed_in(&extractor, &id, owner, credentials)
-            .await
+        match viewer {
+            Viewer::Kept(credentials) => {
+                sabr.open_stream_kept(&extractor, &id, owner, credentials)
+                    .await
+            }
+            Viewer::OnWall(credentials) => {
+                sabr.open_stream_signed_in(&extractor, &id, owner, credentials)
+                    .await
+            }
+        }
     });
     let open = match opening.await.unwrap_or(Err(SabrServeError::Unavailable)) {
         Ok(open) => open,
