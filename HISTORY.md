@@ -1883,6 +1883,16 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+api-app-5 (12-25): what the app needs for Twitch.
+- `/x/twitch/session` (G1): status, save and remove of the ad-free token,
+  with the settings page's checks. The token is never sent back.
+- `/x/app/v1/progress` takes entries with `"service": "twitch"`, and
+  `GET /x/app/v1/progress/twitch/{vodId}` answers the position (G2). They are
+  rows of `watch_history` like the others: not stored while history is off,
+  gone when it is cleared, but left out of `/x/history`, whose entries have
+  always been YouTube videos. The web player still keeps its own in
+  localStorage.
+
 android-4b (12-25): the library: playlists, history and YouTube cookies.
 - Playlists use Piped's routes (`/user/playlists*`, `/playlists/{id}`),
   not `/v1/playlists`, whose pictures are not proxied. The server's own

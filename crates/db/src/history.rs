@@ -78,11 +78,12 @@ impl Db {
     }
 
     /// Record a watch that happened at `watched_at`, reported later (an app
-    /// that was offline). A stored watch that is as new or newer is kept.
+    /// that was offline), on the given service. A stored watch that is as new or newer is kept.
     /// Answers whether the stored row still lacks its title.
     pub async fn record_past_watch(
         &self,
         user_id: Uuid,
+        service: &str,
         video_id: &str,
         position_seconds: i64,
         duration: Option<i64>,
@@ -91,7 +92,7 @@ impl Db {
         let untitled: Option<bool> = sqlx::query_scalar(
             "INSERT INTO watch_history \
                  (user_id, service, video_id, duration, position_seconds, watched_at) \
-             VALUES ($1, 'youtube', $2, $3, $4, $5) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
              ON CONFLICT (user_id, service, video_id) DO UPDATE SET \
                  position_seconds = EXCLUDED.position_seconds, \
                  duration = COALESCE(EXCLUDED.duration, watch_history.duration), \
@@ -100,6 +101,7 @@ impl Db {
              RETURNING title IS NULL",
         )
         .bind(user_id)
+        .bind(service)
         .bind(video_id)
         .bind(duration)
         .bind(clamp_position(position_seconds, duration))
@@ -136,7 +138,25 @@ impl Db {
         Ok(())
     }
 
-    /// The user's most recent watches, newest first, up to `limit` rows;
+    /// Where the user stopped watching, in seconds, if they watched it.
+    pub async fn watch_position(
+        &self,
+        user_id: Uuid,
+        service: &str,
+        video_id: &str,
+    ) -> Result<Option<i64>, DbError> {
+        Ok(sqlx::query_scalar(
+            "SELECT position_seconds FROM watch_history \
+             WHERE user_id = $1 AND service = $2 AND video_id = $3",
+        )
+        .bind(user_id)
+        .bind(service)
+        .bind(video_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// The user's most recent YouTube watches, newest first, up to `limit` rows;
     /// when `before` is given only watches strictly older than it are listed.
     pub async fn list_history(
         &self,
@@ -149,7 +169,8 @@ impl Db {
                 Some(before) => sqlx::query_as::<_, HistoryRow>(
                     "SELECT service, video_id, title, uploader_name, uploader_url, thumbnail_url, \
                         duration, position_seconds, watched_at \
-                 FROM watch_history WHERE user_id = $1 AND watched_at < $2 \
+                 FROM watch_history \
+                 WHERE user_id = $1 AND service = 'youtube' AND watched_at < $2 \
                  ORDER BY watched_at DESC, video_id LIMIT $3",
                 )
                 .bind(user_id)
@@ -160,7 +181,7 @@ impl Db {
                 None => sqlx::query_as::<_, HistoryRow>(
                     "SELECT service, video_id, title, uploader_name, uploader_url, thumbnail_url, \
                         duration, position_seconds, watched_at \
-                 FROM watch_history WHERE user_id = $1 \
+                 FROM watch_history WHERE user_id = $1 AND service = 'youtube' \
                  ORDER BY watched_at DESC, video_id LIMIT $2",
                 )
                 .bind(user_id)

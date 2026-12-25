@@ -139,7 +139,9 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] android-4a (12-25) — comments with replies, transcript, links and times in text,
   autoplay, settings (the web UI's preferences; skipping per device).
 - [x] android-4b (12-25) — history, playlists and their queue, YouTube cookies.
-- [ ] android-5 — Twitch live, VODs, chat, YouTube live chat; G1 ad-free token, G2 VOD resume.
+- [x] api-app-5 (12-25) — G1 ad-free token (`/x/twitch/session`), G2 positions of past
+  broadcasts (`/x/app/v1/progress`).
+- [ ] android-5 — Twitch live, VODs, chat, YouTube live chat.
 - [ ] api-app-4, android-6 — A7 notifications, A5 downloads.
 - [ ] android-7 — shared links, tablets, polish, release build notes.
 Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.

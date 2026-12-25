@@ -146,6 +146,10 @@ const ROUTES: &[(&str, &str, &str)] = &[
         "/x/twitch/link/00000000-0000-0000-0000-000000000000",
         "",
     ),
+    ("GET", "/x/app/v1/progress/twitch/2233445566", ""),
+    ("GET", "/x/twitch/session", ""),
+    ("PUT", "/x/twitch/session", r#"{"token":"x"}"#),
+    ("DELETE", "/x/twitch/session", ""),
     ("GET", "/x/twitch/account", ""),
     ("DELETE", "/x/twitch/account", ""),
     (

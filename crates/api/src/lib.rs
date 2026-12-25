@@ -77,6 +77,7 @@ mod x_chat_twitch;
 mod x_feed;
 mod x_live;
 mod x_twitch;
+mod x_twitch_session;
 mod x_youtube_cookies;
 mod youtube_cookie_input;
 mod youtube_replay;

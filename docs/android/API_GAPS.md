@@ -19,7 +19,7 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 | Who am I, admin flag, server features | `/config` `extensions` | part | Lists route groups only: no account, admin flag, SABR/keeper state or Twitch link. Done: `GET /x/app/v1/me` (A1) |
 | YouTube cookies: save, status, test, remove | `/x/youtube/cookies`, `/x/youtube/cookies/test` | yes | Whether the keeper holds the session is in `/x/app/v1/me` |
 | Link a Twitch account | `POST /x/twitch/link/start`, `GET /x/twitch/link/{linkId}`, `GET`/`DELETE /x/twitch/account` | yes | |
-| Twitch ad-free token: save, status, remove | none (`/ui/settings/twitch-session*` only) | no | G1 |
+| Twitch ad-free token: save, status, remove | `/x/twitch/session` | yes | G1, built in api-app-5 |
 | API keys | `/x/api-keys*` | yes | |
 | Preferences (quality, codec, buffer, subtitles, theme, feed defaults) | `GET`/`PATCH /x/preferences` | yes | |
 | SponsorBlock categories, audio only, normalize volume, wide player | none: kept in each browser's localStorage | n/a | Keep on the device (DataStore), unless the owner wants them synced |
@@ -76,10 +76,10 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 | Web feature | Endpoint | Coverage | Gap |
 | --- | --- | --- | --- |
 | YouTube live chat, replay | `/x/chat/youtube/{id}`, `/x/chat/youtube/replay/{id}` | yes | |
-| Twitch live, VODs | `/x/hls/twitch/{login}.m3u8`, `/x/hls/twitch/vod/{id}.m3u8` | yes | Ad-free viewing works with a session once G1 exists |
+| Twitch live, VODs | `/x/hls/twitch/{login}.m3u8`, `/x/hls/twitch/vod/{id}.m3u8` | yes | Ad-free viewing works with a session |
 | Twitch chat, emotes, VOD chat | `/x/chat/twitch/{login}`, `.../assets`, `/x/chat/twitch/vod/{id}` | yes | |
 | Send Twitch chat | `POST /x/chat/twitch/{login}/send` | yes | Only when `/config` lists `chatSend` |
-| Twitch VOD resume position | none: localStorage (`rp:pos:tw:{id}`) | part | History covers YouTube only. G2 |
+| Twitch VOD resume position | `/x/app/v1/progress`, `/x/app/v1/progress/twitch/{vodId}` | yes | G2, built in api-app-5. The web player uses localStorage (`rp:pos:tw:{id}`) |
 
 ## Library and downloads
 
@@ -113,9 +113,9 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 ## Gaps this audit adds
 
 - **G1. Twitch ad-free token over JSON:** status, save and remove, with the
-  same checks as the settings page. Suggested for android-5.
+  same checks as the settings page. Built in api-app-5.
 - **G2. Twitch VOD positions:** `watch_history` has a `service` column, but
-  the routes accept YouTube ids only. Suggested with A6.
+  the routes accept YouTube ids only. Built in api-app-5.
 - **G3. Schema coverage:** `docs/openapi.json` (served at `/x/openapi.json`;
   `openapi.rs` only includes it) describes 18 paths for a media server.
   Missing: preferences, cookies, Twitch linking, chat, transcripts, DASH,

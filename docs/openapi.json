@@ -1304,6 +1304,29 @@
           "playlistId",
           "rememberPositions"
         ]
+      },
+      "TwitchSessionStatus": {
+        "type": "object",
+        "properties": {
+          "login": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Twitch login the token belongs to; null when none is stored"
+          },
+          "savedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Unix ms"
+          }
+        },
+        "required": [
+          "login",
+          "savedAt"
+        ]
       }
     }
   },
@@ -1678,7 +1701,7 @@
     },
     "/x/app/v1/progress": {
       "post": {
-        "summary": "Watch progress recorded while offline; an entry older than the stored watch is ignored. 204 also when the user's history is off",
+        "summary": "Watch progress recorded while offline, and that of past Twitch broadcasts; an entry older than the stored watch is ignored. 204 also when the user's history is off",
         "requestBody": {
           "required": true,
           "content": {
@@ -1692,8 +1715,17 @@
                     "items": {
                       "type": "object",
                       "properties": {
+                        "service": {
+                          "type": "string",
+                          "enum": [
+                            "youtube",
+                            "twitch"
+                          ],
+                          "default": "youtube"
+                        },
                         "videoId": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "A YouTube video id, or the id of a past Twitch broadcast"
                         },
                         "position": {
                           "type": "integer",
@@ -1731,6 +1763,57 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/progress/twitch/{vodId}": {
+      "get": {
+        "summary": "Where the user stopped in a past Twitch broadcast",
+        "parameters": [
+          {
+            "name": "vodId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "position": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Seconds; null when never watched"
+                    }
+                  },
+                  "required": [
+                    "position"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "503": {
@@ -2954,6 +3037,98 @@
             "$ref": "#/components/responses/Error"
           },
           "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/twitch/session": {
+      "get": {
+        "summary": "Whose Twitch session token is stored for ad-free viewing, never the token",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwitchSessionStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "summary": "Store or replace the user's Twitch session token, once Twitch accepts it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "The auth-token cookie of twitch.tv"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwitchSessionStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove the stored Twitch session token",
+        "responses": {
+          "204": {
+            "description": "Removed, or there was none"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "503": {

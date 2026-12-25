@@ -552,6 +552,10 @@ where
             post(crate::app_progress::app_progress),
         )
         .route(
+            "/x/app/v1/progress/twitch/{vodId}",
+            get(crate::app_progress::vod_progress),
+        )
+        .route(
             "/x/app/v1/watch/{videoId}",
             get(crate::app_watch::app_watch),
         )
@@ -569,6 +573,7 @@ where
         .route("/x/chat/twitch/vod/{id}", get(twitch_vod_chat))
         .merge(crate::x_chat_twitch::twitch_chat_send_routes::<E>())
         .merge(crate::x_youtube_cookies::youtube_cookie_routes::<E>())
+        .merge(crate::x_twitch_session::twitch_session_routes::<E>())
         .route("/x/subscriptions", get(x_subscriptions))
         .route("/x/import/twitch", post(x_import_twitch))
         .route(

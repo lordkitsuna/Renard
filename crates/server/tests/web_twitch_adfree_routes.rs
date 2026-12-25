@@ -20,7 +20,7 @@ use server::server_config::ServerConfig;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
 
-use common::accounts::register;
+use common::accounts::{delete_text, get_json, put, register};
 
 const ORIGIN: &str = "http://localhost";
 /// A fake session token (Twitch's are 30 lowercase letters and digits).
@@ -357,5 +357,47 @@ async fn playback_uses_only_the_viewers_own_token() {
     stub.reply(200, master());
     send(&router, "GET", "/x/hls/twitch/chan.m3u8", Some(&cookie), "").await;
     assert!(!stub.heads()[10].contains("authorization"));
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn an_app_stores_and_removes_the_token() {
+    const PATH: &str = "/x/twitch/session";
+    let test_db = TestDb::new().await;
+    let stub = Stub::start().await;
+    let router = app(&test_db, &stub, true);
+    let auth = register(router.clone(), "alice").await;
+    let store = async |token: &str| {
+        let body = json!({ "token": token }).to_string();
+        put(router.clone(), PATH, &body, Some(&auth)).await
+    };
+
+    let (status, answer) = store("not a token").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(stub.heads().is_empty(), "bad input never reaches Twitch");
+    stub.reply(401, "{}");
+    assert_eq!(store(TOKEN).await.0, StatusCode::BAD_REQUEST, "refused");
+    stub.reply(500, "");
+    assert_eq!(store(TOKEN).await.0, StatusCode::BAD_GATEWAY, "Twitch down");
+    let (_, answer) = get_json(router.clone(), PATH, Some(&auth)).await;
+    assert_eq!(answer, json!({ "login": null, "savedAt": null }));
+
+    stub.reply(200, r#"{"data":{"currentUser":{"login":"viewer_one"}}}"#);
+    let (status, answer) = store(TOKEN).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["login"], "viewer_one");
+    assert!(answer["savedAt"].is_i64(), "{answer}");
+    let (_, stored) = get_json(router.clone(), PATH, Some(&auth)).await;
+    assert_eq!(stored, answer);
+
+    let (status, _, _) = delete_text(router.clone(), PATH, "", Some(&auth)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, answer) = get_json(router.clone(), PATH, Some(&auth)).await;
+    assert!(answer["login"].is_null(), "{answer}");
+
+    let off = app(&test_db, &stub, false);
+    let (status, _) = get_json(off, PATH, Some(&auth)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "no sealing key");
     test_db.drop_schema().await;
 }

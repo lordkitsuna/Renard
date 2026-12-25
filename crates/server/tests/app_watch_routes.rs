@@ -14,7 +14,7 @@ use server::app::app_with_database;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
-use common::accounts::{get_json, post, put, register};
+use common::accounts::{delete, get_json, post, put, register};
 use common::{
     BOT_WALLED_TITLE, BOT_WALLED_VIDEO, MEMBERS_ONLY_VIDEO, StubExtractor, WATCHABLE_TITLE,
     WATCHABLE_VIDEO,
@@ -150,5 +150,40 @@ async fn late_progress_never_replaces_a_newer_position() {
     assert_eq!(first["title"], WATCHABLE_TITLE, "looked up: {first}");
     assert_eq!(report(10, 1_700_000_001_000).await["position"], 30, "older");
     assert_eq!(report(60, 1_700_000_003_000).await["position"], 60, "newer");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_past_broadcast_resumes_and_stays_out_of_the_history() {
+    let test_db = TestDb::new().await;
+    let router = router(&test_db);
+    let alice = format!("Bearer {}", register(router.clone(), "alice").await);
+    let bob = format!("Bearer {}", register(router.clone(), "bob").await);
+    let position = async |auth: &str| {
+        let path = "/x/app/v1/progress/twitch/2233445566";
+        get_json(router.clone(), path, Some(auth)).await.1["position"].clone()
+    };
+    assert!(position(&alice).await.is_null(), "never watched");
+
+    let body = json!({ "entries": [{
+        "service": "twitch", "videoId": "2233445566", "position": 4000, "duration": 9000,
+        "watchedAt": 1_700_000_000_000_i64,
+    }] });
+    let request = Request::post("/x/app/v1/progress")
+        .header(header::AUTHORIZATION, &alice)
+        .body(Body::from(body.to_string()))
+        .expect("the request builds");
+    let response = router.clone().oneshot(request).await;
+    let status = response.expect("the request runs").status();
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(position(&alice).await, 4000);
+    assert!(position(&bob).await.is_null(), "another user's");
+
+    let (_, history) = get_json(router.clone(), "/x/history", Some(&alice)).await;
+    assert_eq!(history["items"], json!([]), "it lists YouTube videos");
+    let (status, _) = delete(router.clone(), "/x/history", Some(&alice)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(position(&alice).await.is_null(), "cleared with the history");
     test_db.drop_schema().await;
 }

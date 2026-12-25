@@ -15,6 +15,10 @@ fn body(entries: &[serde_json::Value]) -> Vec<u8> {
     json!({ "entries": entries }).to_string().into_bytes()
 }
 
+fn on(service: &str, id: &str) -> serde_json::Value {
+    json!({ "service": service, "videoId": id, "position": 5, "watchedAt": 0 })
+}
+
 #[test]
 fn a_time_in_the_future_counts_as_now() {
     let past = 1_700_000_000_000;
@@ -38,10 +42,27 @@ fn bad_reports_are_refused() {
         body(&too_many),
         body(&[good, entry("short", 5, 0)]),
         body(&[entry("dQw4w9WgXcQ", -1, 0)]),
+        body(&[on("twitch", "dQw4w9WgXcQ")]),
+        body(&[on("youtube", "2233445566")]),
+        body(&[on("elsewhere", "2233445566")]),
         body(&[entry("dQw4w9WgXcQ", 1, i64::MAX)]),
     ];
     for report in bad {
         let text = String::from_utf8_lossy(&report).into_owned();
         assert!(parse(&report, now()).is_err(), "{text}");
     }
+}
+
+#[test]
+fn each_service_has_its_own_ids() {
+    let entries = [on("twitch", "2233445566"), entry("dQw4w9WgXcQ", 5, 0)];
+    let parsed = parse(&body(&entries), now()).expect("a valid report");
+    let stored: Vec<_> = parsed
+        .iter()
+        .map(|entry| entry.target.stored_as())
+        .collect();
+    assert_eq!(
+        stored,
+        [("twitch", "2233445566"), ("youtube", "dQw4w9WgXcQ")]
+    );
 }

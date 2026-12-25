@@ -384,7 +384,10 @@ pub fn valid_login(login: &str) -> bool {
 /// a database does not have accounts at all, an API key is refused (sending
 /// chat as a viewer must follow a real login), and the account middleware's
 /// own rejection of a missing, unknown or expired session stands.
-async fn caller<E>(state: &ApiState<E>, headers: &HeaderMap) -> Result<db::User, ApiError>
+pub(crate) async fn caller<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+) -> Result<db::User, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
