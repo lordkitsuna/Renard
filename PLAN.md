@@ -147,7 +147,7 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] api-app-4 (12-25) — A7 notifications (`/x/app/v1/notifications`), A5 downloads
   (`/x/download/{id}/formats`, `/x/download/{id}/video`).
 - [x] android-6a (12-25) — notifications: new videos and started streams, per channel.
-- [ ] android-6b — downloads in the app.
+- [x] android-6b (12-25) — downloads: qualities or only the sound, watched without a network.
 - [ ] android-7 — shared links, tablets, polish, release build notes.
 Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.
 

@@ -19,6 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,12 +30,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.renard.R
 import app.renard.data.api.Me
 import app.renard.ui.Problem
+import app.renard.ui.common.Confirm
 
 /** Who is signed in and what their connections look like. */
 @Composable
 fun MeScreen(model: MeViewModel, openSettings: () -> Unit, openCookies: () -> Unit, openTwitch: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
+    val hasDownloads by model.hasDownloads.collectAsStateWithLifecycle()
+    var leaving by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(model) { model.load() }
+    if (leaving) {
+        val question = stringResource(R.string.sign_out_downloads)
+        Confirm(question, stringResource(R.string.sign_out), act = model::signOut, close = { leaving = false })
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -50,7 +60,9 @@ fun MeScreen(model: MeViewModel, openSettings: () -> Unit, openCookies: () -> Un
             is MeState.Loaded -> Details(current.me, model.server, openCookies, openTwitch)
         }
         Button(onClick = openSettings) { Text(stringResource(R.string.settings)) }
-        OutlinedButton(onClick = model::signOut) { Text(stringResource(R.string.sign_out)) }
+        OutlinedButton(onClick = { if (hasDownloads) leaving = true else model.signOut() }) {
+            Text(stringResource(R.string.sign_out))
+        }
     }
 }
 

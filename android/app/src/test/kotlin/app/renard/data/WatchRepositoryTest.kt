@@ -5,12 +5,15 @@ import app.renard.data.api.ProgressReport
 import app.renard.data.api.RenardApi
 import app.renard.data.cache.ProgressDao
 import app.renard.data.cache.ProgressRow
+import app.renard.download.Downloads
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 private class MemoryProgress : ProgressDao {
     val rows = mutableMapOf<Pair<String, String>, ProgressRow>()
@@ -37,12 +40,16 @@ private object NoSessions : SessionStore {
 }
 
 class WatchRepositoryTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     @Test
     fun progressWaitsUntilTheServerTakesIt() = runTest {
         MockWebServer().use { server ->
             server.start()
             val unsent = MemoryProgress()
-            val watch = WatchRepository(AccountRepository(RenardApi(), NoSessions, "Test phone") {}, unsent)
+            val accounts = AccountRepository(RenardApi(), NoSessions, "Test phone") {}
+            val watch = WatchRepository(accounts, unsent, Downloads(folder.root, accounts, backgroundScope, schedule = {}))
             val session = StoredSession("s1", Credentials(server.url("/"), "secret"))
 
             server.enqueue(MockResponse(code = 503, body = """{"message":"later"}"""))

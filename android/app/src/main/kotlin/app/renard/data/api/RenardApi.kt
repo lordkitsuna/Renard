@@ -1,6 +1,9 @@
 package app.renard.data.api
 
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -18,6 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -234,6 +238,60 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         send(credentials.request("x/twitch/session").delete().build())
     }
 
+    suspend fun downloadFormats(credentials: Credentials, videoId: String): DownloadFormats {
+        val request = credentials.request("x/download/$videoId/formats").build()
+        return call(request, DownloadFormats.serializer(), patientClient)
+    }
+
+    /** Appends to [file] what it lacks of [format]; tells [arrived] its length. */
+    suspend fun download(
+        credentials: Credentials,
+        path: String,
+        format: DownloadFormats.Format,
+        file: File,
+        arrived: (Long) -> Unit,
+    ) {
+        val have = withContext(Dispatchers.IO) { file.length() }
+        if (have == format.size) return
+        val url = credentials.server.at(path).newBuilder().addQueryParameter("itag", "${format.itag}").build()
+        val request = credentials.request(path).url(url).header("Range", "bytes=$have-").build()
+        store(request, file, append = true) { response ->
+            // Another file by now: its end does not fit to this beginning.
+            val range = response.header("Content-Range")
+            if (range != "bytes $have-${format.size - 1}/${format.size}") throw ApiException.NotRenard()
+            arrived
+        }
+    }
+
+    /** Stores the picture at [address], which needs no session. */
+    suspend fun picture(address: String, file: File) {
+        val url = address.toHttpUrlOrNull() ?: return
+        val new = file.resolveSibling("${file.name}.new")
+        store(Request.Builder().url(url).build(), new, append = false) { {} }
+        withContext(Dispatchers.IO) { new.renameTo(file) }
+    }
+
+    /** Writes a successful answer to [file]; [check] sees it first and gets told the length. */
+    private suspend fun store(request: Request, file: File, append: Boolean, check: (Response) -> (Long) -> Unit) {
+        suspendCancellableCoroutine { continuation ->
+            val call = streamClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e.toApiException())
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            if (!it.isSuccessful) throw refusal(it.code, it.body.string())
+                            it.body.byteStream().copyTo(file, append, check(it))
+                        }
+                    }
+                    continuation.resumeWith(result.recoverCatching { throw if (it is IOException) it.toApiException() else it })
+                }
+            })
+        }
+    }
+
     /** What happens in the live chat at [path], until the connection ends. */
     fun chat(credentials: Credentials, path: String): Flow<ChatEvent> = callbackFlow {
         val call = streamClient.newCall(credentials.request(path).build())
@@ -367,6 +425,22 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
 
 private fun IOException.toApiException(): ApiException =
     if (this is LocalNetworkException) ApiException.LocalNetworkBlocked(this) else ApiException.Unreachable(this)
+
+private fun InputStream.copyTo(file: File, append: Boolean, arrived: (Long) -> Unit) {
+    var length = if (append) file.length() else 0
+    FileOutputStream(file, append).use { output ->
+        val buffer = ByteArray(COPY_BYTES)
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) return
+            output.write(buffer, 0, count)
+            length += count
+            arrived(length)
+        }
+    }
+}
+
+private const val COPY_BYTES = 64 * 1024
 
 /** The URL of [path] below a server address, which ends in a slash. */
 private fun HttpUrl.at(path: String): HttpUrl = newBuilder().addPathSegments(path).build()

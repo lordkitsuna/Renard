@@ -4,6 +4,7 @@ import app.renard.data.PlayTarget
 import app.renard.data.api.TwitchStream
 import app.renard.data.api.TwitchVideo
 import app.renard.data.api.Watch
+import app.renard.download.LocalFiles
 
 /** Something loaded that the player can play. */
 sealed interface Program {
@@ -18,7 +19,11 @@ sealed interface Program {
     /** Live now: it has no beginning to start at. */
     val isLive: Boolean
 
-    data class Video(val video: Watch) : Program {
+    data class Video(
+        val video: Watch,
+        /** Where it is on this device, if it is to be played from there. */
+        val files: LocalFiles? = null,
+    ) : Program {
         override val isLive get() = video.kind == "live"
         override val target = PlayTarget.YouTube(video.id)
         override val title get() = video.title

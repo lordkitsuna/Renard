@@ -1883,6 +1883,19 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-6b (12-25): downloads in the app.
+- The watch page offers one file per quality, H.264 where there is one,
+  or only the sound. Library has a part with the downloads.
+- WorkManager transfers one after another, in a foreground service, and
+  goes on where a transfer stopped. Six attempts in a row without a byte,
+  or a refusal, end it until the user tries again.
+- Picture and sound stay two files in app-private storage, beside the
+  video's description; the player merges them. With a network the page is
+  current and only the files come from the device.
+- Signing out, or a session the server ended, deletes the downloads. The
+  app asks before the first.
+- No captions without a network. Tried in the emulator, not on a phone.
+
 android-6a (12-25): notifications in the app.
 - Channel pages have switches for new videos and for going live; Android
   is asked for its permission with the first one.

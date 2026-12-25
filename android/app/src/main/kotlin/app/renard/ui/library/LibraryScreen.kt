@@ -1,5 +1,6 @@
 package app.renard.ui.library
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,19 +33,34 @@ import app.renard.ui.common.CardRow
 import app.renard.ui.common.Confirm
 import app.renard.ui.common.NameDialog
 import app.renard.ui.common.Removable
+import app.renard.ui.download.DownloadList
+import app.renard.ui.download.DownloadsViewModel
+
+private enum class Part(@param:StringRes val label: Int) {
+    PLAYLISTS(R.string.playlists),
+    HISTORY(R.string.history),
+
+    /** The only one that needs no network. */
+    DOWNLOADS(R.string.downloads),
+}
 
 @Composable
-fun LibraryScreen(model: LibraryViewModel, actions: CardActions) {
+fun LibraryScreen(model: LibraryViewModel, downloads: DownloadsViewModel, actions: CardActions) {
     val state by model.state.collectAsStateWithLifecycle()
-    var watched by rememberSaveable { mutableStateOf(false) }
+    var part by rememberSaveable { mutableStateOf(Part.PLAYLISTS) }
     LaunchedEffect(model) { model.refresh() }
     Column {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !watched, onClick = { watched = false }, label = { Text(stringResource(R.string.playlists)) })
-            FilterChip(selected = watched, onClick = { watched = true }, label = { Text(stringResource(R.string.history)) })
+            for (each in Part.entries) {
+                FilterChip(selected = part == each, onClick = { part = each }, label = { Text(stringResource(each.label)) })
+            }
+        }
+        if (part == Part.DOWNLOADS) {
+            DownloadList(downloads, actions)
+            return
         }
         state.problem?.let { Problem(it, Modifier.padding(horizontal = 12.dp), retry = model::refresh) }
-        if (watched) History(model, state.recording, actions) else Playlists(model, actions)
+        if (part == Part.HISTORY) History(model, state.recording, actions) else Playlists(model, actions)
     }
 }
 

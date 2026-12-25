@@ -9,6 +9,7 @@
     <string name="password">Password</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_out">Sign out</string>
+    <string name="sign_out_downloads">Signing out deletes the downloads on this device.</string>
     <string name="retry">Try again</string>
 
     <string name="error_address">This is not a server address.</string>
@@ -159,6 +160,18 @@
     <string name="broadcast_muted">some parts have no sound</string>
     <string name="not_live">Not live right now.</string>
     <string name="refresh">Check again</string>
+    <string name="downloads">Downloads</string>
+    <string name="downloads_empty">No downloads. Open a video to download it.</string>
+    <string name="download">Download</string>
+    <string name="download_only_sound">Only the sound</string>
+    <string name="download_nothing">This video cannot be downloaded.</string>
+    <string name="download_no_room">There is not enough room on this device.</string>
+    <string name="download_progress">%1$s of %2$s</string>
+    <string name="download_waiting">Waiting to download</string>
+    <string name="download_running">Downloading: %1$d %%</string>
+    <string name="download_done">Downloaded · %1$s</string>
+    <string name="download_failed">The download failed</string>
+    <string name="download_remove">Remove download</string>
     <string name="tell_uploads">Notify: new videos</string>
     <string name="tell_live">Notify: goes live</string>
     <string name="tell_refused">Android does not let Renard notify you. You can allow it in the system settings of the app.</string>

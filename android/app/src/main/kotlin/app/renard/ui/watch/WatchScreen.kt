@@ -49,6 +49,7 @@ import app.renard.ui.common.CardRow
 import app.renard.ui.common.RichText
 import app.renard.ui.common.compact
 import app.renard.ui.common.relativeTime
+import app.renard.ui.download.DownloadButton
 
 /** A YouTube video: the player, what it is about, and what to watch next. */
 @Composable
@@ -139,6 +140,7 @@ private fun Details(
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item(key = "about") { About(video, expanded, toggle = { expanded = !expanded }, open) }
         item(key = "channel") { ChannelRow(video.channel, actions, save = { saving = true }) }
+        if (video.kind == "video") item(key = "download") { DownloadButton(model.downloader, video) }
         if (queue != null) item(key = "queue") { QueueList(queue, video.id, open = { watchIn(it, queue.list) }) }
         if (video.chapters.isNotEmpty()) {
             item(key = "chapters") { Chapters(video.chapters, seek = { playback.seekTo(it.toDouble()) }) }

@@ -4,19 +4,32 @@ import app.renard.data.api.ApiException
 import app.renard.data.api.CommentsPage
 import app.renard.data.api.ProgressReport
 import app.renard.data.api.Transcript
-import app.renard.data.api.Watch
 import app.renard.data.cache.ProgressDao
 import app.renard.data.cache.ProgressRow
+import app.renard.download.Downloads
 import app.renard.player.Program
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
 /** Videos to watch, and how far they were watched. */
-class WatchRepository(private val accounts: AccountRepository, private val unsent: ProgressDao) {
-    suspend fun load(session: StoredSession, videoId: String): Watch {
-        // What this device knows but could not send yet must count too.
-        sendProgress(session)
-        return accounts.call(session) { watch(it, videoId) }
+class WatchRepository(
+    private val accounts: AccountRepository,
+    private val unsent: ProgressDao,
+    private val downloads: Downloads,
+) {
+    /** The video, played from this device if its picture is here. */
+    suspend fun load(session: StoredSession, videoId: String): Program.Video {
+        val download = downloads.finished(videoId)
+        val files = download?.let(downloads::files)
+        return try {
+            // What this device knows but could not send yet must count too.
+            sendProgress(session)
+            Program.Video(accounts.call(session) { watch(it, videoId) }, files?.takeIf { it.picture != null })
+        } catch (error: ApiException.Unreachable) {
+            if (download == null) throw error
+            val position = downloads.position(videoId) ?: download.video.position
+            Program.Video(download.video.copy(position = position), files)
+        }
     }
 
     /** A past broadcast of a Twitch channel. */
@@ -40,6 +53,7 @@ class WatchRepository(private val accounts: AccountRepository, private val unsen
 
     /** Stores where the user is, then tells the server if it can be reached. */
     suspend fun record(session: StoredSession, progress: ProgressReport.Entry) {
+        if (progress.service == "youtube") downloads.remember(progress.videoId, progress.position)
         unsent.put(ProgressRow(progress.service, progress.videoId, progress.position, progress.duration, progress.watchedAt))
         sendProgress(session)
     }

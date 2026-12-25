@@ -21,10 +21,14 @@ import app.renard.data.WatchRepository
 import app.renard.data.api.LocalNetworkGuard
 import app.renard.data.api.RenardApi
 import app.renard.data.cache.FeedCache
+import app.renard.download.DownloadWorker
+import app.renard.download.Downloads
 import app.renard.notify.NewsWorker
 import app.renard.notify.Notifier
 import app.renard.player.Playback
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
@@ -43,7 +47,13 @@ class AppContainer(context: Context) {
     val accounts = AccountRepository(api, sessions, deviceName(), ::forgetAccount)
     val feed = FeedRepository(accounts, cache.dao())
     val browse = BrowseRepository(accounts)
-    val watch = WatchRepository(accounts, cache.progress())
+    val downloads = Downloads(
+        context.filesDir.resolve("downloads"),
+        accounts,
+        CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        schedule = { DownloadWorker.schedule(context.applicationContext, it) },
+    )
+    val watch = WatchRepository(accounts, cache.progress(), downloads)
     val twitch = TwitchRepository(accounts)
     val chats = ChatRepository(accounts)
     val library = LibraryRepository(accounts)
@@ -61,6 +71,7 @@ class AppContainer(context: Context) {
         settings.forgetAccount()
         news.forgetAccount()
         notifier.clear()
+        downloads.forgetAccount()
     }
 }
 

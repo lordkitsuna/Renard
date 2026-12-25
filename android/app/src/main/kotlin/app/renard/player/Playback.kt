@@ -13,9 +13,13 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import app.renard.data.LibraryRepository
 import app.renard.data.PlayTarget
 import app.renard.data.Queue
@@ -26,6 +30,7 @@ import app.renard.data.api.ApiException
 import app.renard.data.api.Prefs
 import app.renard.data.api.RenardApi
 import app.renard.data.api.Watch
+import app.renard.download.LocalFiles
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +94,9 @@ class Playback(
     val advanced: SharedFlow<String> = mutableAdvanced.asSharedFlow()
 
     private var skipper = Skipper(emptyList())
-    private var triedFallback = false
+
+    /** What to try if the source in use fails. */
+    private var others: List<Source> = emptyList()
     private var watching: Job? = null
 
     val player: ExoPlayer by lazy {
@@ -120,22 +127,23 @@ class Playback(
             if (queue != null) mutableNow.value = current.copy(queue = queue)
             return
         }
-        val media = program.media ?: return
+        val sources = sources(program)
+        val first = sources.firstOrNull() ?: return
         recordProgress()
         auth.credentials = session.credentials
         skipper = Skipper((program as? Program.Video)?.video?.segments.orEmpty(), settings.skipModes.value)
-        triedFallback = false
+        others = sources.drop(1)
         mutableNow.value = NowPlaying(session, program, queue)
-        open(program, media.url, if (queue?.remember == false) 0 else program.start() * MS)
+        open(program, first, if (queue?.remember == false) 0 else program.start() * MS)
         context.startService(Intent(context, PlaybackService::class.java))
     }
 
     fun retry() {
         val program = mutableNow.value?.program ?: return
-        val media = program.media ?: return
-        triedFallback = false
+        val sources = sources(program)
+        others = sources.drop(1)
         mutableNow.update { it?.copy(failed = false) }
-        open(program, media.url, player.currentPosition)
+        open(program, sources.first(), player.currentPosition)
     }
 
     fun seekTo(seconds: Double) = player.seekTo((seconds * MS).toLong())
@@ -164,18 +172,45 @@ class Playback(
     fun positionOf(target: PlayTarget): Long? =
         if (mutableNow.value?.program?.target == target) player.currentPosition / MS else null
 
-    private fun open(program: Program, url: String, positionMs: Long) {
-        player.setMediaItem(mediaItem(program, url), if (program.isLive) C.TIME_UNSET else positionMs)
+    private sealed interface Source {
+        data class Device(val files: LocalFiles) : Source
+
+        data class Server(val url: String) : Source
+    }
+
+    /** Where the program can be had, the best first. */
+    private fun sources(program: Program): List<Source> = listOfNotNull(
+        (program as? Program.Video)?.files?.let(Source::Device),
+        program.media?.url?.let(Source::Server),
+        program.media?.fallbackUrl?.let(Source::Server),
+    )
+
+    private fun open(program: Program, source: Source, positionMs: Long) {
+        when (source) {
+            is Source.Device -> player.setMediaSource(deviceSource(program, source.files), positionMs)
+            is Source.Server ->
+                player.setMediaItem(mediaItem(program, source.url), if (program.isLive) C.TIME_UNSET else positionMs)
+        }
         player.prepare()
         player.play()
     }
 
+    private fun details(program: Program) = MediaMetadata.Builder()
+        .setTitle(program.title)
+        .setArtist(program.channel)
+        .setArtworkUri(program.picture?.toUri())
+        .build()
+
+    /** Picture and sound are files of their own. */
+    private fun deviceSource(program: Program, files: LocalFiles): MediaSource {
+        val factory = ProgressiveMediaSource.Factory(FileDataSource.Factory())
+        val parts = listOfNotNull(files.picture, files.sound).map { file ->
+            factory.createMediaSource(MediaItem.Builder().setUri(file.toUri()).setMediaMetadata(details(program)).build())
+        }
+        return parts.singleOrNull() ?: MergingMediaSource(*parts.toTypedArray())
+    }
+
     private fun mediaItem(program: Program, url: String): MediaItem {
-        val details = MediaMetadata.Builder()
-            .setTitle(program.title)
-            .setArtist(program.channel)
-            .setArtworkUri(program.picture?.toUri())
-            .build()
         val captions = (program as? Program.Video)?.video?.subtitles.orEmpty().mapNotNull { track ->
             val address = track.url ?: return@mapNotNull null
             MediaItem.SubtitleConfiguration.Builder(address.toUri())
@@ -187,7 +222,7 @@ class Playback(
         return MediaItem.Builder()
             .setUri(url)
             .setMimeType(if (program.media?.type == "hls") MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MPD)
-            .setMediaMetadata(details)
+            .setMediaMetadata(details(program))
             .setSubtitleConfigurations(captions)
             .build()
     }
@@ -224,7 +259,7 @@ class Playback(
         val next = inQueue ?: ended.upNext ?: return
         if (settings.prefs.value?.autoplayNext != true) return
         scope.launch {
-            val video = try {
+            val following = try {
                 watch.load(session, next)
             } catch (_: ApiException) {
                 return@launch // The ended video stays.
@@ -236,8 +271,8 @@ class Playback(
             }
             // Meanwhile the user may have chosen something else.
             if (mutableNow.value?.video?.id != ended.id || player.playbackState != Player.STATE_ENDED) return@launch
-            play(session, Program.Video(video), rest)
-            mutableAdvanced.tryEmit(video.id)
+            play(session, following, rest)
+            mutableAdvanced.tryEmit(next)
         }
     }
 
@@ -263,15 +298,15 @@ class Playback(
 
         override fun onPlayerError(error: PlaybackException) {
             val program = mutableNow.value?.program ?: return
-            val fallback = program.media?.fallbackUrl
+            val other = others.firstOrNull()
             when {
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     player.seekToDefaultPosition()
                     player.prepare()
                 }
-                fallback != null && !triedFallback -> {
-                    triedFallback = true
-                    open(program, fallback, player.currentPosition)
+                other != null -> {
+                    others = others.drop(1)
+                    open(program, other, player.currentPosition)
                 }
                 else -> mutableNow.update { it?.copy(failed = true) }
             }

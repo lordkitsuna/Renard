@@ -43,6 +43,7 @@ import app.renard.ui.channel.ChannelViewModel
 import app.renard.ui.common.CardActions
 import app.renard.ui.cookies.CookiesScreen
 import app.renard.ui.cookies.CookiesViewModel
+import app.renard.ui.download.DownloadsViewModel
 import app.renard.ui.feed.FeedScreen
 import app.renard.ui.feed.FeedViewModel
 import app.renard.ui.library.LibraryScreen
@@ -168,7 +169,7 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
             composable<SearchRoute> { SearchScreen(viewModel { SearchViewModel(container.browse, session) }, actions) }
             composable<AccountRoute> {
                 MeScreen(
-                    viewModel { MeViewModel(container.accounts, session) },
+                    viewModel { MeViewModel(container.accounts, container.downloads, session) },
                     openSettings = { navigation.navigate(SettingsRoute) },
                     openCookies = { navigation.navigate(CookiesRoute) },
                     openTwitch = { navigation.navigate(TwitchAccountRoute) },
@@ -178,7 +179,11 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
                 CookiesScreen(viewModel { CookiesViewModel(container.library, session) }, back = { navigation.popBackStack() })
             }
             composable<LibraryRoute> {
-                LibraryScreen(viewModel { LibraryViewModel(container.library, session) }, actions)
+                LibraryScreen(
+                    viewModel { LibraryViewModel(container.library, session) },
+                    viewModel { DownloadsViewModel(container.downloads, session) },
+                    actions,
+                )
             }
             composable<PlaylistRoute> { entry ->
                 val id = entry.toRoute<PlaylistRoute>().id
@@ -197,7 +202,18 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
             }
             composable<WatchRoute> { entry ->
                 val (id, list) = entry.toRoute<WatchRoute>()
-                val model = viewModel { WatchViewModel(container.watch, container.library, container.chats, container.playback, session, id, list) }
+                val model = viewModel {
+                    WatchViewModel(
+                        container.watch,
+                        container.library,
+                        container.chats,
+                        container.downloads,
+                        container.playback,
+                        session,
+                        id,
+                        list,
+                    )
+                }
                 WatchScreen(model, container.playback, actions, watchIn)
             }
             composable<TwitchChannelRoute> { entry ->

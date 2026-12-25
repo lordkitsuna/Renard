@@ -15,9 +15,10 @@ import app.renard.data.WatchRepository
 import app.renard.data.api.ApiException
 import app.renard.data.api.Watch
 import app.renard.data.toCard
+import app.renard.download.Downloads
 import app.renard.player.Playback
-import app.renard.player.Program
 import app.renard.ui.ErrorText
+import app.renard.ui.download.Downloader
 import app.renard.ui.toErrorText
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -37,6 +38,7 @@ class WatchViewModel(
     private val watch: WatchRepository,
     private val library: LibraryRepository,
     private val chats: ChatRepository,
+    downloads: Downloads,
     private val playback: Playback,
     private val session: StoredSession,
     private val id: String,
@@ -49,6 +51,7 @@ class WatchViewModel(
     val comments = Comments(viewModelScope) { page -> watch.comments(session, id, page) }
     val transcript = TranscriptLoader(viewModelScope) { language -> watch.transcript(session, id, language) }
     val saver = Saver(viewModelScope, library, session, id)
+    val downloader = Downloader(viewModelScope, downloads, session, id)
 
     val target = PlayTarget.YouTube(id)
 
@@ -73,9 +76,9 @@ class WatchViewModel(
             try {
                 coroutineScope {
                     val queue = async { queue() }
-                    val video = watch.load(session, id)
-                    show(video)
-                    playback.play(session, Program.Video(video), queue.await())
+                    val program = watch.load(session, id)
+                    show(program.video)
+                    playback.play(session, program, queue.await())
                 }
             } catch (error: ApiException) {
                 mutableState.value = WatchState(problem = error.toErrorText())

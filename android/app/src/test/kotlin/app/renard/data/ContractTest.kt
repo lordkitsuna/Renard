@@ -7,6 +7,7 @@ import app.renard.data.api.ChatPage
 import app.renard.data.api.ChatText
 import app.renard.data.api.CookieStatus
 import app.renard.data.api.CookieText
+import app.renard.data.api.DownloadFormats
 import app.renard.data.api.FeedPage
 import app.renard.data.api.FollowRequest
 import app.renard.data.api.FollowResult
@@ -84,6 +85,8 @@ class ContractTest {
         val emotes = answer("/x/chat/twitch/{login}/assets", "get", "200").obj("properties").obj("emotes")
         reads(ChatAssets.Emote.serializer().descriptor, resolve(emotes.obj("additionalProperties")), "ChatAssets.Emote")
         reads(ServerConfig.serializer().descriptor, answer("/config", "get", "200"), "ServerConfig")
+        val formats = answer("/x/download/{videoId}/formats", "get", "200")
+        reads(DownloadFormats.serializer().descriptor, formats, "DownloadFormats")
         val prefs = answer("/x/playlist-prefs", "get", "200").obj("items")
         reads(PlaylistPref.serializer().descriptor, resolve(prefs), "PlaylistPref")
     }
