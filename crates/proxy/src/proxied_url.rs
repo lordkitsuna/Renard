@@ -8,7 +8,8 @@ use crate::query_pairs::query_pairs;
 /// Rewrites the upstream URL `original` to route through `proxy_base`,
 /// appending a `host` pair and, when `hash_secret` is set, a matching
 /// `qhash` pair. Returns `None` when `original` is not an https URL with a
-/// host. The existing query pairs keep their order and percent encoding.
+/// host; one without a scheme (`//host/path`, as YouTube sends some channel
+/// pictures) counts as https. The existing query pairs keep their order and percent encoding.
 pub fn proxied_url(proxy_base: &str, original: &str, hash_secret: Option<&str>) -> Option<String> {
     proxied_url_with_prefix(proxy_base, "", original, hash_secret)
 }
@@ -23,7 +24,12 @@ pub fn proxied_url_with_prefix(
     original: &str,
     hash_secret: Option<&str>,
 ) -> Option<String> {
-    let original = Url::parse(original).ok()?;
+    let original = if original.starts_with("//") {
+        Url::parse(&format!("https:{original}"))
+    } else {
+        Url::parse(original)
+    };
+    let original = original.ok()?;
     if original.scheme() != "https" {
         return None;
     }
@@ -58,6 +64,20 @@ mod tests {
         let url = proxied_url(BASE, "https://i.ytimg.com/vi/x/hq.jpg", None)
             .expect("an https URL with a host is proxied");
         assert_eq!(url, "https://ex.com/proxy/vi/x/hq.jpg?host=i.ytimg.com");
+    }
+
+    #[test]
+    fn an_address_without_a_scheme_counts_as_https() {
+        assert_eq!(
+            proxied_url(BASE, "//yt3.ggpht.com/abc=s176", None).as_deref(),
+            Some("https://ex.com/proxy/abc=s176?host=yt3.ggpht.com")
+        );
+        assert_eq!(
+            proxied_url(BASE, "//yt3.ggpht.com/abc", Some("s")),
+            proxied_url(BASE, "https://yt3.ggpht.com/abc", Some("s")),
+            "signed the same way"
+        );
+        assert_eq!(proxied_url(BASE, "/vi/x.jpg", None), None, "a path is not");
     }
 
     #[test]

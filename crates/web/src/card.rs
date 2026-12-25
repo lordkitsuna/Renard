@@ -67,8 +67,12 @@ pub fn safe_href(url: &str) -> Option<&str> {
 
 /// An image URL for an `img src` (owner 12-14): [`safe_href`]'s check,
 /// then routed through the instance's image proxy, so pages load images
-/// from the instance only.
+/// from the instance only. YouTube sends some channel pictures without a
+/// scheme (`//host/path`); they are read as https.
 pub fn image_src(url: &str) -> Option<String> {
+    if url.starts_with("//") {
+        return image_src(&format!("https:{url}"));
+    }
     safe_href(url).map(api::web_images::proxied_image)
 }
 

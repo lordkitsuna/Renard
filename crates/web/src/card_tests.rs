@@ -1,6 +1,6 @@
 //! Unit tests of the item card.
 
-use crate::card::{CardItem, ItemKind, item_card, safe_href};
+use crate::card::{CardItem, ItemKind, image_src, item_card, safe_href};
 
 fn base() -> CardItem {
     CardItem {
@@ -96,4 +96,14 @@ fn safe_href_rejects_protocol_relative() {
     // A single leading slash not followed by `/` or `\` is still allowed.
     assert_eq!(safe_href("/video/abc"), Some("/video/abc"));
     assert_eq!(safe_href("/"), Some("/"));
+}
+
+#[test]
+fn an_image_without_a_scheme_is_https() {
+    assert_eq!(
+        image_src("//yt3.ggpht.com/abc=s176").as_deref(),
+        Some("https://yt3.ggpht.com/abc=s176"),
+        "outside a request nothing is proxied"
+    );
+    assert_eq!(image_src("http://example.com/x.jpg"), None);
 }

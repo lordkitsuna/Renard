@@ -1883,6 +1883,12 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-image-scheme (12-25): channel pictures without a scheme are proxied.
+- YouTube sends some channel pictures in search results as
+  `//yt3.ggpht.com/...`. `/search` passed them on unproxied, so the app
+  showed none, and the web UI refused them. `proxied_url` and the web's
+  `image_src` now read them as `https`.
+
 android-2 (12-25): feed, channels and search in the app.
 - The feed's newest page replaces the cached one (Room) on each refresh,
   older pages are appended; offline the last state is shown with the
