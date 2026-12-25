@@ -156,6 +156,42 @@ data class Transcript(val track: Track, val tracks: List<Track>, val cues: List<
     data class Cue(val startMs: Long, val text: String)
 }
 
+/** A video the user watched; [position] is in seconds, [watchedAt] Unix ms. */
+@Serializable
+data class HistoryItem(
+    val id: String,
+    val title: String? = null,
+    val thumbnail: String? = null,
+    val uploaderName: String? = null,
+    val duration: Long = -1,
+    val position: Long,
+    val watchedAt: Long,
+)
+
+/** [nextBefore] leads to the next page. */
+@Serializable
+data class HistoryPage(val items: List<HistoryItem>, val nextBefore: Long? = null)
+
+/** Whether the server records what the user watches. */
+@Serializable
+data class HistorySettings(val enabled: Boolean)
+
+@Serializable
+data class PlaylistPref(val playlistId: String, val rememberPositions: Boolean)
+
+/** The saved YouTube cookies; times are Unix milliseconds. */
+@Serializable
+data class CookieStatus(
+    val stored: Boolean,
+    val updatedAt: Long?,
+    val lastTestAt: Long?,
+    /** `working`, `bot_check`, `expired` or `invalid`. */
+    val lastTestResult: String?,
+)
+
+@Serializable
+data class CookieText(val cookies: String)
+
 // The bodies below are Piped's shapes: not in the contract, and lenient.
 
 @Serializable
@@ -232,4 +268,18 @@ data class CommentsPage(
     val comments: List<Comment> = emptyList(),
     val nextpage: String? = null,
     val disabled: Boolean = false,
+)
+
+/** One of the user's playlists. */
+@Serializable
+data class OwnPlaylist(val id: String, val name: String = "", val thumbnail: String? = null, val videos: Long = -1)
+
+/** A playlist and its first videos: the server's own, or YouTube's. */
+@Serializable
+data class PlaylistPage(
+    val name: String? = null,
+    val uploader: String? = null,
+    val videos: Long = -1,
+    val relatedStreams: List<ContentItem> = emptyList(),
+    val nextpage: String? = null,
 )

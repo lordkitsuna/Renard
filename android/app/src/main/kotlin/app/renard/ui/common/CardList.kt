@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.renard.R
+import app.renard.data.Card
 import app.renard.ui.Problem
 
 /** How many cards before the end the next page is asked for. */
@@ -44,6 +45,7 @@ fun CardList(
     more: () -> Unit,
     retry: () -> Unit,
     modifier: Modifier = Modifier,
+    card: @Composable (Card) -> Unit = { CardRow(it, actions) },
     header: LazyGridScope.() -> Unit = {},
 ) {
     val grid = rememberLazyGridState()
@@ -64,7 +66,7 @@ fun CardList(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         header()
-        items(state.cards, key = { it.key }) { CardRow(it, actions) }
+        items(state.cards, key = { it.key }) { card(it) }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                 when {

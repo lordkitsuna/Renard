@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +31,7 @@ import app.renard.data.ChannelLink
 import coil3.compose.AsyncImage
 
 /** What tapping parts of a card does. */
-class CardActions(
+data class CardActions(
     /** A page of the server's web UI. */
     val openPage: (String) -> Unit,
     val openChannel: (String) -> Unit,
@@ -38,6 +39,7 @@ class CardActions(
     val watch: (String) -> Unit,
     /** Any other address, in the browser. */
     val openWeb: (String) -> Unit,
+    val openPlaylist: (String) -> Unit,
 ) {
     fun open(video: Card.Video) = if (video.youTubeId != null) watch(video.youTubeId) else openPage(video.page)
 }
@@ -53,7 +55,7 @@ fun CardRow(card: Card, actions: CardActions) {
             badge = card.videos?.let { stringResource(R.string.video_count, compact(it)) },
             title = card.title,
             details = listOfNotNull(card.owner),
-            open = { actions.openPage(card.page) },
+            open = { actions.openPlaylist(card.id) },
         )
     }
 }
@@ -72,6 +74,7 @@ fun VideoCard(card: Card.Video, actions: CardActions, modifier: Modifier = Modif
         live = card.status == Card.Status.LIVE,
         channel = card.channel,
         openChannel = if (channelId == null) null else ({ actions.openChannel(channelId) }),
+        watched = card.watched,
     )
 }
 
@@ -106,6 +109,7 @@ private fun Tile(
     live: Boolean = false,
     channel: ChannelLink? = null,
     openChannel: (() -> Unit)? = null,
+    watched: Float? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = open),
@@ -120,9 +124,12 @@ private fun Tile(
         ) {
             AsyncImage(thumbnail, contentDescription = null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             if (badge != null) Badge(badge, live, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            if (watched != null) {
+                LinearProgressIndicator(progress = { watched }, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+            }
         }
         Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (channel != null) {
+            if (channel?.avatar != null) {
                 val tap = if (openChannel == null) Modifier else Modifier.clickable(onClickLabel = channel.name, onClick = openChannel)
                 Avatar(channel.avatar, 36.dp, tap)
             }

@@ -39,8 +39,14 @@ import app.renard.data.StoredSession
 import app.renard.ui.channel.ChannelScreen
 import app.renard.ui.channel.ChannelViewModel
 import app.renard.ui.common.CardActions
+import app.renard.ui.cookies.CookiesScreen
+import app.renard.ui.cookies.CookiesViewModel
 import app.renard.ui.feed.FeedScreen
 import app.renard.ui.feed.FeedViewModel
+import app.renard.ui.library.LibraryScreen
+import app.renard.ui.library.LibraryViewModel
+import app.renard.ui.library.PlaylistScreen
+import app.renard.ui.library.PlaylistViewModel
 import app.renard.ui.me.MeScreen
 import app.renard.ui.me.MeViewModel
 import app.renard.ui.search.SearchScreen
@@ -65,14 +71,24 @@ private data object AccountRoute
 private data object SettingsRoute
 
 @Serializable
+private data object CookiesRoute
+
+@Serializable
+private data object LibraryRoute
+
+@Serializable
+private data class PlaylistRoute(val id: String)
+
+@Serializable
 private data class ChannelRoute(val id: String)
 
 @Serializable
-private data class WatchRoute(val id: String)
+private data class WatchRoute(val id: String, val list: String? = null)
 
 private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     FEED(FeedRoute, R.string.feed, R.drawable.ic_feed),
     SEARCH(SearchRoute, R.string.search, R.drawable.ic_search),
+    LIBRARY(LibraryRoute, R.string.library, R.drawable.ic_library),
     ACCOUNT(AccountRoute, R.string.account, R.drawable.ic_account),
 }
 
@@ -87,8 +103,10 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
             openChannel = { id -> navigation.navigate(ChannelRoute(id)) },
             watch = { id -> navigation.navigate(WatchRoute(id)) },
             openWeb = context::browse,
+            openPlaylist = { id -> navigation.navigate(PlaylistRoute(id)) },
         )
     }
+    val watchIn = { id: String, list: String -> navigation.navigate(WatchRoute(id, list)) }
     LaunchedEffect(session) { container.settings.refresh(session) }
     LaunchedEffect(navigation) {
         container.playback.advanced.collect { id ->
@@ -118,7 +136,22 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
             }
             composable<SearchRoute> { SearchScreen(viewModel { SearchViewModel(container.browse, session) }, actions) }
             composable<AccountRoute> {
-                MeScreen(viewModel { MeViewModel(container.accounts, session) }, openSettings = { navigation.navigate(SettingsRoute) })
+                MeScreen(
+                    viewModel { MeViewModel(container.accounts, session) },
+                    openSettings = { navigation.navigate(SettingsRoute) },
+                    openCookies = { navigation.navigate(CookiesRoute) },
+                )
+            }
+            composable<CookiesRoute> {
+                CookiesScreen(viewModel { CookiesViewModel(container.library, session) }, back = { navigation.popBackStack() })
+            }
+            composable<LibraryRoute> {
+                LibraryScreen(viewModel { LibraryViewModel(container.library, session) }, actions)
+            }
+            composable<PlaylistRoute> { entry ->
+                val id = entry.toRoute<PlaylistRoute>().id
+                val model = viewModel { PlaylistViewModel(container.library, session, id) }
+                PlaylistScreen(model, actions.copy(watch = { watchIn(it, id) }), back = { navigation.popBackStack() })
             }
             composable<SettingsRoute> {
                 val model = viewModel { SettingsViewModel(container.settings, session) }
@@ -130,9 +163,9 @@ fun SignedInApp(container: AppContainer, session: StoredSession) {
                 ChannelScreen(model, actions, back = { navigation.popBackStack() })
             }
             composable<WatchRoute> { entry ->
-                val id = entry.toRoute<WatchRoute>().id
-                val model = viewModel { WatchViewModel(container.watch, container.playback, session, id) }
-                WatchScreen(model, container.playback, actions)
+                val (id, list) = entry.toRoute<WatchRoute>()
+                val model = viewModel { WatchViewModel(container.watch, container.library, container.playback, session, id, list) }
+                WatchScreen(model, container.playback, actions, watchIn)
             }
         }
     }

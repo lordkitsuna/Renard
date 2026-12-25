@@ -1883,6 +1883,16 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-4b (12-25): the library: playlists, history and YouTube cookies.
+- Playlists use Piped's routes (`/user/playlists*`, `/playlists/{id}`),
+  not `/v1/playlists`, whose pictures are not proxied. The server's own
+  and YouTube's playlists share one screen.
+- A video opened from a playlist plays in its queue: each video once, more
+  pages as they are needed, then the related videos as before. A playlist
+  whose positions are not remembered neither resumes nor records.
+- Cookies are sent to the server and kept nowhere in the app.
+  `openapi.json` now has the cookie and `/x/playlist-prefs` routes.
+
 fix-user-playlists (12-25): `GET /user/playlists` stays private.
 - It was sent as `public, max-age=600`, the value meant for the channel
   pages under `/user/{name}`: a shared cache in front of the server could

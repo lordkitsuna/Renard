@@ -16,6 +16,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.renard.data.LibraryRepository
+import app.renard.data.Queue
 import app.renard.data.SettingsRepository
 import app.renard.data.StoredSession
 import app.renard.data.WatchRepository
@@ -46,6 +48,8 @@ import okhttp3.OkHttpClient
 data class NowPlaying(
     val session: StoredSession,
     val video: Watch,
+    /** The playlist it was started from. */
+    val queue: Queue? = null,
     val playing: Boolean = false,
     /** A segment the user may skip. */
     val offer: SkipSegment? = null,
@@ -59,6 +63,7 @@ class Playback(
     private val context: Context,
     http: OkHttpClient,
     private val watch: WatchRepository,
+    private val library: LibraryRepository,
     private val settings: SettingsRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -101,17 +106,24 @@ class Playback(
             }
     }
 
-    /** Plays [video] from where the user stopped; goes on if it already plays. */
-    fun play(session: StoredSession, video: Watch) {
+    /**
+     * Plays [video] from where the user stopped, then the rest of [queue].
+     * If it already plays it goes on.
+     */
+    fun play(session: StoredSession, video: Watch, queue: Queue? = null) {
         val current = mutableNow.value
-        if (current?.video?.id == video.id && !current.failed) return
+        if (current?.video?.id == video.id && !current.failed) {
+            if (queue != null) mutableNow.value = current.copy(queue = queue)
+            return
+        }
         val media = video.media ?: return
         recordProgress()
         auth.credentials = session.credentials
         skipper = Skipper(video.segments.orEmpty(), settings.skipModes.value)
         triedFallback = false
-        mutableNow.value = NowPlaying(session, video)
-        open(video, media.url, resumeAt(video.position, video.duration) * MS)
+        mutableNow.value = NowPlaying(session, video, queue)
+        val start = if (queue?.remember == false) 0 else resumeAt(video.position, video.duration)
+        open(video, media.url, start * MS)
         context.startService(Intent(context, PlaybackService::class.java))
     }
 
@@ -201,8 +213,9 @@ class Playback(
 
     /** Goes on with the next video if the user wants that. */
     private fun advance() {
-        val (session, ended) = mutableNow.value ?: return
-        val next = ended.upNext ?: return
+        val (session, ended, queue) = mutableNow.value ?: return
+        val inQueue = queue?.after(ended.id)
+        val next = inQueue ?: ended.upNext ?: return
         if (settings.prefs.value?.autoplayNext != true) return
         scope.launch {
             val video = try {
@@ -210,15 +223,21 @@ class Playback(
             } catch (_: ApiException) {
                 return@launch // The ended video stays.
             }
+            val rest = try {
+                queue?.takeIf { inQueue != null }?.let { library.extend(session, it, next) }
+            } catch (_: ApiException) {
+                queue // Ends early.
+            }
             // Meanwhile the user may have chosen something else.
             if (mutableNow.value?.video?.id != ended.id || player.playbackState != Player.STATE_ENDED) return@launch
-            play(session, video)
+            play(session, video, rest)
             mutableAdvanced.tryEmit(video.id)
         }
     }
 
     private fun recordProgress() {
-        val (session, video) = mutableNow.value ?: return
+        val (session, video, queue) = mutableNow.value ?: return
+        if (queue?.remember == false) return
         val position = player.currentPosition / MS
         if (video.kind != "video" || position <= 0) return
         val duration = video.duration.takeIf { it > 0 }

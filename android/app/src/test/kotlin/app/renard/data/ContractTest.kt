@@ -1,8 +1,13 @@
 package app.renard.data
 
+import app.renard.data.api.CookieStatus
+import app.renard.data.api.CookieText
 import app.renard.data.api.FeedPage
+import app.renard.data.api.HistoryPage
+import app.renard.data.api.HistorySettings
 import app.renard.data.api.LiveNow
 import app.renard.data.api.Me
+import app.renard.data.api.PlaylistPref
 import app.renard.data.api.Prefs
 import app.renard.data.api.ProgressReport
 import app.renard.data.api.RenardApi
@@ -40,12 +45,19 @@ class ContractTest {
         reads(Watch.serializer().descriptor, answer("/x/app/v1/watch/{videoId}", "get", "200"), "Watch")
         reads(Prefs.serializer().descriptor, answer("/x/preferences", "get", "200"), "Prefs")
         reads(Transcript.serializer().descriptor, answer("/x/transcript/{videoId}", "get", "200"), "Transcript")
+        reads(HistoryPage.serializer().descriptor, answer("/x/history", "get", "200"), "HistoryPage")
+        reads(HistorySettings.serializer().descriptor, answer("/x/history/settings", "get", "200"), "HistorySettings")
+        reads(CookieStatus.serializer().descriptor, answer("/x/youtube/cookies", "get", "200"), "CookieStatus")
+        val prefs = answer("/x/playlist-prefs", "get", "200").obj("items")
+        reads(PlaylistPref.serializer().descriptor, resolve(prefs), "PlaylistPref")
     }
 
     @Test
     fun requestsSendWhatTheServerRequires() {
         val body = operation("/x/app/v1/sessions", "post").obj("requestBody").schema()
         assertEquals(required(body), names(SignInRequest.serializer().descriptor))
+        val cookies = operation("/x/youtube/cookies", "put").obj("requestBody").schema()
+        assertEquals(required(cookies), names(CookieText.serializer().descriptor))
         val report = operation("/x/app/v1/progress", "post").obj("requestBody").schema()
         assertEquals(required(report), names(ProgressReport.serializer().descriptor))
         val entry = resolve(report.obj("properties").obj("entries").obj("items"))

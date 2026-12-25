@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,8 +30,9 @@ import app.renard.ui.Problem
 
 /** Who is signed in and what their connections look like. */
 @Composable
-fun MeScreen(model: MeViewModel, openSettings: () -> Unit) {
+fun MeScreen(model: MeViewModel, openSettings: () -> Unit, openCookies: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(model) { model.load() }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -45,7 +47,7 @@ fun MeScreen(model: MeViewModel, openSettings: () -> Unit) {
                 Problem(current.error, retry = model::load)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }
             }
-            is MeState.Loaded -> Details(current.me, model.server)
+            is MeState.Loaded -> Details(current.me, model.server, openCookies)
         }
         Button(onClick = openSettings) { Text(stringResource(R.string.settings)) }
         OutlinedButton(onClick = model::signOut) { Text(stringResource(R.string.sign_out)) }
@@ -53,12 +55,16 @@ fun MeScreen(model: MeViewModel, openSettings: () -> Unit) {
 }
 
 @Composable
-private fun Details(me: Me, server: String) {
+private fun Details(me: Me, server: String, openCookies: () -> Unit) {
     Text(me.account.name, style = MaterialTheme.typography.headlineMedium)
     if (me.account.isAdmin) {
         Text(stringResource(R.string.admin), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Section(R.string.youtube, stringResource(youTubeText(me.youtube.state)))
+    Section(R.string.youtube, stringResource(youTubeText(me.youtube.state))) {
+        if (me.youtube.state != "unavailable") {
+            OutlinedButton(onClick = openCookies) { Text(stringResource(R.string.cookies_manage)) }
+        }
+    }
     val login = me.twitch.linkedLogin
     val twitch = if (login == null) {
         stringResource(R.string.twitch_none)
@@ -70,7 +76,7 @@ private fun Details(me: Me, server: String) {
 }
 
 @Composable
-private fun Section(@StringRes title: Int, text: String) {
+private fun Section(@StringRes title: Int, text: String, action: @Composable () -> Unit = {}) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -78,6 +84,7 @@ private fun Section(@StringRes title: Int, text: String) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            action()
         }
     }
 }

@@ -108,6 +108,65 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         return call(credentials.request("x/preferences").patch(body).build(), Prefs.serializer())
     }
 
+    suspend fun history(credentials: Credentials, before: String?): HistoryPage =
+        credentials.get(HistoryPage.serializer(), "x/history", "before" to before)
+
+    suspend fun forgetWatch(credentials: Credentials, videoId: String) {
+        send(credentials.request("x/history/$videoId").delete().build())
+    }
+
+    suspend fun clearHistory(credentials: Credentials) {
+        send(credentials.request("x/history").delete().build())
+    }
+
+    suspend fun historySettings(credentials: Credentials): HistorySettings =
+        credentials.get(HistorySettings.serializer(), "x/history/settings")
+
+    suspend fun setHistorySettings(credentials: Credentials, settings: HistorySettings): HistorySettings {
+        val body = json.encodeToString(HistorySettings.serializer(), settings).toRequestBody(JSON_TYPE)
+        return call(credentials.request("x/history/settings").put(body).build(), HistorySettings.serializer())
+    }
+
+    suspend fun ownPlaylists(credentials: Credentials): List<OwnPlaylist> =
+        credentials.get(ListSerializer(OwnPlaylist.serializer()), "user/playlists")
+
+    /** Changes the user's playlists; [change] is the end of the route's path. */
+    suspend fun changePlaylists(credentials: Credentials, change: String, body: JsonObject) {
+        send(credentials.request("user/playlists/$change").post(body.toString().toRequestBody(JSON_TYPE)).build())
+    }
+
+    /** Any user's or YouTube's playlist [id]. */
+    suspend fun playlist(credentials: Credentials, id: String): PlaylistPage =
+        credentials.get(PlaylistPage.serializer(), "playlists/$id")
+
+    suspend fun moreOfPlaylist(credentials: Credentials, id: String, nextpage: String): ChannelStreams =
+        credentials.get(ChannelStreams.serializer(), "nextpage/playlists/$id", "nextpage" to nextpage)
+
+    suspend fun playlistPrefs(credentials: Credentials): List<PlaylistPref> =
+        credentials.get(ListSerializer(PlaylistPref.serializer()), "x/playlist-prefs")
+
+    suspend fun setPlaylistPref(credentials: Credentials, pref: PlaylistPref) {
+        val body = json.encodeToString(PlaylistPref.serializer(), pref).toRequestBody(JSON_TYPE)
+        send(credentials.request("x/playlist-prefs/${pref.playlistId}").put(body).build())
+    }
+
+    suspend fun cookies(credentials: Credentials): CookieStatus =
+        credentials.get(CookieStatus.serializer(), "x/youtube/cookies")
+
+    suspend fun saveCookies(credentials: Credentials, cookies: CookieText): CookieStatus {
+        val body = json.encodeToString(CookieText.serializer(), cookies).toRequestBody(JSON_TYPE)
+        return call(credentials.request("x/youtube/cookies").put(body).build(), CookieStatus.serializer())
+    }
+
+    /** Plays a video at YouTube with the saved cookies; [cookies] has the result. */
+    suspend fun testCookies(credentials: Credentials) {
+        send(credentials.request("x/youtube/cookies/test").post(ByteArray(0).toRequestBody()).build(), patientClient)
+    }
+
+    suspend fun removeCookies(credentials: Credentials) {
+        send(credentials.request("x/youtube/cookies").delete().build())
+    }
+
     suspend fun live(credentials: Credentials): LiveNow = credentials.get(LiveNow.serializer(), "x/live")
 
     suspend fun groups(credentials: Credentials): List<GroupEntry> =

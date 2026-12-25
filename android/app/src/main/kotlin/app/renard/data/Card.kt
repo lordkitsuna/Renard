@@ -2,7 +2,9 @@ package app.renard.data
 
 import app.renard.data.api.ContentItem
 import app.renard.data.api.FeedItem
+import app.renard.data.api.HistoryItem
 import app.renard.data.api.LiveEntry
+import app.renard.data.api.OwnPlaylist
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -31,6 +33,8 @@ sealed interface Card {
         val page: String,
         /** The id if it is a YouTube video, which the app plays itself. */
         val youTubeId: String? = null,
+        /** How much of it the user watched, from 0 to 1; null if unknown. */
+        val watched: Float? = null,
     ) : Card
 
     data class Channel(
@@ -45,7 +49,7 @@ sealed interface Card {
         val thumbnail: String?,
         val owner: String?,
         val videos: Long?,
-        val page: String,
+        val id: String,
     ) : Card
 
     enum class Status { VIDEO, SHORT, LIVE, UPCOMING }
@@ -112,7 +116,7 @@ fun ContentItem.toCard(): Card? {
         }
         "playlist" -> {
             val id = query(target, "list") ?: return null
-            Card.Playlist(target, name.orEmpty(), thumbnail, uploaderName, videos.takeIf { it >= 0 }, "ui/playlist?list=$id")
+            Card.Playlist(target, name.orEmpty(), thumbnail, uploaderName, videos.takeIf { it >= 0 }, id)
         }
         "stream" -> {
             val id = query(target, "v") ?: return null
@@ -135,6 +139,25 @@ fun ContentItem.toCard(): Card? {
         else -> null
     }
 }
+
+fun HistoryItem.toCard() = Card.Video(
+    key = id,
+    title = title ?: id,
+    thumbnail = thumbnail,
+    channel = uploaderName?.let { ChannelLink(null, it, null) },
+    status = Card.Status.VIDEO,
+    duration = duration.takeIf { it > 0 },
+    views = null,
+    viewers = null,
+    time = watchedAt,
+    timeText = null,
+    membersOnly = false,
+    page = youTubePage(id),
+    youTubeId = id,
+    watched = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else null,
+)
+
+fun OwnPlaylist.toCard() = Card.Playlist(id, name, thumbnail, owner = null, videos.takeIf { it >= 0 }, id)
 
 private fun youTubePage(id: String) = "ui/watch?v=$id"
 

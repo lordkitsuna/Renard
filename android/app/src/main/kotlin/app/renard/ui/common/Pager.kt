@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class PagerState(
@@ -26,12 +27,14 @@ class Pager(private val scope: CoroutineScope) {
     val state: StateFlow<PagerState> = mutableState.asStateFlow()
 
     private var job: Job? = null
+    private var refreshing: Job? = null
     private var next: String? = null
     private var load: (suspend (next: String?) -> Page)? = null
 
     /** Starts over with another list; [load] gets null for its first page. */
     fun open(load: suspend (next: String?) -> Page) {
         job?.cancel()
+        refreshing?.cancel()
         this.load = load
         next = null
         mutableState.value = PagerState()
@@ -41,6 +44,7 @@ class Pager(private val scope: CoroutineScope) {
     /** Shows nothing until the next [open]. */
     fun close() {
         job?.cancel()
+        refreshing?.cancel()
         load = null
         mutableState.value = PagerState()
     }
@@ -52,6 +56,36 @@ class Pager(private val scope: CoroutineScope) {
 
     fun retry() = fetch()
 
+    /** Asks for the first page again and puts what is new on top. */
+    fun refresh() {
+        val load = load ?: return
+        val before = mutableState.value
+        if (before.loading) return
+        if (before.cards.isEmpty()) {
+            mutableState.value = PagerState()
+            next = null
+            return fetch()
+        }
+        refreshing?.cancel()
+        refreshing = scope.launch {
+            val page = try {
+                load(null)
+            } catch (_: ApiException) {
+                return@launch // The list stays as it was.
+            }
+            mutableState.update { state ->
+                if (page.next == null) {
+                    state.copy(cards = page.cards, complete = true)
+                } else {
+                    state.copy(cards = (page.cards + state.cards).distinctBy(Card::key))
+                }
+            }
+        }
+    }
+
+    /** Takes a card out of the list. */
+    fun remove(key: String) = mutableState.update { state -> state.copy(cards = state.cards.filter { it.key != key }) }
+
     private fun fetch() {
         val load = load ?: return
         val before = mutableState.value
@@ -61,10 +95,10 @@ class Pager(private val scope: CoroutineScope) {
             mutableState.value = try {
                 val page = load(next)
                 next = page.next
-                val cards = (before.cards + page.cards).distinctBy(Card::key)
+                val cards = (mutableState.value.cards + page.cards).distinctBy(Card::key)
                 PagerState(cards, complete = page.next == null)
             } catch (error: ApiException) {
-                before.copy(error = error.toErrorText())
+                mutableState.value.copy(loading = false, error = error.toErrorText())
             }
         }
     }

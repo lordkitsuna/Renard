@@ -14,6 +14,8 @@ class LinkTargetTest {
             "https://www.youtube.com/watch?v=9bBRJM7ZaaU&t=5" to LinkTarget.Video("9bBRJM7ZaaU"),
             "https://www.youtube.com/shorts/9bBRJM7ZaaU" to LinkTarget.Video("9bBRJM7ZaaU"),
             "https://www.youtube.com/channel/$channel" to LinkTarget.Channel(channel),
+            "https://www.youtube.com/playlist?list=PL_1-a" to LinkTarget.Playlist("PL_1-a"),
+            "https://www.youtube.com/playlist?list=../x" to LinkTarget.Web("https://www.youtube.com/playlist?list=../x"),
             "https://www.youtube.com/redirect?q=https%3A%2F%2Fexample.com%2Fa&v=x" to LinkTarget.Web("https://example.com/a"),
             "https://www.youtube.com/redirect?q=intent%3A%2F%2Fx" to null,
             "https://www.youtube.com/hashtag/cats" to LinkTarget.Web("https://www.youtube.com/hashtag/cats"),

@@ -21,6 +21,8 @@ The first-party app for a Renard server. Plan and scope:
   `ServerAuth` adds the session to media requests, for the server only.
 - `SettingsRepository` holds the account's preferences (the server's, with
   a local copy) and this device's own settings.
+- `Queue` (in `LibraryRepository`) is the playlist a video was opened from;
+  `Playback` takes the next video from it, else from the server's `upNext`.
 - Watch progress goes through a table (`ProgressDao`) that is emptied when
   the server has it. It shares the feed cache's database and its fate.
 - The session token is encrypted with an Android Keystore key and left

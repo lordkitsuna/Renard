@@ -13,14 +13,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +46,7 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.renard.R
 import app.renard.data.LinkTarget
+import app.renard.data.Queue
 import app.renard.data.api.Watch
 import app.renard.player.Playback
 import app.renard.ui.Problem
@@ -56,7 +60,7 @@ import app.renard.ui.common.segmentName
 
 /** A YouTube video: the player, what it is about, and what to watch next. */
 @Composable
-fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions) {
+fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions, watchIn: (id: String, list: String) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val now by playback.now.collectAsStateWithLifecycle()
     var chosen by rememberSaveable { mutableStateOf(false) }
@@ -104,7 +108,7 @@ fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }
             }
         }
-        if (video != null) Details(model, video, state, playback, actions)
+        if (video != null) Details(model, video, state, playback, actions, current?.queue, watchIn)
     }
 }
 
@@ -133,8 +137,18 @@ private enum class Part(@param:StringRes val label: Int) {
 }
 
 @Composable
-private fun Details(model: WatchViewModel, video: Watch, state: WatchState, playback: Playback, actions: CardActions) {
+private fun Details(
+    model: WatchViewModel,
+    video: Watch,
+    state: WatchState,
+    playback: Playback,
+    actions: CardActions,
+    queue: Queue?,
+    watchIn: (id: String, list: String) -> Unit,
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var saving by rememberSaveable { mutableStateOf(false) }
+    if (saving) SaveDialog(model.saver, close = { saving = false })
     var part by rememberSaveable { mutableStateOf(Part.RELATED) }
     val comments by model.comments.state.collectAsStateWithLifecycle()
     val transcript by model.transcript.state.collectAsStateWithLifecycle()
@@ -143,12 +157,14 @@ private fun Details(model: WatchViewModel, video: Watch, state: WatchState, play
             is LinkTarget.Moment -> playback.seekTo(target.seconds.toDouble())
             is LinkTarget.Video -> actions.watch(target.id)
             is LinkTarget.Channel -> actions.openChannel(target.id)
+            is LinkTarget.Playlist -> actions.openPlaylist(target.id)
             is LinkTarget.Web -> actions.openWeb(target.url)
         }
     }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item(key = "about") { About(video, expanded, toggle = { expanded = !expanded }, open) }
-        item(key = "channel") { ChannelRow(video.channel, actions) }
+        item(key = "channel") { ChannelRow(video.channel, actions, save = { saving = true }) }
+        if (queue != null) item(key = "queue") { QueueList(queue, video.id, open = { watchIn(it, queue.list) }) }
         if (video.chapters.isNotEmpty()) {
             item(key = "chapters") { Chapters(video.chapters, seek = { playback.seekTo(it.toDouble()) }) }
         }
@@ -189,7 +205,7 @@ private fun About(video: Watch, expanded: Boolean, toggle: () -> Unit, open: (Li
 }
 
 @Composable
-private fun ChannelRow(channel: Watch.Channel, actions: CardActions) {
+private fun ChannelRow(channel: Watch.Channel, actions: CardActions, save: () -> Unit) {
     val id = channel.id
     Row(
         Modifier.fillMaxWidth().clickable(enabled = id != null) { id?.let(actions.openChannel) },
@@ -197,13 +213,43 @@ private fun ChannelRow(channel: Watch.Channel, actions: CardActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(channel.avatar, 40.dp)
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(channel.name.orEmpty(), style = MaterialTheme.typography.titleSmall)
             if (channel.subscribers >= 0) {
                 Text(
                     stringResource(R.string.subscribers, compact(channel.subscribers)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        OutlinedButton(onClick = save) { Text(stringResource(R.string.save)) }
+    }
+}
+
+/** Where the video is in its playlist; tapping that shows the videos. */
+@Composable
+private fun QueueList(queue: Queue, current: String, open: (String) -> Unit) {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    val position = queue.videos.indexOfFirst { it.youTubeId == current } + 1
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.queue_position, queue.name, position, queue.videos.size),
+            Modifier.fillMaxWidth().clickable { shown = !shown }.padding(vertical = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (!shown) return@Column
+        LazyColumn(
+            Modifier.heightIn(max = QUEUE_HEIGHT),
+            state = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(position - 1, 0)),
+        ) {
+            items(queue.videos, key = { it.key }) { video ->
+                val id = video.youTubeId ?: return@items
+                Text(
+                    video.title,
+                    Modifier.fillMaxWidth().clickable(enabled = id != current) { open(id) }.padding(vertical = 10.dp),
+                    color = if (id == current) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    maxLines = 2,
                 )
             }
         }
@@ -234,3 +280,6 @@ private fun Chapters(chapters: List<Watch.Chapter>, seek: (Long) -> Unit) {
 
 /** Below this a phone lies on its side. */
 private val COMPACT_HEIGHT = 480.dp
+
+/** Several entries, and the rest of the screen stays in reach. */
+private val QUEUE_HEIGHT = 280.dp

@@ -12,6 +12,8 @@ sealed interface LinkTarget {
 
     data class Channel(val id: String) : LinkTarget
 
+    data class Playlist(val id: String) : LinkTarget
+
     data class Web(val url: String) : LinkTarget
 }
 
@@ -26,6 +28,10 @@ fun linkTarget(href: String, current: String): LinkTarget? {
         path[0] == "redirect" -> return url.queryParameter("q")?.toHttpUrlOrNull()?.let { LinkTarget.Web(it.toString()) }
         path[0] == "watch" -> url.queryParameter("v")
         path[0] == "shorts" -> path.getOrNull(1)
+        path[0] == "playlist" -> {
+            val list = url.queryParameter("list")?.takeIf(PLAYLIST_ID::matches)
+            return if (list == null) LinkTarget.Web(href) else LinkTarget.Playlist(list)
+        }
         path[0] == "channel" && path.size == 2 -> return LinkTarget.Channel(path[1])
         else -> null
     }
@@ -36,6 +42,7 @@ fun linkTarget(href: String, current: String): LinkTarget? {
 
 private fun HttpUrl.isYouTube() = host == "youtube.com" || host.endsWith(".youtube.com")
 
+private val PLAYLIST_ID = Regex("[A-Za-z0-9_-]{1,128}")
 private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
 
 /** The times such as `1:02:03` in [text]: where they are, and their seconds. */

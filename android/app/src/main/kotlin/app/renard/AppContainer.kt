@@ -9,6 +9,7 @@ import app.renard.data.BrowseRepository
 import app.renard.data.DataStoreSessionStore
 import app.renard.data.FeedRepository
 import app.renard.data.KeystoreCipher
+import app.renard.data.LibraryRepository
 import app.renard.data.SettingsRepository
 import app.renard.data.WatchRepository
 import app.renard.data.api.LocalNetworkGuard
@@ -33,8 +34,9 @@ class AppContainer(context: Context) {
     val feed = FeedRepository(accounts, cache.dao())
     val browse = BrowseRepository(accounts)
     val watch = WatchRepository(accounts, cache.progress())
+    val library = LibraryRepository(accounts)
     val settings = SettingsRepository(context.applicationContext, accounts)
-    val playback = Playback(context.applicationContext, http, watch, settings)
+    val playback = Playback(context.applicationContext, http, watch, library, settings)
 
     private suspend fun forgetAccount() {
         withContext(Dispatchers.Main) { playback.discard() }

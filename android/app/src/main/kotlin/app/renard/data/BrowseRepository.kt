@@ -36,5 +36,5 @@ class BrowseRepository(private val accounts: AccountRepository) {
 fun ChannelPage.videos(): Page = page(relatedStreams, nextpage)
 
 // Piped's last page has no token, or an empty one.
-private fun page(items: List<ContentItem>, next: String?) =
+internal fun page(items: List<ContentItem>, next: String?) =
     Page(items.mapNotNull { it.toCard() }, next?.takeIf { it.isNotEmpty() })

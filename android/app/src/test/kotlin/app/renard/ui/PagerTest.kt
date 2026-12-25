@@ -73,4 +73,21 @@ class PagerTest {
         assertEquals(listOf("new"), pager.keys())
         assertFalse(pager.state.value.loading)
     }
+
+    @Test
+    fun aRefreshPutsNewCardsOnTopAndKeepsTheRest() = runTest {
+        val pager = Pager(this)
+        var newest = listOf(card("b"))
+        pager.open { next -> if (next == null) Page(newest, "2") else Page(listOf(card("c")), null) }
+        advanceUntilIdle()
+        pager.more()
+        advanceUntilIdle()
+        newest = listOf(card("a"), card("b"))
+        pager.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("a", "b", "c"), pager.keys())
+        assertTrue("the end is still known", pager.state.value.complete)
+        pager.remove("b")
+        assertEquals(listOf("a", "c"), pager.keys())
+    }
 }

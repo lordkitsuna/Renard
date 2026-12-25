@@ -17,6 +17,7 @@ fn fill(path: &str) -> String {
     path.replace("{service}", "youtube")
         .replace("{id}", "1")
         .replace("{videoId}", "dQw4w9WgXcQ")
+        .replace("{playlistId}", "PL1")
         // Too short to be a login and not numeric: both Twitch routes
         // refuse these before asking Twitch.
         .replace("{login}", "a")

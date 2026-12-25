@@ -40,7 +40,7 @@ class CardTest {
         val channel = ContentItem(type = "channel", url = "/channel/UCx", name = "C").toCard()
         assertEquals("UCx", (channel as Card.Channel).link.id)
         val playlist = ContentItem(type = "playlist", url = "/playlist?list=PL1", name = "P").toCard()
-        assertEquals("PL1", (playlist as Card.Playlist).page.substringAfter("list="))
+        assertEquals("PL1", (playlist as Card.Playlist).id)
         for (odd in listOf(ContentItem(), ContentItem(url = "/other"), ContentItem(type = "new", url = "/watch?v=a"))) {
             assertNull("$odd", odd.toCard())
         }

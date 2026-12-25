@@ -31,12 +31,9 @@ class MeViewModel(
     /** The server's address as shown to the user. */
     val server: String = session.credentials.server.host
 
-    init {
-        load()
-    }
-
+    /** What is shown stays until the answer is there. */
     fun load() {
-        mutableState.value = MeState.Loading
+        if (mutableState.value !is MeState.Loaded) mutableState.value = MeState.Loading
         viewModelScope.launch {
             mutableState.value = try {
                 MeState.Loaded(accounts.me(session))
