@@ -8,6 +8,7 @@ fn only_the_listed_routes_are_public() {
         "/login",
         "/register",
         "/ui/login",
+        "/x/app/v1/sessions",
         "/ui/static/player.js",
         "/proxy/videoplayback",
         "/proxy/sabr/abc/137_1/init",
@@ -26,6 +27,8 @@ fn only_the_listed_routes_are_public() {
         "/ui/static",
         "/proxyx/videoplayback",
         "/logout",
+        "/x/app/v1/me",
+        "/x/app/v1/sessions/some-id",
     ] {
         assert!(!is_public(path), "{path} must need a login");
     }

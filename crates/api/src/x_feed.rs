@@ -89,8 +89,8 @@ where
     let items = render_items(&state, db, &rows).await?;
     let next_cursor = if items.len() as u32 == limit {
         let last = rows.last().expect("a full page has a last row");
-        Some(encode_cursor(
-            (last.discovered_at.unix_timestamp_nanos() / 1_000) as i64,
+        Some(feed_cursor(
+            last.discovered_at,
             &last.service,
             &last.video_id,
         ))
@@ -104,7 +104,7 @@ where
 
 /// The feed form of stored feed rows (`/x/feed` and `/x/feed/items`):
 /// the stored item plus feed metadata, kinds, flags and artwork.
-async fn render_items<E>(
+pub(crate) async fn render_items<E>(
     state: &ApiState<E>,
     db: &db::Db,
     rows: &[db::XFeedItem],
@@ -522,6 +522,15 @@ fn now_millis() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|age| age.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// The /x/feed cursor of an item.
+pub(crate) fn feed_cursor(discovered_at: OffsetDateTime, service: &str, video_id: &str) -> String {
+    encode_cursor(
+        (discovered_at.unix_timestamp_nanos() / 1_000) as i64,
+        service,
+        video_id,
+    )
 }
 
 /// Encodes the /x/feed cursor as `{discovered_at_micros}.{service}.{video_id}`;

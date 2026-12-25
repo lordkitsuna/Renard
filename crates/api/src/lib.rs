@@ -6,7 +6,9 @@
 mod accounts;
 mod api_error;
 mod api_keys;
+mod app_feed;
 mod app_me;
+mod app_sessions;
 mod cache_control;
 mod channel;
 mod chat_assets;

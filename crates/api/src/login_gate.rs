@@ -31,12 +31,14 @@ use crate::web_session::cookie_token;
 const LOGIN_REQUIRED: &str = "This Renard instance requires signing in.";
 
 /// Routes that need no credential (exact paths).
-const PUBLIC_PATHS: [&str; 5] = [
+const PUBLIC_PATHS: [&str; 6] = [
     "/healthcheck",
     "/config",
     "/login",
     "/register",
     "/ui/login",
+    // An app signs in here; listing sessions checks the caller itself.
+    crate::app_sessions::SESSIONS_PATH,
 ];
 
 /// Route prefixes that need no credential: the web UI's static files and

@@ -119,6 +119,13 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("PUT", "/x/history/settings", r#"{"enabled":false}"#),
     ("GET", "/x/preferences", ""),
     ("GET", "/x/app/v1/me", ""),
+    ("GET", "/x/app/v1/feed", ""),
+    ("GET", "/x/app/v1/sessions", ""),
+    (
+        "DELETE",
+        "/x/app/v1/sessions/00000000-0000-0000-0000-000000000000",
+        "",
+    ),
     ("PATCH", "/x/preferences", r#"{"theme":"dark"}"#),
     ("GET", "/x/playlist-prefs", ""),
     ("PUT", "/x/playlist-prefs/{pl}", r#"{"remember":true}"#),

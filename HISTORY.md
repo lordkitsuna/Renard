@@ -1883,6 +1883,19 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+api-app-2 (12-25): device sessions and a newest-first feed.
+- `POST /x/app/v1/sessions` signs a named device in (same limiter and
+  password check as `/login`, open through the login gate); `GET` lists
+  every session of the user, `DELETE .../{id}` revokes one. A wrong
+  password has the code `bad_credentials`.
+- Migration `device_sessions`: `sessions.device_name` and `renew_secs`. A
+  device session's expiry moves on with each use; web and Piped sessions
+  keep their fixed one. The cap of 50 sessions now removes the least
+  recently used, not the oldest.
+- `GET /x/app/v1/feed`: newest upload first, `before` paging, `group` and
+  `hideWatched`. `syncCursor` is where `/x/feed` continues with later
+  discoveries. Migration `feed_items_uploaded`: the index for it.
+
 api-app-1 (12-25): the first API step for the Android app.
 - `GET /x/app/v1/me` (login session only): account, YouTube state
   (`unavailable`, `none`, `saved`, `kept`, `expired`), linked Twitch

@@ -89,3 +89,14 @@ sub-key (`rustpiped:twitch-session:v1` from `token_key`,
 `rustpiped:twitch-session-from-hash-secret:v1` from `hash_secret`). db API:
 `upsert_twitch_session`, `twitch_session`, `twitch_session_token`,
 `delete_twitch_session` (`crates/db/src/twitch_sessions.rs`).
+
+### sessions, device columns (api-app-2, 2026-12-25)
+
+| column | type | notes |
+|---|---|---|
+| device_name | text NULL | named by an app at sign-in; null for web UI and Piped sessions |
+| renew_secs | bigint NULL | sliding expiry: `session_user` moves `expires_at` this far ahead on each use; null keeps it fixed |
+
+db API: `create_device_session`, `list_sessions`, `delete_user_session`
+(`crates/db/src/sessions.rs`). The per-user cap removes the least recently
+used sessions.

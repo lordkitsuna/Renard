@@ -71,7 +71,7 @@
           },
           "code": {
             "type": "string",
-            "description": "The stable cause, on every /x/ route: a playback reason, or login_required, youtube_session_expired, too_many_requests, invalid_request, not_found, forbidden, conflict, unprocessable, upstream, throttled, unavailable. New values may be added; act on the HTTP status for unknown ones."
+            "description": "The stable cause, on every /x/ route: a playback reason, or login_required, bad_credentials, youtube_session_expired, too_many_requests, invalid_request, not_found, forbidden, conflict, unprocessable, upstream, throttled, unavailable. New values may be added; act on the HTTP status for unknown ones."
           }
         },
         "required": [
@@ -656,6 +656,43 @@
           "twitch",
           "server"
         ]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "deviceName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Named by an app; null for the web UI and other clients"
+          },
+          "createdAt": {
+            "type": "integer"
+          },
+          "lastUsedAt": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "A device session's expiry moves on with every use"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The session of this request"
+          }
+        },
+        "required": [
+          "id",
+          "deviceName",
+          "createdAt",
+          "lastUsedAt",
+          "expiresAt",
+          "current"
+        ]
       }
     }
   },
@@ -732,6 +769,247 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/sessions": {
+      "get": {
+        "summary": "Where the user is signed in, most recently used first",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Session"
+                      }
+                    }
+                  },
+                  "required": [
+                    "sessions"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Sign a named device in; the token is only shown here",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "deviceName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "username",
+                  "password",
+                  "deviceName"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "description": "Send as `Authorization: Bearer <token>`"
+                    },
+                    "session": {
+                      "$ref": "#/components/schemas/Session"
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "session"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/sessions/{id}": {
+      "delete": {
+        "summary": "Sign a session out",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/feed": {
+      "get": {
+        "summary": "The feed, newest upload first; continue with syncCursor on /x/feed for later discoveries. After subscribing to a channel load it again: that channel's older items were discovered before the cursor",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "description": "Page size"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "nextBefore of the previous page"
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this subscription group's channels"
+          },
+          {
+            "name": "hideWatched",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Leave out videos in the watch history"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FeedItem"
+                      }
+                    },
+                    "nextBefore": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "syncCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The cursor for /x/feed; null while the feed is empty"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextBefore",
+                    "syncCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
           },
           "401": {
             "$ref": "#/components/responses/Error"

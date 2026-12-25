@@ -544,7 +544,9 @@ where
             "/x/transcript/{videoId}",
             get(crate::transcript::transcript_route),
         )
+        .route("/x/app/v1/feed", get(crate::app_feed::app_feed))
         .route("/x/app/v1/me", get(crate::app_me::app_me))
+        .merge(crate::app_sessions::session_routes::<E>())
         .route("/x/admin/overview", get(crate::admin::admin_overview_route))
         .route(
             "/x/preferences",

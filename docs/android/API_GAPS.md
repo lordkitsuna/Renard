@@ -15,7 +15,7 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 
 | Web feature | Endpoint | Coverage | Gap |
 | --- | --- | --- | --- |
-| Sign in, sign out | `POST /login`, `POST /logout` | part | No device name, list or revocation; the token expires after `session_ttl_days` (90 by default). A2 |
+| Sign in, sign out | `POST /login`, `POST /logout` | part | No device name, list or revocation; the token expires after `session_ttl_days` (90 by default). Done: `/x/app/v1/sessions` (A2) |
 | Who am I, admin flag, server features | `/config` `extensions` | part | Lists route groups only: no account, admin flag, SABR/keeper state or Twitch link. Done: `GET /x/app/v1/me` (A1) |
 | YouTube cookies: save, status, test, remove | `/x/youtube/cookies`, `/x/youtube/cookies/test` | yes | Whether the keeper holds the session is in `/x/app/v1/me` |
 | Link a Twitch account | `POST /x/twitch/link/start`, `GET /x/twitch/link/{linkId}`, `GET`/`DELETE /x/twitch/account` | yes | |
@@ -29,10 +29,10 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 
 | Web feature | Endpoint | Coverage | Gap |
 | --- | --- | --- | --- |
-| Feed, YouTube and Twitch | `GET /x/feed`, `GET /x/feed/items` | part | Oldest discovery first, up to 200 a page: good for syncing into Room, but there is no "newest page first" for a first start. A6 |
+| Feed, YouTube and Twitch | `GET /x/feed`, `GET /x/feed/items` | part | Oldest discovery first, up to 200 a page: good for syncing into Room, but there is no "newest page first" for a first start. Done: `GET /x/app/v1/feed`, whose `syncCursor` continues on `/x/feed` (A6) |
 | Live now | `GET /x/live` (long-poll with `since` and `wait`) | yes | |
 | Filter by subscription group | `/x/feed?channels=` plus `/v1/subscriptions/groups*` | part | The app filters by the group's channels itself; groups hold YouTube channels only (the web UI has the same limit) |
-| Hide watched | none on `/x/feed` | part | Filter on the device from `/x/history`. A6 |
+| Hide watched | none on `/x/feed` | part | Filter on the device from `/x/history`, or `hideWatched` on `/x/app/v1/feed` (A6) |
 | New since last visit | none: the last visit is recorded by the web page | part | Keep it on the device, or add it to A6 |
 | Group the feed by channel | none needed | yes | Presentation only |
 | Subscriptions list | `GET /x/subscriptions` | yes | |

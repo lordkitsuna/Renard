@@ -266,3 +266,121 @@ async fn deleting_a_user_cascades_its_sessions() {
 
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_device_session_renews_itself_on_use() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    db.create_device_session(user.id, b"phone", "Pixel", 86_400)
+        .await
+        .expect("device session created");
+    db.create_session(user.id, b"web", 86_400)
+        .await
+        .expect("session created");
+    sqlx::query("UPDATE sessions SET expires_at = now() + make_interval(secs => 60)")
+        .execute(db.pool())
+        .await
+        .expect("both nearly expire");
+
+    for hash in [b"phone".as_slice(), b"web".as_slice()] {
+        db.session_user(hash)
+            .await
+            .expect("lookup succeeds")
+            .expect("still valid");
+    }
+    for session in db.list_sessions(user.id).await.expect("list succeeds") {
+        let left = (session.expires_at - time::OffsetDateTime::now_utc()).whole_seconds();
+        if session.device_name.is_some() {
+            assert!(left > 80_000, "the device session was renewed: {left} s");
+        } else {
+            assert!(left <= 60, "other sessions keep their expiry: {left} s");
+        }
+    }
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn sessions_are_listed_and_deleted_per_user() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    let bob = db
+        .create_user("bob", "hash", false)
+        .await
+        .expect("create succeeds");
+    let phone = db
+        .create_device_session(alice.id, b"phone", "Pixel", 3600)
+        .await
+        .expect("device session created");
+    db.create_session(alice.id, b"expired", -1)
+        .await
+        .expect("expired session created");
+
+    let listed = db.list_sessions(alice.id).await.expect("list succeeds");
+    assert_eq!(listed.len(), 1, "expired sessions are not listed");
+    assert_eq!(listed[0].device_name.as_deref(), Some("Pixel"));
+    assert!(
+        !db.delete_user_session(bob.id, phone.id)
+            .await
+            .expect("delete succeeds"),
+        "another user cannot delete it"
+    );
+    assert!(
+        db.delete_user_session(alice.id, phone.id)
+            .await
+            .expect("delete succeeds"),
+        "its owner can"
+    );
+    assert!(
+        db.session_user(b"phone")
+            .await
+            .expect("lookup succeeds")
+            .is_none(),
+        "the token stops working"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_session_cap_keeps_an_old_session_in_use() {
+    use crate::sessions::MAX_USER_SESSIONS;
+
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    db.create_device_session(user.id, b"phone", "Pixel", 3600)
+        .await
+        .expect("device session created");
+    for n in 0..MAX_USER_SESSIONS {
+        db.create_session(user.id, format!("hash-{n}").as_bytes(), 3600)
+            .await
+            .expect("session created");
+    }
+    // Using the phone makes it the most recent, though it is the oldest.
+    db.session_user(b"phone")
+        .await
+        .expect("lookup succeeds")
+        .expect("still signed in");
+
+    db.delete_user_sessions_beyond_cap(user.id)
+        .await
+        .expect("cap delete succeeds");
+    let kept = db.session_user(b"phone").await.expect("lookup succeeds");
+    assert!(kept.is_some(), "the phone stays signed in");
+    let dropped = db.session_user(b"hash-0").await.expect("lookup succeeds");
+    assert!(dropped.is_none(), "the longest unused one is removed");
+    test_db.drop_schema().await;
+}

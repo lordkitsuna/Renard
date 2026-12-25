@@ -26,7 +26,7 @@ use crate::login_limit::{ADDR_LIMIT, NAME_LIMIT, REGISTER_ADDR_LIMIT, addr_key, 
 
 pub(crate) const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
-const BAD_CREDENTIALS: &str = "The username or password you have entered is incorrect.";
+pub(crate) const BAD_CREDENTIALS: &str = "The username or password you have entered is incorrect.";
 pub(crate) const INVALID_SESSION: &str = "An invalid Session ID was provided.";
 const USERNAME_TAKEN: &str = "The username you have used is already taken.";
 const REGISTRATION_DISABLED: &str = "This instance has registrations disabled.";
@@ -102,7 +102,7 @@ pub(crate) fn key_from_headers(headers: &HeaderMap) -> Option<&str> {
 
 /// The credentials of a request body; missing, blank or unparsable fields
 /// are a 400 "Invalid request sent."
-fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
+pub(crate) fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
     let parsed: Credentials = serde_json::from_slice(body)
         .map_err(|_| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
     let username = parsed
@@ -117,7 +117,7 @@ fn credentials(body: &Bytes) -> Result<(String, String), ApiError> {
 }
 
 /// The 429 answer of a rate-limited login or register attempt.
-fn login_limited(retry_after: u64) -> Response {
+pub(crate) fn login_limited(retry_after: u64) -> Response {
     let message = "Too many login attempts. Try again later.";
     let body = Json(json!({"error": message, "message": message}));
     (
@@ -330,9 +330,8 @@ pub(crate) enum LoginOutcome {
     Failure(ApiError),
 }
 
-/// The shared login logic of /login and /ui/login: the limiter runs before
-/// any lookup or hashing, an unknown user gets a dummy verify, and a
-/// success clears the name counter. The caller checks the database.
+/// The shared login logic of /login and /ui/login: [`check_login`], then a
+/// new session. The caller checks the database.
 pub(crate) async fn perform_login<E>(
     state: &ApiState<E>,
     peer: &PeerAddr,
@@ -344,6 +343,50 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let db = state.db.as_ref().expect("the caller checked the database");
+    let user = match check_login(state, peer, headers, username, password).await {
+        Ok(user) => user,
+        Err(refusal) => return refusal.into(),
+    };
+    match start_session(db, &user, state.accounts.session_ttl_secs).await {
+        Ok(token) => LoginOutcome::Success(token),
+        Err(error) => LoginOutcome::Failure(error),
+    }
+}
+
+/// Why a username and password did not sign in.
+pub(crate) enum LoginRefusal {
+    /// The username or password is wrong, existing or not.
+    Invalid,
+    /// The limiter blocked the attempt, with the seconds to wait.
+    Limited(u64),
+    /// A server-side failure, ready to answer.
+    Failure(ApiError),
+}
+
+impl From<LoginRefusal> for LoginOutcome {
+    fn from(refusal: LoginRefusal) -> Self {
+        match refusal {
+            LoginRefusal::Invalid => Self::Invalid,
+            LoginRefusal::Limited(retry_after) => Self::Limited(retry_after),
+            LoginRefusal::Failure(error) => Self::Failure(error),
+        }
+    }
+}
+
+/// The user a username and password belong to. The limiter runs before any
+/// lookup or hashing, an unknown user gets a dummy verify, and a success
+/// clears the name counter. The caller checks the database.
+pub(crate) async fn check_login<E>(
+    state: &ApiState<E>,
+    peer: &PeerAddr,
+    headers: &HeaderMap,
+    username: &str,
+    password: &str,
+) -> Result<db::User, LoginRefusal>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let db = state.db.as_ref().expect("the caller checked the database");
     // Failed attempts are limited per account name and per resolved client
     // address; a blocked request answers before any lookup or hashing.
     let now = Instant::now();
@@ -351,18 +394,18 @@ where
     let addr_key =
         addr_key(client_addr::resolve(peer.0, headers, state.limits.trust_forwarded_for()).client);
     if let Err(retry_after) = state.login_limiter.check(&name_key, NAME_LIMIT, now) {
-        return LoginOutcome::Limited(retry_after);
+        return Err(LoginRefusal::Limited(retry_after));
     }
     if let Err(retry_after) = state.login_limiter.check(&addr_key, ADDR_LIMIT, now) {
-        return LoginOutcome::Limited(retry_after);
+        return Err(LoginRefusal::Limited(retry_after));
     }
     let name = username.to_lowercase();
     let user = match db.user_by_username(&name).await {
         Ok(user) => user,
         Err(_) => {
-            return LoginOutcome::Failure(
+            return Err(LoginRefusal::Failure(
                 ApiError::unavailable("user lookup failed").user_facing(),
-            );
+            ));
         }
     };
     let Some(user) = user else {
@@ -373,18 +416,15 @@ where
             .expect("verify worker joined");
         state.login_limiter.record_failure(&name_key, now);
         state.login_limiter.record_failure(&addr_key, now);
-        return LoginOutcome::Invalid;
+        return Err(LoginRefusal::Invalid);
     };
     if !check_password(password, &user.password_hash).await {
         state.login_limiter.record_failure(&name_key, now);
         state.login_limiter.record_failure(&addr_key, now);
-        return LoginOutcome::Invalid;
+        return Err(LoginRefusal::Invalid);
     };
     state.login_limiter.clear(&name_key);
-    match start_session(db, &user, state.accounts.session_ttl_secs).await {
-        Ok(token) => LoginOutcome::Success(token),
-        Err(error) => LoginOutcome::Failure(error),
-    }
+    Ok(user)
 }
 
 /// Log in an account and start its session.

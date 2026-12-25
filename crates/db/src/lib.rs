@@ -73,7 +73,7 @@ pub use twitch_live::{
 };
 pub use twitch_sessions::{TwitchSession, TwitchSessionToken};
 pub use users::User;
-pub use x_feed::{XFeedCursor, XFeedItem, XSubscription};
+pub use x_feed::{FeedBefore, NewestFeedQuery, XFeedCursor, XFeedItem, XSubscription};
 pub use youtube_accounts::{YouTubeAccount, YouTubeCookie, YouTubeCookieTest};
 pub use youtube_live::{YoutubeLiveItem, YoutubeLiveRow};
 

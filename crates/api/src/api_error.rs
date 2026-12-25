@@ -141,6 +141,13 @@ impl ApiError {
         self
     }
 
+    /// Sets the `code` of the `/x/` answer, where the kind is too coarse.
+    #[must_use]
+    pub(crate) fn with_code(mut self, code: &'static str) -> Self {
+        self.code = Some(code);
+        self
+    }
+
     /// The status the `/x/` routes answer for the error's reason: 403 for
     /// a refusal that won't change by retrying, 404 for a removed video,
     /// 503 for an offline stream or a bot check (both pass with time).
@@ -262,10 +269,8 @@ impl ApiError {
             ExtractError::Botguard { .. } => ApiError::upstream("upstream error"),
             ExtractError::CredentialsUnsupported => ApiError::upstream("upstream error"),
             ExtractError::CredentialsRejected => {
-                let mut error =
-                    ApiError::unavailable("YouTube did not accept your account cookies");
-                error.code = Some(YOUTUBE_SESSION_EXPIRED);
-                error
+                ApiError::unavailable("YouTube did not accept your account cookies")
+                    .with_code(YOUTUBE_SESSION_EXPIRED)
             }
         }
     }

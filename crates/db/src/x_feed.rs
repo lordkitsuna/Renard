@@ -34,6 +34,30 @@ pub struct XFeedCursor {
     pub video_id: String,
 }
 
+/// An uploaded_ms/service/video_id cursor for the newest-first feed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedBefore {
+    /// The item's upload time in milliseconds since epoch.
+    pub uploaded_ms: i64,
+    /// The item's service.
+    pub service: String,
+    /// The item's video id.
+    pub video_id: String,
+}
+
+/// What the newest-first feed shows.
+#[derive(Debug, Clone, Default)]
+pub struct NewestFeedQuery {
+    /// Only items after this one in the newest-first order.
+    pub before: Option<FeedBefore>,
+    /// Only these YouTube channels (a subscription group).
+    pub youtube_channels: Option<Vec<String>>,
+    /// Leave out YouTube videos in the user's watch history.
+    pub hide_watched: bool,
+    /// The page size.
+    pub limit: u32,
+}
+
 /// The shape of a /x/subscriptions row.
 #[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct XSubscription {
@@ -106,6 +130,77 @@ impl Db {
             .fetch_all(&self.pool)
             .await?;
         Ok(rows)
+    }
+
+    /// The user's feed items, newest upload first.
+    pub async fn newest_feed(
+        &self,
+        user_id: uuid::Uuid,
+        query: &NewestFeedQuery,
+    ) -> Result<Vec<XFeedItem>, DbError> {
+        let mut builder = QueryBuilder::<Postgres>::new(
+            "SELECT service, channel_id, video_id, uploaded_ms, discovered_at, payload \
+             FROM feed_items f \
+             WHERE (service, channel_id) IN \
+                 (SELECT service, channel_id FROM subscriptions WHERE user_id = ",
+        );
+        builder.push_bind(user_id);
+        builder.push(")");
+        if let Some(before) = &query.before {
+            // Newest first, then by service and id: "after" this item is
+            // older, or as old and later in the tie-break.
+            builder.push(" AND uploaded_ms <= ");
+            builder.push_bind(before.uploaded_ms);
+            builder.push(" AND (uploaded_ms < ");
+            builder.push_bind(before.uploaded_ms);
+            builder.push(" OR (service, video_id) > (");
+            builder.push_bind(&before.service);
+            builder.push(", ");
+            builder.push_bind(&before.video_id);
+            builder.push("))");
+        }
+        if let Some(channels) = &query.youtube_channels {
+            builder.push(" AND service = 'youtube' AND channel_id = ANY(");
+            builder.push_bind(channels);
+            builder.push(")");
+        }
+        if query.hide_watched {
+            builder.push(
+                " AND NOT (service = 'youtube' AND EXISTS \
+                 (SELECT 1 FROM watch_history h WHERE h.service = 'youtube' \
+                  AND h.video_id = f.video_id AND h.user_id = ",
+            );
+            builder.push_bind(user_id);
+            builder.push("))");
+        }
+        builder.push(" ORDER BY uploaded_ms DESC, service, video_id LIMIT ");
+        builder.push_bind(i64::from(query.limit));
+        Ok(builder
+            .build_query_as::<XFeedItem>()
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    /// The cursor of the user's most recently discovered feed item: what
+    /// [`Db::x_feed`] continues from to return only later discoveries.
+    pub async fn latest_feed_cursor(
+        &self,
+        user_id: uuid::Uuid,
+    ) -> Result<Option<XFeedCursor>, DbError> {
+        let row = sqlx::query_as::<_, (OffsetDateTime, String, String)>(
+            "SELECT discovered_at, service, video_id FROM feed_items \
+             WHERE (service, channel_id) IN \
+                 (SELECT service, channel_id FROM subscriptions WHERE user_id = $1) \
+             ORDER BY discovered_at DESC, service DESC, video_id DESC LIMIT 1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(discovered_at, service, video_id)| XFeedCursor {
+            discovered_at,
+            service,
+            video_id,
+        }))
     }
 
     /// The stored feed items named by `(service, channel_id, video_id)`
