@@ -503,7 +503,12 @@ async function main() {
       } catch (err) {
         cap = null;
       }
-      return slot && slot.classList.contains("audio-only") ? { cap: cap } : null;
+      // The bar with the browser's controls stays on screen: the slot
+      // must keep a height once the 16:9 box is dropped.
+      const video = slot && slot.querySelector("video");
+      const height = video ? Math.round(video.getBoundingClientRect().height) : 0;
+      const shown = slot ? Math.round(slot.getBoundingClientRect().height) >= 40 : false;
+      return slot && slot.classList.contains("audio-only") ? { cap: cap, height: height, shown: shown } : null;
     },
     5000
   );
@@ -597,6 +602,7 @@ async function main() {
   record(
     "player_extras",
     extrasShown != null && audioState != null && (audioState.cap === 144 || audioState.cap === null) &&
+      audioState.shown && audioState.height >= 40 &&
       sleepText != null && audioOff != null && String(storyboard).indexOf("shown ") === 0 &&
       normalizeOk && errors.length === 0,
     "mounted=" + String(extrasShown) + "; audio-only=" + JSON.stringify(audioState) +

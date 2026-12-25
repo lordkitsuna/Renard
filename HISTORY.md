@@ -1883,6 +1883,15 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-audio-only-bar (12-25): audio-only mode keeps the player's controls.
+- Reported by the owner on a phone: with "Audio only" on, the watch page
+  showed no player at all. The video sits in an absolutely placed shell,
+  so once the 16:9 box was dropped the slot folded to 0 px and its
+  `overflow: hidden` clipped the bar away (since player-extras-1).
+- The audio-only slot is now 4rem tall (the controls about 54 px, plus
+  the SponsorBlock bar). The browser smoke test now checks the bar's
+  height; it failed before the fix (height 0).
+
 android-7b (12-25): wide screens and the release build.
 - From 600 dp the tabs are at the side; from 840 dp comments, related
   videos or the chat have a column beside the player.

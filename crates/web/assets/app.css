@@ -1762,13 +1762,17 @@ button.show-replies:hover {
   color: var(--text-muted);
 }
 
+/* The video sits in an absolutely placed shell, so without the 16:9 box
+   the slot needs a height of its own, or it folds to nothing and takes
+   the browser's controls with it. 4rem leaves the controls about 54px
+   beside the SponsorBlock bar. */
 .player-slot.audio-only {
   aspect-ratio: auto;
-  min-height: 0;
+  height: 4rem;
 }
 
 .player-slot.audio-only video {
-  height: 3.5rem;
+  height: 100%;
   background: var(--bg-raised);
 }
 
