@@ -1,6 +1,11 @@
 # PROGRESS
 
 ## State
+fix-kept-web (12-25): the session cookie is `Path=/`, so the web
+player's `/streams`, `/x/dash` and `/proxy/sabr` requests carry the
+viewer and kept sessions play signed in (before: every web viewer played
+as a guest). Login/logout expire the old `/ui` cookie; existing sessions
+need one sign-in again. The keeper logs takeovers and cookie write-backs.
 android-0 (12-25): documents only. The owner decided on a first-party
 Android app (docs/DECISIONS.md); web features against the API:
 docs/android/API_GAPS.md; tools: docs/android/TOOLING.md; order: PLAN.md
