@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -40,6 +41,11 @@ kotlin {
     }
 }
 
+ksp {
+    // The cache is dropped on a schema change, never migrated.
+    arg("room.exportSchema", "false")
+}
+
 tasks.withType<Test>().configureEach {
     // The server's API contract, which the models are tested against.
     val contract = rootProject.layout.projectDirectory.file("../docs/openapi.json").asFile
@@ -58,6 +64,12 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    implementation(libs.navigation.compose)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

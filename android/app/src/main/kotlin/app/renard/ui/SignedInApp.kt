@@ -1,0 +1,121 @@
+package app.renard.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import app.renard.AppContainer
+import app.renard.R
+import app.renard.data.StoredSession
+import app.renard.ui.channel.ChannelScreen
+import app.renard.ui.channel.ChannelViewModel
+import app.renard.ui.common.CardActions
+import app.renard.ui.feed.FeedScreen
+import app.renard.ui.feed.FeedViewModel
+import app.renard.ui.me.MeScreen
+import app.renard.ui.me.MeViewModel
+import app.renard.ui.search.SearchScreen
+import app.renard.ui.search.SearchViewModel
+import kotlinx.serialization.Serializable
+
+@Serializable
+private data object FeedRoute
+
+@Serializable
+private data object SearchRoute
+
+@Serializable
+private data object AccountRoute
+
+@Serializable
+private data class ChannelRoute(val id: String)
+
+private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
+    FEED(FeedRoute, R.string.feed, R.drawable.ic_feed),
+    SEARCH(SearchRoute, R.string.search, R.drawable.ic_search),
+    ACCOUNT(AccountRoute, R.string.account, R.drawable.ic_account),
+}
+
+/** Everything behind the sign-in form. */
+@Composable
+fun SignedInApp(container: AppContainer, session: StoredSession) {
+    val navigation = rememberNavController()
+    val context = LocalContext.current
+    val actions = remember(navigation, context, session) {
+        CardActions(
+            openPage = { page -> context.openInBrowser(session, page) },
+            openChannel = { id -> navigation.navigate(ChannelRoute(id)) },
+        )
+    }
+    Scaffold(bottomBar = { BottomBar(navigation) }) { insets ->
+        val inside = Modifier.padding(insets).consumeWindowInsets(insets)
+        NavHost(navigation, startDestination = FeedRoute, modifier = inside) {
+            composable<FeedRoute> { FeedScreen(viewModel { FeedViewModel(container.feed, session) }, actions) }
+            composable<SearchRoute> { SearchScreen(viewModel { SearchViewModel(container.browse, session) }, actions) }
+            composable<AccountRoute> { MeScreen(viewModel { MeViewModel(container.accounts, session) }) }
+            composable<ChannelRoute> { entry ->
+                val id = entry.toRoute<ChannelRoute>().id
+                val model = viewModel { ChannelViewModel(container.browse, session, id) }
+                ChannelScreen(model, actions, back = { navigation.popBackStack() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(navigation: NavController) {
+    val current by navigation.currentBackStackEntryAsState()
+    NavigationBar {
+        for (tab in Tab.entries) {
+            NavigationBarItem(
+                selected = current?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true,
+                onClick = {
+                    navigation.navigate(tab.route) {
+                        popUpTo(navigation.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                label = { Text(stringResource(tab.label)) },
+            )
+        }
+    }
+}
+
+/** Shows a page of the server's web UI, until the app has its own player. */
+private fun Context.openInBrowser(session: StoredSession, page: String) {
+    val address = session.credentials.server.toString() + page
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show()
+    }
+}

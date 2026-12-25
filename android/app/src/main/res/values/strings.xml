@@ -23,6 +23,33 @@
     <string name="error_not_renard">This server has no Renard app support. Check the address, or update the server.</string>
     <string name="error_server">The server reported a problem: %1$s</string>
 
+    <string name="feed">Feed</string>
+    <string name="search">Search</string>
+    <string name="account">Account</string>
+    <string name="back">Back</string>
+    <string name="all_channels">All</string>
+    <string name="hide_watched">Hide watched</string>
+    <string name="feed_empty">Nothing here yet. Subscribe to channels to fill your feed.</string>
+    <string name="search_hint">Search YouTube</string>
+    <string name="search_empty">Nothing found.</string>
+    <string name="filter_all">All</string>
+    <string name="filter_videos">Videos</string>
+    <string name="filter_channels">Channels</string>
+    <string name="filter_playlists">Playlists</string>
+    <string name="tab_videos">Videos</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="unsubscribe">Unsubscribe</string>
+    <string name="channel_empty">Nothing here.</string>
+    <string name="live">LIVE</string>
+    <string name="upcoming">UPCOMING</string>
+    <string name="short_video">SHORT</string>
+    <string name="members_only">Members only</string>
+    <string name="viewers">%1$s watching</string>
+    <string name="views">%1$s views</string>
+    <string name="subscribers">%1$s subscribers</string>
+    <string name="video_count">%1$s videos</string>
+    <string name="no_browser">No app can open this page.</string>
+
     <string name="admin">Administrator</string>
     <string name="youtube">YouTube</string>
     <string name="youtube_unavailable">Not offered by this server</string>

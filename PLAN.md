@@ -128,7 +128,9 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] api-app-2 (12-25) — `/x/app/v1/sessions` (named devices, list, revoke, sliding
   expiry), `GET /x/app/v1/feed` (newest first, hands over to `/x/feed`). Offline
   progress batches (A6) move to api-app-3.
-- [ ] android-2 — feed, channel, search, Room cache.
+- [x] android-2 (12-25) — feed (groups, hide watched, live first, offline cache),
+  channel pages with tabs and subscribe, search with suggestions. Videos and
+  playlists open the server's web page until android-3 and android-4.
 - [ ] api-app-3 — A3 watch bundle (with the web page's signed-in retry), A4 media
   requests checked with a kept session.
 - [ ] android-3 — player: DASH/HLS, background, PiP, SponsorBlock, chapters, resume.

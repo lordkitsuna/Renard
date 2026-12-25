@@ -30,7 +30,8 @@ private class MemoryStore : SessionStore {
 class AccountRepositoryTest {
     private val server = MockWebServer()
     private val store = MemoryStore()
-    private val accounts = AccountRepository(RenardApi(), store, "Test phone")
+    private var cacheCleared = false
+    private val accounts = AccountRepository(RenardApi(), store, "Test phone") { cacheCleared = true }
 
     @Before
     fun start() = server.start()
@@ -78,11 +79,13 @@ class AccountRepositoryTest {
         answer(503, """{"error":"service unavailable","code":"service_unavailable"}""")
         fails<ApiException.Refused> { accounts.me(session()) }
         assertTrue("kept through an outage", store.state.value is SessionState.SignedIn)
+        assertFalse(cacheCleared)
         assertEquals("Bearer secret", server.takeRequest().headers["Authorization"])
 
         answer(401, """{"error":"unauthorized","code":"login_required"}""")
         fails<ApiException.Refused> { accounts.me(session()) }
         assertTrue(store.state.value is SessionState.SignedOut)
+        assertTrue("another account must not see it", cacheCleared)
     }
 
     @Test

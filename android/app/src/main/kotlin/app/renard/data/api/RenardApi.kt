@@ -7,6 +7,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
@@ -27,7 +29,15 @@ sealed class ApiException(message: String?, cause: Throwable? = null) : Exceptio
     class LocalNetworkBlocked(cause: IOException) : ApiException(cause.message, cause)
 
     /** The server refused; [code] is the stable code of the `/x/` routes. */
-    class Refused(val status: Int, val code: String?, message: String?) : ApiException(message)
+    class Refused(val status: Int, val code: String?, message: String?) : ApiException(message) {
+        /** The session has ended. Outside `/x/` only the status says so. */
+        val signedOut: Boolean
+            get() = code == "login_required" || (status == HTTP_UNAUTHORIZED && code == null)
+
+        private companion object {
+            const val HTTP_UNAUTHORIZED = 401
+        }
+    }
 
     /** The answer is not one of Renard's. */
     class NotRenard(cause: Throwable? = null) : ApiException("unexpected answer", cause)
@@ -59,6 +69,51 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     suspend fun revokeSession(credentials: Credentials, id: String) {
         val request = credentials.request("x/app/v1/sessions/$id").delete().build()
         send(request)
+    }
+
+    suspend fun feed(credentials: Credentials, group: String?, hideWatched: Boolean, before: String?): FeedPage =
+        credentials.get(FeedPage.serializer(), "x/app/v1/feed", "group" to group, "hideWatched" to "$hideWatched", "before" to before)
+
+    suspend fun live(credentials: Credentials): LiveNow = credentials.get(LiveNow.serializer(), "x/live")
+
+    suspend fun groups(credentials: Credentials): List<GroupEntry> =
+        credentials.get(ListSerializer(GroupEntry.serializer()), "v1/subscriptions/groups")
+
+    /** The first page, or the one [nextpage] of the page before names. */
+    suspend fun search(credentials: Credentials, query: String, filter: String, nextpage: String?): SearchPage {
+        val path = if (nextpage == null) "search" else "nextpage/search"
+        return credentials.get(SearchPage.serializer(), path, "q" to query, "filter" to filter, "nextpage" to nextpage)
+    }
+
+    suspend fun suggestions(credentials: Credentials, query: String): List<String> =
+        credentials.get(ListSerializer(String.serializer()), "suggestions", "query" to query)
+
+    suspend fun channel(credentials: Credentials, id: String): ChannelPage =
+        credentials.get(ChannelPage.serializer(), "channel/$id")
+
+    suspend fun moreOfChannel(credentials: Credentials, id: String, nextpage: String): ChannelStreams =
+        credentials.get(ChannelStreams.serializer(), "nextpage/channel/$id", "nextpage" to nextpage)
+
+    suspend fun channelTab(credentials: Credentials, data: String, nextpage: String?): ChannelTabPage =
+        credentials.get(ChannelTabPage.serializer(), "channels/tabs", "data" to data, "nextpage" to nextpage)
+
+    suspend fun isSubscribed(credentials: Credentials, channelId: String): Boolean =
+        credentials.get(Subscribed.serializer(), "subscribed", "channelId" to channelId).subscribed
+
+    suspend fun setSubscribed(credentials: Credentials, channelId: String, subscribed: Boolean) {
+        val body = json.encodeToString(ChannelRef.serializer(), ChannelRef(channelId)).toRequestBody(JSON_TYPE)
+        send(credentials.request(if (subscribed) "subscribe" else "unsubscribe").post(body).build())
+    }
+
+    /** GETs [path]; parameters without a value are left out. */
+    private suspend fun <T> Credentials.get(
+        body: DeserializationStrategy<T>,
+        path: String,
+        vararg query: Pair<String, String?>,
+    ): T {
+        val url = server.at(path).newBuilder()
+        for ((name, value) in query) if (value != null) url.addQueryParameter(name, value)
+        return call(request(path).url(url.build()).build(), body)
     }
 
     private suspend fun <T> call(request: Request, body: DeserializationStrategy<T>): T {
@@ -94,7 +149,11 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     }
 
     companion object {
-        internal val json = Json { ignoreUnknownKeys = true }
+        internal val json = Json {
+            ignoreUnknownKeys = true
+            // A null where the model has a default reads as the default.
+            coerceInputValues = true
+        }
         private val JSON_TYPE = "application/json".toMediaType()
         private const val CALL_TIMEOUT_SECONDS = 30L
         private const val HTTP_NOT_FOUND = 404

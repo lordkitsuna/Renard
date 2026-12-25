@@ -5,21 +5,28 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import app.renard.data.AccountRepository
+import app.renard.data.BrowseRepository
 import app.renard.data.DataStoreSessionStore
+import app.renard.data.FeedRepository
 import app.renard.data.KeystoreCipher
 import app.renard.data.api.LocalNetworkGuard
 import app.renard.data.api.RenardApi
+import app.renard.data.cache.FeedCache
 import okhttp3.OkHttpClient
 
 /** The app's dependencies, wired by hand. */
 class AppContainer(context: Context) {
-    private val http = OkHttpClient.Builder()
+    val http: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(LocalNetworkGuard { context.mayUseLocalNetwork() })
         .build()
     private val api = RenardApi(http)
     private val sessions = DataStoreSessionStore(context.applicationContext, KeystoreCipher())
 
-    val accounts = AccountRepository(api, sessions, deviceName())
+    private val cache = FeedCache.open(context.applicationContext)
+
+    val accounts = AccountRepository(api, sessions, deviceName(), cache.dao()::clear)
+    val feed = FeedRepository(accounts, cache.dao())
+    val browse = BrowseRepository(accounts)
 }
 
 /** Before Android 17 every app with internet access may. */

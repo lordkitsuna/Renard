@@ -17,10 +17,9 @@ fun ApiException.toErrorText(): ErrorText = when (this) {
     is ApiException.Unreachable -> ErrorText(R.string.error_network)
     is ApiException.LocalNetworkBlocked -> ErrorText(R.string.error_local_network)
     is ApiException.NotRenard -> ErrorText(R.string.error_not_renard)
-    is ApiException.Refused -> when (code) {
+    is ApiException.Refused -> if (signedOut) ErrorText(R.string.error_signed_out) else when (code) {
         "bad_credentials" -> ErrorText(R.string.error_credentials)
         "too_many_requests" -> ErrorText(R.string.error_limited)
-        "login_required" -> ErrorText(R.string.error_signed_out)
         else -> ErrorText(R.string.error_server, message ?: "HTTP $status")
     }
 }

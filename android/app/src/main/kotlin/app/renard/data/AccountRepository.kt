@@ -13,6 +13,8 @@ class AccountRepository(
     private val api: RenardApi,
     private val sessions: SessionStore,
     private val deviceName: String,
+    /** Drops what was stored of an account's content. */
+    private val clearCache: suspend () -> Unit,
 ) {
     val state: Flow<SessionState> = sessions.state
 
@@ -21,11 +23,16 @@ class AccountRepository(
         sessions.save(StoredSession(answer.session.id, Credentials(server, answer.token)))
     }
 
-    /** The account; a session the server no longer accepts is forgotten. */
-    suspend fun me(session: StoredSession): Me = try {
-        api.me(session.credentials)
+    suspend fun me(session: StoredSession): Me = call(session) { me(it) }
+
+    /**
+     * Runs a request as [session]. If the server no longer accepts the
+     * session it is forgotten, which leads back to the sign-in form.
+     */
+    suspend fun <T> call(session: StoredSession, request: suspend RenardApi.(Credentials) -> T): T = try {
+        api.request(session.credentials)
     } catch (error: ApiException.Refused) {
-        if (error.code == LOGIN_REQUIRED) sessions.clear(session.id)
+        if (error.signedOut) forget(session)
         throw error
     }
 
@@ -37,10 +44,11 @@ class AccountRepository(
             // The session then stays in the user's list until it expires
             // or they revoke it; signing out here must work offline.
         }
-        sessions.clear(session.id)
+        forget(session)
     }
 
-    private companion object {
-        const val LOGIN_REQUIRED = "login_required"
+    private suspend fun forget(session: StoredSession) {
+        sessions.clear(session.id)
+        clearCache()
     }
 }

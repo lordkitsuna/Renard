@@ -1,5 +1,7 @@
 package app.renard.data
 
+import app.renard.data.api.FeedPage
+import app.renard.data.api.LiveNow
 import app.renard.data.api.Me
 import app.renard.data.api.RenardApi
 import app.renard.data.api.SignInRequest
@@ -29,6 +31,8 @@ class ContractTest {
     fun answersCarryWhatTheAppReads() {
         reads(Me.serializer().descriptor, answer("/x/app/v1/me", "get", "200"), "Me")
         reads(SignedIn.serializer().descriptor, answer("/x/app/v1/sessions", "post", "201"), "SignedIn")
+        reads(FeedPage.serializer().descriptor, answer("/x/app/v1/feed", "get", "200"), "FeedPage")
+        reads(LiveNow.serializer().descriptor, answer("/x/live", "get", "200"), "LiveNow")
     }
 
     @Test
@@ -73,7 +77,11 @@ class ContractTest {
                 else -> type.jsonArray.map { it.jsonPrimitive.contentOrNull }
             }
             assertTrue("$at.$name may be null", "null" !in types || field.isNullable)
-            if (field.kind == StructureKind.CLASS) reads(field, property, "$at.$name")
+            when (field.kind) {
+                StructureKind.CLASS -> reads(field, property, "$at.$name")
+                StructureKind.LIST -> reads(field.getElementDescriptor(0), resolve(property.obj("items")), "$at.$name[]")
+                else -> Unit
+            }
         }
     }
 }

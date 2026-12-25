@@ -1883,6 +1883,15 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-2 (12-25): feed, channels and search in the app.
+- The feed's newest page replaces the cached one (Room) on each refresh,
+  older pages are appended; offline the last state is shown with the
+  reason. The delta sync of `/x/feed` is left for notifications.
+- Live channels are pinned above the unfiltered feed. One card type for
+  YouTube and Twitch; `Pager` pages search results and channel tabs.
+- A 401 without a code counts as signed out too: the Piped routes have no
+  codes. Signing out or being signed out drops the cache.
+
 android-1 (12-25): the Android app starts (`android/`, see its README).
 - Kotlin, Compose with Material 3 in the Ember colours, OkHttp, DataStore;
   one activity, dependencies wired by hand. Screens: sign-in and "me".

@@ -4,7 +4,7 @@ The first-party app for a Renard server. Plan and scope:
 `docs/android/`; the server never needs this directory.
 
 - Kotlin, Compose with Material 3, OkHttp, kotlinx.serialization,
-  DataStore. Android 8.0 (API 26) or newer, no Google services.
+  DataStore, Room, Navigation, Coil. Android 8.0 (API 26) or newer, no Google services.
 - Build: JDK 17 or newer, Android SDK platform 37.2 and Build Tools
   36.0.0, `ANDROID_HOME` set. Then, in this directory:
   `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`
@@ -13,6 +13,9 @@ The first-party app for a Renard server. Plan and scope:
   model. `AppContainer` wires them by hand.
 - The API models are written by hand; `ContractTest` checks them against
   `docs/openapi.json`. Add each new endpoint there.
+- Lists are made of `Card`s, whatever route they come from. `Pager` loads
+  them page by page; the feed goes through the Room cache instead, which
+  is dropped on a schema change and on sign-out.
 - The session token is encrypted with an Android Keystore key and left
   out of backups. The app only talks `https`; debug builds also accept
   certificates the user installed, for test servers.
