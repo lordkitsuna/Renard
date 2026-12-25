@@ -123,7 +123,8 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] android-0 (12-25) — decision, API audit, tooling report, isolation baseline.
 - [x] api-app-1 (12-25) — `GET /x/app/v1/me`, a stable `code` in `/x/` errors, `private,
   no-store` on every per-user `/x/` answer.
-- [ ] android-1 — scaffold, theme, sign-in, token storage, "me" screen (SDK: Docker image).
+- [x] android-1 (12-25) — scaffold, theme, sign-in, token storage, "me" screen; tried
+  on an Android 17 emulator against a throwaway server.
 - [x] api-app-2 (12-25) — `/x/app/v1/sessions` (named devices, list, revoke, sliding
   expiry), `GET /x/app/v1/feed` (newest first, hands over to `/x/feed`). Offline
   progress batches (A6) move to api-app-3.

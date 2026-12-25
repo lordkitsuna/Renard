@@ -23,13 +23,13 @@ gitignored `.agent-tmp/docker/`, so they exist only on that machine.
 | Object | Contents |
 | --- | --- |
 | image `renard-dev-rust:1.100.1` | Rust 1.100.1 with clippy and rustfmt |
-| image `renard-dev-android:37` | JDK 21, command-line tools, platform-tools, platform android-37.0, Build Tools 36.0.0 |
-| container `renard-dev-db` | PostgreSQL 16 for tests, in memory only, no published port |
+| image `renard-dev-android:37` | JDK 21, command-line tools, platform-tools, platform android-37.2, Build Tools 36.0.0 |
+| container `renard-dev-db` | PostgreSQL 17 for tests, in memory only, no published port |
 | volumes `renard-dev-*-cache`, network `renard-dev` | build caches; container network |
 
 - `.agent-tmp/docker/cargo.sh <cargo arguments>` runs cargo there.
 - `.agent-tmp/docker/clean.sh` removes everything with the label. The shared
-  `postgres:16-alpine` image and Docker's build cache have no label and stay.
+  `postgres:17-alpine` image and Docker's build cache have no label and stay.
 
 ## What the app build needs
 
@@ -45,18 +45,23 @@ pin exact versions in android-1:
 - Gradle 9.6.0 or newer, through the project's own Gradle wrapper
 - an emulator with a system image, only if UI tests should run without a phone
 
-The Docker image above has all of it except Gradle and the emulator.
+Used since android-1: Gradle 9.9.4 through the wrapper (checksum pinned),
+plugin 9.5.3, Kotlin 2.5.0, platform 37.2 (the Compose release needs 37.1 or
+newer). The image above has the SDK; a third labelled image,
+`renard-dev-emulator:37`, adds a headless emulator with a plain Android 17
+(no Google services), used to try the app against a throwaway server.
+Build and test commands: `android/README.md`.
 
 ## Isolation check
 
-`android/` does not exist yet. Read from the files at `ec9c181`:
+Read from the files at `ec9c181`, before `android/` existed:
 
 - The workspace `members` are eleven explicit `crates/*` entries, no globs.
 - The only `build.rs` is `crates/db/build.rs` (it watches the crate's
   migrations), and the only `include_str!` reaching out of `crates/` reads
   `docs/openapi.json`. Neither touches app files.
 - `deploy/Containerfile` runs `cargo build -p server` only. It does copy the
-  whole repository, so android-1 should add `android/` to `.dockerignore`:
+  whole repository, so android-1 put `android/` in `.dockerignore`:
   otherwise app edits needlessly invalidate the server image's build cache.
 
 Baseline without `android/` at `ec9c181`, on the owner's desktop:

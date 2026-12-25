@@ -225,6 +225,9 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   contract (`/x/openapi.json`); the server never reads app files. App checks
   are separate and opt-in.
 - No Google services (no Firebase). The release signing key is the owner's.
+- Chosen in android-1 (12-25), open to the owner's change until the first
+  release: application ID `app.renard` (fixed once released), `https` only,
+  dependencies wired by hand, API models by hand with a contract test.
 - Plan and audit: `docs/android/`.
 
 ## LibreTube fork (replaced 12-25 by "First-party Android app")

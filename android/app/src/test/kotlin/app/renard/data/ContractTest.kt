@@ -1,0 +1,79 @@
+package app.renard.data
+
+import app.renard.data.api.Me
+import app.renard.data.api.RenardApi
+import app.renard.data.api.SignInRequest
+import app.renard.data.api.SignedIn
+import java.io.File
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Checks the app's models against the server's `docs/openapi.json`. */
+class ContractTest {
+    private val contract = RenardApi.json
+        .parseToJsonElement(File(System.getProperty("renard.openapi")!!).readText())
+        .jsonObject
+
+    @Test
+    fun answersCarryWhatTheAppReads() {
+        reads(Me.serializer().descriptor, answer("/x/app/v1/me", "get", "200"), "Me")
+        reads(SignedIn.serializer().descriptor, answer("/x/app/v1/sessions", "post", "201"), "SignedIn")
+    }
+
+    @Test
+    fun requestsSendWhatTheServerRequires() {
+        val body = operation("/x/app/v1/sessions", "post").obj("requestBody").schema()
+        val sent = SignInRequest.serializer().descriptor
+        assertEquals(required(body), (0 until sent.elementsCount).map(sent::getElementName).toSet())
+    }
+
+    private fun operation(path: String, method: String) = contract.obj("paths").obj(path).obj(method)
+
+    private fun answer(path: String, method: String, status: String) =
+        operation(path, method).obj("responses").obj(status).schema()
+
+    private fun JsonObject.obj(name: String): JsonObject {
+        assertNotNull("the contract has $name", this[name])
+        return getValue(name).jsonObject
+    }
+
+    private fun JsonObject.schema() = resolve(obj("content").obj("application/json").obj("schema"))
+
+    private fun resolve(schema: JsonObject): JsonObject {
+        val name = schema["\$ref"]?.jsonPrimitive?.content?.substringAfterLast('/') ?: return schema
+        return resolve(contract.obj("components").obj("schemas").obj(name))
+    }
+
+    private fun required(schema: JsonObject): Set<String> =
+        (schema["required"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet()
+
+    /** Every field of [model] is promised by [schema], null only if allowed. */
+    private fun reads(model: SerialDescriptor, schema: JsonObject, at: String) {
+        for (index in 0 until model.elementsCount) {
+            val name = model.getElementName(index)
+            val field = model.getElementDescriptor(index)
+            val property = resolve(schema.obj("properties").obj(name))
+            if (!model.isElementOptional(index)) {
+                assertTrue("$at.$name is always sent", name in required(schema))
+            }
+            val types = when (val type = property["type"]) {
+                is JsonPrimitive -> listOf(type.contentOrNull)
+                null -> emptyList()
+                else -> type.jsonArray.map { it.jsonPrimitive.contentOrNull }
+            }
+            assertTrue("$at.$name may be null", "null" !in types || field.isNullable)
+            if (field.kind == StructureKind.CLASS) reads(field, property, "$at.$name")
+        }
+    }
+}

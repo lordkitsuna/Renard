@@ -1883,6 +1883,16 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-1 (12-25): the Android app starts (`android/`, see its README).
+- Kotlin, Compose with Material 3 in the Ember colours, OkHttp, DataStore;
+  one activity, dependencies wired by hand. Screens: sign-in and "me".
+- Signs in through `/x/app/v1/sessions` under the device's name; the token
+  is encrypted with a Keystore key and left out of backups. `https` only.
+- Android 17 silently drops connections to the local network without a
+  permission. Found on the emulator: the app now explains and asks.
+- `ContractTest` checks the hand-written models against
+  `docs/openapi.json`. The server builds without `android/`.
+
 api-app-2 (12-25): device sessions and a newest-first feed.
 - `POST /x/app/v1/sessions` signs a named device in (same limiter and
   password check as `/login`, open through the login gate); `GET` lists

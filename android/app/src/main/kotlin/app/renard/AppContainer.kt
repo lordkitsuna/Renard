@@ -1,0 +1,37 @@
+package app.renard
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import app.renard.data.AccountRepository
+import app.renard.data.DataStoreSessionStore
+import app.renard.data.KeystoreCipher
+import app.renard.data.api.LocalNetworkGuard
+import app.renard.data.api.RenardApi
+import okhttp3.OkHttpClient
+
+/** The app's dependencies, wired by hand. */
+class AppContainer(context: Context) {
+    private val http = OkHttpClient.Builder()
+        .addInterceptor(LocalNetworkGuard { context.mayUseLocalNetwork() })
+        .build()
+    private val api = RenardApi(http)
+    private val sessions = DataStoreSessionStore(context.applicationContext, KeystoreCipher())
+
+    val accounts = AccountRepository(api, sessions, deviceName())
+}
+
+/** Before Android 17 every app with internet access may. */
+private fun Context.mayUseLocalNetwork(): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN ||
+        checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+/** The name this device gets in the user's session list. */
+private fun deviceName(): String {
+    val maker = Build.MANUFACTURER.replaceFirstChar(Char::uppercase)
+    val name = if (Build.MODEL.startsWith(maker, ignoreCase = true)) Build.MODEL else "$maker ${Build.MODEL}"
+    return name.trim().take(MAX_DEVICE_NAME).ifBlank { "Android" }
+}
+
+private const val MAX_DEVICE_NAME = 64

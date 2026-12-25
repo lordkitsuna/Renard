@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The fox of crates/web/assets/renard-mark.svg, inside the safe zone of an adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="19" android:translateY="24">
+        <path android:pathData="M13,7l10,12 8,-1 4,-10 6,13 16,14 -37,18 -3,-22z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endColor="#F6A33B"
+                    android:endX="57"
+                    android:endY="53"
+                    android:startColor="#F2762E"
+                    android:startX="13"
+                    android:startY="7"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#F6EEE5" android:pathData="M57,35l-21,4 -16,13z" />
+        <path android:fillAlpha="0.55" android:fillColor="#1C0F06" android:pathData="M15,12l6,8 -4,3zM35,13l3,7 -5,1z" />
+        <path android:fillColor="#1C0F06" android:pathData="M36,26l7,3 -6,1z" />
+        <path android:fillColor="#1C0F06" android:pathData="M52.9,35a2.6,2.6 0,1 0,5.2 0a2.6,2.6 0,1 0,-5.2 0z" />
+    </group>
+</vector>

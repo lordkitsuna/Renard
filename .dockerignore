@@ -9,3 +9,5 @@ reference
 config.toml
 deploy/config.toml
 *.env
+# The Android app is never part of the server build.
+android

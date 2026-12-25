@@ -1,0 +1,22 @@
+# Renard for Android
+
+The first-party app for a Renard server. Plan and scope:
+`docs/android/`; the server never needs this directory.
+
+- Kotlin, Compose with Material 3, OkHttp, kotlinx.serialization,
+  DataStore. Android 8.0 (API 26) or newer, no Google services.
+- Build: JDK 17 or newer, Android SDK platform 37.2 and Build Tools
+  36.0.0, `ANDROID_HOME` set. Then, in this directory:
+  `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`
+- Layout (`app/src/main/kotlin/app/renard`): `data/api` is the HTTP API,
+  `data` what screens use of it, `ui/<screen>` one screen with its view
+  model. `AppContainer` wires them by hand.
+- The API models are written by hand; `ContractTest` checks them against
+  `docs/openapi.json`. Add each new endpoint there.
+- The session token is encrypted with an Android Keystore key and left
+  out of backups. The app only talks `https`; debug builds also accept
+  certificates the user installed, for test servers.
+- From Android 17 a server on the local network needs the user's
+  permission; without it connections silently time out. `LocalNetworkGuard`
+  notices this, `Problem` asks.
+- No signing key, server address or token belongs in this directory.

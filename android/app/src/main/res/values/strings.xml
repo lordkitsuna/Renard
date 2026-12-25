@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Renard</string>
+
+    <string name="sign_in_title">Sign in to your server</string>
+    <string name="server_address">Server address</string>
+    <string name="server_address_hint">renard.example.org</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="sign_in">Sign in</string>
+    <string name="sign_out">Sign out</string>
+    <string name="retry">Try again</string>
+
+    <string name="error_address">This is not a server address.</string>
+    <string name="error_https">The address must use https.</string>
+    <string name="error_missing_fields">Enter your username and password.</string>
+    <string name="error_credentials">The username or password is wrong.</string>
+    <string name="error_limited">Too many attempts. Wait a moment and try again.</string>
+    <string name="error_signed_out">You were signed out. Sign in again.</string>
+    <string name="error_network">The server cannot be reached.</string>
+    <string name="error_local_network">Your server is on your local network. Android needs your permission before Renard may connect to it.</string>
+    <string name="allow_local_network">Allow local network</string>
+    <string name="error_not_renard">This server has no Renard app support. Check the address, or update the server.</string>
+    <string name="error_server">The server reported a problem: %1$s</string>
+
+    <string name="admin">Administrator</string>
+    <string name="youtube">YouTube</string>
+    <string name="youtube_unavailable">Not offered by this server</string>
+    <string name="youtube_none">No cookies saved: you watch as a guest</string>
+    <string name="youtube_saved">Cookies saved</string>
+    <string name="youtube_kept">Signed in, kept by the server</string>
+    <string name="youtube_expired">Session expired: save your cookies again</string>
+    <string name="twitch">Twitch</string>
+    <string name="twitch_none">Not linked</string>
+    <string name="twitch_linked">Linked as %1$s</string>
+    <string name="server">Server</string>
+    <string name="server_version">%1$s, version %2$s</string>
+</resources>
