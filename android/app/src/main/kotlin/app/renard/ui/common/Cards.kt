@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.renard.R
 import app.renard.data.Card
 import app.renard.data.ChannelLink
+import app.renard.data.LinkTarget
 import app.renard.data.PlayTarget
 import coil3.compose.AsyncImage
 
@@ -39,6 +40,7 @@ data class CardActions(
     /** An address outside the app, in the browser. */
     val openWeb: (String) -> Unit,
     val openPlaylist: (String) -> Unit,
+    val openLink: (LinkTarget) -> Unit,
 )
 
 /** A list entry, full width. */

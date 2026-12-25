@@ -76,6 +76,11 @@
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="close">Close</string>
+    <string name="link_unknown">Renard cannot open this link.</string>
+    <string name="link_dead">What this link leads to does not exist.</string>
+    <string name="setting_links">Links</string>
+    <string name="setting_links_hint">Share a YouTube or Twitch link with Renard to open it here. Android can also open such links here at once, if you add them in its settings.</string>
+    <string name="setting_links_open">Android\'s settings for links</string>
     <string name="no_browser">No app can open this page.</string>
 
     <string name="settings">Settings</string>

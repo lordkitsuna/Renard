@@ -32,12 +32,21 @@ data class SearchState(
     val submitted: Boolean = false,
 )
 
-class SearchViewModel(private val browse: BrowseRepository, private val session: StoredSession) : ViewModel() {
+class SearchViewModel(
+    private val browse: BrowseRepository,
+    private val session: StoredSession,
+    /** What a link asked to search for. */
+    query: String?,
+) : ViewModel() {
     private val mutableState = MutableStateFlow(SearchState())
     val state: StateFlow<SearchState> = mutableState.asStateFlow()
     val results = Pager(viewModelScope)
 
     private var suggesting: Job? = null
+
+    init {
+        if (query != null) search(query)
+    }
 
     fun type(query: String) {
         suggesting?.cancel()

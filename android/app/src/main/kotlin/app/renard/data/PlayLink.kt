@@ -27,6 +27,3 @@ fun playTarget(link: String): PlayTarget? {
         else -> null
     }
 }
-
-private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
-private val BROADCAST_ID = Regex("[0-9]{1,20}")

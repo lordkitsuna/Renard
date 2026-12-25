@@ -241,6 +241,7 @@ data class SearchPage(val items: List<ContentItem> = emptyList(), val nextpage: 
 
 @Serializable
 data class ChannelPage(
+    val id: String? = null,
     val name: String? = null,
     val avatarUrl: String? = null,
     val subscriberCount: Long = -1,
@@ -299,3 +300,7 @@ data class PlaylistPage(
     val relatedStreams: List<ContentItem> = emptyList(),
     val nextpage: String? = null,
 )
+
+/** Where a clip is from. */
+@Serializable
+data class ClippedVideo(val videoId: String)

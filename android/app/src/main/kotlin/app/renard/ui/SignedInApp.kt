@@ -1,8 +1,10 @@
 package app.renard.ui
 
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -35,6 +38,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.renard.AppContainer
 import app.renard.R
+import app.renard.data.BrowseRepository
+import app.renard.data.LinkTarget
 import app.renard.data.PlayTarget
 import app.renard.data.StoredSession
 import app.renard.data.api.ApiException
@@ -65,15 +70,17 @@ import app.renard.ui.twitch.TwitchChannelViewModel
 import app.renard.ui.watch.MiniPlayer
 import app.renard.ui.watch.WatchScreen
 import app.renard.ui.watch.WatchViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
 private data object FeedRoute
 
 @Serializable
-private data object SearchRoute
+private data class SearchRoute(val query: String? = null)
 
 @Serializable
 private data object AccountRoute
@@ -100,29 +107,32 @@ private data object TwitchAccountRoute
 private data class TwitchChannelRoute(val login: String)
 
 @Serializable
-private data class BroadcastRoute(val id: String)
+private data class BroadcastRoute(val id: String, val start: Long? = null)
 
 @Serializable
-private data class WatchRoute(val id: String, val list: String? = null)
+private data class WatchRoute(val id: String, val list: String? = null, val start: Long? = null)
 
 private enum class Tab(val route: Any, @param:StringRes val label: Int, @param:DrawableRes val icon: Int) {
     FEED(FeedRoute, R.string.feed, R.drawable.ic_feed),
-    SEARCH(SearchRoute, R.string.search, R.drawable.ic_search),
+    SEARCH(SearchRoute(), R.string.search, R.drawable.ic_search),
     LIBRARY(LibraryRoute, R.string.library, R.drawable.ic_library),
     ACCOUNT(AccountRoute, R.string.account, R.drawable.ic_account),
 }
 
 /** Everything behind the sign-in form; it shows what is [asked] for. */
 @Composable
-fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableStateFlow<PlayTarget?>) {
+fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableStateFlow<LinkTarget?>) {
     val navigation = rememberNavController()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val links = remember(navigation, context, session) { LinkOpener(navigation, context, scope, container.browse, session) }
     val actions = remember(navigation, context, session) {
         CardActions(
             play = { target -> navigation.navigate(route(target)) },
             openChannel = { id -> navigation.navigate(ChannelRoute(id)) },
             openWeb = context::browse,
             openPlaylist = { id -> navigation.navigate(PlaylistRoute(id)) },
+            openLink = links::open,
         )
     }
     val watchIn = { id: String, list: String -> navigation.navigate(WatchRoute(id, list)) }
@@ -136,7 +146,8 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
     }
     LaunchedEffect(navigation) {
         asked.filterNotNull().collect { target ->
-            navigation.navigate(route(target))
+            // Its address may well lead back to this app.
+            if (target is LinkTarget.Web) context.tell(R.string.link_unknown) else links.open(target)
             asked.value = null
         }
     }
@@ -166,7 +177,10 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
             composable<FeedRoute> {
                 FeedScreen(viewModel { FeedViewModel(container.feed, session, container.settings.prefs) }, actions)
             }
-            composable<SearchRoute> { SearchScreen(viewModel { SearchViewModel(container.browse, session) }, actions) }
+            composable<SearchRoute> { entry ->
+                val query = entry.toRoute<SearchRoute>().query
+                SearchScreen(viewModel { SearchViewModel(container.browse, session, query) }, actions)
+            }
             composable<AccountRoute> {
                 MeScreen(
                     viewModel { MeViewModel(container.accounts, container.downloads, session) },
@@ -201,7 +215,7 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
                 ChannelScreen(model, actions, back = { navigation.popBackStack() })
             }
             composable<WatchRoute> { entry ->
-                val (id, list) = entry.toRoute<WatchRoute>()
+                val (id, list, start) = entry.toRoute<WatchRoute>()
                 val model = viewModel {
                     WatchViewModel(
                         container.watch,
@@ -212,6 +226,7 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
                         session,
                         id,
                         list,
+                        start,
                     )
                 }
                 WatchScreen(model, container.playback, actions, watchIn)
@@ -233,8 +248,10 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
                 TwitchChannelScreen(model, container.playback, actions, linkAccount)
             }
             composable<BroadcastRoute> { entry ->
-                val id = entry.toRoute<BroadcastRoute>().id
-                val model = viewModel { BroadcastViewModel(container.watch, container.chats, container.playback, session, id) }
+                val (id, start) = entry.toRoute<BroadcastRoute>()
+                val model = viewModel {
+                    BroadcastViewModel(container.watch, container.chats, container.playback, session, id, start)
+                }
                 BroadcastScreen(model, container.playback, actions)
             }
             composable<TwitchAccountRoute> {
@@ -266,19 +283,65 @@ private fun BottomBar(navigation: NavController) {
     }
 }
 
-private fun route(target: PlayTarget): Any = when (target) {
-    is PlayTarget.YouTube -> WatchRoute(target.id)
+private fun route(target: PlayTarget, start: Long? = null, list: String? = null): Any = when (target) {
+    is PlayTarget.YouTube -> WatchRoute(target.id, list, start)
     is PlayTarget.TwitchChannel -> TwitchChannelRoute(target.login)
-    is PlayTarget.TwitchBroadcast -> BroadcastRoute(target.id)
+    is PlayTarget.TwitchBroadcast -> BroadcastRoute(target.id, start)
+}
+
+private const val NOT_FOUND = 404
+
+/** Shows where links lead, after asking the server if they do not say. */
+private class LinkOpener(
+    private val navigation: NavController,
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val browse: BrowseRepository,
+    private val session: StoredSession,
+) {
+    fun open(link: LinkTarget) {
+        when (link) {
+            // Only the player's screen can go there.
+            is LinkTarget.Moment -> Unit
+            is LinkTarget.Play -> navigation.navigate(route(link.target, link.start, link.list))
+            is LinkTarget.Channel -> navigation.navigate(ChannelRoute(link.id))
+            is LinkTarget.Playlist -> navigation.navigate(PlaylistRoute(link.id))
+            is LinkTarget.Search -> navigation.navigate(SearchRoute(link.query))
+            is LinkTarget.Web -> context.browse(link.url)
+            is LinkTarget.NamedChannel -> look { browse.channelId(session, link)?.let(::ChannelRoute) }
+            is LinkTarget.Clip -> look { WatchRoute(browse.clippedVideo(session, link.id)) }
+        }
+    }
+
+    private fun look(find: suspend () -> Any?) {
+        scope.launch {
+            try {
+                find()?.let(navigation::navigate) ?: context.tell(R.string.link_unknown)
+            } catch (error: ApiException) {
+                val missing = error is ApiException.Refused && error.status == NOT_FOUND
+                val text = if (missing) ErrorText(R.string.link_dead) else error.toErrorText()
+                Toast.makeText(context, context.getString(text.id, text.detail), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 }
 
 /** The screens with the player on them. */
 private val PLAYER_ROUTES = listOf(WatchRoute::class, TwitchChannelRoute::class, BroadcastRoute::class)
 
+// It only matters whether this app would open it, and that one it can see.
+@SuppressLint("QueryPermissionsNeeded")
 private fun Context.browse(address: String) {
+    val view = Intent(Intent.ACTION_VIEW, address.toUri())
+    // What this app cannot show must not come back to it: any browser then.
+    if (view.resolveActivity(packageManager)?.packageName == packageName) {
+        view.selector = Intent(Intent.ACTION_VIEW, Uri.fromParts("https", "", null)).addCategory(Intent.CATEGORY_BROWSABLE)
+    }
     try {
-        startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
+        startActivity(view)
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show()
+        tell(R.string.no_browser)
     }
 }
+
+private fun Context.tell(@StringRes text: Int) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

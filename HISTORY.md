@@ -1883,6 +1883,18 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-7a (12-25): links from other apps.
+- The app takes shared text and opens the first address in it, also after
+  signing in first. It knows the forms of `youtube_urls.rs`, with start
+  times, and Twitch channels and past broadcasts. Links in descriptions
+  go the same way.
+- Handles, old channel names and clips are looked up by the server
+  (`/@/{handle}`, `/c/{name}`, `/user/{name}`, `/clips/{id}`).
+- Opening such links directly needs the user's choice in Android's
+  settings, since the sites are not ours to verify; the app's settings
+  lead there.
+- Pages the app cannot show go to a browser, never back to the app.
+
 android-6b (12-25): downloads in the app.
 - The watch page offers one file per quality, H.264 where there is one,
   or only the sound. Library has a part with the downloads.

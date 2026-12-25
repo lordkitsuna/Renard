@@ -353,6 +353,13 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
     suspend fun channel(credentials: Credentials, id: String): ChannelPage =
         credentials.get(ChannelPage.serializer(), "channel/$id")
 
+    /** [path] is one of the server's lookups by name, such as `@/{handle}`. */
+    suspend fun namedChannel(credentials: Credentials, path: String): ChannelPage =
+        credentials.get(ChannelPage.serializer(), path)
+
+    suspend fun clip(credentials: Credentials, id: String): ClippedVideo =
+        credentials.get(ClippedVideo.serializer(), "clips/$id")
+
     suspend fun moreOfChannel(credentials: Credentials, id: String, nextpage: String): ChannelStreams =
         credentials.get(ChannelStreams.serializer(), "nextpage/channel/$id", "nextpage" to nextpage)
 

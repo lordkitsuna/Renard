@@ -44,6 +44,8 @@ class WatchViewModel(
     private val id: String,
     /** The playlist the video was opened from. */
     private val list: String?,
+    /** The second a link asked for, until it was shown. */
+    private var start: Long?,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(WatchState())
     val state: StateFlow<WatchState> = mutableState.asStateFlow()
@@ -61,7 +63,12 @@ class WatchViewModel(
 
     init {
         val playing = playback.now.value?.takeIf { list == null || it.queue?.list == list }?.video?.takeIf { it.id == id }
-        if (playing != null) show(playing) else load()
+        if (playing != null) {
+            show(playing)
+            seekToStart()
+        } else {
+            load()
+        }
     }
 
     /** The screen is shown (again): another video may have played since. */
@@ -79,11 +86,17 @@ class WatchViewModel(
                     val program = watch.load(session, id)
                     show(program.video)
                     playback.play(session, program, queue.await())
+                    seekToStart()
                 }
             } catch (error: ApiException) {
                 mutableState.value = WatchState(problem = error.toErrorText())
             }
         }
+    }
+
+    private fun seekToStart() {
+        start?.let { playback.seekTo(it.toDouble()) }
+        start = null
     }
 
     /** Without its playlist the video still plays. */

@@ -32,6 +32,8 @@ class BroadcastViewModel(
     private val playback: Playback,
     private val session: StoredSession,
     private val id: String,
+    /** The second a link asked for, until it was shown. */
+    private var start: Long?,
 ) : ViewModel() {
     val target = PlayTarget.TwitchBroadcast(id)
 
@@ -46,7 +48,12 @@ class BroadcastViewModel(
 
     init {
         val playing = playback.now.value?.program as? Program.Broadcast
-        if (playing?.id == id) viewModelScope.launch { show(playing.video) } else load()
+        if (playing?.id == id) {
+            seekToStart()
+            viewModelScope.launch { show(playing.video) }
+        } else {
+            load()
+        }
     }
 
     /** The screen is shown (again): something else may play by now. */
@@ -60,11 +67,17 @@ class BroadcastViewModel(
             try {
                 val broadcast = watch.broadcast(session, id)
                 playback.play(session, broadcast)
+                seekToStart()
                 show(broadcast.video)
             } catch (error: ApiException) {
                 mutableState.value = BroadcastState(problem = error.toErrorText())
             }
         }
+    }
+
+    private fun seekToStart() {
+        start?.let { playback.seekTo(it.toDouble()) }
+        start = null
     }
 
     private suspend fun show(video: TwitchVideo) {

@@ -37,7 +37,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.renard.R
 import app.renard.chat.ChatPictures
 import app.renard.data.LinkTarget
-import app.renard.data.PlayTarget
 import app.renard.data.Queue
 import app.renard.data.api.Watch
 import app.renard.player.Playback
@@ -113,13 +112,7 @@ private fun Details(
     val comments by model.comments.state.collectAsStateWithLifecycle()
     val transcript by model.transcript.state.collectAsStateWithLifecycle()
     val open = { target: LinkTarget ->
-        when (target) {
-            is LinkTarget.Moment -> playback.seekTo(target.seconds.toDouble())
-            is LinkTarget.Video -> actions.play(PlayTarget.YouTube(target.id))
-            is LinkTarget.Channel -> actions.openChannel(target.id)
-            is LinkTarget.Playlist -> actions.openPlaylist(target.id)
-            is LinkTarget.Web -> actions.openWeb(target.url)
-        }
+        if (target is LinkTarget.Moment) playback.seekTo(target.seconds.toDouble()) else actions.openLink(target)
     }
     val parts = @Composable {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

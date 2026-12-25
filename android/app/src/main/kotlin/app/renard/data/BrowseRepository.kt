@@ -17,6 +17,14 @@ class BrowseRepository(private val accounts: AccountRepository) {
 
     suspend fun channel(session: StoredSession, id: String): ChannelPage = accounts.call(session) { channel(it, id) }
 
+    /** The id of the channel a link names. */
+    suspend fun channelId(session: StoredSession, link: LinkTarget.NamedChannel): String? =
+        accounts.call(session) { namedChannel(it, link.path) }.id
+
+    /** The id of the video a clip is from. */
+    suspend fun clippedVideo(session: StoredSession, clip: String): String =
+        accounts.call(session) { clip(it, clip) }.videoId
+
     /** More of the channel's videos, after the ones [channel] returned. */
     suspend fun moreOfChannel(session: StoredSession, id: String, next: String): Page =
         accounts.call(session) { moreOfChannel(it, id, next) }.let { page(it.relatedStreams, it.nextpage) }
