@@ -22,21 +22,25 @@ use crate::config::ApiState;
 /// The upstream piece size: the player's own reads are this order of size,
 /// and larger single reads are throttled.
 const CHUNK_BYTES: u64 = 10 * 1024 * 1024;
-/// How long one piece may take.
-const CHUNK_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the upstream may take to answer or to send more. Time spent
+/// waiting for a slow client does not count.
+const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(60);
 /// Downloads running at once on this server; more get a retryable 503.
 const MAX_CONCURRENT_DOWNLOADS: usize = 4;
 /// The longest file name stem (before the extension), in characters.
 const MAX_STEM_CHARS: usize = 120;
+
+/// Whether the stream has a known size and an upstream URL.
+pub(crate) fn has_bytes(stream: &PipedStream) -> bool {
+    stream.content_length > 0 && stream.url.as_deref().is_some_and(|url| !url.is_empty())
+}
 
 /// The audio stream to send: `itag` when given (and an audio stream with a
 /// known size and an upstream URL), else the original-language track's
 /// best AAC (`audio/mp4`, the widest supported), else its best stream.
 #[must_use]
 pub fn choose_audio(streams: &[PipedStream], itag: Option<i32>) -> Option<&PipedStream> {
-    let usable = |stream: &&PipedStream| {
-        stream.content_length > 0 && stream.url.as_deref().is_some_and(|url| !url.is_empty())
-    };
+    let usable = |stream: &&PipedStream| has_bytes(stream);
     if let Some(itag) = itag {
         return streams
             .iter()
@@ -209,6 +213,14 @@ fn piece_url(url: &str, (from, to): (u64, u64)) -> String {
     format!("{url}{separator}range={from}-{to}")
 }
 
+/// The next bytes of an upstream piece; `None` at its end.
+async fn next_bytes(response: &mut reqwest::Response) -> Result<Option<Bytes>, ()> {
+    tokio::time::timeout(UPSTREAM_TIMEOUT, response.chunk())
+        .await
+        .map_err(|_elapsed| ())?
+        .map_err(|_error| ())
+}
+
 /// The body: the pieces fetched one after another. The download permit
 /// lives as long as the body; an upstream failure ends the body early, so
 /// the client sees a short (failed) download rather than a corrupt one.
@@ -230,7 +242,7 @@ fn body_of(url: String, pieces: Vec<(u64, u64)>, permit: OwnedSemaphorePermit) -
                 ))
             };
             if let Some(mut response) = current {
-                match response.chunk().await {
+                match next_bytes(&mut response).await {
                     Ok(Some(bytes)) => {
                         return Some((
                             Ok::<Bytes, std::io::Error>(bytes),
@@ -243,17 +255,16 @@ fn body_of(url: String, pieces: Vec<(u64, u64)>, permit: OwnedSemaphorePermit) -
             }
             loop {
                 let piece = pieces.next()?;
-                let response = http()
-                    .get(piece_url(&url, piece))
-                    .timeout(CHUNK_TIMEOUT)
-                    .send()
+                let request = http().get(piece_url(&url, piece)).send();
+                let response = tokio::time::timeout(UPSTREAM_TIMEOUT, request)
                     .await
                     .ok()
+                    .and_then(Result::ok)
                     .filter(|response| response.status().is_success());
                 let Some(mut response) = response else {
                     return failed(url, permit);
                 };
-                match response.chunk().await {
+                match next_bytes(&mut response).await {
                     Ok(Some(bytes)) => {
                         return Some((Ok(bytes), (url, pieces, Some(response), permit)));
                     }
@@ -296,9 +307,21 @@ where
     }
     let stream = choose_audio(&streams.audio_streams, itag)
         .ok_or_else(|| ApiError::not_found("no downloadable audio stream"))?;
+    let extension = audio_extension(stream.mime_type.as_deref().unwrap_or(""));
+    send_file(stream, streams.title.as_deref(), extension, &headers)
+}
+
+/// The answer that sends `stream` as a file named after `title`, or the
+/// part of it that the request's `Range` asks for.
+pub(crate) fn send_file(
+    stream: &PipedStream,
+    title: Option<&str>,
+    extension: &str,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
     let url = stream.url.clone().unwrap_or_default();
     if !upstream_ok(&url) {
-        return Err(ApiError::not_found("no downloadable audio stream"));
+        return Err(ApiError::not_found("no downloadable stream"));
     }
     let length = u64::try_from(stream.content_length).unwrap_or(0);
     let range_header = headers
@@ -317,8 +340,7 @@ where
     let (start, end) = range.unwrap_or((0, length.saturating_sub(1)));
     let mime = stream.mime_type.clone().unwrap_or_default();
     let essence = mime.split(';').next().unwrap_or("").trim().to_owned();
-    let extension = audio_extension(&mime);
-    let stem = file_stem(streams.title.as_deref().unwrap_or(""));
+    let stem = file_stem(title.unwrap_or(""));
     let body = body_of(url, chunk_ranges(start, end, CHUNK_BYTES), permit);
     let mut response = body.into_response();
     *response.status_mut() = if range.is_some() {
@@ -327,7 +349,7 @@ where
         StatusCode::OK
     };
     let out = response.headers_mut();
-    let content_type = if essence.starts_with("audio/") {
+    let content_type = if essence.starts_with("audio/") || essence.starts_with("video/") {
         essence
     } else {
         "application/octet-stream".to_owned()

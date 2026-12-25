@@ -144,7 +144,9 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
 - [x] android-5 (12-25) — Twitch live, past broadcasts, chat, YouTube live chat and replay,
   Twitch account screen. Not tried yet, for want of an account: linking, sending, the
   ad-free token.
-- [ ] api-app-4, android-6 — A7 notifications, A5 downloads.
+- [x] api-app-4 (12-25) — A7 notifications (`/x/app/v1/notifications`), A5 downloads
+  (`/x/download/{id}/formats`, `/x/download/{id}/video`).
+- [ ] android-6 — notifications and downloads in the app.
 - [ ] android-7 — shared links, tablets, polish, release build notes.
 Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.
 

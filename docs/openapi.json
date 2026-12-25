@@ -1576,6 +1576,77 @@
           "provider",
           "zeroWidth"
         ]
+      },
+      "ChannelNotifications": {
+        "type": "object",
+        "description": "What the user wants to be told about a channel they follow",
+        "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "youtube",
+              "twitch"
+            ]
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "uploads": {
+            "type": "boolean",
+            "description": "New videos; a Twitch channel has none"
+          },
+          "live": {
+            "type": "boolean",
+            "description": "When the channel goes live"
+          }
+        },
+        "required": [
+          "service",
+          "channelId",
+          "uploads",
+          "live"
+        ]
+      },
+      "DownloadFormat": {
+        "type": "object",
+        "properties": {
+          "itag": {
+            "type": "integer"
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "With the codec"
+          },
+          "bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Bits per second"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Bytes"
+          },
+          "width": {
+            "type": "integer",
+            "description": "Only of a video"
+          },
+          "height": {
+            "type": "integer",
+            "description": "Only of a video"
+          },
+          "fps": {
+            "type": "integer",
+            "description": "Only of a video, when known"
+          }
+        },
+        "required": [
+          "itag",
+          "mimeType",
+          "bitrate",
+          "size"
+        ]
       }
     }
   },
@@ -1886,6 +1957,161 @@
                     "items",
                     "nextBefore",
                     "syncCursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/notifications": {
+      "get": {
+        "summary": "New videos, and streams that went live and still are, from the channels chosen with /x/app/v1/notifications/channels. Ask without since once, then with the cursor of the previous answer; nothing is told twice",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "cursor of the previous answer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "description": "Newest first; older ones are left out",
+                      "items": {
+                        "$ref": "#/components/schemas/FeedItem"
+                      }
+                    },
+                    "cursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "cursor"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/app/v1/notifications/channels": {
+      "get": {
+        "summary": "The channels the user wants to be told about",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "channels": {
+                      "type": "array",
+                      "maxItems": 1000,
+                      "items": {
+                        "$ref": "#/components/schemas/ChannelNotifications"
+                      }
+                    }
+                  },
+                  "required": [
+                    "channels"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "summary": "Changes the channels named, and no others; channels the user does not follow are skipped. Answers like GET",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "channels": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "items": {
+                      "$ref": "#/components/schemas/ChannelNotifications"
+                    }
+                  }
+                },
+                "required": [
+                  "channels"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "channels": {
+                      "type": "array",
+                      "maxItems": 1000,
+                      "items": {
+                        "$ref": "#/components/schemas/ChannelNotifications"
+                      }
+                    }
+                  },
+                  "required": [
+                    "channels"
                   ]
                 }
               }
@@ -4132,6 +4358,215 @@
             "$ref": "#/components/responses/Error"
           },
           "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/download/{videoId}/formats": {
+      "get": {
+        "summary": "What can be downloaded of a recorded YouTube video, with sizes",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "video": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DownloadFormat"
+                      },
+                      "description": "Without sound, the largest picture first"
+                    },
+                    "audio": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/DownloadFormat"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "What the audio route sends when no itag is given"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "video",
+                    "audio"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/download/{videoId}/video": {
+      "get": {
+        "summary": "One of the video formats as a file, without sound; get the audio file too and play both together. 503: too many downloads at once, try again",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "bytes=N- or bytes=N-M: a part of the file, to resume a download"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part asked for",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "416": {
+            "description": "The range is outside the file"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/x/download/{videoId}/audio": {
+      "get": {
+        "summary": "The sound of a video as a file; the original track's best AAC by default. 503: too many downloads at once, try again",
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itag",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "bytes=N- or bytes=N-M: a part of the file, to resume a download"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The part asked for",
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "416": {
+            "description": "The range is outside the file"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         }

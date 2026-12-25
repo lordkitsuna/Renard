@@ -56,6 +56,35 @@ async fn unknown_videos_and_missing_audio_are_404() {
     assert!(String::from_utf8_lossy(&body).contains("no downloadable audio"));
 }
 
+#[tokio::test]
+async fn video_downloads_check_the_id_and_the_format() {
+    for (path, expected) in [
+        (
+            "/x/download/bad/formats".to_owned(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "/x/download/bad/video?itag=1".to_owned(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            format!("/x/download/{}/video", common::WATCHABLE_VIDEO),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            format!("/x/download/{}/video?itag=1", common::WATCHABLE_VIDEO),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/x/download/dQw4w9WgXcQ/formats".to_owned(),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (status, _, _) = get(stub_app(), &path, None).await;
+        assert_eq!(status, expected, "{path}");
+    }
+}
+
 fn live_app() -> Router {
     let storage_dir = std::env::temp_dir().join(format!("renard-audio-dl-{}", std::process::id()));
     let extractor =
@@ -103,4 +132,34 @@ async fn net_audio_download_sends_the_whole_file() {
     );
     assert!(disposition.contains(".m4a"), "{disposition}");
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+}
+
+/// Live: a listed video format is sent, in parts too, with the size listed.
+#[tokio::test]
+#[ignore = "requires network access to YouTube"]
+async fn net_video_download_sends_a_listed_format() {
+    let app = live_app();
+    let (status, _, body) = get(app.clone(), "/x/download/dQw4w9WgXcQ/formats", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let formats: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+    assert!(formats["audio"]["size"].as_i64() > Some(1_000_000));
+    let videos = formats["video"].as_array().expect("a list");
+    let tall = |format: &&serde_json::Value| format["height"].as_i64() >= Some(720);
+    assert!(videos.iter().any(|format| tall(&format)), "{formats}");
+    let smallest = videos.last().expect("a format");
+    let size = smallest["size"].as_u64().expect("a size");
+    let path = format!("/x/download/dQw4w9WgXcQ/video?itag={}", smallest["itag"]);
+
+    let (status, headers, body) = get(app.clone(), &path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.len() as u64, size, "every byte arrived");
+    let kind = headers[header::CONTENT_TYPE].to_str().expect("text");
+    assert!(kind.starts_with("video/"), "{kind}");
+
+    let rest = format!("bytes={}-", size - 1000);
+    let (status, headers, end) = get(app, &path, Some(&rest)).await;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(end, body[body.len() - 1000..], "the same bytes as before");
+    let range = headers[header::CONTENT_RANGE].to_str().expect("text");
+    assert!(range.ends_with(&format!("/{size}")), "{range}");
 }

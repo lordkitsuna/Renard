@@ -548,6 +548,14 @@ where
         .route("/x/app/v1/me", get(crate::app_me::app_me))
         .merge(crate::app_sessions::session_routes::<E>())
         .route(
+            "/x/app/v1/notifications",
+            get(crate::app_notifications::news),
+        )
+        .route(
+            "/x/app/v1/notifications/channels",
+            get(crate::app_notifications::channels).put(crate::app_notifications::set_channels),
+        )
+        .route(
             "/x/app/v1/progress",
             post(crate::app_progress::app_progress),
         )
@@ -568,6 +576,14 @@ where
         .route(
             "/x/download/{videoId}/audio",
             get(crate::audio_download::audio_download),
+        )
+        .route(
+            "/x/download/{videoId}/formats",
+            get(crate::video_download::download_formats),
+        )
+        .route(
+            "/x/download/{videoId}/video",
+            get(crate::video_download::video_download),
         )
         .route("/x/chat/twitch/{login}/assets", get(twitch_chat_assets))
         .route("/x/chat/twitch/vod/{id}", get(twitch_vod_chat))

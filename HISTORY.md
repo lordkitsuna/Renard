@@ -1883,6 +1883,23 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+api-app-4 (12-25): notifications and video downloads for the app.
+- `/x/app/v1/notifications` (A7): new videos and started streams of the
+  channels the user chose, since the cursor of the previous answer. The
+  choice (`.../notifications/channels`) is stored with the subscription and
+  ends with it. A span ends 10 s in the past, so an item being stored
+  while it is read is neither lost nor told twice.
+- Not told: videos over two days older than their discovery (someone
+  subscribed), upcoming ones (they are told when they go live), streams
+  that are over again.
+- `/x/download/{id}/formats` and `/video` (A5): the picture as a file, sent
+  like the audio. The server does not join picture and sound: that would
+  need a muxer, and players take two files.
+- A slow client no longer ends a download: only the time spent waiting for
+  YouTube counts towards the limit of 60 s.
+- Downloads use the anonymous stream URLs, so a video that only plays
+  signed in cannot be downloaded.
+
 android-5 (12-25): Twitch and live chat in the app.
 - A Twitch channel's page plays its stream above its chat and its past
   broadcasts; follow and unfollow are there too. Channels open from the

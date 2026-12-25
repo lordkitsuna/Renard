@@ -90,8 +90,8 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
 | Reorder a playlist | none | n/a | The web UI can't either; new feature if wanted |
 | "Don't remember positions" per playlist | `/x/playlist-prefs*` | yes | |
 | Audio download | `/x/download/{id}/audio` | yes | Supports `Range` |
-| Video download | none | no | A5 |
-| New-upload and go-live notifications | none | no | `/x/feed?since=` and `/x/live` could feed a first version. A7 |
+| Video download | `/x/download/{id}/formats`, `/x/download/{id}/video` | yes | A5, built in api-app-4: the picture only, `/audio` is fetched beside it |
+| New-upload and go-live notifications | `/x/app/v1/notifications`, `.../channels` | yes | A7, built in api-app-4 |
 
 ## Media requests (A4)
 
@@ -120,7 +120,7 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
   `openapi.rs` only includes it) describes 18 paths for a media server.
   Missing then: preferences, cookies, Twitch linking, chat, transcripts,
   DASH, downloads, playlists, groups, search, channels and comments.
-  Preferences, cookies, Twitch linking and chat are in now. Each api-app
+  Preferences, cookies, Twitch linking, chat and downloads are in now. Each api-app
   step must add what its screens use, else generated models are incomplete.
 - **G4. Private caching:** `/x/feed`, `/x/live`, `/x/history`,
   `/x/subscriptions`, `/x/preferences` and `/x/youtube/cookies` send no
