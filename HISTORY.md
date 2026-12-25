@@ -1883,6 +1883,14 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+android-7b (12-25): wide screens and the release build.
+- From 600 dp the tabs are at the side; from 840 dp comments, related
+  videos or the chat have a column beside the player.
+- Release builds go through R8 and stay unsigned. One signed with a debug
+  key was tried in the emulator: sign-in, feed, YouTube, Twitch,
+  comments, a download and watching it without a network.
+- Counts have a singular ("1 like").
+
 android-7a (12-25): links from other apps.
 - The app takes shared text and opens the first address in it, also after
   signing in first. It knows the forms of `youtube_urls.rs`, with start

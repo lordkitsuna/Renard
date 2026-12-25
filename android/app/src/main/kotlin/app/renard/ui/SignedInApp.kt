@@ -9,11 +9,14 @@ import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,10 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -161,106 +167,113 @@ fun SignedInApp(container: AppContainer, session: StoredSession, asked: MutableS
     }
     val entry by navigation.currentBackStackEntryAsState()
     val watching = PLAYER_ROUTES.any { entry?.destination?.hasRoute(it) == true }
+    val rail = LocalWindowInfo.current.containerDpSize.width >= RAIL_FROM
     Scaffold(
         bottomBar = {
             if (!watching) {
                 Column {
                     MiniPlayer(container.playback, open = actions.play)
-                    BottomBar(navigation)
+                    if (!rail) BottomBar(navigation)
                 }
             }
         },
     ) { insets ->
         // The player screens handle the insets themselves, for fullscreen.
         val inside = if (watching) Modifier else Modifier.padding(insets).consumeWindowInsets(insets)
-        NavHost(navigation, startDestination = FeedRoute, modifier = inside) {
-            composable<FeedRoute> {
-                FeedScreen(viewModel { FeedViewModel(container.feed, session, container.settings.prefs) }, actions)
-            }
-            composable<SearchRoute> { entry ->
-                val query = entry.toRoute<SearchRoute>().query
-                SearchScreen(viewModel { SearchViewModel(container.browse, session, query) }, actions)
-            }
-            composable<AccountRoute> {
-                MeScreen(
-                    viewModel { MeViewModel(container.accounts, container.downloads, session) },
-                    openSettings = { navigation.navigate(SettingsRoute) },
-                    openCookies = { navigation.navigate(CookiesRoute) },
-                    openTwitch = { navigation.navigate(TwitchAccountRoute) },
-                )
-            }
-            composable<CookiesRoute> {
-                CookiesScreen(viewModel { CookiesViewModel(container.library, session) }, back = { navigation.popBackStack() })
-            }
-            composable<LibraryRoute> {
-                LibraryScreen(
-                    viewModel { LibraryViewModel(container.library, session) },
-                    viewModel { DownloadsViewModel(container.downloads, session) },
-                    actions,
-                )
-            }
-            composable<PlaylistRoute> { entry ->
-                val id = entry.toRoute<PlaylistRoute>().id
-                val model = viewModel { PlaylistViewModel(container.library, session, id) }
-                val inList = actions.copy(play = { if (it is PlayTarget.YouTube) watchIn(it.id, id) else actions.play(it) })
-                PlaylistScreen(model, inList, back = { navigation.popBackStack() })
-            }
-            composable<SettingsRoute> {
-                val model = viewModel { SettingsViewModel(container.settings, session) }
-                SettingsScreen(model, back = { navigation.popBackStack() })
-            }
-            composable<ChannelRoute> { entry ->
-                val id = entry.toRoute<ChannelRoute>().id
-                val model = viewModel { ChannelViewModel(container.browse, container.news, session, id) }
-                ChannelScreen(model, actions, back = { navigation.popBackStack() })
-            }
-            composable<WatchRoute> { entry ->
-                val (id, list, start) = entry.toRoute<WatchRoute>()
-                val model = viewModel {
-                    WatchViewModel(
-                        container.watch,
-                        container.library,
-                        container.chats,
-                        container.downloads,
-                        container.playback,
-                        session,
-                        id,
-                        list,
-                        start,
+        Row(inside) {
+            if (rail && !watching) SideBar(navigation)
+            NavHost(navigation, startDestination = FeedRoute, modifier = Modifier.weight(1f)) {
+                composable<FeedRoute> {
+                    FeedScreen(viewModel { FeedViewModel(container.feed, session, container.settings.prefs) }, actions)
+                }
+                composable<SearchRoute> { entry ->
+                    val query = entry.toRoute<SearchRoute>().query
+                    SearchScreen(viewModel { SearchViewModel(container.browse, session, query) }, actions)
+                }
+                composable<AccountRoute> {
+                    MeScreen(
+                        viewModel { MeViewModel(container.accounts, container.downloads, session) },
+                        openSettings = { navigation.navigate(SettingsRoute) },
+                        openCookies = { navigation.navigate(CookiesRoute) },
+                        openTwitch = { navigation.navigate(TwitchAccountRoute) },
                     )
                 }
-                WatchScreen(model, container.playback, actions, watchIn)
-            }
-            composable<TwitchChannelRoute> { entry ->
-                val login = entry.toRoute<TwitchChannelRoute>().login
-                val model = viewModel {
-                    TwitchChannelViewModel(
-                        container.twitch,
-                        container.accounts,
-                        container.chats,
-                        container.news,
-                        container.playback,
-                        session,
-                        login,
+                composable<CookiesRoute> {
+                    CookiesScreen(viewModel { CookiesViewModel(container.library, session) }, back = { navigation.popBackStack() })
+                }
+                composable<LibraryRoute> {
+                    LibraryScreen(
+                        viewModel { LibraryViewModel(container.library, session) },
+                        viewModel { DownloadsViewModel(container.downloads, session) },
+                        actions,
                     )
                 }
-                val linkAccount = { navigation.navigate(TwitchAccountRoute) }
-                TwitchChannelScreen(model, container.playback, actions, linkAccount)
-            }
-            composable<BroadcastRoute> { entry ->
-                val (id, start) = entry.toRoute<BroadcastRoute>()
-                val model = viewModel {
-                    BroadcastViewModel(container.watch, container.chats, container.playback, session, id, start)
+                composable<PlaylistRoute> { entry ->
+                    val id = entry.toRoute<PlaylistRoute>().id
+                    val model = viewModel { PlaylistViewModel(container.library, session, id) }
+                    val inList = actions.copy(play = { if (it is PlayTarget.YouTube) watchIn(it.id, id) else actions.play(it) })
+                    PlaylistScreen(model, inList, back = { navigation.popBackStack() })
                 }
-                BroadcastScreen(model, container.playback, actions)
-            }
-            composable<TwitchAccountRoute> {
-                val model = viewModel { TwitchAccountViewModel(container.twitch, container.accounts, session) }
-                TwitchAccountScreen(model, actions, back = { navigation.popBackStack() })
+                composable<SettingsRoute> {
+                    val model = viewModel { SettingsViewModel(container.settings, session) }
+                    SettingsScreen(model, back = { navigation.popBackStack() })
+                }
+                composable<ChannelRoute> { entry ->
+                    val id = entry.toRoute<ChannelRoute>().id
+                    val model = viewModel { ChannelViewModel(container.browse, container.news, session, id) }
+                    ChannelScreen(model, actions, back = { navigation.popBackStack() })
+                }
+                composable<WatchRoute> { entry ->
+                    val (id, list, start) = entry.toRoute<WatchRoute>()
+                    val model = viewModel {
+                        WatchViewModel(
+                            container.watch,
+                            container.library,
+                            container.chats,
+                            container.downloads,
+                            container.playback,
+                            session,
+                            id,
+                            list,
+                            start,
+                        )
+                    }
+                    WatchScreen(model, container.playback, actions, watchIn)
+                }
+                composable<TwitchChannelRoute> { entry ->
+                    val login = entry.toRoute<TwitchChannelRoute>().login
+                    val model = viewModel {
+                        TwitchChannelViewModel(
+                            container.twitch,
+                            container.accounts,
+                            container.chats,
+                            container.news,
+                            container.playback,
+                            session,
+                            login,
+                        )
+                    }
+                    val linkAccount = { navigation.navigate(TwitchAccountRoute) }
+                    TwitchChannelScreen(model, container.playback, actions, linkAccount)
+                }
+                composable<BroadcastRoute> { entry ->
+                    val (id, start) = entry.toRoute<BroadcastRoute>()
+                    val model = viewModel {
+                        BroadcastViewModel(container.watch, container.chats, container.playback, session, id, start)
+                    }
+                    BroadcastScreen(model, container.playback, actions)
+                }
+                composable<TwitchAccountRoute> {
+                    val model = viewModel { TwitchAccountViewModel(container.twitch, container.accounts, session) }
+                    TwitchAccountScreen(model, actions, back = { navigation.popBackStack() })
+                }
             }
         }
     }
 }
+
+/** Wide enough for the tabs at the side, which leaves lists more height. */
+private val RAIL_FROM = 600.dp
 
 @Composable
 private fun BottomBar(navigation: NavController) {
@@ -268,19 +281,37 @@ private fun BottomBar(navigation: NavController) {
     NavigationBar {
         for (tab in Tab.entries) {
             NavigationBarItem(
-                selected = current?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true,
-                onClick = {
-                    navigation.navigate(tab.route) {
-                        popUpTo(navigation.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
+                selected = tab.isShown(current),
+                onClick = { navigation.openTab(tab) },
                 icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                 label = { Text(stringResource(tab.label)) },
             )
         }
     }
+}
+
+@Composable
+private fun SideBar(navigation: NavController) {
+    val current by navigation.currentBackStackEntryAsState()
+    NavigationRail {
+        for (tab in Tab.entries) {
+            NavigationRailItem(
+                selected = tab.isShown(current),
+                onClick = { navigation.openTab(tab) },
+                icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                label = { Text(stringResource(tab.label)) },
+            )
+        }
+    }
+}
+
+private fun Tab.isShown(entry: NavBackStackEntry?): Boolean =
+    entry?.destination?.hierarchy?.any { it.hasRoute(route::class) } == true
+
+private fun NavController.openTab(tab: Tab) = navigate(tab.route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
 }
 
 private fun route(target: PlayTarget, start: Long? = null, list: String? = null): Any = when (target) {

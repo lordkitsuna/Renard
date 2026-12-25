@@ -2,6 +2,7 @@ package app.renard.ui.twitch
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,8 +45,6 @@ import app.renard.ui.watch.PlayerScreen
 @Composable
 fun TwitchChannelScreen(model: TwitchChannelViewModel, playback: Playback, actions: CardActions, linkAccount: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    val broadcasts by model.broadcasts.state.collectAsStateWithLifecycle()
-    var showChat by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(model) { model.shown() }
     PlayerScreen(
         playback,
@@ -57,7 +56,8 @@ fun TwitchChannelScreen(model: TwitchChannelViewModel, playback: Playback, actio
                 state.stream == null -> NotLive(model::load)
             }
         },
-    ) {
+        beside = { Parts(model, state, actions, linkAccount) },
+    ) { _, wide ->
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Header(model.target, state, model::toggleFollow)
             AlertChips(model.alerts)
@@ -65,27 +65,36 @@ fun TwitchChannelScreen(model: TwitchChannelViewModel, playback: Playback, actio
                 Problem(it, retry = model::load)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = showChat, onClick = { showChat = true }, label = { Text(stringResource(R.string.chat)) })
-                FilterChip(
-                    selected = !showChat,
-                    onClick = { showChat = false },
-                    label = { Text(stringResource(R.string.broadcasts)) },
-                )
-            }
         }
-        if (!showChat) {
-            CardList(broadcasts, stringResource(R.string.broadcasts_empty), actions, model.broadcasts::more, model.broadcasts::retry)
-            return@PlayerScreen
-        }
-        val pictures by model.pictures.collectAsStateWithLifecycle()
-        ChatPanel(model.chat, pictures, Modifier.weight(1f))
-        when (state.writing) {
-            TwitchChannelState.Writing.OFF -> Unit
-            TwitchChannelState.Writing.NEEDS_LINK ->
-                TextButton(onClick = linkAccount, Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_link)) }
-            TwitchChannelState.Writing.ON -> SendBox(model.sender)
-        }
+        if (!wide) Parts(model, state, actions, linkAccount)
+    }
+}
+
+/** The chat or the past broadcasts. */
+@Composable
+private fun ColumnScope.Parts(
+    model: TwitchChannelViewModel,
+    state: TwitchChannelState,
+    actions: CardActions,
+    linkAccount: () -> Unit,
+) {
+    var showChat by rememberSaveable { mutableStateOf(true) }
+    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = showChat, onClick = { showChat = true }, label = { Text(stringResource(R.string.chat)) })
+        FilterChip(selected = !showChat, onClick = { showChat = false }, label = { Text(stringResource(R.string.broadcasts)) })
+    }
+    if (!showChat) {
+        val broadcasts by model.broadcasts.state.collectAsStateWithLifecycle()
+        CardList(broadcasts, stringResource(R.string.broadcasts_empty), actions, model.broadcasts::more, model.broadcasts::retry)
+        return
+    }
+    val pictures by model.pictures.collectAsStateWithLifecycle()
+    ChatPanel(model.chat, pictures, Modifier.weight(1f))
+    when (state.writing) {
+        TwitchChannelState.Writing.OFF -> Unit
+        TwitchChannelState.Writing.NEEDS_LINK ->
+            TextButton(onClick = linkAccount, Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_link)) }
+        TwitchChannelState.Writing.ON -> SendBox(model.sender)
     }
 }
 

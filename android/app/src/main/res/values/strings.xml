@@ -46,10 +46,22 @@
     <string name="short_video">SHORT</string>
     <string name="members_only">Members only</string>
     <string name="viewers">%1$s watching</string>
-    <string name="views">%1$s views</string>
-    <string name="subscribers">%1$s subscribers</string>
-    <string name="video_count">%1$s videos</string>
-    <string name="likes">%1$s likes</string>
+    <plurals name="views">
+        <item quantity="one">%1$s view</item>
+        <item quantity="other">%1$s views</item>
+    </plurals>
+    <plurals name="subscribers">
+        <item quantity="one">%1$s subscriber</item>
+        <item quantity="other">%1$s subscribers</item>
+    </plurals>
+    <plurals name="video_count">
+        <item quantity="one">%1$s video</item>
+        <item quantity="other">%1$s videos</item>
+    </plurals>
+    <plurals name="likes">
+        <item quantity="one">%1$s like</item>
+        <item quantity="other">%1$s likes</item>
+    </plurals>
     <string name="chapters">Chapters</string>
     <string name="related">Up next</string>
     <string name="comments">Comments</string>

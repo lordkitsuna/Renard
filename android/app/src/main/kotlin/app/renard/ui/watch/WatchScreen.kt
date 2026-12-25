@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -46,7 +47,7 @@ import app.renard.ui.common.Avatar
 import app.renard.ui.common.CardActions
 import app.renard.ui.common.CardRow
 import app.renard.ui.common.RichText
-import app.renard.ui.common.compact
+import app.renard.ui.common.counted
 import app.renard.ui.common.relativeTime
 import app.renard.ui.download.DownloadButton
 
@@ -55,6 +56,11 @@ import app.renard.ui.download.DownloadButton
 fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions, watchIn: (id: String, list: String) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val video = state.video
+    var chosen by rememberSaveable { mutableStateOf<Part?>(null) }
+    val part = chosen ?: if (video?.kind == "live" && model.chat != null) Part.CHAT else Part.RELATED
+    val open = { target: LinkTarget ->
+        if (target is LinkTarget.Moment) playback.seekTo(target.seconds.toDouble()) else actions.openLink(target)
+    }
     LaunchedEffect(model) { model.shown() }
     PlayerScreen(
         playback,
@@ -66,16 +72,53 @@ fun WatchScreen(model: WatchViewModel, playback: Playback, actions: CardActions,
             }
         },
         chapters = video?.chapters.orEmpty().map { it.start },
-    ) { current ->
+        beside = {
+            if (video != null) {
+                Row(Modifier.padding(horizontal = 12.dp)) { PartChips(model, part, choose = { chosen = it }) }
+                if (part == Part.CHAT) {
+                    model.chat?.let { ChatPanel(it, ChatPictures()) }
+                } else {
+                    val list = part(model, video, state, part, playback, actions, open)
+                    LazyColumn(contentPadding = PADDING, verticalArrangement = SPACING, content = list)
+                }
+            }
+        },
+    ) { current, wide ->
         state.problem?.let {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Problem(it, retry = model::load)
                 Button(onClick = model::load) { Text(stringResource(R.string.retry)) }
             }
         }
-        if (video != null) Details(model, video, state, playback, actions, current?.queue, watchIn)
+        if (video == null) return@PlayerScreen
+        val chat = model.chat
+        // The chat scrolls by itself, so it gets the room below the title.
+        if (!wide && part == Part.CHAT && chat != null) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    video.title.orEmpty(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                PartChips(model, part, choose = { chosen = it })
+            }
+            ChatPanel(chat, ChatPictures())
+            return@PlayerScreen
+        }
+        val details = details(model, video, playback, actions, current?.queue, open, watchIn)
+        val list = part(model, video, state, part, playback, actions, open)
+        LazyColumn(contentPadding = PADDING, verticalArrangement = SPACING) {
+            details()
+            if (wide) return@LazyColumn
+            item(key = "parts") { PartChips(model, part, choose = { chosen = it }) }
+            list()
+        }
     }
 }
+
+private val PADDING = PaddingValues(12.dp)
+private val SPACING = Arrangement.spacedBy(16.dp)
 
 @Composable
 private fun NotPlaying(video: Watch) {
@@ -95,42 +138,29 @@ private enum class Part(@param:StringRes val label: Int) {
 }
 
 @Composable
-private fun Details(
+private fun PartChips(model: WatchViewModel, part: Part, choose: (Part) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (each in Part.entries - setOfNotNull(Part.CHAT.takeIf { model.chat == null })) {
+            FilterChip(selected = part == each, onClick = { choose(each) }, label = { Text(stringResource(each.label)) })
+        }
+    }
+}
+
+/** The entries about the video itself. */
+@Composable
+private fun details(
     model: WatchViewModel,
     video: Watch,
-    state: WatchState,
     playback: Playback,
     actions: CardActions,
     queue: Queue?,
+    open: (LinkTarget) -> Unit,
     watchIn: (id: String, list: String) -> Unit,
-) {
+): LazyListScope.() -> Unit {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var saving by rememberSaveable { mutableStateOf(false) }
     if (saving) SaveDialog(model.saver, close = { saving = false })
-    val chat = model.chat
-    var part by rememberSaveable { mutableStateOf(if (video.kind == "live") Part.CHAT else Part.RELATED) }
-    val comments by model.comments.state.collectAsStateWithLifecycle()
-    val transcript by model.transcript.state.collectAsStateWithLifecycle()
-    val open = { target: LinkTarget ->
-        if (target is LinkTarget.Moment) playback.seekTo(target.seconds.toDouble()) else actions.openLink(target)
-    }
-    val parts = @Composable {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (each in Part.entries - setOfNotNull(Part.CHAT.takeIf { chat == null })) {
-                FilterChip(selected = part == each, onClick = { part = each }, label = { Text(stringResource(each.label)) })
-            }
-        }
-    }
-    // The chat scrolls by itself, so it gets the room below the title.
-    if (part == Part.CHAT && chat != null) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(video.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            parts()
-        }
-        ChatPanel(chat, ChatPictures())
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    return {
         item(key = "about") { About(video, expanded, toggle = { expanded = !expanded }, open) }
         item(key = "channel") { ChannelRow(video.channel, actions, save = { saving = true }) }
         if (video.kind == "video") item(key = "download") { DownloadButton(model.downloader, video) }
@@ -138,7 +168,23 @@ private fun Details(
         if (video.chapters.isNotEmpty()) {
             item(key = "chapters") { Chapters(video.chapters, seek = { playback.seekTo(it.toDouble()) }) }
         }
-        item(key = "parts") { parts() }
+    }
+}
+
+/** The entries of the chosen [part]; the chat is no list. */
+@Composable
+private fun part(
+    model: WatchViewModel,
+    video: Watch,
+    state: WatchState,
+    part: Part,
+    playback: Playback,
+    actions: CardActions,
+    open: (LinkTarget) -> Unit,
+): LazyListScope.() -> Unit {
+    val comments by model.comments.state.collectAsStateWithLifecycle()
+    val transcript by model.transcript.state.collectAsStateWithLifecycle()
+    return {
         when (part) {
             Part.CHAT -> Unit
             Part.RELATED -> items(state.related, key = { "card:${it.key}" }) { CardRow(it, actions) }
@@ -151,8 +197,8 @@ private fun Details(
 @Composable
 private fun About(video: Watch, expanded: Boolean, toggle: () -> Unit, open: (LinkTarget) -> Unit) {
     val facts = listOfNotNull(
-        video.views.takeIf { it >= 0 }?.let { stringResource(R.string.views, compact(it)) },
-        video.likes.takeIf { it >= 0 }?.let { stringResource(R.string.likes, compact(it)) },
+        video.views.takeIf { it >= 0 }?.let { counted(R.plurals.views, it) },
+        video.likes.takeIf { it >= 0 }?.let { counted(R.plurals.likes, it) },
         video.uploaded.takeIf { it > 0 }?.let(::relativeTime),
     )
     Column(Modifier.fillMaxWidth().clickable(onClick = toggle), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -182,7 +228,7 @@ private fun ChannelRow(channel: Watch.Channel, actions: CardActions, save: () ->
             Text(channel.name.orEmpty(), style = MaterialTheme.typography.titleSmall)
             if (channel.subscribers >= 0) {
                 Text(
-                    stringResource(R.string.subscribers, compact(channel.subscribers)),
+                    counted(R.plurals.subscribers, channel.subscribers),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

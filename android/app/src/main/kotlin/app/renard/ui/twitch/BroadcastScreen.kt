@@ -35,7 +35,8 @@ fun BroadcastScreen(model: BroadcastViewModel, playback: Playback, actions: Card
         playback,
         model.target,
         instead = { if (state.problem == null) CircularProgressIndicator() },
-    ) {
+        beside = { if (state.video != null) ChatPanel(model.chat, state.pictures, Modifier.weight(1f)) },
+    ) { _, wide ->
         state.problem?.let {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Problem(it, retry = model::load)
@@ -44,7 +45,7 @@ fun BroadcastScreen(model: BroadcastViewModel, playback: Playback, actions: Card
         }
         val video = state.video ?: return@PlayerScreen
         About(video, openChannel = { actions.play(PlayTarget.TwitchChannel(video.channel)) })
-        ChatPanel(model.chat, state.pictures, Modifier.weight(1f))
+        if (!wide) ChatPanel(model.chat, state.pictures, Modifier.weight(1f))
     }
 }
 

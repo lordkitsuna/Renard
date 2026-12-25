@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,8 +41,8 @@ import app.renard.player.Playback
 import app.renard.ui.common.segmentName
 
 /**
- * The player on top of [below], or alone when it fills the screen or is in a
- * small window. While something other than [target] plays, or nothing,
+ * The player on top of [below], with [beside] at its side if there is room
+ * for that, or alone when it fills the screen or is in a small window. While something other than [target] plays, or nothing,
  * [instead] is in its place.
  */
 @Composable
@@ -49,7 +52,9 @@ fun PlayerScreen(
     instead: @Composable () -> Unit,
     /** Seconds to mark on the time bar. */
     chapters: List<Long> = emptyList(),
-    below: @Composable ColumnScope.(NowPlaying?) -> Unit,
+    /** Only shown on wide screens; on others [below] has to contain it. */
+    beside: @Composable ColumnScope.() -> Unit,
+    below: @Composable ColumnScope.(now: NowPlaying?, wide: Boolean) -> Unit,
 ) {
     val now by playback.now.collectAsStateWithLifecycle()
     var chosen by rememberSaveable { mutableStateOf(false) }
@@ -63,30 +68,41 @@ fun PlayerScreen(
     if (fullscreen && !small && chosen) Fullscreen(leave = { chosen = false })
 
     val filling = fullscreen || small
-    Column(if (filling) Modifier.fillMaxSize().background(Color.Black) else Modifier.fillMaxSize().safeDrawingPadding()) {
-        Box(
-            if (filling) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (current == null) {
-                instead()
-                return@Box
+    val wide = !filling && window.width >= WIDE
+    Row(if (filling) Modifier.fillMaxSize().background(Color.Black) else Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.weight(1f)) {
+            Box(
+                if (filling) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (current == null) {
+                    instead()
+                    return@Box
+                }
+                VideoSurface(
+                    playback,
+                    chapters,
+                    chosen,
+                    controls = !small && !current.failed,
+                    { chosen = it },
+                    Modifier.matchParentSize().onGloballyPositioned {
+                        if (!small) picture = it.boundsInWindow().roundToIntRect().toAndroidRect()
+                    },
+                )
+                val offer = current.offer
+                if (current.failed && !small) {
+                    Failed(playback::retry)
+                } else if (offer != null && !small) {
+                    // Above the player's time bar.
+                    Button(
+                        onClick = playback::skipOffered,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 72.dp),
+                    ) { Text(stringResource(R.string.skip, stringResource(segmentName(offer.category)))) }
+                }
             }
-            VideoSurface(playback, chapters, chosen, controls = !small && !current.failed, { chosen = it }, Modifier.matchParentSize().onGloballyPositioned {
-                if (!small) picture = it.boundsInWindow().roundToIntRect().toAndroidRect()
-            })
-            val offer = current.offer
-            if (current.failed && !small) {
-                Failed(playback::retry)
-            } else if (offer != null && !small) {
-                // Above the player's time bar.
-                Button(
-                    onClick = playback::skipOffered,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 72.dp),
-                ) { Text(stringResource(R.string.skip, stringResource(segmentName(offer.category)))) }
-            }
+            if (!filling) below(current, wide)
         }
-        if (!filling) below(current)
+        if (wide) Column(Modifier.width(BESIDE_WIDTH).fillMaxHeight(), content = beside)
     }
 }
 
@@ -97,6 +113,10 @@ private fun Failed(retry: () -> Unit) {
         Button(onClick = retry) { Text(stringResource(R.string.retry)) }
     }
 }
+
+/** From here the player keeps a good size with something beside it. */
+private val WIDE = 840.dp
+private val BESIDE_WIDTH = 360.dp
 
 /** Below this a phone lies on its side. */
 private val COMPACT_HEIGHT = 480.dp

@@ -27,7 +27,7 @@ import app.renard.ui.ErrorText
 import app.renard.ui.Problem
 import app.renard.ui.common.Avatar
 import app.renard.ui.common.RichText
-import app.renard.ui.common.compact
+import app.renard.ui.common.counted
 import app.renard.ui.toErrorText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,7 +155,7 @@ private fun CommentEntry(row: CommentRow.Entry, videoId: String, open: (LinkTarg
             RichText(comment.commentText.orEmpty(), videoId, open)
             if (comment.likeCount > 0) {
                 Text(
-                    stringResource(R.string.likes, compact(comment.likeCount)),
+                    counted(R.plurals.likes, comment.likeCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

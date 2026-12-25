@@ -36,7 +36,7 @@ import app.renard.ui.common.CardRow
 import app.renard.ui.common.Confirm
 import app.renard.ui.common.NameDialog
 import app.renard.ui.common.Removable
-import app.renard.ui.common.compact
+import app.renard.ui.common.counted
 
 /** A playlist; [actions] plays its videos as part of it. */
 @Composable
@@ -77,7 +77,7 @@ fun PlaylistScreen(model: PlaylistViewModel, actions: CardActions, back: () -> U
 private fun Title(playlist: PlaylistPage) {
     val facts = listOfNotNull(
         playlist.uploader,
-        playlist.videos.takeIf { it >= 0 }?.let { stringResource(R.string.video_count, compact(it)) },
+        playlist.videos.takeIf { it >= 0 }?.let { counted(R.plurals.video_count, it) },
     )
     Text(playlist.name.orEmpty(), style = MaterialTheme.typography.titleLarge)
     Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)

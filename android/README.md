@@ -4,7 +4,7 @@ The first-party app for a Renard server. Plan and scope:
 `docs/android/`; the server never needs this directory.
 
 - Kotlin, Compose with Material 3, OkHttp, kotlinx.serialization,
-  DataStore, Room, Navigation, Coil, Media3. Android 8.0 (API 26) or newer, no Google services.
+  DataStore, Room, Navigation, Coil, Media3, WorkManager. Android 8.0 (API 26) or newer, no Google services.
 - Build: JDK 17 or newer, Android SDK platform 37.2 and Build Tools
   36.0.0, `ANDROID_HOME` set. Then, in this directory:
   `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`
@@ -31,4 +31,11 @@ The first-party app for a Renard server. Plan and scope:
 - From Android 17 a server on the local network needs the user's
   permission; without it connections silently time out. `LocalNetworkGuard`
   notices this, `Problem` asks.
+- `linkTarget` reads YouTube and Twitch addresses, for shared links and for
+  those in texts. The manifest lists the same forms.
+- `Downloads` keeps videos as files, `DownloadWorker` fetches them,
+  `NewsWorker` asks for new videos and streams.
+- Wide screens: tabs at the side (`SignedInApp`) and a second column next
+  to the player (`PlayerScreen`).
+- Release builds are unsigned: `docs/android/RELEASE.md`.
 - No signing key, server address or token belongs in this directory.

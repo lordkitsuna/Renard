@@ -31,7 +31,7 @@ import app.renard.ui.common.AlertChips
 import app.renard.ui.common.Avatar
 import app.renard.ui.common.CardActions
 import app.renard.ui.common.CardList
-import app.renard.ui.common.compact
+import app.renard.ui.common.counted
 
 /** A YouTube channel: subscribe, and its videos and other tabs. */
 @Composable
@@ -77,7 +77,7 @@ private fun Header(channel: ChannelPage, state: ChannelState, toggle: () -> Unit
             )
             if (channel.subscriberCount >= 0) {
                 Text(
-                    stringResource(R.string.subscribers, compact(channel.subscriberCount)),
+                    counted(R.plurals.subscribers, channel.subscriberCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -51,7 +51,7 @@ fun CardRow(card: Card, actions: CardActions) {
         is Card.Channel -> ChannelCard(card, actions)
         is Card.Playlist -> Tile(
             thumbnail = card.thumbnail,
-            badge = card.videos?.let { stringResource(R.string.video_count, compact(it)) },
+            badge = card.videos?.let { counted(R.plurals.video_count, it) },
             title = card.title,
             details = listOfNotNull(card.owner),
             open = { actions.openPlaylist(card.id) },
@@ -97,7 +97,7 @@ private fun details(card: Card.Video): List<String> = buildList {
     if (card.status == Card.Status.LIVE) {
         card.viewers?.let { add(stringResource(R.string.viewers, compact(it))) }
     } else {
-        card.views?.let { add(stringResource(R.string.views, compact(it))) }
+        card.views?.let { add(counted(R.plurals.views, it)) }
         (card.time?.let(::relativeTime) ?: card.timeText)?.let { add(it) }
     }
     if (card.membersOnly) add(stringResource(R.string.members_only))
@@ -180,7 +180,7 @@ private fun ChannelCard(card: Card.Channel, actions: CardActions) {
             Text(card.link.name, style = MaterialTheme.typography.titleMedium)
             card.subscribers?.let {
                 Text(
-                    stringResource(R.string.subscribers, compact(it)),
+                    counted(R.plurals.subscribers, it),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
