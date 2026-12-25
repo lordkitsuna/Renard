@@ -176,6 +176,18 @@ pub enum RequestStage {
     Streaming,
 }
 
+/// A quality the viewer picked by hand (sabr-web-5, capture 12-24): the
+/// browser then reports state 13 (ms since the pick), 14 = 2, 16 (the
+/// picked resolution) and 21 (the same), and lets the server choose the
+/// format at that resolution. The pick lasts across videos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManualSelection {
+    /// Milliseconds since the pick.
+    pub since_ms: i64,
+    /// The picked resolution class (1080 for 1080p).
+    pub resolution: i32,
+}
+
 /// The browser-only part of the player state. With it,
 /// [`crate::messages::ClientAbrState`] encodes the browser layout.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -194,6 +206,11 @@ pub struct BrowserAbrState {
     pub capabilities: MediaCapabilities,
     /// See [`RequestStage`].
     pub stage: RequestStage,
+    /// The viewer's quality pick, if any.
+    pub manual: Option<ManualSelection>,
+    /// How long the previous request waited for its response (field 57,
+    /// ms; the browser sends it from its second request on).
+    pub latency_ms: Option<i64>,
 }
 
 impl BrowserAbrState {
@@ -204,9 +221,14 @@ impl BrowserAbrState {
         common: &crate::messages::ClientAbrState,
         writer: &mut proto::Writer,
     ) {
+        if let Some(manual) = self.manual {
+            writer.put_int64(13, manual.since_ms);
+            writer.put_int32(14, 2);
+            writer.put_int32(16, manual.resolution);
+        }
         writer.put_int32(18, common.viewport_width);
         writer.put_int32(19, common.viewport_height);
-        writer.put_int32(21, 0);
+        writer.put_int32(21, self.manual.map_or(0, |manual| manual.resolution));
         writer.put_int64(23, common.bandwidth_estimate);
         writer.put_int64(28, common.player_time_ms);
         writer.put_int64(29, self.since_seek_ms);
@@ -218,6 +240,9 @@ impl BrowserAbrState {
         writer.put_int64(39, self.since_action_ms);
         writer.put_int32(40, common.enabled_track_types);
         writer.put_bool(46, true);
+        if let Some(latency) = self.latency_ms {
+            writer.put_int64(57, latency);
+        }
         writer.put_int32(58, 0);
         let first = self.stage == RequestStage::First;
         writer.put_int32(59, if first { 2160 } else { 8192 });

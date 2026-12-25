@@ -1,6 +1,11 @@
 # PROGRESS
 
 ## State
+sabr-web-5 (12-24): WEB sessions never send the media start time (seek by
+player time), report the player's format choice as a manual quality
+pick and the last request's latency, and follow redirects to the target
+URL with its own query. Redirect handling for IOS/MWEB still drops the
+target's query (see sabr-wire.md; one live redirect lost its session).
 sabr-web-3 (12-24): WEB-client SABR sessions (signed-in, or guests with
 `player_client = "desktop"`) send the browser's request layout: the live
 client version, `en_US`/`X11`, the full player state with the video's
@@ -251,8 +256,8 @@ web-playlists-1 (12-06): own playlists in the web UI — list and create at
 `/ui/playlists`, "Save to playlist" on the watch page, rename, describe,
 delete and remove videos on the playlist page.
 ## Next
-sabr-web-5 (PLAN.md "Now"): the browser's request behaviour (no media
-start time, no preferred video formats, latency and format reports).
+Owner: decide whether IOS/MWEB redirects should also keep the target's
+query (sabr-wire.md "Browser behaviour").
 Owner's server: enable `[youtube.keeper]` and re-save cookies from a
 private window.
 Owner's server: after updating, watch the attestor log lines (timeouts

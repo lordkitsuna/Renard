@@ -106,13 +106,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
 
 ## Now (owner-approved 12-24: signed-in SABR, see docs/DECISIONS.md)
 Findings: HISTORY.md sabr-web-2. In order:
-1. sabr-web-5 — what the browser does differently in behaviour: it never
-   sends the media start time (field 4) nor preferred video formats (17),
-   and preferred audio (16) only for videos with several audio tracks
-   (with streamer context 4, the language); it reports a per-request
-   latency (state 57) and per-format reports (field 6); browser pacing.
-   The layout test's `KNOWN_GAPS_STATE` / `KNOWN_EXTRA_TOP` list them.
-Done: sabr-web-3 (12-24) — WEB requests in the browser's layout;
+Nothing queued. Left on purpose (docs/inventory/sabr-wire.md "Browser
+behaviour"): preferred formats (Renard's player needs exact codecs), the
+rare per-format reports (field 6), the audio-language context, pacing.
+Done: sabr-web-5 (12-24) — WEB sessions behave like the browser where
+Renard's player allows; sabr-web-3 (12-24) — WEB requests in the browser's layout;
 sabr-web-2 (12-24) — wait tickets honoured; sabr-web-1 (12-24) —
 session keeper (`[youtube.keeper]`); sabr-web-4 (12-24) — kept viewers
 watch every video signed in.

@@ -1,28 +1,36 @@
-//! sabr-web-3: a WEB session's requests against the redacted layout of a
-//! real signed-in Chromium (`tests/fixtures/browser_layout.txt`, made
-//! from the capture of 2026-12-24). The differences still left are
-//! listed in `KNOWN_GAPS_*`: closing one (sabr-web-5) shrinks a list.
+//! sabr-web-3/5: a WEB session's requests against the redacted layout of
+//! a real signed-in Chromium (`tests/fixtures/browser_layout.txt`, made
+//! from two captures of 2026-12-24). The differences left are listed
+//! below, each with its reason.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use crate::browser_state::{
-    BrowserAbrState, MediaCapabilities, RequestStage, VIDEO_CODEC_AV1, VideoCapability,
+    BrowserAbrState, ManualSelection, MediaCapabilities, RequestStage, VIDEO_CODEC_AV1,
+    VideoCapability,
 };
 use crate::messages::{ClientAbrState, VideoPlaybackAbrRequest};
 use crate::proto::{Reader, Value};
-use crate::session::session_tests::{ScriptResponse, ScriptedTransport, fake_input, requests};
-use crate::session::{SabrClientIdentity, SabrInnertubeClient, SabrSession};
+use crate::session::session_tests::{
+    RecordedRequest, ScriptResponse, ScriptedTransport, fake_input, redirect_part, request_int64,
+    requests, segment_parts,
+};
+use crate::session::{SabrClientIdentity, SabrInnertubeClient, SabrItem, SabrSession};
 
 const FIXTURE: &str = include_str!("../tests/fixtures/browser_layout.txt");
 
-/// State fields the browser sends and Renard not yet: 57 (a per-request
-/// latency, sabr-web-5).
-const KNOWN_GAPS_STATE: &[u32] = &[57];
-/// Top-level fields Renard sends and the browser does not: the preferred
-/// audio/video formats (16/17; the browser sends 16 only for a video with
-/// several audio tracks) and the media start time (4, never in the
-/// browser). Session behaviour, sabr-web-5.
-const KNOWN_EXTRA_TOP: &[u32] = &[4, 16, 17];
+/// The latency (57) needs a previous request: a session's first request
+/// has none, as the browser's first request on a page has none.
+const FIRST_REQUEST_LACKS: &[u32] = &[57];
+/// State 76 is there for some videos and not for others (a property of
+/// the video Renard cannot see); Renard always sends it, as most do.
+const PER_VIDEO_STATE: &[u32] = &[76];
+/// The preferred formats (16/17): the browser plays whatever format
+/// YouTube picks, Renard's player needs the exact one it asked for, and
+/// without 17 YouTube keeps its own codec (live 12-24). The browser sends
+/// 16 for a video with several audio tracks.
+const PREFERRED_FORMATS: &[u32] = &[16, 17];
 
 const BROWSER_VERSION: &str = "2.20261222.00.00";
 
@@ -153,9 +161,17 @@ fn without(list: &[u32], gaps: &[u32]) -> Vec<u32> {
 /// byte (including the browser's padded length inside field 38).
 #[test]
 fn the_state_matches_the_browser_layout() {
-    for (name, stage) in [
-        ("first", RequestStage::First),
-        ("streaming", RequestStage::Streaming),
+    for (name, stage, manual) in [
+        ("first", RequestStage::First, None),
+        ("streaming", RequestStage::Streaming, None),
+        (
+            "manual",
+            RequestStage::Streaming,
+            Some(ManualSelection {
+                since_ms: 5909,
+                resolution: 1080,
+            }),
+        ),
     ] {
         let fixture = section(name);
         let blob38 = unhex(fixture["blob38"]);
@@ -170,6 +186,8 @@ fn the_state_matches_the_browser_layout() {
                 browser: Some(BrowserAbrState {
                     capabilities,
                     stage,
+                    manual,
+                    latency_ms: Some(138),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -185,8 +203,8 @@ fn the_state_matches_the_browser_layout() {
         );
         let state = field(&body, 1);
         assert_eq!(
-            layout(state),
-            without(&numbers(fixture["state"]), KNOWN_GAPS_STATE),
+            without(&layout(state), PER_VIDEO_STATE),
+            without(&numbers(fixture["state"]), PER_VIDEO_STATE),
             "{name}: state fields"
         );
         let values = varints(state);
@@ -246,12 +264,19 @@ async fn a_web_session_sends_the_browser_layout() {
     let log = transport.requests();
     let mut session = SabrSession::start(input, transport).expect("starts");
     while let Some(item) = session.next_item().await {
-        if matches!(item, crate::session::SabrItem::EndOfStream) {
+        if matches!(item, SabrItem::EndOfStream) {
             break;
         }
     }
     let log = requests(&log);
     assert!(log.len() >= 2, "two requests");
+    for request in &log {
+        assert!(
+            !layout(&request.body).contains(&4),
+            "rn {}: a WEB request never carries the media start time",
+            request.query.rn
+        );
+    }
     let first = &log[0];
 
     let query = serde_json::to_value(&first.query).expect("plain data");
@@ -278,8 +303,8 @@ async fn a_web_session_sends_the_browser_layout() {
 
     let body = &first.body;
     assert_eq!(
-        without(&layout(body), KNOWN_EXTRA_TOP),
-        numbers(fixture["top"]),
+        without(&layout(body), PREFERRED_FORMATS),
+        without(&numbers(fixture["top"]), PREFERRED_FORMATS),
         "request fields"
     );
     for (number, width) in prefix_widths(body) {
@@ -315,7 +340,7 @@ async fn a_web_session_sends_the_browser_layout() {
     assert_eq!(strings[&17], BROWSER_VERSION, "the live client version");
     assert_eq!(
         layout(field(body, 1)),
-        without(&numbers(fixture["state"]), KNOWN_GAPS_STATE),
+        without(&numbers(fixture["state"]), FIRST_REQUEST_LACKS),
         "state fields"
     );
 }
@@ -332,7 +357,7 @@ async fn other_clients_keep_their_layout() {
     );
     let mut session = SabrSession::start(input, transport).expect("starts");
     while let Some(item) = session.next_item().await {
-        if matches!(item, crate::session::SabrItem::EndOfStream) {
+        if matches!(item, SabrItem::EndOfStream) {
             break;
         }
     }
@@ -344,5 +369,93 @@ async fn other_clients_keep_their_layout() {
             .iter()
             .all(|(_, width)| *width < 3),
         "minimal length prefixes"
+    );
+}
+
+fn web_session(script: Vec<ScriptResponse>) -> (SabrSession, Arc<Mutex<Vec<RecordedRequest>>>) {
+    let mut input = fake_input();
+    input.identity = web_identity();
+    let transport = ScriptedTransport::new(script);
+    let log = transport.requests();
+    (SabrSession::start(input, transport).expect("starts"), log)
+}
+
+async fn drain(session: &mut SabrSession) {
+    while let Some(item) = session.next_item().await {
+        if matches!(item, SabrItem::EndOfStream) {
+            break;
+        }
+    }
+}
+
+/// sabr-web-5: a WEB session seeks the way the browser does, by its
+/// player time (state 28) alone: no media start time, no buffered ranges
+/// from before the seek.
+#[tokio::test]
+async fn a_web_seek_moves_the_player_time() {
+    let (mut session, log) = web_session(vec![
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"A", 0, 4000)]),
+        ScriptResponse::endless(),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"B", 5_000, 1_000)]),
+    ]);
+    let first = session.next_item().await;
+    assert!(
+        matches!(first, Some(SabrItem::Segment(_))),
+        "the first segment arrives: {first:?}"
+    );
+    session.seek(5_000);
+    drain(&mut session).await;
+    let log = requests(&log);
+    let seek = log
+        .iter()
+        .skip(1)
+        .find(|entry| request_int64(field(&entry.body, 1), 28) == Some(5_000))
+        .expect("a request reports the player time 5000 ms");
+    assert_eq!(request_int64(&seek.body, 4), None, "no media start time");
+    assert!(
+        !layout(&seek.body).contains(&3),
+        "the buffered ranges from before the seek are dropped"
+    );
+}
+
+/// sabr-web-5: a WEB session follows a redirect to the target URL as
+/// given (its query carries its own signature and routing), without the
+/// parameters every request appends, which the target echoes.
+#[tokio::test]
+async fn a_web_redirect_keeps_the_target_query() {
+    let (mut session, log) = web_session(vec![
+        ScriptResponse::ump(vec![redirect_part(
+            "https://rotated.invalid/videoplayback?sig=9&cpn=x&cver=y&alr=yes&redirect_counter=1",
+        )]),
+        ScriptResponse::ump(vec![segment_parts(0, 137, b"DATA", 0, 4000)]),
+    ]);
+    drain(&mut session).await;
+    let log = requests(&log);
+    assert!(
+        log.len() >= 2,
+        "redirect, then the rotated request: {}",
+        log.len()
+    );
+    assert_eq!(
+        log[1].url, "https://rotated.invalid/videoplayback?sig=9&redirect_counter=1",
+        "the target's own query, without our parameters"
+    );
+}
+
+/// Only the parameters every request appends are dropped; a target
+/// without a query stays as it is; plain http is refused.
+#[test]
+fn redirect_targets_drop_only_our_parameters() {
+    assert_eq!(
+        crate::session::redirect_target("https://h.invalid/p?rn=3&a=1&cpnx=2").as_deref(),
+        Some("https://h.invalid/p?a=1&cpnx=2")
+    );
+    assert_eq!(
+        crate::session::redirect_target("https://h.invalid/p").as_deref(),
+        Some("https://h.invalid/p")
+    );
+    assert_eq!(
+        crate::session::redirect_target("http://h.invalid/p?a=1"),
+        None
     );
 }

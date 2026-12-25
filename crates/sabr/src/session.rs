@@ -37,7 +37,7 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
-use crate::browser_state::{BrowserAbrState, MediaCapabilities, RequestStage};
+use crate::browser_state::{BrowserAbrState, ManualSelection, MediaCapabilities, RequestStage};
 use crate::messages::{
     self, CONTEXT_WRITE_POLICY_KEEP_EXISTING, ClientAbrState, ClientInfo, DecodedPart, FormatId,
     FormatInitializationMetadata, ProtectionState, StreamerContext, VISIBILITY_VISIBLE,
@@ -282,6 +282,11 @@ struct BrowserClock {
     capabilities: MediaCapabilities,
     opened: std::time::Instant,
     last_seek: std::time::Instant,
+    /// When the pinned video format last changed, and its resolution
+    /// class: reported as the viewer's quality pick.
+    manual: Option<(std::time::Instant, i32)>,
+    /// How long the last request waited for its response headers.
+    latency_ms: Option<i64>,
 }
 
 impl BrowserClock {
@@ -291,6 +296,8 @@ impl BrowserClock {
             capabilities,
             opened: now,
             last_seek: now,
+            manual: None,
+            latency_ms: None,
         }
     }
 }
@@ -321,6 +328,11 @@ fn browser_state(
         small_player: vars.viewport_width.max(vars.viewport_height) <= 640,
         capabilities: clock.capabilities.clone(),
         stage,
+        latency_ms: clock.latency_ms,
+        manual: clock.manual.map(|(at, resolution)| ManualSelection {
+            since_ms: millis(at),
+            resolution,
+        }),
     });
 }
 
@@ -921,6 +933,12 @@ impl DriverVars {
             if let Some(spec) = self.format_specs.get(&video.itag) {
                 self.viewport_width = spec.width;
                 self.viewport_height = spec.height;
+                let resolution = spec.width.min(spec.height);
+                if let Some(clock) = self.browser.as_mut()
+                    && clock.manual.is_none_or(|(_, picked)| picked != resolution)
+                {
+                    clock.manual = Some((std::time::Instant::now(), resolution));
+                }
             }
             self.active_video = Some(video);
             self.pinned_video = true;
@@ -1088,7 +1106,15 @@ fn build_request(vars: &mut DriverVars) -> Vec<u8> {
         client_abr_state: Some(state),
         initialization_format_ids: active_format_ids,
         buffered_ranges,
-        media_start_time_ms,
+        // sabr-web-5: the browser never sends the media start time; it
+        // seeks by its player time (28) alone, which YouTube streams from
+        // (live 12-24: playback and seeks without it). Internally the
+        // field still marks a playback request.
+        media_start_time_ms: if vars.browser.is_some() {
+            None
+        } else {
+            media_start_time_ms
+        },
         video_playback_ustreamer_config: vars.ustreamer_config.clone(),
         selected_video_format_ids: preferred(
             playback && vars.pinned_video,
@@ -1308,6 +1334,9 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
             }
         }
     };
+    if let Some(clock) = vars.browser.as_mut() {
+        clock.latency_ms = Some(posted_at.elapsed().as_millis() as i64);
+    }
     if !is_ump_content_type(response.content_type.as_deref()) {
         return Err(SabrError::WrongContentType(
             response.content_type.unwrap_or_default(),
@@ -1380,16 +1409,23 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
                     }
                     PartAction::Continue
                 }
-                DecodedPart::SabrRedirect(redirect) => match rotate_url(&vars.url, &redirect.url) {
-                    Some(next) => {
-                        vars.url = next;
-                        redirect_seen = true;
-                        PartAction::Rotate
+                DecodedPart::SabrRedirect(redirect) => {
+                    let rotated = if vars.browser.is_some() {
+                        redirect_target(&redirect.url)
+                    } else {
+                        rotate_url(&vars.url, &redirect.url)
+                    };
+                    match rotated {
+                        Some(next) => {
+                            vars.url = next;
+                            redirect_seen = true;
+                            PartAction::Rotate
+                        }
+                        None => PartAction::End(SabrError::Parse(
+                            "the redirect target is not an https URL".to_string(),
+                        )),
                     }
-                    None => PartAction::End(SabrError::Parse(
-                        "the redirect target is not an https URL".to_string(),
-                    )),
-                },
+                }
                 other => handle_part(other, vars, tx).await?,
             };
             match action {
@@ -1433,6 +1469,31 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
     }
     let _ = redirect_seen;
     Ok(())
+}
+
+/// The query parameters every request appends ([`SabrQuery`]).
+const OWN_QUERY_PARAMETERS: [&str; 4] = ["cpn", "cver", "rn", "alr"];
+
+/// The session URL after a redirect, for a browser-layout session: the
+/// target as given (its query carries its own signature and routing,
+/// `redirect_counter`, `cms_redirect`, ...: live 12-24), minus the
+/// parameters every request appends, which it echoes from our last
+/// request. `None` when the target is not an https URL.
+pub(crate) fn redirect_target(target: &str) -> Option<String> {
+    if !target.starts_with("https://") || target.len() <= "https://".len() {
+        return None;
+    }
+    let Some((base, query)) = target.split_once('?') else {
+        return Some(target.to_string());
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| {
+            let key = pair.split_once('=').map_or(*pair, |(key, _)| key);
+            !pair.is_empty() && !OWN_QUERY_PARAMETERS.contains(&key)
+        })
+        .collect();
+    Some(format!("{base}?{}", kept.join("&")))
 }
 
 /// Rotate the session URL on a server redirect: keep our query

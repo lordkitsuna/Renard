@@ -149,8 +149,12 @@ video (library only; no routes exist yet). Non-obvious behaviour:
   interruptible sleep; values above `MAX_BACKOFF_MS` (30 s) are treated as
   hostile and end the session with `InvalidInput`.
 - `RotateLinkPart` ends the response and replaces the URL, keeping OUR
-  query params (the link's own query is discarded — its signature lives in
-  the path). `MAX_CONSECUTIVE_REDIRECTS_WITHOUT_MEDIA` = 3 responses with
+  query params (the link's own query is discarded). CORRECTED 12-24: a
+  live WEB redirect carried its signature and routing in the query (`sig`,
+  `lsig`, `redirect_counter`, `cms_redirect`, `mn`/`ms`, ...) plus our
+  echoed `cpn`/`cver`/`alr`; the request with the old query got HTTP 400.
+  WEB sessions now keep the target's query (`redirect_target`); IOS/MWEB
+  still use this rule. `MAX_CONSECUTIVE_REDIRECTS_WITHOUT_MEDIA` = 3 responses with
   no media part end the session with `RedirectLoop`.
 - `ProtectionPart` ends the session immediately (`Protection { status }`;
   401/403 mean "no PO token") — retrying cannot help.
@@ -798,6 +802,24 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
   19.3) and the small blocks (38.1, 38.2, 72, 79.1) minimal.
 - Client info: 1 `en_US`, 16 = 1, 17 version, 18 `X11`; no device or OS
   version. URL tail `cpn, cver, rn, alr`; `rn` counts from 1 per page.
-- Behaviour (not layout, sabr-web-5): no field 4 ever; no 17; 16 only for
-  videos with several audio tracks (then streamer context 4 =
-  {5:{1:{2:"en"}}}); field 6 on some requests.
+
+## Browser behaviour (sabr-web-5, captures 2026-12-24)
+- No field 4 ever. The first request (no 2, no 3, player time 0) already
+  gets inits and media for the formats YouTube picks; later requests
+  carry the active formats (2), buffered ranges (3) and player time; a
+  full buffer is answered with backoff 2000 and no media.
+- Seek: player time (28) set to the target, the old buffered ranges kept;
+  YouTube streams from the new time (a time inside the buffer gets
+  nothing). 17 appears only on seek requests (the formats at the picked
+  resolution, e.g. 399+248 for 1080p).
+- Manual quality: state 13 ms since the pick, 14 = 2, 16 = the
+  resolution, 21 = the same (0 on auto); YouTube then picks the format at
+  that resolution, codec its own choice; the pick lasts across videos.
+- 16 only for videos with several audio tracks (with streamer context 4
+  = {5:{1:{2:"en"}}}); field 6 on 4 of 88 requests ({1 format, 3 2|4,
+  4 {1,2,3:1000}, 5 98304, 6 n}, meaning unknown); state 76 per video.
+- Renard (WEB): no field 4, seeks by player time with ranges dropped, the
+  pinned video's resolution as a manual pick, 57 = the previous
+  request's header wait. It keeps 16/17 = the pinned format: live
+  without 17, YouTube kept AV1 398 when H.264 136 was asked, and the
+  session stalled; with 17 = [136] it switched.

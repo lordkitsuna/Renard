@@ -1882,3 +1882,21 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
 - Live: a signed-in WEB session streamed 30 audio + 30 video segments
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
+
+sabr-web-5 (12-24): WEB sessions behave like the browser.
+- Second capture (manual 1080p pick, seek, next video) plus live
+  variants of Renard's session showed: the browser never sends field 4;
+  it seeks by player time (28) and keeps its old buffered ranges; a hand
+  pick is reported as state 13 (ms since), 14 = 2, 16 and 21 (the
+  resolution) and lasts across videos; 17 only on seek requests.
+- Renard's WEB sessions now: no field 4 (live: playback, a seek and a
+  format switch without it); the pinned video's resolution reported as a
+  manual pick; state 57 = the previous request's header wait; redirects
+  to the target URL with its own query (`redirect_target`), minus cpn,
+  cver, rn, alr.
+- Kept: preferred formats (16/17). Without 17 YouTube honours the
+  resolution but keeps its own codec (AV1 398 for H.264 136 asked), and
+  Renard's player needs the exact format. Not built: field 6 (seen on 2
+  of 20 videos, meaning unknown), streamer context 4, browser pacing.
+- Live: 30 + 30 segments with a seek and a 247 -> 136 switch, protection
+  status 1 throughout.
