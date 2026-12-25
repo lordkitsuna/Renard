@@ -176,6 +176,11 @@ impl Attestor {
         true
     }
 
+    /// Whether a bot-check pause is running: this address is flagged.
+    pub fn paused(&self) -> bool {
+        self.paused_for().is_some()
+    }
+
     /// How long the refresh must still wait after a bot check, if at all.
     fn paused_for(&self) -> Option<Duration> {
         let paused = self.inner.paused_until.lock().ok()?;

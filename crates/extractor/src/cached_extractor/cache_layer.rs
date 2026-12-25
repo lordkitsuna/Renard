@@ -400,4 +400,8 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
     fn sabr_untrusted(&self) -> bool {
         self.inner.sabr_untrusted()
     }
+
+    fn guest_flagged(&self) -> bool {
+        self.inner.guest_flagged()
+    }
 }

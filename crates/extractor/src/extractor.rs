@@ -171,6 +171,14 @@ pub trait Extractor {
         false
     }
 
+    /// skip-seed-1: true while this server's own guest requests are known
+    /// to meet YouTube's bot check (the attestor's hour-long pause after
+    /// one did). A signed-in caller then skips optional guest fetches,
+    /// which would only fail. Extractors without an attestor: false.
+    fn guest_flagged(&self) -> bool {
+        false
+    }
+
     /// The Innertube client whose player response feeds SABR sessions:
     /// the SABR session identity must name the same client, or YouTube
     /// refuses the stream. The default is the IOS client (what an

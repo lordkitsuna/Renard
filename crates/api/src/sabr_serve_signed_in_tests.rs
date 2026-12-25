@@ -27,6 +27,12 @@ struct Recorder {
     signed_in_error: Option<ExtractError>,
     /// What `sabr_untrusted` answers.
     untrusted: bool,
+    /// Plain (guest, cacheable) fetches made: the index-seed URLs.
+    plain: AtomicUsize,
+    /// The guest fresh answer, when it succeeds (skip-seed-1 tests).
+    fresh_answer: Option<Streams>,
+    /// What `guest_flagged` answers.
+    flagged: bool,
 }
 
 impl Recorder {
@@ -37,6 +43,9 @@ impl Recorder {
             fresh: AtomicUsize::new(0),
             signed_in_error: None,
             untrusted: false,
+            plain: AtomicUsize::new(0),
+            fresh_answer: None,
+            flagged: false,
         })
     }
 
@@ -48,18 +57,59 @@ impl Recorder {
             fresh: AtomicUsize::new(0),
             signed_in_error: Some(error),
             untrusted,
+            plain: AtomicUsize::new(0),
+            fresh_answer: None,
+            flagged: false,
         })
+    }
+}
+
+impl Recorder {
+    /// A recorder whose guest fresh fetch answers with SABR inputs.
+    fn answering_guests() -> Arc<Self> {
+        Arc::new(Self {
+            fresh_error: ExtractError::NotFound,
+            signed_in: AtomicUsize::new(0),
+            fresh: AtomicUsize::new(0),
+            signed_in_error: None,
+            untrusted: false,
+            plain: AtomicUsize::new(0),
+            fresh_answer: Some(sabr_streams()),
+            flagged: true,
+        })
+    }
+}
+
+/// A streams payload with SABR inputs (the session targets an unroutable
+/// host: nothing leaves the machine).
+fn sabr_streams() -> Streams {
+    Streams {
+        server_abr_streaming_url: Some("https://sabr.invalid/signed?sqtm=1".to_owned()),
+        video_playback_ustreamer_config: Some("cfg".to_owned()),
+        video_streams: vec![model::streams::PipedStream {
+            mime_type: Some("video/mp4".into()),
+            codec: Some("avc1.4d401f".into()),
+            video_only: true,
+            itag: 137,
+            bitrate: 4_000_000,
+            ..Default::default()
+        }],
+        ..Streams::default()
     }
 }
 
 impl Extractor for Recorder {
     async fn streams(&self, _id: &VideoId) -> Result<Streams, ExtractError> {
+        self.plain.fetch_add(1, Ordering::SeqCst);
         Err(ExtractError::NotFound)
     }
 
     async fn streams_fresh(&self, _id: &VideoId) -> Result<Streams, ExtractError> {
         self.fresh.fetch_add(1, Ordering::SeqCst);
-        Err(self.fresh_error.clone())
+        match &self.fresh_answer {
+            Some(streams) => Ok(streams.clone()),
+            None => Err(self.fresh_error.clone()),
+        }
     }
 
     async fn streams_with_credentials(
@@ -76,6 +126,10 @@ impl Extractor for Recorder {
 
     fn sabr_untrusted(&self) -> bool {
         self.untrusted
+    }
+
+    fn guest_flagged(&self) -> bool {
+        self.flagged
     }
 
     async fn comments(&self, _id: &VideoId) -> Result<CommentsPage, ExtractError> {
@@ -266,4 +320,59 @@ async fn an_open_from_fetched_streams_fetches_nothing_again() {
         "no second signed-in fetch"
     );
     assert_eq!(extractor.fresh.load(Ordering::SeqCst), 0, "no guest fetch");
+}
+
+/// A recorder whose guests are flagged (or not) and whose guest fresh
+/// fetch fails: only the signed-in answer can open.
+fn flagged(flagged: bool) -> Arc<Recorder> {
+    Arc::new(Recorder {
+        fresh_error: ExtractError::NotFound,
+        signed_in: AtomicUsize::new(0),
+        fresh: AtomicUsize::new(0),
+        signed_in_error: None,
+        untrusted: false,
+        plain: AtomicUsize::new(0),
+        fresh_answer: None,
+        flagged,
+    })
+}
+
+/// skip-seed-1: while guests meet the bot check, a signed-in open makes no
+/// guest fetch for index-seed URLs; otherwise it still seeds, and a guest
+/// open always does.
+#[tokio::test]
+async fn a_signed_in_open_skips_the_seed_fetch_only_while_flagged() {
+    let extractor = flagged(true);
+    serve()
+        .open_stream_fetched(&extractor, &video(), "u1".to_owned(), sabr_streams())
+        .await
+        .expect("the session opens from the signed-in answer");
+    assert_eq!(
+        extractor.plain.load(Ordering::SeqCst),
+        0,
+        "no guest seed fetch"
+    );
+    assert_eq!(extractor.fresh.load(Ordering::SeqCst), 0, "no guest fetch");
+
+    let unflagged = flagged(false);
+    serve()
+        .open_stream_fetched(&unflagged, &video(), "u1".to_owned(), sabr_streams())
+        .await
+        .expect("the session opens from the signed-in answer");
+    assert_eq!(
+        unflagged.plain.load(Ordering::SeqCst),
+        1,
+        "seeds when guests pass"
+    );
+
+    let guests = Recorder::answering_guests();
+    serve()
+        .open_stream(&guests, &video(), "u2".to_owned())
+        .await
+        .expect("the guest session opens");
+    assert_eq!(
+        guests.plain.load(Ordering::SeqCst),
+        1,
+        "a guest open seeds even when flagged"
+    );
 }

@@ -329,4 +329,8 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
     fn sabr_untrusted(&self) -> bool {
         self.inner.sabr_untrusted()
     }
+
+    fn guest_flagged(&self) -> bool {
+        self.inner.guest_flagged()
+    }
 }

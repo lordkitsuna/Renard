@@ -184,6 +184,10 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
     fn sabr_untrusted(&self) -> bool {
         (**self).sabr_untrusted()
     }
+
+    fn guest_flagged(&self) -> bool {
+        (**self).guest_flagged()
+    }
 }
 
 #[cfg(test)]

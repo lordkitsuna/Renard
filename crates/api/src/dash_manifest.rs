@@ -129,7 +129,11 @@ where
         {
             Ok(streams) => Some(streams),
             Err(error) => {
-                kept_stream_warning(&video_id, &error.to_string());
+                crate::viewer_streams::signed_in_warning(
+                    &video_id,
+                    "kept session's fetch for the manifest",
+                    &error,
+                );
                 kept = None;
                 None
             }
@@ -325,18 +329,6 @@ fn sabr_fallback_warning(video_id: &VideoId, reason: &str) {
     );
 }
 
-/// The kept viewer's signed-in fetch failed; the guest path is tried
-/// next (fix-kept-streams). `reason` is YouTube's refusal, never a cookie.
-fn kept_stream_warning(video_id: &VideoId, reason: &str) {
-    let timestamp = time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_default();
-    eprintln!(
-        "{timestamp} WARN sabr: {}: the kept session's stream failed, trying as a guest: {reason}",
-        video_id.as_str()
-    );
-}
-
 /// The signed-in retry after a guest wall: the viewer's stored (or kept)
 /// cookies fetch their streams, and their own SABR stream serves them.
 /// `None` when they have no cookies or either step failed.
@@ -350,13 +342,23 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let credentials = crate::x_youtube_cookies::viewer_credentials(state, headers).await?;
-    let streams = Box::pin(
+    let streams = match Box::pin(
         state
             .extractor
             .streams_with_credentials(video_id, &credentials),
     )
     .await
-    .ok()?;
+    {
+        Ok(streams) => streams,
+        Err(error) => {
+            crate::viewer_streams::signed_in_warning(
+                video_id,
+                "signed-in manifest retry after a guest wall",
+                &error,
+            );
+            return None;
+        }
+    };
     match sabr_dash(state, headers, peer, video_id, &streams, Viewer::Fetched).await {
         Some(Ok(response)) => Some(response),
         _ => None,

@@ -150,7 +150,7 @@ pub use crate::twitch_sessions::{
     TwitchSessionError, TwitchSessions, normalize_twitch_token, remove_twitch_session,
     store_twitch_session, twitch_session_status,
 };
-pub use crate::viewer_streams::{ViewerStreams, viewer_streams};
+pub use crate::viewer_streams::{SignedInAttempt, ViewerStreams, viewer_streams};
 pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSource};
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{

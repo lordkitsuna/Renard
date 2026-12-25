@@ -722,6 +722,11 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
   the URL comes from the plain (IOS/TV) answer's stream with the same
   itag AND `lastModified` (`seed_urls`). Empty URLs are never used as init
   fallbacks either.
+  A session opened as the viewer (signed in) skips the plain fetch while
+  `Extractor::guest_flagged` (the attestor's bot-check pause) and so goes
+  unseeded (skip-seed-1, 12-25): that guest fetch would only meet the bot
+  check. Unseeded, the manifest has only the formats YouTube pushed (the
+  live kept-session test: 62 SABR URLs instead of 716).
 - **Readiness**: seeded inits are not an answer. `SabrStream::readiness`
   is `Pending` until the session delivered a segment or a FIM itself,
   `Ended` once it finished. The manifest waits for `Answered` and falls

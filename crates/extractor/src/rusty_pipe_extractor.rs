@@ -688,6 +688,12 @@ impl Extractor for RustyPipeExtractor {
                 .as_ref()
                 .is_some_and(|attestor| attestor.visitor_data().is_none())
     }
+
+    fn guest_flagged(&self) -> bool {
+        self.attestor
+            .as_ref()
+            .is_some_and(crate::attestor::Attestor::paused)
+    }
 }
 
 /// The Innertube client identity whose player response feeds a SABR

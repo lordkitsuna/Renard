@@ -425,33 +425,52 @@ impl SabrServe {
                 // Fresh on purpose: the SABR inputs are `serde(skip)`
                 // fields the cache strips, so only an uncached player
                 // response can carry them.
-                let (fresh, identity) = match (fetched, signed_in_first, credentials) {
+                // The third value: opened as the viewer (signed in).
+                let (fresh, identity, signed_in) = match (fetched, signed_in_first, credentials) {
                     // fix-kept-dash: the caller's signed-in answer.
-                    (Some(fresh), _, _) => (fresh, extractor::signed_in_player_client()),
+                    (Some(fresh), _, _) => (fresh, extractor::signed_in_player_client(), true),
                     // sabr-web-4: the kept session first.
                     (None, true, Some(credentials)) => {
                         match extractor.streams_with_credentials(&id, &credentials).await {
-                            Ok(fresh) => (fresh, extractor::signed_in_player_client()),
-                            Err(_) if !extractor.sabr_untrusted() => (
-                                extractor
-                                    .streams_fresh(&id)
-                                    .await
-                                    .map_err(|_| SabrServeError::Unavailable)?,
-                                identity_client,
-                            ),
-                            Err(_) => return Err(SabrServeError::Unavailable),
+                            Ok(fresh) => (fresh, extractor::signed_in_player_client(), true),
+                            Err(error) => {
+                                crate::viewer_streams::signed_in_warning(
+                                    &id,
+                                    "kept session's fetch for SABR",
+                                    &error,
+                                );
+                                if extractor.sabr_untrusted() {
+                                    return Err(SabrServeError::Unavailable);
+                                }
+                                (
+                                    extractor
+                                        .streams_fresh(&id)
+                                        .await
+                                        .map_err(|_| SabrServeError::Unavailable)?,
+                                    identity_client,
+                                    false,
+                                )
+                            }
                         }
                     }
                     (None, _, credentials) => match extractor.streams_fresh(&id).await {
-                        Ok(fresh) => (fresh, identity_client),
+                        Ok(fresh) => (fresh, identity_client, false),
                         Err(error) => match credentials {
                             Some(credentials) if error.is_login_wall() => (
                                 extractor
                                     .streams_with_credentials(&id, &credentials)
                                     .await
-                                    .map_err(|_| SabrServeError::Unavailable)?,
+                                    .map_err(|error| {
+                                        crate::viewer_streams::signed_in_warning(
+                                            &id,
+                                            "signed-in SABR retry after a guest wall",
+                                            &error,
+                                        );
+                                        SabrServeError::Unavailable
+                                    })?,
                                 // The signed-in answer comes from this client.
                                 extractor::signed_in_player_client(),
+                                true,
                             ),
                             _ => return Err(SabrServeError::Unavailable),
                         },
@@ -493,7 +512,15 @@ impl SabrServe {
                     .iter()
                     .map(|(itag, fallback)| (*itag, fallback.url.clone()))
                     .collect();
-                let plain = extractor.streams(&id).await.ok();
+                // skip-seed-1: a signed-in open makes no guest fetch for
+                // these URLs while guests meet the bot check (it would
+                // fail after about 5 s); the session's own pushes fill the
+                // ladder then. Otherwise the seeds list every format at once.
+                let plain = if signed_in && extractor.guest_flagged() {
+                    None
+                } else {
+                    extractor.streams(&id).await.ok()
+                };
                 let urls = crate::sabr_index_seed::seed_urls(&fresh, &fresh_urls, plain.as_ref());
                 let seeds = crate::sabr_index_seed::index_seeds(&fresh, &stream.formats(), &urls);
                 crate::sabr_index_seed::seed_stream(&stream, seeds).await;

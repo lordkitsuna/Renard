@@ -132,6 +132,7 @@ fn a_bot_check_pauses_the_refresh_once() {
         std::env::temp_dir().join("renard-attestor-pause-test"),
     );
     assert!(attestor.paused_for().is_none());
+    assert!(!attestor.paused(), "not flagged before a bot check");
     assert!(
         attestor.note_bot_check(),
         "the first bot check starts a pause"
@@ -140,6 +141,7 @@ fn a_bot_check_pauses_the_refresh_once() {
         !attestor.note_bot_check(),
         "a second one while paused does not"
     );
+    assert!(attestor.paused(), "flagged during the pause (skip-seed-1)");
     let wait = attestor.paused_for().expect("paused");
     assert!(wait > BLOCKED_INTERVAL - Duration::from_secs(5) && wait <= BLOCKED_INTERVAL);
 }

@@ -1883,6 +1883,27 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+log-signed-in-1 (12-25): signed-in failures are logged; signed-in SABR
+opens make no guest seed fetch.
+- The owner's phone showed "Sign in to confirm you're not a bot" while
+  Settings said the cookies were good: viewer_streams dropped the
+  signed-in error and returned the guest one, so nothing said why.
+- Every signed-in fetch that fails now logs a `WARN streams:` line with
+  the video, the path (kept session / retry after a guest wall, for the
+  page, the manifest or SABR), the outcome (rejected, bot_check,
+  throttled, failed) and YouTube's reason. A guest wall the viewer had
+  no cookies for is logged too.
+- The answers are unchanged: the viewer still sees the guest refusal
+  (the owner chose logging only, not a reason in the app).
+- skip-seed-1 (owner 12-25): while this server's guest requests meet the
+  bot check (the attestor's hour-long pause, new `Extractor::
+  guest_flagged`), a SABR session opened as the viewer no longer fetches
+  the guest player answer for index-seed URLs: it would only fail after
+  about 5 s, and the session's own pushes fill the ladder. Unflagged, the
+  seeds stay: skipping them always cut the live kept-session manifest
+  from 716 SABR URLs to 62 (only the formats YouTube pushed). Guest opens
+  always seed.
+
 twitch-search-1 (12-25): Twitch in search, with All / YouTube / Twitch.
 - Search had no way to find Twitch channels or streams. Twitch's own
   `searchFor` needs an integrity token; `searchUsers` and `searchStreams`
