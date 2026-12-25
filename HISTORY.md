@@ -1883,6 +1883,20 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-audio-only-video (12-25): audio only loads no video.
+- The owner: audio only still showed (and so loaded) the video, only
+  smaller. It had capped Shaka at 144p.
+- Shaka now leaves the video track out (`manifest.disableVideo`): the
+  saved choice applies before the first load, and the button reloads the
+  source at the same position, playing or paused as before. A second
+  press during that reload keeps the first one's position (it restarted
+  at 0 s, paused). The quality picker goes away without video and comes
+  back with it.
+- The native muxed fallback cannot drop its video; it shows the bar only.
+- With SABR the server's session still receives video from YouTube (the
+  player no longer fetches it); an audio-only SABR session is a separate
+  question (it would not look like the web player's requests).
+
 fix-audio-only-bar (12-25): audio-only mode keeps the player's controls.
 - Reported by the owner on a phone: with "Audio only" on, the watch page
   showed no player at all. The video sits in an absolutely placed shell,

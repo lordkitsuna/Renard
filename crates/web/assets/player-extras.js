@@ -5,9 +5,10 @@
    acts on the current `<video>` through window.rpPlayer:
    - Sleep timer: pauses playback after the chosen number of minutes; the
      status line says when. Choosing "Off" (or leaving the page) cancels.
-   - Audio only: hides the picture and, under Shaka, caps the video track
-     at the lowest height so little more than the audio is fetched. The
-     choice is remembered in localStorage (`rp:audioOnly`).
+   - Audio only: under Shaka the stream reloads at the same position
+     without its video track, so no video is fetched or decoded; the
+     player shrinks to its control bar. The choice is remembered in
+     localStorage (`rp:audioOnly`) and applies from the start next time.
    - Normalize volume: on loud videos (the row carries YouTube's
      `data-loudness-db`), turns the audio down by 10^(-dB/20) through a
      Web Audio gain node, like YouTube does. Only on the Shaka (MSE)
@@ -119,8 +120,10 @@
     }
   }
 
-  /* Audio only: the slot class hides the picture (CSS); Shaka is capped
-     at its lowest video height. Applied again whenever a player appears. */
+  /* Audio only: Shaka reloads without the video track (player.js), so
+     no video is fetched; the slot class shrinks the player to its control
+     bar (CSS), which also hides the picture of the native fallback.
+     Applied again whenever a player appears. */
   function applyAudioOnly(on) {
     var slot = document.getElementById("player-slot");
     if (slot) {
@@ -130,14 +133,15 @@
         slot.classList.remove("audio-only");
       }
     }
-    var player = currentShaka();
-    if (player && typeof player.configure === "function") {
+    var api = window.rpPlayer;
+    if (api && typeof api.setAudioOnly === "function") {
       try {
-        player.configure({ restrictions: { maxHeight: on ? 144 : Infinity } });
-      } catch (err) { /* the cap stays as it was */
+        api.setAudioOnly(on);
+      } catch (err) { /* the player keeps its tracks */
       }
     }
   }
+
 
   /* Wide player (ux-6): the watch grid drops its side column so the
      player takes the page width; "Up next" moves under the player.
@@ -239,7 +243,7 @@
           writeAudioOnly(next);
           applyAudioOnly(next);
         });
-        /* The player mounts after this script: apply the cap once it
+        /* The player mounts after this script: apply the choice once it
            exists (bounded polling, then stop). */
         var tries = 0;
         if (sleepCheck) {

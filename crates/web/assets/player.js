@@ -28,6 +28,10 @@
   var prefsKey = "rp:prefs";
   var video = null;
   var shakaPlayer = null;
+  /* Reloads the current Shaka source at the current position (set once
+     Shaka plays, cleared with it), and whether that load dropped video. */
+  var shakaReload = null;
+  var shakaAudioOnly = false;
   var shakaTried = false;
   var polyfillInstalled = false;
   var qualities = [];
@@ -1003,12 +1007,49 @@
     shakaSelectQuality(player, picker);
   }
 
+  /* The audio-only choice player-extras.js stores. */
+  function audioOnlySaved() {
+    try {
+      return window.localStorage.getItem("rp:audioOnly") === "1";
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* Switch the Shaka player to or from audio only: reload the source
+     without (or with) its video at the same position. False when there
+     is no Shaka player to switch (the native path keeps its picture). */
+  function setAudioOnly(on) {
+    var player = shakaPlayer;
+    var wanted = Boolean(on);
+    if (!player || !shakaReload || typeof player.configure !== "function") {
+      return false;
+    }
+    if (wanted === shakaAudioOnly) {
+      return true;
+    }
+    try {
+      player.configure({ manifest: { disableVideo: wanted } });
+    } catch (err) {
+      return false;
+    }
+    shakaAudioOnly = wanted;
+    shakaReload();
+    return true;
+  }
+
   /* Before loading: the buffer size and codec preference. */
   function configureShaka(player) {
     if (!uiPrefs || typeof player.configure !== "function") {
       return;
     }
-    var config = { streaming: { bufferingGoal: uiPrefs.bufferSeconds } };
+    /* Audio only (player-extras.js): Shaka leaves the video track out
+       of the manifest, so no video segment is fetched or decoded. */
+    shakaAudioOnly = audioOnlySaved();
+    var config = {
+      streaming: { bufferingGoal: uiPrefs.bufferSeconds },
+      manifest: { disableVideo: shakaAudioOnly },
+    };
     var codec = CODEC_STRINGS[uiPrefs.codec];
     if (codec) {
       config.preferredVideo = [{
@@ -1052,6 +1093,7 @@
       }
       failed = true;
       shakaPlayer = null;
+      shakaReload = null;
       if (typeof player.destroy === "function") {
         try {
           var done = player.destroy();
@@ -1067,6 +1109,55 @@
        position instead of tearing the player down. */
     var loaded = false;
     var recovering = false;
+    var pickerHome = null;
+    /* The position and play state of the reload in progress: a second
+       reload that interrupts it (a quick second press of "Audio only")
+       starts from them, not from the half-loaded element's 0 s, paused. */
+    var pending = null;
+    /* Load `src` at `at` in the same player, put a fresh quality picker
+       in place of the old one (none without video), and resume playing
+       if it was playing. */
+    function reloadAt(src, at, wasPaused) {
+      var mine = pending
+        ? { at: pending.at, paused: pending.paused }
+        : { at: at, paused: wasPaused };
+      pending = mine;
+      return Promise.resolve()
+        .then(function () {
+          return player.load(src, mine.at);
+        })
+        .then(function () {
+          if (pending !== mine) {
+            return;
+          }
+          pending = null;
+          url = src;
+          var doc = media.ownerDocument || document;
+          var old = doc.querySelector("select.player-quality");
+          var picker = shakaQualityPicker(player);
+          if (old && picker && old.parentNode) {
+            old.parentNode.replaceChild(picker, old);
+          } else if (old && old.parentNode) {
+            old.parentNode.removeChild(old);
+          } else if (picker && pickerHome) {
+            pickerHome.appendChild(picker);
+          }
+          if (picker) {
+            applyShakaQuality(player, picker);
+          }
+          if (!mine.paused && typeof media.play === "function") {
+            var playing = media.play();
+            if (playing && typeof playing.catch === "function") {
+              playing.catch(function () { /* the user can press play */ });
+            }
+          }
+        }, function (err) {
+          if (pending === mine) {
+            pending = null;
+          }
+          throw err;
+        });
+    }
     function onError() {
       var plain = plainSource(url);
       if (!loaded || recovering || !plain || failed) {
@@ -1074,32 +1165,9 @@
         return;
       }
       recovering = true;
-      var at = media.currentTime || start || 0;
-      var wasPaused = media.paused;
-      Promise.resolve()
-        .then(function () {
-          return player.load(plain, at);
-        })
-        .then(function () {
-          url = plain;
-          var old = media.parentNode && media.parentNode.ownerDocument
-            ? media.parentNode.ownerDocument.querySelector("select.player-quality")
-            : null;
-          var picker = shakaQualityPicker(player);
-          if (old && picker && old.parentNode) {
-            old.parentNode.replaceChild(picker, old);
-            applyShakaQuality(player, picker);
-          }
-          if (!wasPaused && typeof media.play === "function") {
-            var playing = media.play();
-            if (playing && typeof playing.catch === "function") {
-              playing.catch(function () { /* the user can press play */ });
-            }
-          }
-        })
-        .catch(function () {
-          fail();
-        });
+      reloadAt(plain, media.currentTime || start || 0, media.paused).catch(function () {
+        fail();
+      });
     }
     player.addEventListener("error", onError);
     return Promise.resolve()
@@ -1144,11 +1212,19 @@
             media.parentNode.appendChild(controls);
           }
         }
+        pickerHome = controls;
         var picker = shakaQualityPicker(player);
         if (picker) {
           controls.appendChild(picker);
         }
         applyShakaQuality(player, picker);
+        shakaReload = function () {
+          if (failed) {
+            return;
+          }
+          /* A failed switch raises Shaka's error event, which recovers. */
+          reloadAt(url, media.currentTime || 0, media.paused).catch(function () { /* see above */ });
+        };
         var subtitlePicker = shakaSubtitlePicker(player, payload.subtitles || null);
         if (subtitlePicker) {
           controls.insertBefore(subtitlePicker, controls.firstChild);
@@ -1450,6 +1526,7 @@
       }
       video = null;
       shakaPlayer = null;
+      shakaReload = null;
       if (window.rpMiniPlayer) {
         window.rpMiniPlayer.clear();
       }
@@ -1487,6 +1564,7 @@
     uiPrefs: function () {
       return uiPrefs ? JSON.parse(JSON.stringify(uiPrefs)) : null;
     },
-    saveUiPref: saveUiPref
+    saveUiPref: saveUiPref,
+    setAudioOnly: setAudioOnly
   };
 }());

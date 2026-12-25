@@ -683,8 +683,11 @@ headers are not attributes and are not counted).
 ## player-extras-1 (12-07)
 - `watch_tests.rs`: the extras row is rendered hidden with its script;
   `assets_tests.rs`: the player-extras hash.
-- Browser smoke `player_extras`: mounts, audio-only sets the slot class and
-  Shaka's `maxHeight` 144, the sleep timer status, both switched off again.
+- Browser smoke `player_extras`: mounts, audio-only sets the slot class
+  (fix-audio-only-video: Shaka reloads with no video track, the element
+  decodes no picture, the bar keeps a height), the sleep timer status,
+  both switched off again (video tracks back, still playing from where
+  it was).
 
 ## player-extras-2 (12-07)
 - Browser smoke `player_extras`: a seek shows the storyboard frame (160×90

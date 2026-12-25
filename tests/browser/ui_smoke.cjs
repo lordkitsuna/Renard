@@ -491,26 +491,42 @@ async function main() {
     },
     10000
   );
+  const playedBefore = await page
+    .evaluate(() => {
+      const v = document.querySelector("#player-slot video");
+      return v ? v.currentTime : 0;
+    })
+    .catch(() => 0);
   await page.click("[data-player-extras] [data-audio-only]", { timeout: 5000 }).catch(() => {});
   const audioState = await poll(
     page,
     () => {
       const slot = document.getElementById("player-slot");
       const shaka = window.rpPlayer && window.rpPlayer.currentShaka && window.rpPlayer.currentShaka();
-      let cap = null;
+      // Under Shaka the reload leaves the video track out: no variant has
+      // a picture, and the element decodes none.
+      let videoTracks = null;
       try {
-        cap = shaka ? shaka.getConfiguration().restrictions.maxHeight : null;
+        videoTracks = shaka
+          ? shaka.getVariantTracks().filter((t) => t.videoId != null || t.height > 0).length
+          : null;
       } catch (err) {
-        cap = null;
+        videoTracks = -1;
+      }
+      const media = slot && slot.querySelector("video");
+      if (videoTracks != null && (videoTracks !== 0 || !media || media.videoWidth !== 0)) {
+        return null;
       }
       // The bar with the browser's controls stays on screen: the slot
       // must keep a height once the 16:9 box is dropped.
       const video = slot && slot.querySelector("video");
       const height = video ? Math.round(video.getBoundingClientRect().height) : 0;
       const shown = slot ? Math.round(slot.getBoundingClientRect().height) >= 40 : false;
-      return slot && slot.classList.contains("audio-only") ? { cap: cap, height: height, shown: shown } : null;
+      return slot && slot.classList.contains("audio-only")
+        ? { videoTracks: videoTracks, height: height, shown: shown }
+        : null;
     },
-    5000
+    10000
   );
   await page.selectOption("[data-player-extras] [data-sleep]", "15").catch(() => {});
   const sleepText = await poll(
@@ -525,11 +541,27 @@ async function main() {
   await page.click("[data-player-extras] [data-audio-only]", { timeout: 5000 }).catch(() => {});
   const audioOff = await poll(
     page,
-    () => {
+    (before) => {
       const slot = document.getElementById("player-slot");
-      return slot && !slot.classList.contains("audio-only") ? "off" : null;
+      if (!slot || slot.classList.contains("audio-only")) {
+        return null;
+      }
+      // Under Shaka the video tracks come back, and playback goes on from
+      // where it was (switching back before the first reload finished
+      // must not restart the video, paused, at 0 s).
+      const shaka = window.rpPlayer && window.rpPlayer.currentShaka && window.rpPlayer.currentShaka();
+      if (!shaka) {
+        return "off";
+      }
+      const v = slot.querySelector("video");
+      const tracks = shaka.getVariantTracks().filter((t) => t.height > 0).length;
+      return tracks > 0 && v && !v.paused && v.currentTime >= before
+        ? "off, " + tracks + " video tracks, at " + Math.floor(v.currentTime) + " s"
+        : null;
     },
-    5000
+    10000,
+    null,
+    playedBefore
   );
   /* Volume normalisation (only on loud videos): on sets the gain to
      10^(-dB/20), off restores 1. */
@@ -601,7 +633,7 @@ async function main() {
     .catch(() => "error");
   record(
     "player_extras",
-    extrasShown != null && audioState != null && (audioState.cap === 144 || audioState.cap === null) &&
+    extrasShown != null && audioState != null &&
       audioState.shown && audioState.height >= 40 &&
       sleepText != null && audioOff != null && String(storyboard).indexOf("shown ") === 0 &&
       normalizeOk && errors.length === 0,
