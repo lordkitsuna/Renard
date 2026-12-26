@@ -845,3 +845,19 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
 - SABR POST: no content type, accept `*/*`, cache-control/pragma
   no-cache, origin/referer youtube.com, sec-fetch-* empty/cors/cross-site,
   sec-fetch-storage-access active, the eleven client hints; no priority.
+
+## Audio track tags (fix-dub-track, probed 2026-12-26)
+
+- Every client sends a format's `xtags` as base64url protobuf: repeated
+  entries `{1: key, 2: value}`. For example
+  `ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVlbi1VUw` is `acont=original`,
+  `lang=en-US`, and `...dubbed-auto...lang=ta` is YouTube's Tamil auto-dub.
+- rustypipe reads `acont`/`lang` only in the plain `k=v:k=v` form. For the
+  WEB/MWEB answers (guest fresh and signed in, the ones SABR plays) it
+  left every audio track untyped, and `original_audio` then counted every
+  dub as original. `extractor::convert` now fills the type and language
+  from the protobuf when rustypipe gave none (tracks only).
+- b1_yS1SeTvs (20 dubs): the plain answer has 5 originals, the web answers
+  12. They are the same `en-US.4` track in three variants per itag: plain,
+  `drc=1` (stable volume) and `vb=1` (voice boost). All count as original;
+  which variant a session plays is not chosen yet.

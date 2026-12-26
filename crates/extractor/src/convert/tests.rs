@@ -88,6 +88,42 @@ fn maps_video_stream() {
     assert_eq!(stream.audio_track_id, None);
 }
 
+/// fix-dub-track: a web-client track has no type or language of its own;
+/// the protobuf `xtags` supply them, and a track rustypipe did type keeps
+/// its own.
+#[test]
+fn a_web_track_takes_its_type_from_the_xtags() {
+    let mut json = serde_json::to_value(audio_stream()).expect("serializes");
+    json["track"]["track_type"] = serde_json::Value::Null;
+    json["track"]["lang"] = serde_json::Value::Null;
+    json["xtags"] = serde_json::json!("ChQKBWFjb250EgtkdWJiZWQtYXV0bwoKCgRsYW5nEgJ0YQ");
+    let dub: AudioStream = serde_json::from_value(json).expect("valid audio stream JSON");
+    let stream = piped_streams::piped_stream_from_audio(&dub);
+    assert_eq!(stream.audio_track_type.as_deref(), Some("DUBBED"));
+    assert_eq!(stream.audio_track_locale.as_deref(), Some("ta"));
+
+    let mut json = serde_json::to_value(audio_stream()).expect("serializes");
+    json["xtags"] = serde_json::json!("ChQKBWFjb250EgtkdWJiZWQtYXV0bwoKCgRsYW5nEgJ0YQ");
+    let typed: AudioStream = serde_json::from_value(json).expect("valid audio stream JSON");
+    let stream = piped_streams::piped_stream_from_audio(&typed);
+    assert_eq!(
+        stream.audio_track_type.as_deref(),
+        Some("ORIGINAL"),
+        "rustypipe's own type wins"
+    );
+    assert_eq!(stream.audio_track_locale.as_deref(), Some("en-US"));
+
+    let mut json = serde_json::to_value(audio_stream()).expect("serializes");
+    json["track"] = serde_json::Value::Null;
+    json["xtags"] = serde_json::json!("ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVlbi1VUw");
+    let single: AudioStream = serde_json::from_value(json).expect("valid audio stream JSON");
+    let stream = piped_streams::piped_stream_from_audio(&single);
+    assert_eq!(
+        stream.audio_track_type, None,
+        "no track, no type (the Piped shape)"
+    );
+}
+
 #[test]
 fn maps_audio_stream() {
     let stream = piped_streams::piped_stream_from_audio(&audio_stream());

@@ -1883,6 +1883,20 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-dub-track (12-26): SABR plays the original audio, not a dub.
+- Reported by the install agent from the owner's server: b1_yS1SeTvs
+  (English original, 20 dubbed tracks) played a non-English track, with
+  audio only on or off. One session's Opus track was the Tamil auto-dub.
+- Cause: the WEB/MWEB player answers (the ones SABR plays, guest and
+  signed in) send each format's `xtags` as base64url protobuf, and
+  rustypipe reads the track type only from the plain text form. Every
+  track was untyped, and the original-audio choice counted untyped tracks
+  as original, so all dubs went into the session.
+- `extractor::convert` decodes the protobuf `xtags` (`acont`, `lang`) when
+  rustypipe gave no type or language. A probe of the video afterwards
+  typed all 132 guest and 92 signed-in tracks; the originals are all
+  `en-US.4` (docs/inventory/sabr-wire.md "Audio track tags").
+
 fix-old-cookie (12-26): an old `/ui` session cookie moves to the whole site.
 - The owner saved fresh YouTube cookies and a video still played as a
   guest: the install agent found the keeper holding the session, but

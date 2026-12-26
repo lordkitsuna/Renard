@@ -9,6 +9,7 @@ mod details;
 mod format;
 mod items;
 mod piped_streams;
+mod xtags;
 
 #[cfg(test)]
 mod tests;

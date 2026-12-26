@@ -1,7 +1,7 @@
 use model::streams::{PipedStream, PreviewFrames, Subtitle};
 use rustypipe::model::{AudioStream, Frameset, Subtitle as RustySubtitle, Thumbnail, VideoStream};
 
-use super::format;
+use super::{format, xtags};
 
 /// Builds a [`PipedStream`] from a rustypipe [`VideoStream`].
 pub fn piped_stream_from_video(stream: &VideoStream, video_only: bool) -> PipedStream {
@@ -36,6 +36,12 @@ pub fn piped_stream_from_video(stream: &VideoStream, video_only: bool) -> PipedS
 /// Builds a [`PipedStream`] from a rustypipe [`AudioStream`].
 pub fn piped_stream_from_audio(stream: &AudioStream) -> PipedStream {
     let track = stream.track.as_ref();
+    // fix-dub-track: the web clients' `xtags` are protobuf, which rustypipe
+    // does not read; fill what it left empty from them.
+    let tags = match (track, stream.xtags.as_deref()) {
+        (Some(_), Some(xtags)) => xtags::xtags_track(xtags),
+        _ => xtags::XtagsTrack::default(),
+    };
     let (mime_type, codecs) = format::split_mime(&stream.mime);
     let codec = codecs.unwrap_or_else(|| format::audio_codec_name(stream.codec));
     PipedStream {
@@ -48,8 +54,9 @@ pub fn piped_stream_from_audio(stream: &AudioStream) -> PipedStream {
         audio_track_name: track.map(|t| t.lang_name.clone()),
         audio_track_type: track
             .and_then(|t| t.track_type)
+            .or(tags.track_type)
             .and_then(format::track_type_name),
-        audio_track_locale: track.and_then(|t| t.lang.clone()),
+        audio_track_locale: track.and_then(|t| t.lang.clone()).or(tags.lang),
         video_only: false,
         itag: stream.itag as i32,
         bitrate: stream.bitrate as i32,
