@@ -179,6 +179,11 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   Android app replaces (12-25); see "Android app" above.
 - Admin health/metrics (done: admin-metrics-1, 12-07 — `/ui/admin` +
   `/x/admin/overview`). Server-side SABR only if the canary test fires.
+- Audio track picker (owner 12-26, to plan later): choose the audio
+  track by hand from the ones the video has: original, dubs, and
+  YouTube's stable-volume (`drc`) and voice-boost (`vb`) variants. Today
+  SABR plays any original variant; a live session got the voice-boost
+  one (fix-dub-track, docs/inventory/sabr-wire.md "Audio track tags").
 
 ## Open items
 - Owner decision: should IOS/MWEB SABR redirects also keep the target's
