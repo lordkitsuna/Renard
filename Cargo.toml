@@ -32,7 +32,7 @@ moka = { version = "0.12", features = ["future"] }
 reqwest = "0.12.28"
 roxmltree = "0.20"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 rustypipe = "0.11.4"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "signal", "fs"] }
@@ -45,7 +45,7 @@ bytes = "1"
 blake3 = "1.5"
 futures-util = "0.3"
 tower = "0.5.3"
-url = "2.5.8"
+url = "2.5.9"
 sha2 = "0.10"
 uuid = "1.29"
 hex = "0.4"
