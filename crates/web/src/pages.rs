@@ -193,6 +193,10 @@ where
             state.clone(),
             api::web_images::with_image_proxy::<E>,
         ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            api::rescope_session_cookie::<E>,
+        ))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())
         .with_state(state)

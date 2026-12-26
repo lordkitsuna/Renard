@@ -155,7 +155,7 @@ pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSour
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{
     WebSession, WebSessionRejection, cookie_token, parse_form, parse_form_values,
-    request_origin_ok, sanitize_next, security_headers, verify_csrf,
+    request_origin_ok, rescope_session_cookie, sanitize_next, security_headers, verify_csrf,
 };
 pub use crate::x_chat_twitch::{
     ChatSendFuture, DeviceStart, LinkStartError, LinkStatus, SendOutcome, TwitchAccountView,

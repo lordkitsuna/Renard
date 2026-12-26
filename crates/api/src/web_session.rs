@@ -6,9 +6,11 @@
 //! no Origin) header against the request host, and the mutating routes
 //! additionally compare a per-session CSRF token.
 
+mod rescope;
 mod session;
 mod tokens;
 
+pub use rescope::rescope_session_cookie;
 pub(crate) use session::ui_router;
 pub use session::{WebSession, WebSessionRejection, security_headers};
 pub use tokens::{

@@ -649,3 +649,97 @@ async fn ui_routes_without_database_return_the_accounts_disabled_404() {
         );
     }
 }
+
+/// Every `Set-Cookie` of a response.
+fn set_cookies(headers: &HeaderMap) -> Vec<String> {
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// fix-old-cookie: a browser that signed in before fix-kept-web holds a
+/// `Path=/ui` cookie the player's own requests never carry. A signed-in
+/// page re-issues it at `Path=/` with the session's remaining lifetime
+/// and expires the `/ui` copy.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_signed_in_page_moves_the_cookie_to_the_whole_site() {
+    let (test_db, router) = logged_in_app().await;
+    let (_, token) = ui_login_token(&router, CORRECT_LOGIN).await;
+    let cookie = format!("rp_session={token}");
+    let (status, headers, _) = send(
+        router.clone(),
+        "GET",
+        "/ui/settings",
+        None,
+        Some(&cookie),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the settings page renders");
+    let all = set_cookies(&headers);
+    let moved = all
+        .iter()
+        .find(|c| {
+            c.starts_with(&format!(
+                "rp_session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age="
+            ))
+        })
+        .unwrap_or_else(|| panic!("the cookie is re-issued at Path=/: {all:?}"));
+    let max_age: i64 = moved
+        .rsplit("Max-Age=")
+        .next()
+        .and_then(|rest| rest.split(';').next())
+        .and_then(|age| age.parse().ok())
+        .expect("a Max-Age");
+    assert!(
+        max_age > 0 && max_age <= 86_400 * 90,
+        "the session's remaining life: {max_age}"
+    );
+    assert_legacy_cookie_expired(&headers);
+
+    // A static asset (publicly cacheable) gets no cookie.
+    let (_, headers, _) = send(
+        router.clone(),
+        "GET",
+        "/ui/static/app.css",
+        None,
+        Some(&cookie),
+        "",
+    )
+    .await;
+    assert!(set_cookies(&headers).is_empty(), "no cookie on an asset");
+
+    // A token the database does not know is not re-issued.
+    let stale = format!("rp_session={}", "a".repeat(token.len()));
+    let (_, headers, _) = send(
+        router.clone(),
+        "GET",
+        "/ui/settings",
+        None,
+        Some(&stale),
+        "",
+    )
+    .await;
+    assert!(
+        set_cookies(&headers).is_empty(),
+        "no cookie for an unknown token"
+    );
+    test_db.drop_schema().await;
+}
+
+/// A browser holding both cookies sends two to `/ui` (rejected as signed
+/// out): the response expires the old `/ui` one, so the next page works.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn two_session_cookies_get_the_old_one_expired() {
+    let (test_db, router) = logged_in_app().await;
+    let (_, token) = ui_login_token(&router, CORRECT_LOGIN).await;
+    let both = format!("rp_session={token}; rp_session={token}");
+    let (_, headers, _) = send(router.clone(), "GET", "/ui/login", None, Some(&both), "").await;
+    assert_legacy_cookie_expired(&headers);
+    test_db.drop_schema().await;
+}

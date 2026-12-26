@@ -1883,6 +1883,19 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-old-cookie (12-26): an old `/ui` session cookie moves to the whole site.
+- The owner saved fresh YouTube cookies and a video still played as a
+  guest: the install agent found the keeper holding the session, but
+  `/x/dash` and `/streams` arrived without a viewer. That browser had
+  signed in before fix-kept-web, so it held only the `Path=/ui` cookie,
+  which the player's own requests never carry; only a new sign-in
+  replaced it.
+- Every signed-in HTML page under `/ui` now re-issues the cookie at
+  `Path=/` (the session's remaining lifetime) and expires the `/ui`
+  copy; a request with two session cookies gets the old one expired.
+  Static assets and handlers that set their own cookie are left alone,
+  and an unknown or expired token is not re-issued.
+
 log-signed-in-1 (12-25): signed-in failures are logged; signed-in SABR
 opens make no guest seed fetch.
 - The owner's phone showed "Sign in to confirm you're not a bot" while
