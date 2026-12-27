@@ -33,9 +33,10 @@ decisions are in `docs/DECISIONS.md`: a pull request does not reopen them
 - `docs/openapi.json`: the `/x/` API contract (served at
   `/x/openapi.json`; a test checks it against the routes).
 - `docs/INSTALL.md`: how users install it. Keep it working.
-- `vendor/rustypipe/`: a patched copy of rustypipe 0.11.4. Every patch is
-  listed in `vendor/rustypipe/PATCHES.md`; a new one is the next number
-  there.
+- rustypipe is our own fork (<https://github.com/lordkitsuna/rustypipe>),
+  pinned to a commit in `Cargo.toml`. Its changes are listed in its
+  `RENARD-CHANGES.md`. A change to it is made and tested there first; then
+  the commit here is raised.
 - `docs/android/`: the first-party Android app (plan, API gaps, tooling).
   The app lives in `android/` and is never needed to build, test or
   deploy the server: no Cargo member, build script or file include may
@@ -82,7 +83,7 @@ reach a commit), and keep them current.
   your own account data or captures.
 - Your memory of crates and language features is out of date. Get
   third-party API facts from the source on disk (`~/.cargo/registry/src`,
-  `vendor/`), never from memory.
+  `~/.cargo/git/checkouts` for rustypipe), never from memory.
 - Before every commit:
   - `cargo fmt --all --check`
   - `cargo build --workspace` (no warnings)
@@ -90,7 +91,7 @@ reach a commit), and keep them current.
   - `cargo test --workspace`
   - database tests: `cargo test --workspace -- --ignored --skip net_`
   - network tests, when the change touches `crates/extractor`,
-    `crates/proxy`, `crates/relay`, `crates/sabr` or `vendor/`:
+    `crates/proxy`, `crates/relay`, `crates/sabr` or the rustypipe commit:
     `cargo test --workspace -- --ignored net_` (they talk to YouTube and
     Twitch; a test that needs the network is named `net_<what>`)
   - a change under `crates/web/assets/` also runs `node --check` on each
@@ -116,7 +117,7 @@ Never:
   signed-in session (keep them in `.agent-tmp/`, never print their
   values);
 - add a dependency, change `Cargo.lock`, a migration that already exists,
-  `vendor/` or `deploy/` without saying so in the issue first;
+  or `deploy/` without saying so in the issue first;
 - work around a blocked download, permission or check: report it instead.
 
 ## Style
@@ -133,8 +134,7 @@ Project notes:
   tests are one file per area under `crates/server/tests/`.
 - Database tests are `#[ignore = "requires test database"]` and use
   `db::TestDb` (a throwaway schema per test).
-- `vendor/rustypipe` is outside the workspace (`[patch.crates-io]`); its
-  own unit tests are not part of the checks above.
+- rustypipe's own unit tests run in its repository, not in the checks above.
 - maud: inside `html!`, `let` is parsed as a pattern; keep bindings
   outside the macro.
 - Known flaky network test: `net_comment_with_replies_has_replies_page`;

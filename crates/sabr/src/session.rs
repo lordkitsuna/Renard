@@ -122,7 +122,7 @@ const NONCE_ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv
 /// xorshift64*. Not a security value — it only groups requests to one
 /// playback session, so a cheap PRNG is right here.
 ///
-/// The vendor `rustypipe` crate has an equivalent generator but keeps it
+/// The `rustypipe` crate has an equivalent generator but keeps it
 /// private (`mod util`), so the SABR crate owns its own copy.
 fn new_content_playback_nonce() -> String {
     use std::sync::atomic::AtomicU64;

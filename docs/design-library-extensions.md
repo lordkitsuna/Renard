@@ -38,7 +38,7 @@ Meaning of the fields (unchanged contract): `true` / `false` once known, `null` 
    As built: the badge is written only where `members_only` is still unknown, because
    "members first" (early access) videos keep the badge after they turn public and a
    player answer is better evidence.
-   Vendor patch is recorded in `vendor/rustypipe/PATCHES.md` like the earlier ones.
+   The patch is listed in the rustypipe fork's `RENARD-CHANGES.md` like the earlier ones.
 2. *Every player answer, free.* Any `/streams`, `/x/streams/youtube`, `/x/hls`, watch page
    or prefetch call already asks the player. Record what it learned per video:
    - success: `age_restricted = false`, `members_only = false`;

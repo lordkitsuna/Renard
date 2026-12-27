@@ -1,5 +1,5 @@
 # Inventory: comments (rustypipe 0.11.4)
-Source: vendored rustypipe (vendor/rustypipe). APIs (all verified):
+Source: rustypipe as vendored before the switch to our fork (paths below are from then). APIs (all verified):
 - `RustyPipeQuery::video_details(video_id) -> VideoDetails` — vendor/rustypipe/src/client/video_details.rs:34; `VideoDetails.top_comments: Paginator<Comment>` (:687), `visitor_data: Option<String>` (:693).
 - `RustyPipeQuery::video_comments(ctoken, visitor_data: Option<&str>) -> Paginator<Comment>` — vendor/rustypipe/src/client/video_details.rs:57 (same call serves nextpage and replies).
 - `Paginator { count: Option<u64>, ctoken: Option<String>, visitor_data, endpoint }` — vendor/rustypipe/src/model/paginator.rs:14.

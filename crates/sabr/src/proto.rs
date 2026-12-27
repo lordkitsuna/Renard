@@ -1,7 +1,7 @@
 //! Minimal protobuf wire-format codec: enough varint / fixed /
 //! length-delimited support to build SABR requests and parse SABR
 //! responses by hand (the precedent in this tree is the hand-built
-//! continuation-token protobuf in `vendor/rustypipe/PATCHES.md` patch 1).
+//! continuation-token protobuf in the rustypipe fork, `RENARD-CHANGES.md` patch 1).
 //!
 //! The [`Reader`] tolerates unknown fields (it yields them; skipping is
 //! implicit) and rejects truncated or overlong input with [`ProtoError`].
