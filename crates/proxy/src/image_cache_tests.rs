@@ -61,6 +61,8 @@ fn a_stored_image_is_served_until_it_expires() {
         "public, max-age=50"
     );
     assert_eq!(response.headers()["x-renard-cache"], "hit");
+    // fix-image-cors: a hit carries the proxy's CORS headers too.
+    assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     assert!(admit(&cache, "a", now + Duration::from_secs(61)).is_some());
     let stats = cache.stats();
     assert_eq!(

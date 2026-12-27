@@ -1883,6 +1883,21 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-config-and-loops (12-27, behaviour audit, last group): settings and loops do what they say.
+- fix-limits-zero: a zero `[limits]` rate or burst passed validation and
+  then panicked at start; it is refused unless the limits are off. A zero
+  `[feed] check_rate_per_hour` is refused while the check runs.
+- fix-check-rate: below 60 checks an hour the background check still made
+  one a minute (60 an hour); its rounds are spread out now.
+- fix-live-order: the live check's channel list was cut at 50 in
+  channel-id order, which could drop channels that were live; live
+  channels come first, then the item dated nearest now. Feed rows carry
+  no upcoming mark, so a fresh upload still counts as a candidate.
+- fix-image-cors: an image served from the cache had no CORS headers, so
+  browser clients failed on cached images.
+- fix-opensearch-limit: `/opensearch/suggestions` had only the general
+  inbound limit; it takes the search limit like `/suggestions`.
+
 fix-account-pause (12-27, owner report): a refused account is not asked again and again.
 - From 01:52 UTC YouTube answered every signed-in player request of the
   owner's account with "Video unavailable" (public videos, the cookie

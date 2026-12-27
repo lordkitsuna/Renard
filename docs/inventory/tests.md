@@ -707,6 +707,16 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## fix-config-and-loops (12-27)
+- `server/src/server_config.rs`: zero limits and a zero check rate are
+  refused (and accepted with the feature off).
+- `server/src/flag_check_loop_tests.rs`: a low rate spreads its rounds out;
+  the hourly total never exceeds the setting below 60.
+- `db/src/youtube_live_tests.rs`: the watch list keeps live channels first.
+- `proxy/src/image_cache_tests.rs`: a cache hit carries the CORS headers.
+- `api/src/inbound_limit_tests.rs`: every upstream search route takes the
+  search limit.
+
 ## fix-account-pause (12-27)
 - `api/src/account_refusal_tests.rs`: only the bare "unavailable" refusal
   counts; two videos within the window pause the account, the same video

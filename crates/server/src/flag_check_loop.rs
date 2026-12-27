@@ -11,7 +11,7 @@ use api::VideoId;
 use db::Db;
 use extractor::Extractor;
 
-/// Seconds between check rounds.
+/// Seconds between check rounds at 60 checks an hour or more.
 pub const CHECK_TICK_SECS: u64 = 60;
 /// Only videos discovered this recently are checked.
 const MAX_AGE_HOURS: i32 = 48;
@@ -24,6 +24,19 @@ const RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 pub fn per_round(rate_per_hour: u32) -> usize {
     let rounds_per_hour = (3600 / CHECK_TICK_SECS) as u32;
     rate_per_hour.div_ceil(rounds_per_hour).max(1) as usize
+}
+
+/// Seconds between rounds for an hourly rate. fix-check-rate: below 60
+/// an hour a round of one check every minute made 60 an hour whatever the
+/// setting; the rounds are spread out instead (never more than the rate).
+#[must_use]
+pub fn round_secs(rate_per_hour: u32) -> u64 {
+    let rounds_per_hour = 3600 / CHECK_TICK_SECS;
+    if u64::from(rate_per_hour) >= rounds_per_hour {
+        CHECK_TICK_SECS
+    } else {
+        3600_u64.div_ceil(u64::from(rate_per_hour.max(1)))
+    }
 }
 
 /// Runs one round: fetches the streams of up to `budget` unchecked recent
@@ -69,7 +82,7 @@ where
     tokio::spawn(async move {
         let budget = per_round(rate_per_hour);
         let mut attempted = HashMap::new();
-        let mut interval = tokio::time::interval(Duration::from_secs(CHECK_TICK_SECS));
+        let mut interval = tokio::time::interval(Duration::from_secs(round_secs(rate_per_hour)));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             interval.tick().await;

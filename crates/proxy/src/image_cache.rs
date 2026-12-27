@@ -246,6 +246,9 @@ fn ttl_of(headers: &HeaderMap) -> Option<Duration> {
 /// A response for a cached image.
 fn cached_response(body: Bytes, content_type: HeaderValue, remaining: Duration) -> Response {
     let mut response = Response::new(Body::from(body));
+    // fix-image-cors: the same CORS headers as every other proxy answer
+    // (a cache hit had none, so browser clients failed on cached images).
+    *response.headers_mut() = crate::cors::cors_headers();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, content_type);
     if let Ok(value) = HeaderValue::from_str(&format!("public, max-age={}", remaining.as_secs())) {

@@ -127,8 +127,11 @@ impl Db {
     }
 
     /// The channels whose Live tab the live check should read: every channel
-    /// with a stored live stream, and every channel with an upcoming item
-    /// scheduled between `before_ms` ago and `ahead_ms` from `now_ms`.
+    /// with a stored live stream, and every channel with an item dated
+    /// between `before_ms` ago and `ahead_ms` from `now_ms` (feed rows carry
+    /// no upcoming mark, so a fresh upload counts too). Live channels come
+    /// first, then the item nearest now (fix-live-order: the list was cut
+    /// at `limit` in channel-id order, which could drop live channels).
     pub async fn youtube_live_watch_list(
         &self,
         now_ms: i64,
@@ -137,15 +140,19 @@ impl Db {
         limit: i64,
     ) -> Result<Vec<String>, DbError> {
         let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT channel_id FROM youtube_live \
-             UNION \
-             SELECT channel_id FROM feed_items WHERE service = 'youtube' \
-             AND uploaded_ms BETWEEN $1 AND $2 \
-             ORDER BY channel_id LIMIT $3",
+            "SELECT channel_id FROM ( \
+               SELECT channel_id, 0 AS rank, 0::bigint AS distance FROM youtube_live \
+               UNION ALL \
+               SELECT channel_id, 1, abs(uploaded_ms - $4) FROM feed_items \
+               WHERE service = 'youtube' AND uploaded_ms BETWEEN $1 AND $2 \
+             ) candidates \
+             GROUP BY channel_id \
+             ORDER BY min(rank), min(distance), channel_id LIMIT $3",
         )
         .bind(now_ms - before_ms)
         .bind(now_ms + ahead_ms)
         .bind(limit)
+        .bind(now_ms)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(|(id,)| id).collect())

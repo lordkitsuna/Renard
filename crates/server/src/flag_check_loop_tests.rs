@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use db::{FeedItemRow, ItemFlags, TestDb};
 
-use super::{check_once, per_round};
+use super::{check_once, per_round, round_secs};
 use crate::feed_refresh_tests::stub;
 
 #[test]
@@ -14,6 +14,31 @@ fn the_hourly_rate_splits_into_rounds() {
     assert_eq!(per_round(60), 1);
     assert_eq!(per_round(61), 2);
     assert_eq!(per_round(0), 1, "at least one per round when enabled");
+}
+
+/// fix-check-rate: below 60 an hour the rounds are spread out, so the
+/// hourly total never exceeds the setting.
+#[test]
+fn a_low_rate_spreads_its_rounds_out() {
+    assert_eq!(round_secs(120), 60);
+    assert_eq!(round_secs(60), 60);
+    assert_eq!(round_secs(30), 120);
+    assert_eq!(
+        round_secs(7),
+        515,
+        "7 an hour: one every 515 s (6.99 an hour)"
+    );
+    assert_eq!(round_secs(1), 3600);
+    for rate in 1..=200_u32 {
+        let per_hour = 3600 / round_secs(rate) * per_round(rate) as u64;
+        assert!(
+            per_hour <= u64::from(rate.max(60)) + 59,
+            "rate {rate}: {per_hour}"
+        );
+        if rate < 60 {
+            assert!(per_hour <= u64::from(rate), "rate {rate}: {per_hour}");
+        }
+    }
 }
 
 fn row(id: &str, uploaded_ms: i64) -> FeedItemRow {

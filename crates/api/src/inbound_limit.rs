@@ -155,7 +155,7 @@ pub async fn limit(
     if path == "/healthcheck" || path.starts_with("/proxy") {
         return next.run(request).await;
     }
-    let limiter = if path == "/search" || path == "/nextpage/search" || path == "/suggestions" {
+    let limiter = if is_search_path(path) {
         &limits.search
     } else {
         &limits.general
@@ -221,6 +221,17 @@ fn quota(per_second: u32, burst: u32) -> Quota {
 fn retry_after(not_until: NotUntil<QuantaInstant>) -> u64 {
     let wait = not_until.wait_time_from(DefaultClock::default().now());
     wait.as_secs_f64().ceil().max(1.0) as u64
+}
+
+/// The routes that cost an upstream search and take the stricter search
+/// limit. fix-opensearch-limit: `/opensearch/suggestions` (the browser
+/// search box) asks the same upstream as `/suggestions` but had only the
+/// general limit.
+fn is_search_path(path: &str) -> bool {
+    matches!(
+        path,
+        "/search" | "/nextpage/search" | "/suggestions" | "/opensearch/suggestions"
+    )
 }
 
 #[cfg(test)]

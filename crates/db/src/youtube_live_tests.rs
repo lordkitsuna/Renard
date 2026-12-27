@@ -2,7 +2,7 @@
 //! drops ended streams; reads by video and per user; the watch list.
 
 use super::*;
-use crate::TestDb;
+use crate::{FeedItemRow, TestDb};
 
 fn item(video_id: &str, viewers: i64) -> YoutubeLiveItem {
     YoutubeLiveItem {
@@ -75,6 +75,42 @@ async fn replace_read_and_watch() {
         watch,
         ["UCa"],
         "only channels with live streams, no upcoming items"
+    );
+    test_db.drop_schema().await;
+}
+
+/// fix-live-order: live channels survive the limit whatever their id, and
+/// dated items come by nearness to now.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_watch_list_keeps_live_channels_first() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    db.replace_youtube_live("UCzz", &[item("zzzzzzzzzzz", 5)], 1_000)
+        .await
+        .expect("stored");
+    for (channel, video, at) in [
+        ("UCaa", "aaaaaaaaaaa", 9_000),
+        ("UCbb", "bbbbbbbbbbb", 10_100),
+        ("UCcc", "ccccccccccc", 10_500),
+    ] {
+        let row = FeedItemRow {
+            video_id: video.to_owned(),
+            uploaded_ms: at,
+            payload: serde_json::json!({ "url": format!("/watch?v={video}") }),
+        };
+        db.upsert_feed_items(channel, &[row])
+            .await
+            .expect("feed row");
+    }
+    let watch = db
+        .youtube_live_watch_list(10_000, 2_000, 1_000, 3)
+        .await
+        .expect("watch list");
+    assert_eq!(
+        watch,
+        ["UCzz", "UCbb", "UCcc"],
+        "live first, then nearest now"
     );
     test_db.drop_schema().await;
 }

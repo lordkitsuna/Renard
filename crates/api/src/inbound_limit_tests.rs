@@ -184,3 +184,19 @@ fn only_validated_keys_get_their_own_bucket() {
     assert!(limits.knows_key(&bucket("rpk_real")));
     assert!(!limits.knows_key(&bucket("rpk_other")));
 }
+
+/// fix-opensearch-limit: every upstream search route takes the search limit.
+#[test]
+fn the_search_routes_take_the_search_limit() {
+    for path in [
+        "/search",
+        "/nextpage/search",
+        "/suggestions",
+        "/opensearch/suggestions",
+    ] {
+        assert!(super::is_search_path(path), "{path}");
+    }
+    for path in ["/streams/x", "/trending", "/search/x"] {
+        assert!(!super::is_search_path(path), "{path}");
+    }
+}

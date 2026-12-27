@@ -363,6 +363,31 @@ impl ServerConfig {
                 });
             }
         }
+        // fix-limits-zero: a zero here passed and then panicked at start
+        // (the inbound limiter's quota needs positive numbers).
+        if self.limits.enabled {
+            for (name, value) in [
+                ("general_per_second", self.limits.general_per_second),
+                ("general_burst", self.limits.general_burst),
+                ("search_per_second", self.limits.search_per_second),
+                ("search_burst", self.limits.search_burst),
+            ] {
+                if value == 0 {
+                    return Err(ConfigError::Validation {
+                        message: format!(
+                            "[limits] {name} must be at least 1 (set enabled = false to turn the limits off)"
+                        ),
+                    });
+                }
+            }
+        }
+        if self.feed.check_new_items && self.feed.check_rate_per_hour == 0 {
+            return Err(ConfigError::Validation {
+                message: "[feed] check_rate_per_hour must be at least 1 \
+                          (set check_new_items = false to turn the check off)"
+                    .to_string(),
+            });
+        }
         if self.rate_limit.backoff_max_secs < self.rate_limit.backoff_initial_secs {
             return Err(ConfigError::Validation {
                 message: format!(
@@ -553,6 +578,34 @@ hash_secret = "secret"
                 "max_connections {value} is rejected"
             );
         }
+    }
+
+    /// fix-limits-zero: a zero inbound limit was accepted and then
+    /// panicked at start; it is refused unless the limits are off. A zero
+    /// check rate is refused while the check runs.
+    #[test]
+    fn zero_limits_and_check_rate_are_rejected() {
+        for name in [
+            "general_per_second",
+            "general_burst",
+            "search_per_second",
+            "search_burst",
+        ] {
+            let config: ServerConfig =
+                toml::from_str(&format!("[limits]\n{name} = 0\n")).expect("parses");
+            assert!(config.validate().is_err(), "{name} = 0 is rejected");
+            let off: ServerConfig =
+                toml::from_str(&format!("[limits]\nenabled = false\n{name} = 0\n"))
+                    .expect("parses");
+            assert!(off.validate().is_ok(), "{name} = 0 with the limits off");
+        }
+        let on: ServerConfig =
+            toml::from_str("[feed]\ncheck_new_items = true\ncheck_rate_per_hour = 0\n")
+                .expect("parses");
+        assert!(on.validate().is_err(), "a zero check rate is rejected");
+        let off: ServerConfig =
+            toml::from_str("[feed]\ncheck_rate_per_hour = 0\n").expect("parses");
+        assert!(off.validate().is_ok(), "the check is off");
     }
 
     #[test]
