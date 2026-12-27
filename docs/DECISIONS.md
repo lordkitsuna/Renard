@@ -82,6 +82,15 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   request refused by it still gets the viewer's signed-in retry. HTTP 429, botguard
   failures and login requirements still stop every fetch. A cached streams answer is
   served only while its media links live (`expire=`, 10 min margin).
+- Account pause (fix-account-pause, 2026-12-27, after the owner's account was refused):
+  when YouTube answers one account's signed-in fetches with a bare "Video unavailable"
+  on two different videos within 10 minutes, that account makes no signed-in request
+  for 10 minutes and its viewer is served as a guest; a signed-in success clears the
+  count. A failed kept fetch is not repeated with the stored cookies of the same
+  account, and the player does not auto-retry a lasting refusal.
+- Network tests (owner 2026-12-27): tests that talk to YouTube share the server's
+  address and account, so `net_*` tests and the browser smoke run once per batch before
+  a deploy, only when YouTube-facing code changed, with at most one rerun.
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS
   shows a new video; background refresher.
 - SABR (11-13, option A): a canary live test watches for plain adaptive streams

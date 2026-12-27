@@ -1047,6 +1047,73 @@ async function main() {
     }
   }).catch(() => {});
 
+  /* ---- f4. lasting_refusal_not_retried (fix-kept-once) ------------------ */
+  /* A lasting refusal ("private") is asked once and shows the message; a
+     plain 500 is still retried automatically. */
+  errors.length = 0;
+  let streamsAsked = 0;
+  let refusal = "private";
+  const STREAMS_ROUTE = "**/streams/" + VIDEO_ID;
+  const refuseStreams = (route) => {
+    streamsAsked += 1;
+    return route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "unavailable", message: "This video is private", reason: refusal }),
+    });
+  };
+  await page.route(STREAMS_ROUTE, refuseStreams);
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const lastingShown = await poll(page, () => document.querySelector(".player-retry") !== null, 20000);
+  await page.waitForTimeout(4000);
+  const lastingAsked = streamsAsked;
+  streamsAsked = 0;
+  refusal = null;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await poll(page, () => document.querySelector(".player-retry") !== null, 20000);
+  const plainAsked = streamsAsked;
+  await page.unroute(STREAMS_ROUTE, refuseStreams);
+  const refusalErrors = errors.filter((e) => e.indexOf("Failed to load resource") === -1);
+  record(
+    "lasting_refusal_not_retried",
+    lastingShown === true && lastingAsked === 1 && plainAsked === 4 && refusalErrors.length === 0,
+    "private: asked " + lastingAsked + " (message " + (lastingShown === true) + "); plain 500: asked " +
+      plainAsked + "; " + (refusalErrors.length === 0 ? "no other errors" : refusalErrors.join(" | ").slice(0, 300)),
+    true
+  );
+  errors.length = 0;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+
+  /* ---- f5. error_page_shown (fix-error-pages) ---------------------------- */
+  /* A boosted click whose page answers an error (here a 400 for a bad id)
+     shows that page instead of doing nothing. */
+  errors.length = 0;
+  await page.goto(args.base + "/ui/watch?v=bad", { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.evaluate(() => {
+    const link = document.createElement("a");
+    link.id = "rp-smoke-error-link";
+    link.href = "/ui/watch?v=alsobad";
+    link.textContent = "error page";
+    document.body.appendChild(link);
+    if (window.htmx) {
+      window.htmx.process(link);
+    }
+    window.rpSmokeMarker = 1;
+  }).catch(() => {});
+  await page.click("#rp-smoke-error-link").catch(() => {});
+  const errorShown = await poll(page, () =>
+    window.location.search === "?v=alsobad" && window.rpSmokeMarker === 1 ? true : null, 10000);
+  const errorPageErrors = errors.filter((e) => e.indexOf("Failed to load resource") === -1);
+  record(
+    "error_page_shown",
+    errorShown === true && errorPageErrors.length === 0,
+    "boosted error page swapped in: " + (errorShown === true) + "; " +
+      (errorPageErrors.length === 0 ? "no other errors" : errorPageErrors.join(" | ").slice(0, 300)),
+    true
+  );
+  errors.length = 0;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+
   /* ---- g. sponsorblock_loaded -------------------------------------------- */
   errors.length = 0;
   await page.waitForFunction(() => window.rpPlayer !== undefined, null, {

@@ -3,6 +3,7 @@
 //! One handler module per endpoint family; request and response types
 //! come from the `model` crate.
 
+mod account_refusal;
 mod accounts;
 mod api_error;
 mod api_keys;

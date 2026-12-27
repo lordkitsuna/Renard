@@ -13,6 +13,9 @@
 
   var VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
   var MAX_AUTO_RETRIES = 3;
+  /* The `reason` values of a refusal that a retry within seconds cannot
+     change (api_error.rs reason_name). */
+  var LASTING_REASONS = ["private", "removed", "geo_blocked", "members_only", "age_restricted"];
   var MAX_TRACKS = 20;
 
   /* The player no longer auto-initialises: ui.js calls
@@ -1340,7 +1343,19 @@
             return null;
           }
           if (!response.ok) {
-            throw new Error("http " + response.status);
+            /* fix-kept-once: a lasting refusal (not found, private,
+               removed, ...) is not retried automatically: each retry is
+               another YouTube player request, and the answer stays. */
+            var status = response.status;
+            return response.json().catch(function () {
+              return null;
+            }).then(function (body) {
+              var failure = new Error("http " + status);
+              failure.lasting = status === 404 ||
+                (body !== null && typeof body === "object" &&
+                  LASTING_REASONS.indexOf(body.reason) >= 0);
+              throw failure;
+            });
           }
           return response.json();
         })
@@ -1382,8 +1397,12 @@
           }
           buildNative(payload);
         })
-        .catch(function () {
+        .catch(function (failure) {
           if (mine !== generation) {
+            return;
+          }
+          if (failure && failure.lasting === true) {
+            errorMessage(true);
             return;
           }
           if (autoRetries < MAX_AUTO_RETRIES) {

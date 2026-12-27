@@ -1883,6 +1883,26 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-account-pause (12-27, owner report): a refused account is not asked again and again.
+- From 01:52 UTC YouTube answered every signed-in player request of the
+  owner's account with "Video unavailable" (public videos, the cookie
+  test too), while the keeper renewed the cookies normally. Renard kept
+  asking: each try ran the kept fetch, the guest fetch and then the same
+  account again with its stored cookies, and the player retried every
+  failure (13 signed-in requests in about a minute).
+- fix-account-pause: two different videos refused that way within 10 min
+  pause the account's signed-in requests for 10 min (logged once); the
+  credential lookups answer nothing meanwhile, so every path serves the
+  viewer as a guest. A signed-in success clears the count.
+- fix-kept-once: after a failed kept fetch, `/streams` and `/x/dash` make
+  no second signed-in request; the kept session's lasting refusal is the
+  answer instead of the guest's bot check.
+- player.js: no automatic retry of a 404 or a lasting refusal (private,
+  removed, geo-blocked, members-only, age-restricted); Retry stays.
+- fix-error-pages (ui.js): a boosted click whose page answered an error
+  showed nothing, and tore down the playing video; the HTML error page is
+  swapped in now, and the player is left alone when nothing is swapped.
+
 fix-web-ui (12-26, behaviour audit): web forms and links do what they show.
 - fix-twitch-unsub: the subscriptions page's unsubscribe button for a
   Twitch follow always answered 400: the handler checked its numeric

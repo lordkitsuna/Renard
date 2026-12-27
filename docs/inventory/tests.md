@@ -707,6 +707,19 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## fix-account-pause (12-27)
+- `api/src/account_refusal_tests.rs`: only the bare "unavailable" refusal
+  counts; two videos within the window pause the account, the same video
+  twice, a refusal outside the window or after a success do not.
+- `api/src/viewer_streams_tests.rs`: after a kept refusal no second
+  signed-in request; its lasting refusal is the answer.
+- `tests/browser/ui_smoke.cjs` `lasting_refusal_not_retried` (a "private"
+  `/streams` answer is asked once, a plain 500 four times) and
+  `error_page_shown` (a boosted click on a failing page shows it), both
+  YouTube-free. The first passed in a smoke run; the second was checked
+  with the same steps in a local script (old ui.js: nothing happens), and
+  runs in the smoke with the next batch.
+
 ## fix-web-ui (12-26)
 - `server/tests/web_subscriptions_routes.rs`: a Twitch follow is removed by
   its unsubscribe form; a Twitch id cannot subscribe, a YouTube id with

@@ -174,6 +174,20 @@
       if (!event || !event.detail || !event.detail.boosted) {
         return;
       }
+      /* fix-error-pages: htmx drops 4xx/5xx answers, so a click whose
+         page failed (a 404 or 502 watch page) seemed to do nothing. A
+         page navigation shows the server's HTML error page instead. */
+      var xhr = event.detail.xhr;
+      var type = xhr && typeof xhr.getResponseHeader === "function"
+        ? xhr.getResponseHeader("Content-Type") || ""
+        : "";
+      if (event.detail.isError && type.indexOf("text/html") === 0) {
+        event.detail.shouldSwap = true;
+        event.detail.isError = false;
+      }
+      if (!event.detail.shouldSwap) {
+        return;
+      }
       var player = window.rpPlayer;
       if (!player || typeof player.teardown !== "function") {
         return;

@@ -56,6 +56,8 @@ pub struct YouTubeCookies {
     /// When the keeper last stored each user's renewed cookies, since the
     /// server started.
     renewed: Arc<Mutex<HashMap<Uuid, OffsetDateTime>>>,
+    /// Accounts YouTube is refusing, paused for a while (fix-account-pause).
+    refusals: Arc<crate::account_refusal::AccountRefusals>,
 }
 
 impl YouTubeCookies {
@@ -68,6 +70,7 @@ impl YouTubeCookies {
             last_test: Arc::default(),
             keeper: None,
             renewed: Arc::default(),
+            refusals: Arc::default(),
         }
     }
 
@@ -282,8 +285,62 @@ where
 {
     let (database, key) = database_and_key(state).ok()?;
     let user = crate::sabr_proxy::viewer_id(state, headers).await?;
+    if account_paused(state, user) {
+        return None;
+    }
     let cookie = database.youtube_cookie(&key, user).await.ok()??;
     Credentials::from_cookie_header(cookie.expose())
+}
+
+/// Whether `user`'s signed-in requests are paused (fix-account-pause):
+/// both credential lookups then answer `None`, so every signed-in path
+/// serves them as a guest until the pause ends.
+fn account_paused<E>(state: &ApiState<E>, user: Uuid) -> bool {
+    state.youtube_cookies.refusals.paused(user, Instant::now())
+}
+
+/// Notes how a signed-in fetch for the viewer of `headers` went: a
+/// success clears their refusals; YouTube's bare refusal counts towards
+/// pausing their signed-in requests, and starting a pause is logged.
+pub(crate) async fn note_signed_in<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    video_id: &VideoId,
+    outcome: Result<(), &ExtractError>,
+) where
+    E: Extractor + Send + Sync + 'static,
+{
+    let refusals = &state.youtube_cookies.refusals;
+    match outcome {
+        Ok(()) => {
+            if let Some(user) = crate::sabr_proxy::viewer_id(state, headers).await {
+                refusals.note_success(user);
+            }
+        }
+        Err(error) if crate::account_refusal::is_account_refusal(error) => {
+            let Some(user) = crate::sabr_proxy::viewer_id(state, headers).await else {
+                return;
+            };
+            let now = Instant::now();
+            if refusals
+                .note_refused(user, video_id.as_str(), now)
+                .is_some()
+            {
+                eprintln!(
+                    "{} WARN streams: YouTube refuses user {user}'s signed-in requests \
+                     (\"{error}\" on {} videos within {} min): signed-in requests \
+                     pause for {} min, the viewer is served as a guest",
+                    OffsetDateTime::now_utc()
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .unwrap_or_default(),
+                    crate::account_refusal::VIDEOS_TO_PAUSE,
+                    crate::account_refusal::WINDOW.as_secs() / 60,
+                    crate::account_refusal::PAUSE.as_secs() / 60,
+                );
+            }
+        }
+        Err(_) => {}
+    }
 }
 
 /// The viewer's YouTube session as the session keeper holds it right now
@@ -300,6 +357,9 @@ where
 {
     let keeper = state.youtube_cookies.keeper()?;
     let user = crate::sabr_proxy::viewer_id(state, headers).await?;
+    if account_paused(state, user) {
+        return None;
+    }
     match keeper.cookie(&user.to_string()).await {
         Ok(Some(extractor::KeptSession::Cookie(cookie))) => Credentials::from_cookie_header(cookie),
         _ => None,

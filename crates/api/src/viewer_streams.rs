@@ -11,7 +11,7 @@
 //! attempt could follow (the viewer had no cookies).
 
 use axum::http::HeaderMap;
-use extractor::{ExtractError, Extractor};
+use extractor::{ExtractError, Extractor, UnavailableKind};
 use model::VideoId;
 use model::streams::Streams;
 
@@ -79,8 +79,17 @@ where
 {
     // A kept session is trusted on its own (sabr-web-4): no guest fetch
     // first, which from a flagged address only meets the bot check.
+    let mut kept_error = None;
     if let Some(kept) = crate::x_youtube_cookies::kept_viewer_credentials(state, headers).await {
-        match Box::pin(state.extractor.streams_with_credentials(video_id, &kept)).await {
+        let fetched = Box::pin(state.extractor.streams_with_credentials(video_id, &kept)).await;
+        crate::x_youtube_cookies::note_signed_in(
+            state,
+            headers,
+            video_id,
+            fetched.as_ref().map(|_| ()),
+        )
+        .await;
+        match fetched {
             Ok(streams) => {
                 return Ok(ViewerStreams {
                     streams,
@@ -89,6 +98,7 @@ where
             }
             Err(error) => {
                 signed_in_warning(video_id, KEPT_FETCH, &error);
+                kept_error = Some(error);
             }
         }
     }
@@ -106,18 +116,31 @@ where
     if !error.is_guest_refusal() || error.is_age_restricted() {
         return Err(error);
     }
+    // fix-kept-once: the kept session already asked as the viewer; their
+    // stored cookies are the same account, so a second signed-in request
+    // tells nothing new. A lasting refusal of theirs is their answer.
+    if let Some(answer) = kept_answer(kept_error, &error) {
+        return Err(answer);
+    }
     let Some(credentials) = crate::x_youtube_cookies::viewer_credentials(state, headers).await
     else {
         no_cookies_warning(video_id, &error.to_string());
         return Err(error);
     };
-    match Box::pin(
+    let fetched = Box::pin(
         state
             .extractor
             .streams_with_credentials(video_id, &credentials),
     )
-    .await
-    {
+    .await;
+    crate::x_youtube_cookies::note_signed_in(
+        state,
+        headers,
+        video_id,
+        fetched.as_ref().map(|_| ()),
+    )
+    .await;
+    match fetched {
         Ok(streams) => Ok(ViewerStreams {
             streams,
             signed_in: true,
@@ -127,6 +150,36 @@ where
             Err(error)
         }
     }
+}
+
+/// Whether a signed-in fetch's refusal is YouTube's lasting answer for the
+/// viewer (not found, or unavailable for a reason other than a wall or a
+/// refusal of the address), which a retry would only repeat.
+pub(crate) fn signed_in_refusal_stands(error: &ExtractError) -> bool {
+    match error {
+        ExtractError::NotFound => true,
+        ExtractError::Unavailable { .. } => {
+            !error.is_login_wall() && error.unavailable_kind() != Some(UnavailableKind::Refused)
+        }
+        _ => false,
+    }
+}
+
+/// After a guest refusal: when the kept session already asked as the
+/// viewer (`kept_error` is its failure), the error to answer, with no
+/// second signed-in request; its lasting refusal (YouTube's answer for
+/// them) wins over the guest's wall. `None` when no kept fetch ran.
+pub(crate) fn kept_answer(
+    kept_error: Option<ExtractError>,
+    guest: &ExtractError,
+) -> Option<ExtractError> {
+    kept_error.map(|kept| {
+        if signed_in_refusal_stands(&kept) {
+            kept
+        } else {
+            guest.clone()
+        }
+    })
 }
 
 /// The UTC time of a log line.

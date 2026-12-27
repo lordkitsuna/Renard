@@ -115,18 +115,33 @@ where
     // sabr-web-4: a viewer whose session the keeper holds watches every
     // video as themselves.
     let mut kept = crate::x_youtube_cookies::kept_viewer_credentials(&state, &headers).await;
+    // The kept session's failure, when it ran (fix-kept-once).
+    let mut kept_error = None;
     // fix-kept-streams: their streams are fetched as themselves, without
     // a guest fetch first (from a flagged address it only meets the bot
     // check). The manifest takes each format's metadata from them, so
     // they must be real ones. If that fetch fails, the guest path below.
-    let signed_in = match kept.clone() {
-        Some(credentials) => match Box::pin(
-            state
-                .extractor
-                .streams_with_credentials(&video_id, &credentials),
-        )
-        .await
-        {
+    let fetched = match kept.clone() {
+        Some(credentials) => {
+            let fetched = Box::pin(
+                state
+                    .extractor
+                    .streams_with_credentials(&video_id, &credentials),
+            )
+            .await;
+            crate::x_youtube_cookies::note_signed_in(
+                &state,
+                &headers,
+                &video_id,
+                fetched.as_ref().map(|_| ()),
+            )
+            .await;
+            Some(fetched)
+        }
+        None => None,
+    };
+    let signed_in = match fetched {
+        Some(fetched) => match fetched {
             Ok(streams) => Some(streams),
             Err(error) => {
                 crate::viewer_streams::signed_in_warning(
@@ -135,6 +150,7 @@ where
                     &error,
                 );
                 kept = None;
+                kept_error = Some(error);
                 None
             }
         },
@@ -148,6 +164,12 @@ where
             // check opened): a signed-in viewer with stored YouTube cookies gets one retry
             // AS themselves, served through their own SABR stream
             // (yt-auth-4; fix-guest-cutoff).
+            // fix-kept-once: no second signed-in request after the kept
+            // session asked as the viewer; their lasting refusal stands.
+            Err(error) if error.is_guest_refusal() && kept_error.is_some() => {
+                let answer = crate::viewer_streams::kept_answer(kept_error, &error);
+                return Err(answer.unwrap_or(error).into());
+            }
             Err(error) if error.is_guest_refusal() => {
                 return match on_wall_dash(&state, &headers, peer, &video_id).await {
                     Some(response) => Ok(response),
@@ -347,13 +369,20 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let credentials = crate::x_youtube_cookies::viewer_credentials(state, headers).await?;
-    let streams = match Box::pin(
+    let fetched = Box::pin(
         state
             .extractor
             .streams_with_credentials(video_id, &credentials),
     )
-    .await
-    {
+    .await;
+    crate::x_youtube_cookies::note_signed_in(
+        state,
+        headers,
+        video_id,
+        fetched.as_ref().map(|_| ()),
+    )
+    .await;
+    let streams = match fetched {
         Ok(streams) => streams,
         Err(error) => {
             crate::viewer_streams::signed_in_warning(
