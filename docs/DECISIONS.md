@@ -35,8 +35,8 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
 - Every per-user content table has a `service` column (`youtube`; `twitch` later).
 
 ## YouTube
-- Extraction through the vendored, patched rustypipe behind our `Extractor` trait
-  (`vendor/rustypipe/PATCHES.md`). No PO tokens / botguard in use (iOS/TV clients).
+- Extraction through our fork of rustypipe behind our `Extractor` trait
+  (its `RENARD-CHANGES.md` lists the changes). No PO tokens / botguard in use (iOS/TV clients).
 - Botguard (2026-12-02, owner-approved; supersedes "no botguard in use" above as far
   as SABR goes): the external `rustypipe-botguard` sidecar, enabled ONLY by an
   explicit `[youtube.botguard] bin` path — never auto-detected (we always pass
@@ -51,7 +51,7 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   `[Ios, Tv]` (yt-sabr-4b): only the SABR player response uses the web client.
 - Player-JS solver (2026-12-06, owner-approved): web-family clients need YouTube's
   `n`/`sig` challenges solved. We vendor yt-dlp's maintained solver bundle
-  (`vendor/yt-dlp-ejs/`, Unlicense + bundled ISC/MIT, pinned with sha256) and run
+  (`vendor/yt-dlp-ejs/` in the rustypipe fork, Unlicense + bundled ISC/MIT, pinned with sha256) and run
   it in the QuickJS engine rustypipe already links (rquickjs upgraded 0.9 → 0.15
   for speed); no external JS runtime, no new crate. Updating = replacing the two
   bundle files from a newer yt-dlp-ejs release (see its README).
@@ -312,13 +312,10 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   is live, the session keeper's real Chromium fetches for Renard (the
   page's request, PO token and attestation), with the emulation kept as
   the other path.
-- Fork rustypipe (owner 12-27): Renard's patches (0.11.4 plus 23) move
-  into a fork of upstream rustypipe in its own repository, where its
-  tests run and new work happens; Renard then depends on it by git URL
-  and drops `vendor/`. GPL-3.0 notices kept. Gzipped request bodies
-  (`flate2`) approved; the fork's existing dev-dependencies are fine in
-  its repo; other new dependencies are asked for first. Plan:
-  `docs/rustypipe-fork/STARTER_PROMPT.md`.
+- Fork rustypipe (owner 12-27, done 12-27): Renard's patches live in our own
+  fork, <https://github.com/lordkitsuna/rustypipe>, where its tests run and
+  new work happens. Renard depends on it by git URL, pinned to a commit.
+  GPL-3.0 notices kept. New dependencies are asked for first, there too.
 
 ## Name and look (owner 12-19)
 - The project is **Renard** (was rustpiped). Program, packages, paths and the

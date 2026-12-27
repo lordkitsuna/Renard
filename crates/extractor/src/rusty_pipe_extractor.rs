@@ -45,7 +45,7 @@ pub struct RustyPipeExtractor {
 /// The player clients of the plain `/streams` path, in order: the same
 /// list rustypipe uses without botguard. Kept explicit because rustypipe
 /// moves `Desktop` to the front when botguard is configured, and the
-/// desktop client needs player-JS deobfuscation, which the vendored
+/// desktop client needs player-JS deobfuscation, which the patched
 /// deobfuscator can no longer do (yt-sabr-4b, 2026-12-06: "could not
 /// extract sig fn name"); a deobfuscation error does not fall through to
 /// the next client, so botguard would otherwise break every `/streams`.
@@ -184,7 +184,7 @@ impl RustyPipeExtractor {
     /// player response is fetched with `sabr_player_client`.
     ///
     /// A missing or unusable binary fails typed as
-    /// [`ExtractError::Botguard`] (the vendored client verifies it at
+    /// [`ExtractError::Botguard`] (rustypipe verifies it at
     /// build time); the caller (server startup) then falls back to the
     /// plain [`RustyPipeExtractor::new`] path, so SABR degrades to
     /// today's behaviour with a warning and no panic.
@@ -204,7 +204,7 @@ impl RustyPipeExtractor {
                 Error::Extraction(ExtractionError::Botguard(reason)) => ExtractError::Botguard {
                     reason: reason.into_owned(),
                 },
-                // The vendored client reports a missing/unusable configured
+                // rustypipe reports a missing/unusable configured
                 // binary as `Other("rustypipe-botguard binary not found")`.
                 Error::Other(message) if message.contains("botguard") => ExtractError::Botguard {
                     reason: message.into_owned(),
@@ -770,7 +770,7 @@ mod tests {
             r#""contentPlaybackContext":{"currentUrl":"/watch?v=dQw4w9WgXcQ","vis":0,"#,
             r#""splay":false,"autoCaptionsDefaultOn":false,"autonavState":"STATE_NONE","#,
             r#""html5Preference":"HTML5_PREF_WANTS","signatureTimestamp":20802,"#,
-            r#""referer":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","lactMilliseconds":"-1","#,
+            r#""referer":"https://www.youtube.com/","lactMilliseconds":"-1","#,
             r#""watchAmbientModeContext":{"hasShownAmbientMode":true,"watchAmbientModeEnabled":true}},"#,
             r#""devicePlaybackCapabilities":{"supportsVp9Encoding":true,"supportXhr":true}},"#,
             r#""racyCheckOk":true,"contentCheckOk":true},"#,

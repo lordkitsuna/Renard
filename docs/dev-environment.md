@@ -8,8 +8,8 @@ here is optional for `cargo build` and the regular `cargo test
 
 A current stable toolchain (the workspace uses edition 2024) with
 `rustfmt` and `clippy`. Lints are in `Cargo.toml` `[workspace.lints]`
-and `clippy.toml`. `vendor/rustypipe` is a patched dependency, outside
-the workspace.
+and `clippy.toml`. rustypipe is our own fork, fetched by git at the commit
+in `Cargo.toml`, so the first build needs access to GitHub.
 
 ## Test database (the database tests)
 

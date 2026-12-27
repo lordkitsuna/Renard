@@ -1883,6 +1883,23 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
+- `Cargo.toml` names <https://github.com/lordkitsuna/rustypipe> at a fixed
+  commit; `vendor/` (rustypipe and the yt-dlp-ejs solver) and
+  `[patch.crates-io]` are gone. No crate was added; `ress`, `fancy-regex` and
+  what only they needed left `Cargo.lock`.
+- What behaves differently is listed in the fork's `RENARD-CHANGES.md`. The
+  most important: history dates no longer panic from 1 to 3 January 2027,
+  each login has its own visitor ID, signed-in requests are gzipped and send
+  consistency tokens like the browser's, and `get_watch` names the home page
+  as `referer`.
+- YouTube Music lists now state an artist's monthly audience, which arrives
+  as the subscriber count.
+- Checked live with the throwaway account: 3 of 3 age-walled videos unlock
+  through `get_watch`. In the same test no SABR segment arrived in time
+  (protection status 1 throughout, guests and signed in); the vendored copy
+  gives the same result on that machine, so the switch is not the cause.
+
 yt-get-watch (12-27, owner: "lets go with both ... #1 up now"): signed-in fetches ask like the page.
 - Why: the throwaway account plays in real Chrome on the server's address
   while Renard's signed-in player calls are refused. A capture of that

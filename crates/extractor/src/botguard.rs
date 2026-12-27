@@ -41,7 +41,7 @@ pub const BOTGUARD_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const BOTGUARD_TOKEN_REFRESH_MARGIN: Duration = Duration::from_secs(5 * 60);
 
 /// Validity assumed when the binary omits `valid_until` (matches the
-/// vendored rustypipe client's own fallback).
+/// rustypipe client's own fallback).
 pub const BOTGUARD_TOKEN_FALLBACK_VALIDITY: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// The version report of a botguard binary: the app version line and the

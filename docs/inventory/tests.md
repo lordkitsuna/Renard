@@ -713,6 +713,12 @@ headers are not attributes and are not counted).
   fetch's body matches the browser capture's fields and order. The answer
   mapping is checked live (signed-in network tests, the cookie test).
 
+## rustypipe-fork (12-27)
+- `the_get_watch_body_is_laid_out_like_the_browsers` expects the home page
+  as `referer`: the capture has it, the old value was wrong.
+- rustypipe's own tests run in the fork's repository. The notes above on
+  running them from `vendor/rustypipe` are history.
+
 ## yt-watch-reports (12-27)
 - `api/src/watch_reports_tests.rs`: guest streams report nothing; the
   first play sends the playback report once with the answer's nonce; the

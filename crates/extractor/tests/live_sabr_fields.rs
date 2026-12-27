@@ -1,4 +1,4 @@
-//! Net test: the vendored rustypipe exposes the SABR inputs (patch 8) on a
+//! Net test: our rustypipe fork exposes the SABR inputs (patch 8) on a
 //! real anonymous player response.
 //!
 //! Asserts that `Streams` carries `serverAbrStreamingUrl` and

@@ -3,7 +3,7 @@
 //! Fails the day YouTube stops giving our rustypipe client order (Ios, Tv,
 //! no botguard) plain-URL adaptive streams. When it fails, implement
 //! server-side SABR (see PLAN.md 5d-3): rustypipe-botguard for PO tokens,
-//! vendored-rustypipe SABR parsing, and a SABR->byte-range bridge in the
+//! rustypipe SABR parsing, and a SABR->byte-range bridge in the
 //! proxy. Never run Google BotGuard in viewers' browsers.
 //!
 //! Run with `cargo test -p extractor --test live_sabr_canary -- --ignored`.
@@ -89,7 +89,7 @@ fn assert_plain_adaptive_streams(video: &str, streams: &Streams) {
         adaptive.len(),
         streams.audio_streams.len()
     );
-    // Informational: the vendored rustypipe now exposes the SABR inputs
+    // Informational: our rustypipe fork now exposes the SABR inputs
     // (patch 8). YouTube decides per response whether to send them, so this
     // only prints what the player returned.
     match &streams.server_abr_streaming_url {

@@ -134,7 +134,7 @@ async fn net_channel_by_legacy_name_resolves() {
 /// Lofi Girl: a channel with streams that are live around the clock.
 const LOFI_GIRL: &str = "UCSJ4gkVC6NrvII8umztf0Ow";
 
-/// lib-6: the Live tab marks streams that are live now (vendored rustypipe
+/// lib-6: the Live tab marks streams that are live now (our rustypipe
 /// patch 7: lockup items keep their LIVE badge evidence).
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
@@ -179,7 +179,7 @@ async fn net_channel_subscriber_count_is_not_the_video_count() {
     );
 }
 
-/// The uploads carry views and a date (vendor patch 17: the channel's own
+/// The uploads carry views and a date (rustypipe patch 17: the channel's own
 /// tab sends only the "views · date" row, once misread as the channel).
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]
@@ -215,7 +215,7 @@ async fn net_channel_uploads_have_views_and_dates() {
     }
 }
 
-/// The Shorts tab lists shorts with thumbnails and views (vendor patch 18:
+/// The Shorts tab lists shorts with thumbnails and views (rustypipe patch 18:
 /// the 12-2026 `thumbnailViewModel` and `secondRow` fields).
 #[tokio::test]
 #[ignore = "requires network access to YouTube"]

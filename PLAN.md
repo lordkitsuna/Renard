@@ -109,15 +109,11 @@ Findings: HISTORY.md sabr-web-2. In order:
 Nothing queued. Left on purpose (docs/inventory/sabr-wire.md "Browser
 behaviour"): preferred formats (Renard's player needs exact codecs), the
 rare per-format reports (field 6), the audio-language context, pacing.
-Next (owner 12-27): rustypipe-fork — Renard's patches as a fork of
-upstream rustypipe in its own repository (tests running, gzipped request
-bodies like the browser's), then Renard depends on it by git URL; a new
-session starts from `docs/rustypipe-fork/STARTER_PROMPT.md`. Until the
-switch, patches added to `vendor/rustypipe` must be ported to the fork.
-Then (owner 12-27): keeper-fetch — the session keeper's Chromium fetches
+Next (owner 12-27): keeper-fetch — the session keeper's Chromium fetches
 the signed-in player data (watch page or in-page `get_watch`) for Renard,
 once yt-get-watch is live and checked.
-Done: yt-get-watch (12-27) — signed-in fetches use the page's `get_watch`
+Done: rustypipe-fork (12-27) — rustypipe comes from our own fork by git URL, `vendor/`
+is gone; yt-get-watch (12-27) — signed-in fetches use the page's `get_watch`
 request instead of `player` + `next`; yt-watch-reports (12-27) — signed-in playback reported to YouTube
 as the page does (to confirm after deploy: the account's history fills);
 sabr-web-6 (12-25) — every WEB request presents the keeper's
