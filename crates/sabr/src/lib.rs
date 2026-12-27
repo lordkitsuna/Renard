@@ -43,7 +43,9 @@ pub use stream::{
     SabrStreamKey, SabrStreamTable, SabrTableError, StreamError, StreamLimits, StreamReadiness,
     TableLimits, TimelineEntry,
 };
-pub use transport::{HttpSabrTransport, SabrQuery, SabrTransport, TransportResponse};
+pub use transport::{
+    HttpSabrTransport, SabrQuery, SabrTransport, TransportResponse, is_googlevideo_url,
+};
 pub use ump::{
     MAX_COMPACT_INT_VALUE, MAX_PART_PAYLOAD_BYTES, Part, UmpError, UmpReader, part_type,
     read_compact_int, write_compact_int,

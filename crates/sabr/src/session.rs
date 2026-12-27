@@ -100,8 +100,10 @@ const MAX_TRANSPORT_RETRIES: u32 = 3;
 const TRANSPORT_RETRY_STEP: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Transport error kinds worth a retry: the connection or the body failed.
-/// An HTTP status (e.g. an expired URL) stays fatal.
-const RETRYABLE_TRANSPORT_KINDS: [&str; 3] = ["request", "body", "read-timeout"];
+/// A refused host (not googlevideo, `host`) is handled like an unreachable
+/// one: retried a few times, then the session ends; nothing is ever sent
+/// to it. An HTTP status (e.g. an expired URL) stays fatal.
+const RETRYABLE_TRANSPORT_KINDS: [&str; 4] = ["request", "body", "read-timeout", "host"];
 
 /// A drive waits while the current response is still delivering: it
 /// abandons the response only after this long without a chunk. Cutting
