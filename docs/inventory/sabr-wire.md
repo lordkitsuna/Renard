@@ -900,3 +900,26 @@ manual quality pick, a pause):
 - Unconfirmed: whether YouTube counts GET reports without `session_token`
   as watching. Check after a deploy: the account's YouTube history lists
   videos watched through Renard.
+
+## The page's own fetch (yt-get-watch, capture 2026-12-27)
+
+- The signed-in Chrome of the session's account (server address, plays
+  fine while Renard's `player` calls were refused): no
+  `/youtubei/v1/player` call at all. The first video's player answer is
+  in the watch HTML (`GET /watch`); every click is one
+  `POST /youtubei/v1/get_watch?prettyPrint=false`, then `/next`.
+- `get_watch` body (gzip, `content-encoding: gzip`): `context` (the
+  client block of "Browser identity" plus `clickTracking`,
+  `adSignalsInfo`, `request.consistencyTokenJars`), `playerRequest`
+  {videoId, params (16 chars, from the link), playbackContext
+  {contentPlaybackContext {currentUrl, vis 0, splay, autoCaptionsDefaultOn,
+  autonavState, html5Preference, signatureTimestamp, referer,
+  lactMilliseconds "-1", watchAmbientModeContext {hasShownAmbientMode,
+  watchAmbientModeEnabled}}, devicePlaybackCapabilities}, racyCheckOk
+  false, contentCheckOk false, serviceIntegrityDimensions {poToken}},
+  `watchNextRequest` {videoId, racyCheckOk, contentCheckOk, autonavState,
+  playbackContext {vis, lactMilliseconds}, captionsRequested false}.
+- Answer: a JSON array of parts `{responseContext, playerResponse |
+  watchNextResponse, responseType, subStreamResponseCompleted}`.
+- The 12-24 capture's 13 `player` calls were home-page hover previews
+  (long `params`, seconds before the `get_watch` of the same video).

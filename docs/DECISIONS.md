@@ -306,6 +306,12 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   history fills. Only those two: the page's quality reports, event logs
   and `ptracking` stay unsent (the owner's own browser blocks them and
   plays fine). Guests send nothing.
+- Fetch like the page (owner 12-27, after the throwaway account was refused
+  while real Chrome played on the same address): first the signed-in
+  fetch uses the page's own `get_watch` request (yt-get-watch); once that
+  is live, the session keeper's real Chromium fetches for Renard (the
+  page's request, PO token and attestation), with the emulation kept as
+  the other path.
 
 ## Name and look (owner 12-19)
 - The project is **Renard** (was rustpiped). Program, packages, paths and the

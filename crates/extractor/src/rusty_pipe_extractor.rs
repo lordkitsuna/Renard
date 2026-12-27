@@ -334,20 +334,16 @@ impl Extractor for RustyPipeExtractor {
         credentials: &Credentials,
     ) -> Result<Streams, ExtractError> {
         let cookie = self.signed_in_cookie(credentials).await?;
-        let client = signed_in_player_client().client_type();
         let query = self
             .client
             .query()
             .user_auth_cookie(&cookie)
             .authenticated();
-        let (player, details) = Box::pin(async {
-            try_join!(
-                query.player_from_client(video_id.as_str(), client),
-                query.video_details(video_id.as_str()),
-            )
-        })
-        .await
-        .map_err(map_credentialed_error)?;
+        // yt-get-watch: one `get_watch` request, as the browser fetches a
+        // video (its watch page never calls `player`; capture 2026-12-27).
+        let (player, details) = Box::pin(query.get_watch(video_id.as_str()))
+            .await
+            .map_err(map_credentialed_error)?;
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
         // The answer is SABR-ready (the SABR layer may serve it): with
@@ -762,6 +758,28 @@ fn warn(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// yt-get-watch: the signed-in fetch's `get_watch` body has the
+    /// browser's fields in the browser's order (capture 2026-12-27; the
+    /// browser's `params` comes from the clicked link and is left out).
+    #[test]
+    fn the_get_watch_body_is_laid_out_like_the_browsers() {
+        let body = rustypipe::client::get_watch_request_layout("dQw4w9WgXcQ", "20802");
+        let expected = concat!(
+            r#"{"playerRequest":{"videoId":"dQw4w9WgXcQ","playbackContext":{"#,
+            r#""contentPlaybackContext":{"currentUrl":"/watch?v=dQw4w9WgXcQ","vis":0,"#,
+            r#""splay":false,"autoCaptionsDefaultOn":false,"autonavState":"STATE_NONE","#,
+            r#""html5Preference":"HTML5_PREF_WANTS","signatureTimestamp":20802,"#,
+            r#""referer":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","lactMilliseconds":"-1","#,
+            r#""watchAmbientModeContext":{"hasShownAmbientMode":true,"watchAmbientModeEnabled":true}},"#,
+            r#""devicePlaybackCapabilities":{"supportsVp9Encoding":true,"supportXhr":true}},"#,
+            r#""racyCheckOk":true,"contentCheckOk":true},"#,
+            r#""watchNextRequest":{"videoId":"dQw4w9WgXcQ","racyCheckOk":true,"contentCheckOk":true,"#,
+            r#""autonavState":"STATE_NONE","playbackContext":{"vis":0,"lactMilliseconds":"-1"},"#,
+            r#""captionsRequested":false}}"#,
+        );
+        assert_eq!(body, expected, "the get_watch body layout");
+    }
 
     /// A login rejection in the signed-in path is the user's credential
     /// problem, not a server throttle; everything else maps as usual.

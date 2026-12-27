@@ -229,6 +229,17 @@ upstream bugs block the Piped API and no release fixes them yet:
    `cver`, `cplayer`, `cbr`, `cbrver`, `cos`, `cplatform`, `hl`, `cr`) the
    URL lacks; its errors never carry the URL. yt-dlp's "mark watched" uses
    the same two URLs as plain GETs.
+23. `get_watch` (yt-get-watch, 2026-12-27): `RustyPipeQuery::get_watch`
+   fetches a video's player and watch-next data in one desktop WEB
+   `/youtubei/v1/get_watch` request, as the browser does for every video it
+   navigates to (capture 2026-12-27: its watch page never calls `player`;
+   the 12-24 `player` calls were hover previews). Body `{context,
+   playerRequest, watchNextRequest}` in the browser's field order (no
+   `params`, which comes from the clicked link; `racyCheckOk`/
+   `contentCheckOk` true); the answer, a JSON array of parts, maps through
+   the existing `Player` and `VideoDetails` mappers.
+   `get_watch_request_layout` returns the body text for layout tests. Not
+   copied: the gzipped body (no compression crate in rustypipe).
 
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
@@ -313,3 +324,6 @@ once a release contains them.
 - `src/client/response/player.rs`, `src/model/mod.rs`, `src/client/player.rs`,
   `src/client/mod.rs` — patch 22 (`PlaybackTracking`,
   `VideoPlayer.playback_tracking`, `RustyPipeQuery::send_playback_report`).
+- `src/client/response/player.rs`, `src/client/player.rs`, `src/client/mod.rs`
+  — patch 23 (`GetWatch`, `RustyPipeQuery::get_watch`,
+  `get_watch_request_layout`).

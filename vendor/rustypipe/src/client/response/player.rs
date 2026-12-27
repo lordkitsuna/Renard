@@ -29,6 +29,24 @@ pub(crate) struct Player {
     pub playback_tracking: Option<PlaybackTracking>,
 }
 
+/// The `get_watch` answer (rustpiped patch 23): parts streamed as one JSON
+/// array, one carrying the player response and one the watch-next
+/// (`/next`) response.
+#[derive(Debug, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct GetWatch {
+    pub parts: Vec<GetWatchPart>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GetWatchPart {
+    #[serde(default)]
+    pub player_response: Option<Player>,
+    #[serde(default)]
+    pub watch_next_response: Option<super::VideoDetails>,
+}
+
 /// The `playbackTracking` URLs kept by rustpiped patch 22. Their query
 /// carries signed ids: treat them like tokens, never log them.
 #[derive(Default, Debug, Deserialize)]

@@ -1883,6 +1883,21 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+yt-get-watch (12-27, owner: "lets go with both ... #1 up now"): signed-in fetches ask like the page.
+- Why: the throwaway account plays in real Chrome on the server's address
+  while Renard's signed-in player calls are refused. A capture of that
+  Chrome (2026-12-27) showed its watch page never calls
+  `/youtubei/v1/player`: the first video comes in the watch HTML, every
+  click is one `/youtubei/v1/get_watch` (player and watch-next requests
+  together). The 12-24 `player` calls were home-page hover previews.
+- rustypipe patch 23: `get_watch` with the browser's body layout; the
+  answer's two parts map through the existing mappers. Renard's
+  `streams_with_credentials` uses it in place of `player_from_client` +
+  `video_details` (one request instead of two).
+- Not copied: the gzipped body, the link's `params`, the page's context
+  extras (`configInfo`, `deviceExperimentId`, `rolloutToken`,
+  `clickTracking`, `adSignalsInfo`), the page's `att/log`.
+
 yt-watch-reports (12-27, owner: "lets work on sending that data"): a signed-in viewer's watching is reported to YouTube.
 - Why: from 01:52 UTC YouTube refused every signed-in player call of the
   owner's throwaway account while the owner's own account played fine in

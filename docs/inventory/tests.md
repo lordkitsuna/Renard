@@ -707,6 +707,12 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## yt-get-watch (12-27)
+- `extractor/src/rusty_pipe_extractor.rs`
+  `the_get_watch_body_is_laid_out_like_the_browsers`: the signed-in
+  fetch's body matches the browser capture's fields and order. The answer
+  mapping is checked live (signed-in network tests, the cookie test).
+
 ## yt-watch-reports (12-27)
 - `api/src/watch_reports_tests.rs`: guest streams report nothing; the
   first play sends the playback report once with the answer's nonce; the

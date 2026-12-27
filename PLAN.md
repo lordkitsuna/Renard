@@ -109,7 +109,11 @@ Findings: HISTORY.md sabr-web-2. In order:
 Nothing queued. Left on purpose (docs/inventory/sabr-wire.md "Browser
 behaviour"): preferred formats (Renard's player needs exact codecs), the
 rare per-format reports (field 6), the audio-language context, pacing.
-Done: yt-watch-reports (12-27) — signed-in playback reported to YouTube
+Next (owner 12-27): keeper-fetch — the session keeper's Chromium fetches
+the signed-in player data (watch page or in-page `get_watch`) for Renard,
+once yt-get-watch is live and checked.
+Done: yt-get-watch (12-27) — signed-in fetches use the page's `get_watch`
+request instead of `player` + `next`; yt-watch-reports (12-27) — signed-in playback reported to YouTube
 as the page does (to confirm after deploy: the account's history fills);
 sabr-web-6 (12-25) — every WEB request presents the keeper's
 browser (headers, sign-in hash, context; TLS left as is, owner 12-25);

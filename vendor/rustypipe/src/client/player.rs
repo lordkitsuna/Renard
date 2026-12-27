@@ -113,6 +113,74 @@ struct QWatchAmbientMode {
     watch_ambient_mode_enabled: bool,
 }
 
+/// The browser's `get_watch` body (rustpiped patch 23, capture
+/// 2026-12-27): the player and watch-next requests in one call.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QGetWatch<'a> {
+    player_request: QWatchPlayer<'a>,
+    watch_next_request: QWatchNext<'a>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QWatchPlayer<'a> {
+    video_id: &'a str,
+    playback_context: QWatchPlaybackContext<'a>,
+    racy_check_ok: bool,
+    content_check_ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service_integrity_dimensions: Option<ServiceIntegrity>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QWatchPlaybackContext<'a> {
+    content_playback_context: QWatchContentContext<'a>,
+    device_playback_capabilities: QDevicePlaybackCapabilities,
+}
+
+/// The browser's fields in its order (capture 2026-12-27, all 4 requests).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QWatchContentContext<'a> {
+    current_url: &'a str,
+    vis: u8,
+    splay: bool,
+    auto_captions_default_on: bool,
+    autonav_state: &'static str,
+    html5_preference: &'static str,
+    signature_timestamp: SignatureTimestamp<'a>,
+    referer: &'a str,
+    lact_milliseconds: &'static str,
+    watch_ambient_mode_context: QShownAmbientMode,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QShownAmbientMode {
+    has_shown_ambient_mode: bool,
+    watch_ambient_mode_enabled: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QWatchNext<'a> {
+    video_id: &'a str,
+    racy_check_ok: bool,
+    content_check_ok: bool,
+    autonav_state: &'static str,
+    playback_context: QWatchNextPlayback,
+    captions_requested: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QWatchNextPlayback {
+    vis: u8,
+    lact_milliseconds: &'static str,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct QDevicePlaybackCapabilities {
@@ -337,6 +405,53 @@ impl RustyPipeQuery {
                 unlocalized: true,
                 session_po_token: player_po.session_po_token,
                 page: browser.then_some(page.as_str()),
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// The player and watch-next data of a video in one desktop WEB
+    /// `get_watch` request, as the browser fetches a video it navigates to
+    /// (rustpiped patch 23; it never calls `player` for watching).
+    ///
+    /// `racyCheckOk`/`contentCheckOk` are sent `true` (the browser's
+    /// values after the viewer confirmed a content warning), so such videos
+    /// play instead of answering the warning.
+    pub async fn get_watch<S: AsRef<str> + Debug>(
+        &self,
+        video_id: S,
+    ) -> Result<(VideoPlayer, crate::model::VideoDetails), Error> {
+        let video_id = video_id.as_ref();
+        let client_type = ClientType::Desktop;
+        let (deobf, player_po) = tokio::try_join!(self.client.get_deobf_data(), async {
+            if client_type.needs_po_token() {
+                self.get_player_po_token(video_id).await
+            } else {
+                Ok(PlayerPoToken::default())
+            }
+        })?;
+        let page = format!("/watch?v={video_id}");
+        let referer = format!("https://www.youtube.com/watch?v={video_id}");
+        let request_body = get_watch_body(
+            video_id,
+            &page,
+            &referer,
+            &deobf.sts,
+            player_po.content_po_token,
+        );
+        self.execute_request_ctx::<response::player::GetWatch, _, _>(
+            client_type,
+            "get_watch",
+            video_id,
+            "get_watch",
+            &request_body,
+            MapRespOptions {
+                visitor_data: player_po.visitor_data.as_deref(),
+                deobf: Some(&deobf),
+                unlocalized: true,
+                session_po_token: player_po.session_po_token,
+                page: Some(page.as_str()),
                 ..Default::default()
             },
         )
@@ -669,6 +784,107 @@ impl MapResponse<VideoPlayer> for response::Player {
                 video_playback_ustreamer_config,
                 playback_tracking,
             },
+            warnings,
+        })
+    }
+}
+
+/// The browser's `get_watch` body for `video_id` (rustpiped patch 23).
+fn get_watch_body<'a>(
+    video_id: &'a str,
+    page: &'a str,
+    referer: &'a str,
+    sts: &'a str,
+    po_token: Option<ServiceIntegrity>,
+) -> QGetWatch<'a> {
+    QGetWatch {
+        player_request: QWatchPlayer {
+            video_id,
+            playback_context: QWatchPlaybackContext {
+                content_playback_context: QWatchContentContext {
+                    current_url: page,
+                    vis: 0,
+                    splay: false,
+                    auto_captions_default_on: false,
+                    autonav_state: "STATE_NONE",
+                    html5_preference: "HTML5_PREF_WANTS",
+                    signature_timestamp: sts
+                        .parse()
+                        .map_or(SignatureTimestamp::Text(sts), SignatureTimestamp::Number),
+                    referer,
+                    lact_milliseconds: "-1",
+                    watch_ambient_mode_context: QShownAmbientMode {
+                        has_shown_ambient_mode: true,
+                        watch_ambient_mode_enabled: true,
+                    },
+                },
+                device_playback_capabilities: QDevicePlaybackCapabilities {
+                    supports_vp9_encoding: true,
+                    support_xhr: true,
+                },
+            },
+            racy_check_ok: true,
+            content_check_ok: true,
+            service_integrity_dimensions: po_token,
+        },
+        watch_next_request: QWatchNext {
+            video_id,
+            racy_check_ok: true,
+            content_check_ok: true,
+            autonav_state: "STATE_NONE",
+            playback_context: QWatchNextPlayback {
+                vis: 0,
+                lact_milliseconds: "-1",
+            },
+            captions_requested: false,
+        },
+    }
+}
+
+/// The `get_watch` body Renard sends for `video_id`, as JSON text in
+/// field order, with `signature_timestamp` and no PO token: for checking
+/// its layout against a browser capture (rustpiped patch 23). Never sent as
+/// is (the request adds the context and the token).
+pub fn get_watch_request_layout(video_id: &str, signature_timestamp: &str) -> String {
+    let page = format!("/watch?v={video_id}");
+    let referer = format!("https://www.youtube.com/watch?v={video_id}");
+    serde_json::to_string(&get_watch_body(
+        video_id,
+        &page,
+        &referer,
+        signature_timestamp,
+        None,
+    ))
+    .unwrap_or_default()
+}
+
+impl MapResponse<(VideoPlayer, crate::model::VideoDetails)> for response::player::GetWatch {
+    fn map_response(
+        self,
+        ctx: &MapRespCtx<'_>,
+    ) -> Result<MapResult<(VideoPlayer, crate::model::VideoDetails)>, ExtractionError> {
+        let mut player = None;
+        let mut details = None;
+        for part in self.parts {
+            if let Some(response) = part.player_response {
+                player = Some(response);
+            }
+            if let Some(response) = part.watch_next_response {
+                details = Some(response);
+            }
+        }
+        let player = player.ok_or(ExtractionError::InvalidData(Cow::Borrowed(
+            "get_watch: no player response",
+        )))?;
+        let details = details.ok_or(ExtractionError::InvalidData(Cow::Borrowed(
+            "get_watch: no watch-next response",
+        )))?;
+        let player = player.map_response(ctx)?;
+        let details = details.map_response(ctx)?;
+        let mut warnings = player.warnings;
+        warnings.extend(details.warnings);
+        Ok(MapResult {
+            c: (player.c, details.c),
             warnings,
         })
     }

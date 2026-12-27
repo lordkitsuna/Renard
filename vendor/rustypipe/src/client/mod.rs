@@ -31,6 +31,7 @@ mod channel_rss;
 
 mod browser;
 pub use browser::{browser_profile, set_browser_profile, BrowserProfile};
+pub use player::get_watch_request_layout;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
