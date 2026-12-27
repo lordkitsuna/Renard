@@ -1,58 +1,77 @@
 # Starter prompt: Renard's own fork of rustypipe
 
-Paste everything below the line into a new session in the Renard repo.
+Paste everything below the line into a new session. The session works in
+the **fork's own repository**, not in Renard's. Renard is read for
+reference and changes only at the end, in one small step, to depend on
+the fork.
 
 ---
 
 ## Goal
 
-Turn `vendor/rustypipe` into Renard's own maintained crate. Today it is
-rustypipe 0.11.4 from crates.io with 23 local patches. It sits outside
-the workspace, wired in with `[patch.crates-io]`. Its own tests cannot run
-here, and it is still built against upstream's layout. The owner decided
-(12-27) to fork it fully. Upstream has not released since 0.11.4
-(2025-04-23), and Renard now needs requests that look exactly like
-YouTube's own web page. A patch file per change no longer fits that.
+Maintain rustypipe as Renard's own fork, in a separate repository: a
+fork of upstream rustypipe (`https://codeberg.org/ThetaDev/rustypipe`,
+the `repository` of its 0.11.4 crate).
 
-The first new feature the fork must make possible is gzipped request
-bodies, as the browser sends them (see "What we need now").
+- **Today:** Renard carries rustypipe 0.11.4 copied into its tree
+  (`vendor/rustypipe`) with 23 local patches, wired in with
+  `[patch.crates-io]`. Its tests cannot run there.
+- **The fork:** gets those patches as commits on top of upstream's
+  0.11.4, runs its own tests, and takes the new work. Renard then pulls it
+  in as a git dependency.
+- **Why (owner, 12-27):** upstream has not released since 0.11.4
+  (2025-04-23), and Renard needs requests that look exactly like
+  YouTube's own web page. A separate repo also keeps this work from
+  conflicting with sessions working in Renard.
 
-## Owner decisions that start this work (12-27)
+The first new feature is gzipped request bodies, as the browser sends
+them (see "What we need now").
 
-- Fork rustypipe fully into the repo. This request itself is the owner's
-  approval to change `Cargo.toml`, `Cargo.lock` and `vendor/`, and to
-  move the crate. Say in each commit what moved.
-- Gzip request bodies: approved. `flate2` is already in `Cargo.lock`
-  (transitively, through reqwest's `gzip` feature). Using it directly
-  adds a direct dependency; name it in the commit message.
-- **Ask the owner before** adding any other dependency, including the
-  fork's own dev-dependencies (`insta`, `rstest`, `path_macro`,
-  `tokio-test`, `tracing-test` in `vendor/rustypipe/Cargo.toml`). List
-  them with what each test needs, and ask once.
-- Keep the GPL-3.0 licence and notices of rustypipe's files: Renard is
-  AGPL-3.0-or-later, which may include GPL-3.0 code, but the notices stay.
-  Name the origin (rustypipe 0.11.4, its upstream URL in `PATCHES.md`) in
-  the crate's README.
+## Setup (the owner does the first step)
 
-## Read first
+1. The owner creates the fork repository on their GitHub account (for
+   example `rustypipe`) and gives the session its SSH URL. Codeberg
+   cannot be forked into GitHub with a button: a new repo with upstream's
+   history pushed to it is the fork.
+2. Clone it into its own folder next to the Renard clone, never inside
+   Renard's tree. Add upstream as the remote `upstream`. Check that tag
+   `v0.11.4` exists there (it is the base); if it is named differently,
+   find the commit that matches the 0.11.4 release and say so.
+3. Use the same git identity Renard's commits use (the repo-local one
+   in Renard's clone) and the same commit trailers.
 
-1. `AGENTS.md` (all rules apply). Then `STYLE.md`, `docs/ARCHITECTURE.md`
-   and `PLAN.md`.
+## Owner decisions (12-27)
+
+- The fork lives in its own repo. Renard keeps `vendor/rustypipe` until
+  the fork is ready. Then one Renard change switches to the fork: a git
+  dependency pinned to a tag or commit, `vendor/` removed, `Cargo.lock`
+  updated.
+- Gzip request bodies are approved (`flate2`; Renard's `Cargo.lock`
+  already has it through reqwest's `gzip` feature).
+- The fork's existing dev-dependencies (`insta`, `rstest`, `path_macro`,
+  `tokio-test`, `tracing-test`) are fine in its own repo. Ask the owner
+  before adding any other dependency.
+- Keep rustypipe's GPL-3.0 licence and notices. Renard is
+  AGPL-3.0-or-later, which may include GPL-3.0 code.
+
+## Read first (in the Renard repo, read only)
+
+1. Renard's `AGENTS.md`: its rules on secrets, tests, notes and commits
+   apply to this work too. Also `STYLE.md` for anything new you write.
 2. `vendor/rustypipe/PATCHES.md`: every change made so far (patches
-   1–23), with the files each touched. This is the fork's history. Keep
-   it as a changelog in the new crate.
+   1–23), with the files each touched. This is what the fork must carry.
 3. `docs/DECISIONS.md`: "YouTube" and "Signed-in SABR first", including
-   "Playback reports" and "Fetch like the page" (12-27).
+   "Playback reports", "Fetch like the page" and "Fork rustypipe" (12-27).
 4. `docs/inventory/sabr-wire.md`, these sections: "Browser identity
    (sabr-web-6)", "Playback reports (yt-watch-reports)" and "The page's
    own fetch (yt-get-watch)". They hold the captured facts the requests
    must match.
 5. `HISTORY.md`: entries `sabr-web-6`, `yt-watch-reports` and
    `yt-get-watch`.
-6. The only user of the crate is `crates/extractor`
+6. The only user of the crate is Renard's `crates/extractor`
    (`rusty_pipe_extractor.rs` and the `convert` and `*_convert` modules),
-   plus `crates/server` (one live test). Inventory which public API
-   Renard actually calls before cutting anything.
+   plus one live test in `crates/server`. That is the public API the fork
+   must keep, or change together with Renard.
 
 ## Where things stand (12-27)
 
@@ -65,37 +84,40 @@ bodies, as the browser sends them (see "What we need now").
   - yt-get-watch (patch 23): the signed-in fetch uses the page's
     `get_watch` request instead of `player` + `next`.
 
-  Neither is deployed or checked against YouTube yet at the time of
-  writing. Read `git log` and `PLAN.md` to see whether they are now.
-- Next after this fork, owner-approved: "keeper-fetch". The session
+  Neither was deployed or checked against YouTube yet when this was
+  written; Renard's `git log` and `PLAN.md` say whether they are now.
+- **While the fork is in progress, Renard may still change
+  `vendor/rustypipe`.** Before the switch, port every patch added after
+  23 (check `PATCHES.md` for new numbers).
+- Next after the fork, owner-approved: "keeper-fetch". The session
   keeper's real Chromium fetches the signed-in player data for Renard.
   It is not part of this work, but the fork must not make it harder.
 
 ## What we need now
 
-1. **The move.** Make the crate a workspace member, for example
-   `crates/rustypipe` (keep the package name `rustypipe` at first, so
-   `crates/extractor` does not change). Drop `[patch.crates-io]` and the
-   `exclude = ["vendor"]` entry, and point the workspace dependency at the
-   path.
-   - Restore a normal `Cargo.toml`: the vendored one is the registry's
-     normalized form.
-   - Do it as a pure move first, in its own commit, with no
-     reformatting.
-2. **Lints.** The workspace lints and `clippy -D warnings` will not pass
-   on 37,000 lines of upstream code. Patch 5 even silences warnings with
-   `#![allow(warnings)]`. STYLE.md forbids new `#[allow]`.
-   - Propose a plan to the owner before applying one. For example: the
-     crate opts out of the workspace lint table at first, with its own
-     table, then a cleanup step by step, until it takes the workspace's
-     rules.
-   - Do not weaken the workspace's own lints.
-3. **Its tests run.** Make the fork's unit tests part of
-   `cargo test --workspace`, once the owner approves the dev-dependencies.
-   - Tests that talk to YouTube must be named `net_*` and ignored like
-     Renard's (see "Network tests" below).
-   - Fixtures must contain no account data: use anonymous answers only,
-     or redact them.
+1. **Patches as commits.** On a branch from upstream's 0.11.4, apply
+   Renard's patches 1–23, one commit each (or a few commits that group
+   them, if the history makes that clearer), with the patch's number and
+   name in the message.
+   - Get each change by diffing Renard's `vendor/rustypipe/src` (and
+     `testfiles`) against upstream's 0.11.4.
+   - The vendored `Cargo.toml` is the registry's normalized form: port
+     its dependency changes into upstream's real `Cargo.toml`, not the
+     file.
+   - When the branch is done, `src/` must match Renard's vendored copy
+     exactly: check it with a diff.
+2. **Its tests run.** `cargo test` in the fork passes, or the failures
+   are listed with their causes.
+   - Upstream's tests that talk to YouTube must be kept apart: ignored or
+     behind a feature, never run by default. Renard's network-test rule
+     applies (see below).
+   - Snapshot tests that the patches changed get their snapshots
+     updated, one commit per patch area, with a reason.
+   - New fixtures contain no account data: anonymous answers, or
+     redacted ones.
+3. **Lints.** Patch 5 silences all warnings with `#![allow(warnings)]`.
+   In the fork, remove it and fix what appears, or propose a plan to the
+   owner if that is large. Don't add new `#[allow]`.
 4. **Gzip request bodies.** The browser sends every `/youtubei/v1/*` POST
    with `content-encoding: gzip` and a gzipped JSON body (captures 12-24
    and 12-27). Do the same for the desktop WEB requests
@@ -109,8 +131,8 @@ bodies, as the browser sends them (see "What we need now").
 5. **Page fields we do not send yet.** The `get_watch` body
    (sabr-wire.md "The page's own fetch") lacks:
    - `playerRequest.params`: the clicked link's `playerParams`. Find
-     where the watch-next and feed answers carry it per item, and whether
-     Renard can pass it through from the link the viewer clicked.
+     where the watch-next and feed answers carry it per item, and expose
+     it so Renard can pass it through from the link the viewer clicked.
    - The page's context extras: `configInfo`, `deviceExperimentId`,
      `rolloutToken`, `clickTracking`, `adSignalsInfo`,
      `request.consistencyTokenJars`. Find out which come from earlier
@@ -118,49 +140,52 @@ bodies, as the browser sends them (see "What we need now").
      JS makes. Write down which are reachable. The keeper-fetch step
      covers the rest.
 
-   Each field the fork can source honestly is a separate small change,
-   each with its capture fact and a layout test like
-   `the_get_watch_body_is_laid_out_like_the_browsers` in
-   `crates/extractor/src/rusty_pipe_extractor.rs`.
-6. **Clean-ups for later**, once the above is in: drop unused modules
-   (check the inventory from "Read first" point 6; Renard uses music
-   search), remove upstream's own report and cache files if Renard
-   doesn't use them, and replace patch-style comments with normal docs.
+   Each field the fork can source honestly is its own commit, with its
+   capture fact and a layout test. Renard's
+   `the_get_watch_body_is_laid_out_like_the_browsers`
+   (`crates/extractor/src/rusty_pipe_extractor.rs`) shows the form; the
+   fork can now hold such tests itself.
+6. **The switch (the last step, in Renard).** Once the owner agrees the
+   fork is ready, one Renard change, in a Renard session or this one:
+   - depend on the fork by git URL, pinned to a tag or commit;
+   - drop `[patch.crates-io]`, `exclude = ["vendor"]` and
+     `vendor/rustypipe`;
+   - move the changelog out of `PATCHES.md`;
+   - update AGENTS.md's `vendor/rustypipe/` line, `docs/ARCHITECTURE.md`
+     and docs/dev-environment.md;
+   - run all of Renard's checks, the network tests included (ask first).
 
 ## Rules that matter most here
 
 - **Network tests (owner 12-27):** YouTube-facing tests run once per batch
-  of commits before a deploy, never per commit, and at most one rerun.
-  Ask the owner before each such run. Regular checks make no YouTube
-  traffic: run them with
-  `env -u RENARD_BROWSER_RUNNER -u RENARD_REQUIRE_BROWSER` after sourcing
-  `.agent-tmp/tools/env.sh`. No ad-hoc probes against YouTube (yt-dlp,
+  of changes before a deploy, never per commit, and at most one rerun.
+  Ask the owner before each such run, in the fork too. Default test runs
+  make no YouTube traffic. No ad-hoc probes against YouTube (yt-dlp,
   scripts, curl) without asking.
-- **Secrets:** captures of the throwaway account live only in
+- **Secrets:** captures of the throwaway account live only in Renard's
   `.agent-tmp/re/raw/` and contain live cookies and tokens. Never print
   their values.
   - Read them only through redacting scripts. `.agent-tmp/re/player_cmp.cjs`
     prints header names and body key trees with tokens shown only as
     lengths. `.agent-tmp/har/sanitize_har.py` is the HAR equivalent.
-  - Never commit any part of them.
-- **Behaviour must not change by accident:** the fork's first commits are
-  moves. Every behaviour change has its own commit, test and
-  `HISTORY.md` entry.
-- Working notes go in `.agent-tmp/` (`TASK.md`, `WORK.md`, `FINDINGS.md`)
-  as AGENTS.md says. The earlier session's findings are in
-  `.agent-tmp/FINDINGS.md` (local, not in the repo): see its 12-27
-  sections.
+  - Never copy any part of them into the fork.
+- **Behaviour must not change by accident:** the ported patches change
+  nothing beyond what `PATCHES.md` says. Every new behaviour has its own
+  commit and test, and a line in the fork's changelog.
+- Working notes go in a gitignored `.agent-tmp/` folder in the fork
+  (`TASK.md`, `WORK.md`, `FINDINGS.md`, as Renard's AGENTS.md describes).
+  The earlier session's findings are in Renard's local
+  `.agent-tmp/FINDINGS.md` (not in its repo): see its 12-27 sections.
 
 ## Done means
 
-- `vendor/` is gone (or holds nothing of rustypipe), and the crate builds
-  as a workspace member.
-- All checks pass: fmt, build without warnings, clippy, regular tests and
-  database tests, with the crate's own tests included once approved.
-- Desktop WEB requests send gzipped bodies like the browser's.
-- `PLAN.md`, `HISTORY.md`, `docs/ARCHITECTURE.md` (the crate list) and
-  `docs/inventory/tests.md` are updated.
-- The changelog (the former `PATCHES.md`) lives in the new crate, and
-  AGENTS.md's `vendor/rustypipe/` line points to it.
-- A list for the owner of what could not be sourced for the page fields
-  (point 5), as input for keeper-fetch.
+- The fork's branch carries patches 1–23 (plus any newer ones), its
+  tests pass by default without YouTube traffic, and it has no blanket
+  `#![allow(warnings)]`.
+- Desktop WEB requests send gzipped bodies like the browser's, with a
+  test.
+- A changelog in the fork lists each Renard change.
+- A list for the owner of which page fields (point 5) could be sourced
+  and which could not, as input for keeper-fetch.
+- The switch (point 6) is either done, with all of Renard's checks
+  passing, or written up for a Renard session to do.

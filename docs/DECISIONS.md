@@ -312,11 +312,13 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   is live, the session keeper's real Chromium fetches for Renard (the
   page's request, PO token and attestation), with the emulation kept as
   the other path.
-- Fork rustypipe (owner 12-27): `vendor/rustypipe` (0.11.4 plus 23
-  patches) becomes Renard's own maintained crate in the workspace, its
-  GPL-3.0 notices kept. Gzipped request bodies (`flate2`) are approved
-  with it; other new dependencies, the fork's dev-dependencies included,
-  are asked for first. Plan: `docs/rustypipe-fork/STARTER_PROMPT.md`.
+- Fork rustypipe (owner 12-27): Renard's patches (0.11.4 plus 23) move
+  into a fork of upstream rustypipe in its own repository, where its
+  tests run and new work happens; Renard then depends on it by git URL
+  and drops `vendor/`. GPL-3.0 notices kept. Gzipped request bodies
+  (`flate2`) approved; the fork's existing dev-dependencies are fine in
+  its repo; other new dependencies are asked for first. Plan:
+  `docs/rustypipe-fork/STARTER_PROMPT.md`.
 
 ## Name and look (owner 12-19)
 - The project is **Renard** (was rustpiped). Program, packages, paths and the
