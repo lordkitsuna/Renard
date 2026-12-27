@@ -707,6 +707,13 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## fix-pause-resume (12-26)
+- `tests/browser/ui_smoke.cjs` `stream_recovery`: segment requests
+  (`/proxy/videoplayback`, `/proxy/sabr/`) are refused with the 404 of a
+  dropped session. A few refusals: playback recovers at the seek position
+  and keeps playing. All refused: the Retry message appears, `rp:pos:<id>`
+  keeps the position, and Retry resumes there.
+
 ## fix-guest-cutoff (12-26)
 - `rate_limited_extractor/tests/misc.rs`: throttle detection now takes the
   refusals in the shape `map_error` produces (the old input was rustypipe's

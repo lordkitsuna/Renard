@@ -239,6 +239,10 @@ the `dash` field of `streams.rs`.
   `X-Forwarded-For` for bucketing to mean anything). A `spawn_sweep()`
   job calls `sweep()` every `SABR_SWEEP_PERIOD` (60 s); it drops idle
   table streams, their sids and their init-fallback entries.
+  A paused player therefore loses its session after 2-3 minutes; on
+  resume its segments answer 404, and `player.js` reloads the same
+  manifest at the paused position, which opens a fresh session
+  (fix-pause-resume).
 - **sid**: 64 hex chars from `auth::new_token()`; one sid per (owner,
   video) is reused across manifests. Unknown, expired or
   wrong-owner sids answer an identical 404 — no enumeration signal.

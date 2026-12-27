@@ -1883,6 +1883,23 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-pause-resume (12-26, owner report): a long pause no longer kills the player or its place.
+- A paused SABR session is dropped after 120 s idle; on resume its segments
+  answered 404. The player tried the plain links once, and when that
+  failed it destroyed itself, leaving a dead player. The destroyed element
+  then read 0 s, and the pagehide save of 0 s erased the stored position,
+  so a reload started over.
+- `player.js`: a stream that dies after it played is reloaded at the same
+  position and play state, first from the same source (the server opens a
+  fresh session, with fresh links), then from the plain links. Every
+  death gets the full ladder, up to three a minute. When all steps fail,
+  the player shows "Could not load the video." with a Retry that rebuilds
+  it at that position, which is also saved for a page reload.
+  `savePosition` never writes from an element with no media loaded.
+- Browser smoke `stream_recovery`: a few refused segment requests recover
+  at the position, still playing; refusing every request ends in Retry
+  with the position kept, and Retry resumes there.
+
 fix-guest-cutoff (12-26, behaviour audit; owner chose guest-only): bot checks slow guests.
 - The rate layer's breaker never opened on YouTube's bot check: `is_throttle`
   looked for rustypipe's error, but `map_error` had already turned it into

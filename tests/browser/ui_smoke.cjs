@@ -919,6 +919,93 @@ async function main() {
     true
   );
 
+  /* ---- f2. stream_recovery (fix-pause-resume) ---------------------------- */
+  /* A paused SABR session is dropped after 120 s idle; on resume its
+     segments answer 404. Simulated here by refusing segment requests: a
+     few refusals must be recovered at the same position, playing; refusing
+     everything must end in the Retry message with the position kept, and
+     Retry must resume there. "Failed to load resource" console lines are
+     the refusals themselves and do not fail the check. */
+  errors.length = 0;
+  let refuse = 0;
+  let refused = 0;
+  const SEGMENTS = /\/proxy\/(videoplayback|sabr\/)/;
+  const refuseRoute = (route) => {
+    if (refuse > 0) {
+      refuse -= 1;
+      refused += 1;
+      return route.fulfill({ status: 404, body: "this stream link is no longer valid" });
+    }
+    return route.continue();
+  };
+  await page.route(SEGMENTS, refuseRoute);
+  const seekAndPlay = (at) =>
+    page.evaluate((target) => {
+      const v = document.querySelector("video");
+      if (!v) {
+        return false;
+      }
+      v.muted = true;
+      v.currentTime = target;
+      v.play().catch(function () { /* polled below */ });
+      return true;
+    }, at).catch(() => false);
+  const recoveryNotes = [];
+  let recovered = false;
+  let diedKept = false;
+  let retried = false;
+  if (await playMuted(30000)) {
+    refuse = 6;
+    await seekAndPlay(150);
+    const state = await poll(
+      page,
+      () => {
+        const v = document.querySelector("video");
+        if (document.querySelector(".player-message")) {
+          return "message";
+        }
+        return v && v.readyState >= 2 && !v.paused && v.currentTime >= 148 ? "playing" : null;
+      },
+      60000
+    );
+    recovered = state === "playing" && refused >= 2;
+    recoveryNotes.push("few refusals: " + state + " after " + refused + " refused");
+    refuse = 100000;
+    refused = 0;
+    await seekAndPlay(60);
+    const retry = await poll(page, () => document.querySelector(".player-retry") !== null, 90000);
+    const kept = await page.evaluate((key) => window.localStorage.getItem(key), POSITION_KEY).catch(() => null);
+    diedKept = retry === true && kept !== null && Math.abs(parseInt(kept, 10) - 60) <= 3;
+    recoveryNotes.push("all refused: retry=" + (retry === true) + " saved=" + kept);
+    refuse = 0;
+    if (retry === true) {
+      await page.click(".player-retry").catch(() => {});
+      const at = await poll(
+        page,
+        () => {
+          const v = document.querySelector("video");
+          return v && v.readyState >= 2 ? v.currentTime : null;
+        },
+        60000
+      );
+      retried = at !== null && Math.abs(at - 60) <= 5;
+      recoveryNotes.push("after Retry at " + (at === null ? "never ready" : Math.round(at) + "s"));
+    }
+  } else {
+    recoveryNotes.push("did not start playing");
+  }
+  await page.unroute(SEGMENTS, refuseRoute);
+  const realErrors = errors.filter((e) => e.indexOf("Failed to load resource") === -1);
+  record(
+    "stream_recovery",
+    recovered && diedKept && retried && realErrors.length === 0,
+    recoveryNotes.join("; ") + "; " +
+      (realErrors.length === 0 ? "no other errors" : "errors: " + realErrors.join(" | ").slice(0, 300)),
+    true
+  );
+  errors.length = 0;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+
   /* ---- g. sponsorblock_loaded -------------------------------------------- */
   errors.length = 0;
   await page.waitForFunction(() => window.rpPlayer !== undefined, null, {

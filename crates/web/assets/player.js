@@ -42,6 +42,9 @@
   var generation = 0;
   var retryTimer = 0;
   var lastSavedAt = -Infinity;
+  /* fix-pause-resume: where a player that died mid-playback stood; the
+     Retry rebuild starts there (once) even without a saved position. */
+  var recoverAt = null;
   var uiPrefs = null;
   var prefsCsrf = null;
 
@@ -72,6 +75,11 @@
   /* The start position: the server's data-start (from ?t=) wins, then the
      saved position when it is past the first 5 s. */
   function initialPosition() {
+    if (recoverAt !== null) {
+      var at = recoverAt;
+      recoverAt = null;
+      return at;
+    }
     if (startAttribute !== null) {
       var requested = parseInt(startAttribute, 10);
       if (!isNaN(requested) && requested >= 0) {
@@ -412,6 +420,12 @@
   }
   function savePosition() {
     if (noHistory) {
+      return;
+    }
+    /* fix-pause-resume: an element with no media loaded (a player torn
+       down after an error, or one mid-reload) reads 0 s; saving that
+       erased the real position, so a reload started over. */
+    if (!video.readyState) {
       return;
     }
     var time = video.currentTime;
@@ -1066,6 +1080,7 @@
      resume position is the load start (0 for live). Resolves true when
      Shaka owns playback, false when the caller must run the native path.
      On any error the player is destroyed before resolving. Never throws. */
+  var RECOVERIES_PER_MINUTE = 3;
   function tryShaka(media, payload, id, start) {
     var url = shakaSource(payload, id);
     if (!url) {
@@ -1104,11 +1119,18 @@
         }
       }
     }
-    /* web-4: a stream that dies after it played (a SABR session YouTube
-       stopped trusting) switches once to the plain links at the same
-       position instead of tearing the player down. */
+    /* web-4, fix-pause-resume: a stream that dies after it played (a SABR
+       session the server dropped while paused, 120 s idle, or one YouTube
+       stopped trusting; plain links that expired) is reloaded at the same
+       position and play state instead of tearing the player down: first
+       the same source (the server opens a fresh session, with fresh
+       links), then the plain links. Each death gets that ladder again,
+       at most RECOVERIES_PER_MINUTE times a minute. When every step fails,
+       the player shows "Could not load" with a Retry that rebuilds it
+       at that position. */
     var loaded = false;
     var recovering = false;
+    var recoveries = [];
     var pickerHome = null;
     /* The position and play state of the reload in progress: a second
        reload that interrupts it (a quick second press of "Audio only")
@@ -1159,15 +1181,65 @@
         });
     }
     function onError() {
-      var plain = plainSource(url);
-      if (!loaded || recovering || !plain || failed) {
+      if (!loaded || failed) {
         fail();
         return;
       }
-      recovering = true;
-      reloadAt(plain, media.currentTime || start || 0, media.paused).catch(function () {
-        fail();
+      if (recovering) {
+        return; /* the reload in progress handles its own failure */
+      }
+      var now = Date.now();
+      recoveries = recoveries.filter(function (at) {
+        return now - at < 60000;
       });
+      /* A live stream reloads at its live edge (no start time). */
+      var at = payload.livestream === true
+        ? null
+        : media.currentTime || (pending && pending.at) || start || 0;
+      var wasPaused = pending ? pending.paused : media.paused;
+      if (recoveries.length >= RECOVERIES_PER_MINUTE) {
+        died(at);
+        return;
+      }
+      recoveries.push(now);
+      recovering = true;
+      var steps = [url];
+      var plain = plainSource(url);
+      if (plain && plain !== url) {
+        steps.push(plain);
+      }
+      var next = function (index) {
+        if (index >= steps.length) {
+          recovering = false;
+          died(at);
+          return;
+        }
+        reloadAt(steps[index], at, wasPaused).then(function () {
+          recovering = false;
+        }, function () {
+          if (!failed) {
+            next(index + 1);
+          }
+        });
+      };
+      next(0);
+    }
+    /* Every recovery failed: keep the position for the Retry and for a
+       page reload, then show the retryable message. */
+    function died(at) {
+      fail();
+      if (media !== video || !slot) {
+        return; /* the page moved on: its key is another video's */
+      }
+      if (at > 0) {
+        recoverAt = Math.floor(at);
+        if (!noHistory && !nearEnd(at)) {
+          storageSet(positionKey, String(recoverAt));
+        }
+      }
+      shakaTried = false;
+      clearSlot();
+      errorMessage(true);
     }
     player.addEventListener("error", onError);
     return Promise.resolve()
@@ -1505,6 +1577,7 @@
       shakaTried = false;
       autoRetries = 0;
       lastSavedAt = -Infinity;
+      recoverAt = null;
       startPlayback();
     } catch (err) {
       /* never throw */
@@ -1540,6 +1613,7 @@
       currentQuality = -1;
       qualities = [];
       lastSavedAt = -Infinity;
+      recoverAt = null;
       uiPrefs = null;
       prefsCsrf = null;
     } catch (err) {
