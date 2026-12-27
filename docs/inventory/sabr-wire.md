@@ -788,6 +788,14 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
   after a `get_watch` (capture 2026-12-27) got 1–13 MB of media within
   0.2 s, no wait. Media segments are numbered from 1: asking for
   segment 0 waits forever (a test and the manifest's drive did).
+- The wait is an ad break (fork session, both Chrome captures, 26
+  starts; checked here on chrome-1227): a wait came exactly when the
+  player answer had `adSlots`. Chrome then opens a second SABR stream
+  (another cpn) at the same instant, which gets media at once: the ad.
+  `adPlacements` without `adSlots` gives no wait. Live, guest: desktop
+  3 of 4 videos had `adSlots` and a 4–16 s wait; MWEB 0 of 4. Not
+  distrust, not the transport: Renard waits where Chrome shows the ad.
+  Never report an ad as shown when it was not.
 - A manifest slower than 2 s logs `sabr: <id> slow start: open N ms,
   announced wait N ms, described after N ms more`.
 - A first response may carry only NEXT_REQUEST_POLICY with `backoffMs`

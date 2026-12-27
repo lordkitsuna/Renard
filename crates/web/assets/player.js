@@ -360,6 +360,95 @@
     slot.appendChild(text);
   }
 
+  /* sabr-hold: while the manifest is pending, ask the server whether
+     YouTube announced a wait before the first media (usually an ad break
+     the viewer does not see) and show a countdown instead of a blank
+     player. Asks only Renard, never YouTube. Returns the function that
+     removes the note; it also goes when the video starts. */
+  const HOLD_FIRST_ASK_MS = 1000;
+  const HOLD_ASK_EVERY_MS = 2000;
+  function watchHold(media) {
+    let stopped = false;
+    let note = null;
+    let holdEnds = 0;
+    let adBreak = false;
+    let askTimer = null;
+    let tickTimer = null;
+    const id = videoId;
+    function render() {
+      const left = Math.ceil((holdEnds - Date.now()) / 1000);
+      if (left <= 0) {
+        removeNote();
+        return;
+      }
+      if (!note) {
+        note = document.createElement("div");
+        note.setAttribute("class", "player-hold");
+        note.setAttribute("role", "status");
+        if (media.parentNode) {
+          media.parentNode.appendChild(note);
+        }
+      }
+      note.textContent = (adBreak
+        ? "YouTube is holding this video for an ad break: "
+        : "YouTube is holding this video: ") + left + " s";
+    }
+    function removeNote() {
+      if (tickTimer !== null) {
+        clearInterval(tickTimer);
+        tickTimer = null;
+      }
+      if (note && note.parentNode) {
+        note.parentNode.removeChild(note);
+      }
+      note = null;
+    }
+    function ask() {
+      askTimer = null;
+      if (stopped || !id) {
+        return;
+      }
+      fetch("/x/sabr-hold/" + encodeURIComponent(id), { credentials: "same-origin" })
+        .then(function (response) {
+          return response.ok ? response.json() : null;
+        })
+        .then(function (answer) {
+          if (stopped) {
+            return;
+          }
+          if (answer && typeof answer.holdMs === "number" && answer.holdMs > 0) {
+            holdEnds = Date.now() + answer.holdMs;
+            adBreak = answer.adBreak === true;
+            render();
+            if (tickTimer === null) {
+              tickTimer = setInterval(render, 250);
+            }
+          }
+          askTimer = setTimeout(ask, HOLD_ASK_EVERY_MS);
+        })
+        .catch(function () {
+          if (!stopped) {
+            askTimer = setTimeout(ask, HOLD_ASK_EVERY_MS);
+          }
+        });
+    }
+    function stop() {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      if (askTimer !== null) {
+        clearTimeout(askTimer);
+        askTimer = null;
+      }
+      removeNote();
+      media.removeEventListener("playing", stop);
+    }
+    media.addEventListener("playing", stop);
+    askTimer = setTimeout(ask, HOLD_FIRST_ASK_MS);
+    return stop;
+  }
+
   function errorMessage(retryable) {
     var box = document.createElement("div");
     box.setAttribute("class", "player-message");
@@ -1321,6 +1410,8 @@
       errorMessage(true);
     }
     player.addEventListener("error", onError);
+    /* Removes the hold note (sabr-hold); set once the manifest is asked. */
+    let stopHold = function () { /* nothing shown yet */ };
     return Promise.resolve()
       .then(function () {
         /* Subtitles render in Shaka's own overlay inside the player shell:
@@ -1349,9 +1440,11 @@
         }
         configureShaka(player);
         configureManifestWait(player);
+        stopHold = watchHold(media);
         return player.load(url, start);
       })
       .then(function () {
+        stopHold();
         loaded = true;
         /* The pickers share one row: the page's row under the video, or
            one at the bottom of the shell. */
@@ -1388,6 +1481,7 @@
         announceReady(payload);
       })
       .catch(function () {
+        stopHold();
         fail();
       })
       .then(function () {

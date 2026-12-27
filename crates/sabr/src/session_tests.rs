@@ -378,6 +378,7 @@ pub(crate) fn fake_input() -> SabrStartInput {
         po_token_source: None,
         audio_track_id: String::new(),
         cpn: None,
+        ad_break_scheduled: false,
     }
 }
 

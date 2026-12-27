@@ -109,6 +109,11 @@ Findings: HISTORY.md sabr-web-2. In order:
 Nothing queued. Left on purpose (docs/inventory/sabr-wire.md "Browser
 behaviour"): preferred formats (Renard's player needs exact codecs), the
 rare per-format reports (field 6), the audio-language context, pacing.
+Done: sabr-hold (12-27) — the player counts down YouTube's hold (an ad
+break when one is scheduled); sabr-start — no waits for segment 0, slow
+starts logged. Later (owner: "skip prepping the video early for the
+moment"): opening the stream when the page opens, decided from how often
+the log shows ad breaks.
 Next (owner 12-27): keeper-fetch — the session keeper's Chromium fetches
 the signed-in player data (watch page or in-page `get_watch`) for Renard,
 once yt-get-watch is live and checked.

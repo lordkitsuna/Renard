@@ -29,7 +29,7 @@ roxmltree = "0.20"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # Our fork; its changes are listed in its RENARD-CHANGES.md.
-rustypipe = { git = "https://github.com/lordkitsuna/rustypipe", rev = "9e0fcd62d9993843a9e9f88656a8449bbd1e243f" }
+rustypipe = { git = "https://github.com/lordkitsuna/rustypipe", rev = "c4b8391f18a0ad1a5336761331bf249ba75a5786" }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "signal", "fs"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "native-tls"] }

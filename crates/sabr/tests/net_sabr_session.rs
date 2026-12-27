@@ -96,6 +96,7 @@ async fn net_sabr_session_anonymous() {
             po_token_source: None,
             audio_track_id: String::new(),
             cpn: None,
+            ad_break_scheduled: false,
         };
         let outcome =
             match tokio::time::timeout(Duration::from_secs(RUN_BUDGET_SECS), drive(input)).await {

@@ -707,6 +707,11 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## sabr-hold (12-27)
+- `server/tests/sabr_routes.rs` `the_hold_route_tells_the_wait_left`.
+- Browser smoke f7 `hold_note_shown` (made-up hold answer, delayed
+  manifest).
+
 ## sabr-start (12-27)
 - `api/src/dash_manifest_wait_tests.rs`
   `the_drive_asks_for_the_first_listed_segment`; the ticket test also

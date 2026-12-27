@@ -8,6 +8,18 @@
 use serde::{Deserialize, Serialize};
 
 /// Response of `GET /streams/{videoId}`.
+/// Whether YouTube scheduled an ad for a playback (`adSlots` in the
+/// player response).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AdBreak {
+    /// No ad slot (the usual answer, and every answer without the field).
+    #[default]
+    None,
+    /// An ad slot: a web-client SABR session holds the video back for
+    /// about the ad's length before its first media.
+    Scheduled,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Streams {
@@ -99,6 +111,12 @@ pub struct Streams {
     /// Signed: never serialized, never printed.
     #[serde(skip)]
     pub watch_reports: Option<WatchReportUrls>,
+    /// Whether YouTube scheduled an ad for this playback (`adSlots` in
+    /// the player response): a web-client SABR session then holds the
+    /// video back for about the ad's length (sabr-wire.md "Wait
+    /// tickets"). Not part of the Piped JSON.
+    #[serde(skip)]
+    pub ad_break: AdBreak,
     /// Whether the video is or was a live stream (a finished stream may
     /// have a chat replay). Not part of the Piped JSON; kept in the
     /// metadata cache ([`crate::in_cache_form`]).

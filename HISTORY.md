@@ -1900,6 +1900,20 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+sabr-hold (12-27, owner via the fork session: "Yes, add a message so that it's clear what's happening"): the player says why a video waits.
+- The wait YouTube announces before a SABR stream's first media is the
+  ad break the page would show (fork session, captures and live; see
+  sabr-wire.md "Wait tickets"). rustypipe c4b8391 adds
+  `VideoPlayer.has_ad_slots`; `Streams.ad_break` and the SABR stream
+  carry it. The slow-start log line names it.
+- `GET /x/sabr-hold/{videoId}`: the wait left on the viewer's own open
+  stream and whether it is an ad break (no YouTube request, never
+  cached). The web player asks while the manifest is pending and shows
+  "YouTube is holding this video for an ad break: N s" (neutral without
+  an ad slot) until the wait ends or the video plays.
+- Nothing tells YouTube an ad was shown. Preparing the video early is
+  left for later (owner: "We can skip prepping the video early").
+
 sabr-start (12-27, owner: "lets keep debugging ... coordinate"): where a slow start goes.
 - Measured with the fork session on two networks: desktop WEB SABR
   sessions (every signed-in video) are announced a ~4 s wait before the

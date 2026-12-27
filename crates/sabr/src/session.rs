@@ -402,6 +402,10 @@ pub struct SabrStartInput {
     /// The playback nonce to use (yt-watch-reports: the one the viewer's
     /// playback reports carry); `None` makes a fresh one.
     pub cpn: Option<String>,
+    /// Whether the player response scheduled an ad (`adSlots`): the
+    /// server's first answer is then a wait for about the ad's length.
+    /// Kept only to say why a start is slow.
+    pub ad_break_scheduled: bool,
 }
 
 impl std::fmt::Debug for SabrStartInput {

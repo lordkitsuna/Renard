@@ -652,3 +652,78 @@ async fn a_signed_in_viewers_segments_need_their_bearer_token() {
     }
     test_db.drop_schema().await;
 }
+
+/// A fake source whose session announced a wait (sabr-hold).
+struct HoldSource {
+    until: Instant,
+    ad_break: bool,
+}
+
+impl SabrSegmentSource for HoldSource {
+    fn get_init(
+        &self,
+        _format: &FormatId,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        Box::pin(async { Err(StreamError::NotFound) })
+    }
+
+    fn get_segment(
+        &self,
+        _format: &FormatId,
+        _sequence: i64,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        Box::pin(async { Err(StreamError::NotFound) })
+    }
+
+    fn formats(&self) -> Vec<FormatDescription> {
+        Vec::new()
+    }
+
+    fn is_idle(&self, _idle_timeout: std::time::Duration, _now: Instant) -> bool {
+        false
+    }
+
+    fn server_wait_until(&self) -> Option<Instant> {
+        (self.until > Instant::now()).then_some(self.until)
+    }
+
+    fn ad_break_scheduled(&self) -> bool {
+        self.ad_break
+    }
+}
+
+/// sabr-hold: the player learns how long YouTube holds the viewer's video
+/// and whether it is an ad break; without an open stream or wait, 0.
+#[tokio::test]
+async fn the_hold_route_tells_the_wait_left() {
+    let state = state(None);
+    let router = api::router(state.clone());
+    let path = format!("/x/sabr-hold/{ID}");
+
+    let (status, headers, body) = send(router.clone(), Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "answered without a stream");
+    assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("valid JSON");
+    assert_eq!(json, serde_json::json!({"holdMs": 0, "adBreak": false}));
+
+    state.sabr.register_fake(
+        "anon-unknown".to_string(),
+        &video_id(),
+        Arc::new(HoldSource {
+            until: Instant::now() + std::time::Duration::from_secs(4),
+            ad_break: true,
+        }),
+    );
+    let (status, _, body) = send(router.clone(), Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "answered with a waiting stream");
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("valid JSON");
+    let hold_ms = json["holdMs"].as_u64().expect("holdMs is a number");
+    assert!(
+        (3_000..=4_000).contains(&hold_ms),
+        "the wait left: {hold_ms}"
+    );
+    assert_eq!(json["adBreak"], true, "the wait is an ad break");
+
+    let (status, _, _) = send(router, Method::GET, "/x/sabr-hold/not-an-id", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a bad id is refused");
+}

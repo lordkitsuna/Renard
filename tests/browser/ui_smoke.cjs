@@ -1210,6 +1210,55 @@ async function main() {
   errors.length = 0;
   await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
 
+  /* ---- f7. hold_note_shown (sabr-hold) --------------------------------- */
+  /* While the manifest is pending and the server says YouTube holds the
+     video for an ad break, the player shows a countdown; it goes once the
+     video plays. Both answers are made up here: nothing reaches YouTube
+     for them. */
+  errors.length = 0;
+  const HOLD_ROUTE = "**/x/sabr-hold/*";
+  const DASH_ROUTE = "**/x/dash/*";
+  const answerHold = (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ holdMs: 6000, adBreak: true }),
+  });
+  const slowDash = async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    return route.continue();
+  };
+  await page.route(HOLD_ROUTE, answerHold);
+  await page.route(DASH_ROUTE, slowDash);
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const holdText = await poll(page, () => {
+    const note = document.querySelector(".player-hold");
+    return note ? note.textContent : null;
+  }, 15000);
+  await page.unroute(DASH_ROUTE, slowDash);
+  await page.unroute(HOLD_ROUTE, answerHold);
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.muted = true;
+      v.play().catch(() => {});
+    }
+  }).catch(() => {});
+  const holdGone = await poll(page, () => {
+    const v = document.querySelector("video");
+    return v && !v.paused && v.currentTime > 0.5 && !document.querySelector(".player-hold") ? true : null;
+  }, 60000);
+  const holdErrors = errors.filter((e) => e.indexOf("Failed to load resource") === -1);
+  record(
+    "hold_note_shown",
+    typeof holdText === "string" && holdText.indexOf("ad break") !== -1 && /\d+ s$/.test(holdText) &&
+      holdGone === true && holdErrors.length === 0,
+    "note " + JSON.stringify(holdText) + "; gone once playing " + (holdGone === true) + "; " +
+      (holdErrors.length === 0 ? "no other errors" : holdErrors.join(" | ").slice(0, 300)),
+    true
+  );
+  errors.length = 0;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+
   /* ---- g. sponsorblock_loaded -------------------------------------------- */
   errors.length = 0;
   await page.waitForFunction(() => window.rpPlayer !== undefined, null, {

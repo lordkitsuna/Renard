@@ -1,3 +1,4 @@
+use model::streams::AdBreak;
 use model::streams::Streams;
 use model::streams::WatchReportUrls;
 use rustypipe::model::richtext::ToHtml;
@@ -85,6 +86,11 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
                 watchtime: tracking.watchtime_url.clone(),
                 cpn: tracking.cpn.clone(),
             }),
+        ad_break: if player.has_ad_slots {
+            AdBreak::Scheduled
+        } else {
+            AdBreak::None
+        },
         was_live: details.is_live_content,
         loudness_db: main_loudness(&player.audio_streams),
     }

@@ -92,6 +92,12 @@ pub trait SabrSegmentSource: Send + Sync + 'static {
     fn server_wait_until(&self) -> Option<tokio::time::Instant> {
         None
     }
+
+    /// Whether the player response behind this source scheduled an ad
+    /// (its first wait is then the ad break). Test fakes schedule none.
+    fn ad_break_scheduled(&self) -> bool {
+        false
+    }
 }
 
 /// The (owner, video) key of the stream table.
@@ -151,6 +157,16 @@ pub struct SabrOpen {
     pub source: Arc<dyn SabrSegmentSource>,
     /// The formats the stream selected, in stream order.
     pub formats: Vec<FormatDescription>,
+}
+
+/// A wait YouTube announced before a stream's first media
+/// ([`SabrServe::hold`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SabrHold {
+    /// How much of the wait is left.
+    pub remaining: std::time::Duration,
+    /// Whether the player answer scheduled an ad: the wait is the ad break.
+    pub ad_break: bool,
 }
 
 /// The SABR serving state shared by the API handlers.
@@ -366,6 +382,20 @@ impl SabrServe {
             sid,
             source,
             formats: opened.formats(),
+        })
+    }
+
+    /// The wait YouTube announced for the stream of `key` that is still
+    /// ahead, and whether its player answer scheduled an ad (sabr-hold:
+    /// the player says why the video has not started). `None` when no
+    /// stream is open for `key` or no wait is ahead. Asks YouTube nothing.
+    pub fn hold(&self, key: &SabrKey) -> Option<SabrHold> {
+        let sid = self.key_sids.lock().ok()?.get(key).cloned()?;
+        let source = self.sids.lock().ok()?.get(&sid)?.source.clone();
+        let until = source.server_wait_until()?;
+        Some(SabrHold {
+            remaining: until.saturating_duration_since(tokio::time::Instant::now()),
+            ad_break: source.ad_break_scheduled(),
         })
     }
 
@@ -830,6 +860,7 @@ pub fn sabr_input_with_version(
         po_token_source: None,
         audio_track_id: original_track_id(&streams.audio_streams),
         cpn: streams.watch_reports.as_ref().map(|urls| urls.cpn.clone()),
+        ad_break_scheduled: streams.ad_break == model::streams::AdBreak::Scheduled,
     })
 }
 
@@ -1077,6 +1108,10 @@ impl SabrSegmentSource for StreamSource {
 
     fn server_wait_until(&self) -> Option<tokio::time::Instant> {
         self.stream.server_wait_until()
+    }
+
+    fn ad_break_scheduled(&self) -> bool {
+        self.stream.ad_break_scheduled()
     }
 }
 

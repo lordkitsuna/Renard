@@ -449,6 +449,9 @@ pub struct SabrStream {
     protection_statuses: Arc<std::sync::Mutex<Vec<i32>>>,
     /// When the wait the server last announced ends (wait tickets).
     server_wait: crate::session::ServerWait,
+    /// Whether the player response scheduled an ad (see
+    /// [`SabrStartInput::ad_break_scheduled`]).
+    ad_break_scheduled: bool,
     /// Steering handles for the session the pump owns: close and seek
     /// requests reach the driver through the pump, which is the only
     /// code that touches the session.
@@ -546,6 +549,7 @@ impl SabrStream {
             order.push(key.clone());
             formats.insert(key, FormatState::new(format.xtags.clone()));
         }
+        let ad_break_scheduled = input.ad_break_scheduled;
         let session = SabrSession::start(input, transport).map_err(StreamError::SessionFailed)?;
         let (close_tx, close_rx) = watch::channel(());
         let (seek_tx, seek_rx) = watch::channel::<i64>(0);
@@ -576,6 +580,7 @@ impl SabrStream {
             shared,
             protection_statuses,
             server_wait,
+            ad_break_scheduled,
             controls: Arc::new(Controls {
                 pins,
                 close_tx,
@@ -594,6 +599,12 @@ impl SabrStream {
             Ok(seen) => seen.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         }
+    }
+
+    /// Whether the player response this stream was opened from scheduled
+    /// an ad (`adSlots`): its first wait is then the ad break.
+    pub fn ad_break_scheduled(&self) -> bool {
+        self.ad_break_scheduled
     }
 
     /// When the wait YouTube announced before it pushes more media ends,

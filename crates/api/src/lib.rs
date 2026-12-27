@@ -58,6 +58,7 @@ mod twitch_feed;
 mod viewer_streams;
 mod vod_chat;
 mod watch_reports;
+mod x_sabr_hold;
 mod x_watch_reports;
 // The routes using this module land in 4d-3b.
 mod admin;

@@ -590,6 +590,7 @@ where
         .merge(crate::x_chat_twitch::twitch_chat_send_routes::<E>())
         .merge(crate::x_youtube_cookies::youtube_cookie_routes::<E>())
         .merge(crate::x_watch_reports::watch_report_routes::<E>())
+        .merge(crate::x_sabr_hold::sabr_hold_routes::<E>())
         .merge(crate::x_twitch_session::twitch_session_routes::<E>())
         .route("/x/subscriptions", get(x_subscriptions))
         .route("/x/import/twitch", post(x_import_twitch))

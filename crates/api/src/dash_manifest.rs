@@ -287,7 +287,13 @@ where
     };
     let opened = tokio::time::Instant::now();
     let waited = wait_for_timeline(&open.source).await;
-    slow_start_note(video_id, started, opened, waited.announced_until);
+    slow_start_note(
+        video_id,
+        started,
+        opened,
+        waited.announced_until,
+        open.source.ad_break_scheduled(),
+    );
     let Some(formats) = waited.formats else {
         // The session ended or never answered (e.g. YouTube marked the
         // stream protected): the plain manifest, when there is one.
@@ -344,12 +350,14 @@ const SLOW_START: std::time::Duration = std::time::Duration::from_secs(2);
 /// One info line when a SABR manifest took longer than [`SLOW_START`]:
 /// the time to open the stream (player answer, PO token, session), the
 /// wait YouTube announced before its first media (a wait ticket, counted
-/// from the open) and the time until the stream described its formats.
+/// from the open), whether the player answer scheduled an ad (the wait is
+/// then the ad break) and the time until the stream described its formats.
 fn slow_start_note(
     video_id: &VideoId,
     started: tokio::time::Instant,
     opened: tokio::time::Instant,
     server_wait_until: Option<tokio::time::Instant>,
+    ad_break_scheduled: bool,
 ) {
     let described = tokio::time::Instant::now();
     if described.duration_since(started) < SLOW_START {
@@ -364,7 +372,7 @@ fn slow_start_note(
         .unwrap_or_default();
     eprintln!(
         "{timestamp} INFO sabr: {} slow start: open {} ms, announced wait {announced}, \
-         described after {} ms more",
+         ad break scheduled {ad_break_scheduled}, described after {} ms more",
         video_id.as_str(),
         opened.duration_since(started).as_millis(),
         described.duration_since(opened).as_millis(),
