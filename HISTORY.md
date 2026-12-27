@@ -1900,6 +1900,19 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+fork-correctness (12-27, owner: "Yes" to the offline work on the fork's next version): rustypipe 15d9eb9.
+- Pin edcf9d7 -> 15d9eb9: the fork's correctness audit (its RENARD-CHANGES.md
+  "The correctness audit of 2026-12-27"; 74ba93b) plus fields the owner
+  asked for (`explicit` on music tracks and albums, `video_count` on
+  channel items; Renard does not show them yet).
+- Behaviour Renard may see: an answer whose streams cannot be read is an
+  error; a refused visitor data request is `HttpStatus` (a 429 reaches
+  the rate breaker, `throttle.rs`); a redirected API request is
+  `HttpStatus(3xx)`; `player_from_clients` asks the next client when the
+  player code is unusable; audio track language and type are filled for
+  SABR formats too (`convert/xtags.rs` now repeats that, harmlessly).
+- No code change here: the error mapping already covers the new kinds.
+
 signed-in-smoke (12-27, owner: "Lets do that moving them to signed in versions. The anon route will be bot blocked frequently"): the browser smoke runs signed in.
 - `net_browser_ui_smoke_signed_in` (`crates/server/tests/browser_smoke_signed_in.rs`,
   ignored: test database, runner, botguard, `RENARD_SIGNIN_DIR`): the app
