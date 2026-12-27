@@ -594,3 +594,81 @@ async fn wired_methods_persist_under_their_own_kind() {
     assert_eq!(handles.channel_by_name_calls(), 1);
     assert_eq!(handles.playlist_calls(), 1);
 }
+
+/// A streams answer whose one media link dies at `expire` (epoch seconds).
+fn streams_expiring_at(expire: u64) -> Streams {
+    Streams {
+        audio_streams: vec![model::streams::PipedStream {
+            url: Some(format!(
+                "https://r1.googlevideo.com/videoplayback?itag=140&expire={expire}"
+            )),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs()
+}
+
+/// fix-stream-age: a database row young enough for the fresh TTL can still
+/// hold dead links (it is kept in memory for a full TTL more after being
+/// loaded); one whose links died is fetched again, never served.
+#[tokio::test]
+async fn a_row_with_dead_links_is_fetched_again() {
+    let fake = FakePersistent::new();
+    let dead = streams_expiring_at(epoch_secs() - 60);
+    fake.insert(
+        KIND_STREAM,
+        VIDEO_ID,
+        model::in_cache_form(|| serde_json::to_value(&dead)).expect("serializes"),
+        0,
+    );
+    let (cached, handles) = wired(streams_config(), fake);
+    let streams = cached.streams(&video_id()).await.expect("fetched upstream");
+    assert_eq!(
+        streams,
+        Streams::default(),
+        "the upstream answer, not the row"
+    );
+    assert_eq!(handles.streams_calls(), 1);
+    // The fresh answer replaced it in memory: no second upstream call.
+    let again = cached.streams(&video_id()).await.expect("cached");
+    assert_eq!(again, Streams::default());
+    assert_eq!(handles.streams_calls(), 1);
+}
+
+/// fix-stream-age: the error fallback serves rows up to a week old, but
+/// for streams only while their links still play.
+#[tokio::test]
+async fn the_error_fallback_never_serves_dead_links() {
+    let fake = FakePersistent::new();
+    let dead = streams_expiring_at(epoch_secs() - 60);
+    fake.insert(
+        KIND_STREAM,
+        VIDEO_ID,
+        model::in_cache_form(|| serde_json::to_value(&dead)).expect("serializes"),
+        100_000,
+    );
+    let (cached, handles) = wired(streams_config(), fake);
+    handles.set(Outcome::Upstream);
+    let error = cached.streams(&video_id()).await.expect_err("dead links");
+    assert!(matches!(error, ExtractError::Upstream(_)), "{error:?}");
+
+    let fake = FakePersistent::new();
+    let alive = streams_expiring_at(epoch_secs() + 3600);
+    fake.insert(
+        KIND_STREAM,
+        VIDEO_ID,
+        model::in_cache_form(|| serde_json::to_value(&alive)).expect("serializes"),
+        5_000,
+    );
+    let (cached, handles) = wired(streams_config(), fake);
+    handles.set(Outcome::Upstream);
+    let streams = cached.streams(&video_id()).await.expect("links still play");
+    assert_eq!(streams, alive);
+}

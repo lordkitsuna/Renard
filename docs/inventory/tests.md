@@ -706,3 +706,17 @@ headers are not attributes and are not counted).
 - `crates/server/tests/admin_routes.rs` (DB): visitors redirected / 404,
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
+
+## fix-guest-cutoff (12-26)
+- `rate_limited_extractor/tests/misc.rs`: throttle detection now takes the
+  refusals in the shape `map_error` produces (the old input was rustypipe's
+  own error, which never reaches the rate layer); `ThrottleScope` per error.
+- `rate_limited_extractor/tests/credentials.rs`: a guest bot check stops
+  guests for the backoff but not a signed-in fetch; a signed-in bot check
+  opens nothing.
+- `extract_error_tests.rs`: the cutoff is a guest refusal; resolve errors
+  keep throttling apart from not-found.
+- `cached_extractor/link_expiry_tests.rs`, `persistent_tests.rs`: dead
+  links are fetched again, never served from a row or the error fallback.
+- `server/tests/web_youtube_cookie_routes.rs`: with the guest cutoff open, a
+  viewer with stored cookies still gets `/streams` and the watch page.

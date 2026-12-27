@@ -224,7 +224,9 @@ pub fn reason_name(kind: UnavailableKind) -> &'static str {
         UnavailableKind::Removed => "removed",
         UnavailableKind::GeoBlocked => "geo_blocked",
         UnavailableKind::Offline => "offline",
-        UnavailableKind::Other => "unavailable",
+        // A refusal of the server for now keeps the generic name clients
+        // already know (fix-guest-cutoff added the kind).
+        UnavailableKind::Refused | UnavailableKind::Other => "unavailable",
     }
 }
 

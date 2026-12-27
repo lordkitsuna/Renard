@@ -21,7 +21,7 @@ use tokio::try_join;
 use crate::channel_convert;
 use crate::comments_convert;
 use crate::convert;
-use crate::extract_error::{ExtractError, map_error};
+use crate::extract_error::{ExtractError, map_error, map_resolve_error};
 use crate::extractor::Extractor;
 use crate::playlist_convert;
 use crate::search_convert;
@@ -533,7 +533,7 @@ impl Extractor for RustyPipeExtractor {
         let query = self.client.query();
         let target = Box::pin(query.resolve_url(&url, false))
             .await
-            .map_err(|_| ExtractError::NotFound)?;
+            .map_err(map_resolve_error)?;
         let UrlTarget::Channel { id } = target else {
             return Err(ExtractError::NotFound);
         };
@@ -651,11 +651,7 @@ impl Extractor for RustyPipeExtractor {
         let url = format!("https://www.youtube.com/clip/{clip_id}");
         let target = Box::pin(self.client.query().resolve_url(&url, false))
             .await
-            .map_err(|error| match error {
-                // No clip behind the id (no watch endpoint, bad data).
-                Error::Extraction(_) => ExtractError::NotFound,
-                other => map_error(other),
-            })?;
+            .map_err(map_resolve_error)?;
         let UrlTarget::Video { id, .. } = target else {
             return Err(ExtractError::NotFound);
         };

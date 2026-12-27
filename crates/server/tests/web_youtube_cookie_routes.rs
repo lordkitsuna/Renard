@@ -17,8 +17,8 @@ use tower::ServiceExt;
 
 use common::accounts::register;
 use common::{
-    AGE_WALLED_VIDEO, BOT_WALLED_TITLE, BOT_WALLED_VIDEO, SIGNED_IN_FETCHES_OF_WALLED,
-    StubExtractor,
+    AGE_WALLED_VIDEO, BOT_WALLED_TITLE, BOT_WALLED_VIDEO, GUEST_CUT_OFF_VIDEO,
+    SIGNED_IN_FETCHES_OF_WALLED, StubExtractor,
 };
 
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
@@ -421,6 +421,44 @@ async fn streams_for_a_signed_in_viewer_are_their_own_and_private() {
         "private, no-store",
         "the viewer's own answer is never shared"
     );
+
+    test_db.drop_schema().await;
+}
+
+/// fix-guest-cutoff: after a bot check the rate layer refuses guest fetches
+/// for a while (`Throttled`). A viewer with stored cookies is still
+/// retried signed in, so their video keeps playing; guests get the refusal.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_guest_cutoff_still_lets_a_signed_in_viewer_play() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let path = format!("/streams/{GUEST_CUT_OFF_VIDEO}");
+
+    let (status, _, _) = send(&router, "GET", &path, None, None, "").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "guests wait");
+
+    let (cookie, csrf) = signed_in(&router).await;
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    let (status, _, body) = send(&router, "GET", &path, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains(BOT_WALLED_TITLE),
+        "the signed-in answer: {body}"
+    );
+
+    let watch = format!("/ui/watch?v={GUEST_CUT_OFF_VIDEO}");
+    let (status, _, body) = send(&router, "GET", &watch, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "the watch page too: {body}");
 
     test_db.drop_schema().await;
 }

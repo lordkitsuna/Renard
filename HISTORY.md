@@ -1883,6 +1883,28 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-guest-cutoff (12-26, behaviour audit; owner chose guest-only): bot checks slow guests.
+- The rate layer's breaker never opened on YouTube's bot check: `is_throttle`
+  looked for rustypipe's error, but `map_error` had already turned it into
+  `ExtractError::Unavailable` (its test built the never-seen shape by hand).
+  Guests kept hitting YouTube through the check, and stale copies were not
+  served.
+- New `UnavailableKind::Refused` keeps rustypipe's IP-ban, captcha and
+  try-again reasons. A guest refusal (or YouTube's bot-check text) opens a
+  guest-only cutoff with its own backoff; signed-in fetches pass it, and a
+  refusal on a signed-in fetch opens nothing. 429, botguard failures and
+  login requirements still stop everything. `ExtractError::is_guest_refusal`
+  (a guest wall or the cutoff) decides the signed-in retry in `/streams`,
+  `/x/dash` and the SABR open, so a viewer with cookies keeps playing.
+- fix-stream-age: a cached streams answer whose links are dead (their own
+  `expire=`, 10 min margin) is fetched again: a database row could be up to
+  the fresh TTL old and then live a full TTL in memory, and the error
+  fallback served rows up to a week old. A hit no longer re-inserts into the
+  stale cache (which restarted its TTL on every hit).
+- fix-resolve-errors: `/@handle`, `/c/`, `/user/` and clip lookups mapped
+  every failure (429, network, bot check) to not-found; only "nothing
+  there" is not-found now.
+
 fix-login-limit (12-26, behaviour audit): every password check is limited.
 - The LibreTube routes `/v1/account/login` and `/v1/account/register`
   checked passwords and created accounts with no attempt limit (only the

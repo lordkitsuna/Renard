@@ -20,15 +20,30 @@ use model::video_id::VideoId;
 use crate::extract_error::ExtractError;
 use crate::extractor::Extractor;
 use crate::rate_limited_extractor::rate_config::RateLimitConfig;
-use crate::rate_limited_extractor::throttle::is_throttle;
+use crate::rate_limited_extractor::throttle::{ThrottleScope, throttle_scope};
 use crate::rusty_pipe_extractor::SabrPlayerClient;
 
 /// The circuit breaker: while open, outbound calls fail fast.
 struct Breaker {
-    /// When the breaker closes again; `None` while closed.
+    /// When the breaker closes again for every fetch; `None` while closed.
     open_until: Option<Instant>,
-    /// The backoff used the next time a throttle error is seen.
+    /// The backoff used the next time an all-fetch throttle is seen.
     current_backoff: Duration,
+    /// fix-guest-cutoff: when guest fetches may go out again after YouTube
+    /// refused this server's guests (bot check); signed-in fetches pass.
+    guest_open_until: Option<Instant>,
+    /// The backoff used the next time a guest refusal is seen.
+    guest_backoff: Duration,
+}
+
+/// Who an outbound call fetches as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Caller {
+    /// Anonymous: stopped by either cutoff.
+    Guest,
+    /// As a viewer, with their own YouTube cookies: stopped only by the
+    /// all-fetch cutoff.
+    SignedIn,
 }
 
 /// A decorator that throttles outbound calls to a steady rate (plus burst),
@@ -64,20 +79,33 @@ impl<E> RateLimitedExtractor<E> {
             breaker: Mutex::new(Breaker {
                 open_until: None,
                 current_backoff: config.backoff_initial,
+                guest_open_until: None,
+                guest_backoff: config.backoff_initial,
             }),
             backoff_initial: config.backoff_initial,
             backoff_max: config.backoff_max,
         }
     }
 
-    /// Runs one upstream call behind the breaker, the concurrency cap and
-    /// the rate limiter; a throttle error opens the breaker, a success
-    /// resets its backoff.
+    /// Runs one guest upstream call behind the breaker, the concurrency cap
+    /// and the rate limiter; see [`RateLimitedExtractor::guarded_as`].
     async fn guarded<R, Fut>(&self, invoke: Fut) -> Result<R, ExtractError>
     where
         Fut: Future<Output = Result<R, ExtractError>>,
     {
-        if self.breaker_open() {
+        self.guarded_as(Caller::Guest, invoke).await
+    }
+
+    /// Runs one upstream call as `caller` behind the breaker, the
+    /// concurrency cap and the rate limiter. A throttle error opens the
+    /// cutoff of its scope ([`ThrottleScope`]); a guest refusal seen by a
+    /// signed-in call is that account's, and opens nothing. A success
+    /// resets the backoff of every cutoff the call was subject to.
+    async fn guarded_as<R, Fut>(&self, caller: Caller, invoke: Fut) -> Result<R, ExtractError>
+    where
+        Fut: Future<Output = Result<R, ExtractError>>,
+    {
+        if self.breaker_open(caller) {
             return Err(ExtractError::Throttled);
         }
         let permit = self
@@ -92,23 +120,35 @@ impl<E> RateLimitedExtractor<E> {
         match result {
             Ok(value) => {
                 breaker.current_backoff = self.backoff_initial;
+                if caller == Caller::Guest {
+                    breaker.guest_backoff = self.backoff_initial;
+                }
                 Ok(value)
             }
-            Err(error) if is_throttle(&error) => {
-                breaker.open_until = Some(Instant::now() + breaker.current_backoff);
-                breaker.current_backoff = (breaker.current_backoff * 2).min(self.backoff_max);
+            Err(error) => {
+                match (throttle_scope(&error), caller) {
+                    (Some(ThrottleScope::All), _) => {
+                        breaker.open_until = Some(Instant::now() + breaker.current_backoff);
+                        breaker.current_backoff =
+                            (breaker.current_backoff * 2).min(self.backoff_max);
+                    }
+                    (Some(ThrottleScope::Guest), Caller::Guest) => {
+                        breaker.guest_open_until = Some(Instant::now() + breaker.guest_backoff);
+                        breaker.guest_backoff = (breaker.guest_backoff * 2).min(self.backoff_max);
+                    }
+                    _ => {}
+                }
                 Err(error)
             }
-            Err(error) => Err(error),
         }
     }
 
-    /// Whether the breaker is open right now (never across an await).
-    fn breaker_open(&self) -> bool {
+    /// Whether a cutoff stops `caller` right now (never across an await).
+    fn breaker_open(&self, caller: Caller) -> bool {
         let breaker = self.breaker.lock().expect("breaker mutex poisoned");
-        breaker
-            .open_until
-            .is_some_and(|open_until| Instant::now() < open_until)
+        let now = Instant::now();
+        let open = |until: Option<Instant>| until.is_some_and(|until| now < until);
+        open(breaker.open_until) || (caller == Caller::Guest && open(breaker.guest_open_until))
     }
 }
 
@@ -147,11 +187,14 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for RateLimitedExtractor<E>
         let video_id = video_id.clone();
         let credentials = credentials.clone();
         let inner = self.inner.clone();
-        self.guarded(Box::pin(async move {
-            inner
-                .streams_with_credentials(&video_id, &credentials)
-                .await
-        }))
+        self.guarded_as(
+            Caller::SignedIn,
+            Box::pin(async move {
+                inner
+                    .streams_with_credentials(&video_id, &credentials)
+                    .await
+            }),
+        )
     }
 
     /// Fetches the first page of the video's comments.

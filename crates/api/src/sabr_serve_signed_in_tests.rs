@@ -246,7 +246,6 @@ async fn without_credentials_there_is_no_retry() {
 async fn other_failures_are_not_retried_signed_in() {
     for error in [
         ExtractError::NotFound,
-        ExtractError::Throttled,
         ExtractError::unavailable("This video is private".to_owned()),
     ] {
         let extractor = Recorder::failing_with(error.clone());
@@ -260,6 +259,23 @@ async fn other_failures_are_not_retried_signed_in() {
             "{error:?} is not a guest wall"
         );
     }
+}
+
+/// fix-guest-cutoff (owner 12-26): the rate layer's cutoff (opened by a
+/// guest bot check) no longer stops a signed-in viewer. Their open retries
+/// as them, as for a guest wall; it used to be "not retried" (the cutoff
+/// stopped signed-in fetches too, so a retry could not have helped).
+#[tokio::test]
+async fn the_guest_cutoff_is_retried_signed_in() {
+    let extractor = Recorder::failing_with(ExtractError::Throttled);
+    let _result = serve()
+        .open_stream_signed_in(&extractor, &video(), "u1".to_owned(), Some(credentials()))
+        .await;
+    assert_eq!(
+        extractor.signed_in.load(Ordering::SeqCst),
+        1,
+        "one signed-in fetch"
+    );
 }
 
 /// sabr-web-4: a kept session is fetched first, for any video; the guest

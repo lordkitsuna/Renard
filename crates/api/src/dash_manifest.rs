@@ -144,10 +144,11 @@ where
         Some(streams) => streams,
         None => match Box::pin(state.extractor.streams(&video_id)).await {
             Ok(streams) => streams,
-            // A guest wall (sign-in, bot or age): a signed-in viewer with
-            // stored YouTube cookies gets one retry AS themselves, served
-            // through their own SABR stream (yt-auth-4; web UI only).
-            Err(error) if error.is_login_wall() => {
+            // A guest wall (sign-in, bot or age, or the guest cutoff a bot
+            // check opened): a signed-in viewer with stored YouTube cookies gets one retry
+            // AS themselves, served through their own SABR stream
+            // (yt-auth-4; fix-guest-cutoff).
+            Err(error) if error.is_guest_refusal() => {
                 return match on_wall_dash(&state, &headers, peer, &video_id).await {
                     Some(response) => Ok(response),
                     // No stored cookies, or the signed-in retry failed

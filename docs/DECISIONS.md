@@ -76,6 +76,12 @@ when); the old text goes to `HISTORY.md`. Dates are 2026.
   by user id (session cookie), not by address bucket.
 - Politeness: Cached(RateLimited(RustyPipe)); one stable client identity; outbound rate
   limit + circuit breaker with stale-if-error; persistent cache in Postgres.
+- Guest-only cutoff (fix-guest-cutoff, owner 2026-12-26): YouTube's refusal of this
+  server's guests ("confirm you're not a bot", captcha, try later) opens the breaker for
+  guest fetches only, with its own backoff; signed-in fetches pass it, and a guest
+  request refused by it still gets the viewer's signed-in retry. HTTP 429, botguard
+  failures and login requirements still stop every fetch. A cached streams answer is
+  served only while its media links live (`expire=`, 10 min margin).
 - Subscription feed: channel RSS as change detector, channel page fetched only when RSS
   shows a new video; background refresher.
 - SABR (11-13, option A): a canary live test watches for plain adaptive streams

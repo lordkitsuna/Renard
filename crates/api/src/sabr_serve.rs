@@ -256,7 +256,8 @@ impl SabrServe {
     }
 
     /// [`SabrServe::open_stream`] for a signed-in viewer (yt-auth-4): when
-    /// YouTube refuses the guest fetch with a sign-in, bot or age wall and
+    /// YouTube refuses the guest fetch with a sign-in, bot or age wall (or
+    /// the guest cutoff a bot check opened: [`extractor::ExtractError::is_guest_refusal`]) and
     /// `credentials` (the viewer's own stored cookies) are given, the
     /// player response is fetched once more AS the viewer. The stream is
     /// keyed by `owner` (the viewer's own bucket), so nobody else is ever
@@ -456,7 +457,7 @@ impl SabrServe {
                     (None, _, credentials) => match extractor.streams_fresh(&id).await {
                         Ok(fresh) => (fresh, identity_client, false),
                         Err(error) => match credentials {
-                            Some(credentials) if error.is_login_wall() => (
+                            Some(credentials) if error.is_guest_refusal() => (
                                 extractor
                                     .streams_with_credentials(&id, &credentials)
                                     .await

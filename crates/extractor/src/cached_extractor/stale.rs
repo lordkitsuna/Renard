@@ -23,6 +23,12 @@ where
     V: Clone + Send + Sync + 'static,
     F: Future<Output = Result<V, ExtractError>> + Send,
 {
+    // A hit is not a new fetch: re-inserting it into `stale` would restart
+    // the stale TTL on every hit, so a value could outlive it by up to a
+    // fresh TTL (fix-stream-age). Only a fetched value is "last good".
+    if let Some(value) = fresh.get(&key).await {
+        return Ok(value);
+    }
     match fresh.try_get_with(key.clone(), fetch).await {
         Ok(value) => {
             stale.insert(key, value.clone()).await;

@@ -107,10 +107,26 @@ pub(super) async fn fallback_or_error<V>(
 where
     V: DeserializeOwned,
 {
+    fallback_where(result, persistent, kind, key, |_| true).await
+}
+
+/// [`fallback_or_error`] serving only a row that `usable` accepts
+/// (fix-stream-age: a streams row whose media links are still alive).
+pub(super) async fn fallback_where<V>(
+    result: Result<V, ExtractError>,
+    persistent: Option<&Arc<dyn PersistentCache>>,
+    kind: &str,
+    key: &str,
+    usable: impl Fn(&V) -> bool,
+) -> Result<V, ExtractError>
+where
+    V: DeserializeOwned,
+{
     if let Err(error) = &result
         && super::stale::is_stale_eligible(error)
         && let Some(persistent) = persistent
         && let Some(value) = load_stale_fallback(persistent, kind, key).await
+        && usable(&value)
     {
         return Ok(value);
     }
@@ -154,7 +170,12 @@ async fn load_stale_fallback<V: DeserializeOwned>(
 
 /// Serializes `value` and stores it in a spawned task bounded by
 /// [`L2_WRITE_TIMEOUT`]; failures are swallowed silently.
-fn persist<V: Serialize>(persistent: &Arc<dyn PersistentCache>, kind: &str, key: &str, value: &V) {
+pub(super) fn persist<V: Serialize>(
+    persistent: &Arc<dyn PersistentCache>,
+    kind: &str,
+    key: &str,
+    value: &V,
+) {
     // The cache form keeps the display-only fields the Piped JSON skips.
     let Ok(payload) = model::in_cache_form(|| serde_json::to_value(value)) else {
         return;

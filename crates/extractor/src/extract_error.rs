@@ -74,8 +74,11 @@ pub enum UnavailableKind {
     GeoBlocked,
     /// A live stream that is not live.
     Offline,
-    /// Anything else, including temporary refusals (bot checks, rate
-    /// limits): these say nothing lasting about the video.
+    /// YouTube refused this server's address for now (its "confirm you're
+    /// not a bot" check, a captcha, "try again later"): nothing lasting
+    /// about the video (fix-guest-cutoff).
+    Refused,
+    /// Anything else: says nothing lasting about the video.
     Other,
 }
 
@@ -89,6 +92,9 @@ impl UnavailableKind {
             UnavailabilityReason::Deleted => Self::Removed,
             UnavailabilityReason::Geoblocked => Self::GeoBlocked,
             UnavailabilityReason::OfflineLivestream => Self::Offline,
+            UnavailabilityReason::IpBan
+            | UnavailabilityReason::Captcha
+            | UnavailabilityReason::TryAgain => Self::Refused,
             _ => Self::Other,
         }
     }
@@ -158,6 +164,17 @@ impl ExtractError {
             .any(|marker| reason.contains(marker))
     }
 
+    /// Whether a viewer's own YouTube login may get past this guest
+    /// refusal, so a signed-in retry is worth one request: a guest wall
+    /// ([`ExtractError::is_login_wall`], age walls included), or the rate
+    /// layer's cutoff (fix-guest-cutoff: a bot check opens it for guest
+    /// fetches only; when the whole cutoff is open, the retry fails just as
+    /// fast, without a request).
+    #[must_use]
+    pub fn is_guest_refusal(&self) -> bool {
+        matches!(self, Self::Throttled) || self.is_login_wall()
+    }
+
     /// Whether YouTube refused this as age-restricted. Renard cannot
     /// play these even signed in (YouTube refuses the SABR stream; see
     /// PLAN.md, Known gaps), so callers show a clear message instead of a
@@ -215,6 +232,26 @@ pub(crate) fn map_error(error: Error) -> ExtractError {
             other => ExtractError::Upstream(Arc::new(Error::Extraction(other))),
         },
         other => ExtractError::Upstream(Arc::new(other)),
+    }
+}
+
+/// Maps an error of rustypipe's `resolve_url` (a channel name or handle, a
+/// clip id): "there is nothing behind this" is [`ExtractError::NotFound`];
+/// everything else (throttling, network, a bot check) maps like any other
+/// call, so the rate layer and the stale caches see it (fix-resolve-errors:
+/// every failure used to become `NotFound`, so a throttled `/@handle`
+/// answered 404 and never reached the breaker).
+pub(crate) fn map_resolve_error(error: Error) -> ExtractError {
+    match error {
+        Error::Other(_)
+        | Error::HttpStatus(400 | 404, _)
+        | Error::Extraction(
+            ExtractionError::NotFound { .. }
+            | ExtractionError::BadRequest(_)
+            | ExtractionError::InvalidData(_)
+            | ExtractionError::WrongResult(_),
+        ) => ExtractError::NotFound,
+        other => map_error(other),
     }
 }
 

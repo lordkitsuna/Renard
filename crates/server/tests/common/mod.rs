@@ -47,6 +47,11 @@ pub const BOT_WALLED_VIDEO: &str = "botWalled01";
 /// The signed-in title of [`BOT_WALLED_VIDEO`].
 pub const BOT_WALLED_TITLE: &str = "A bot-walled stub video";
 
+/// A video whose guest fetch the stub answers as the rate layer does while
+/// its guest cutoff is open (`Throttled`); signed in with good cookies it
+/// answers [`BOT_WALLED_TITLE`] (fix-guest-cutoff tests).
+pub const GUEST_CUT_OFF_VIDEO: &str = "guestCutOff";
+
 /// A video the stub refuses as members-only (lib-1 error reasons).
 pub const MEMBERS_ONLY_VIDEO: &str = "membersOnl1";
 
@@ -74,6 +79,9 @@ impl Extractor for StubExtractor {
             return Err(ExtractError::unavailable(
                 "Sign in to confirm you're not a bot".to_owned(),
             ));
+        }
+        if video_id.as_str() == GUEST_CUT_OFF_VIDEO {
+            return Err(ExtractError::Throttled);
         }
         if video_id.as_str() == WATCHABLE_VIDEO {
             return Ok(Streams {
@@ -104,7 +112,9 @@ impl Extractor for StubExtractor {
             SIGNED_IN_FETCHES_OF_WALLED.fetch_add(1, Ordering::SeqCst);
         }
         let cookie = credentials.expose_cookie();
-        if cookie.contains("SAPISID=good") && video_id.as_str() == BOT_WALLED_VIDEO {
+        if cookie.contains("SAPISID=good")
+            && (video_id.as_str() == BOT_WALLED_VIDEO || video_id.as_str() == GUEST_CUT_OFF_VIDEO)
+        {
             Ok(Streams {
                 title: Some(BOT_WALLED_TITLE.to_owned()),
                 ..Streams::default()

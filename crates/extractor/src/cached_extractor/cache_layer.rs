@@ -29,33 +29,59 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         let recorder = self.playability.clone();
         async move {
             let key = video_id.clone();
-            let key2 = key.clone();
             let l2_key = video_id.as_str();
             let persistent_ref = persistent.as_ref();
-            let fetch = async move {
-                super::persistent::fetch_with_persistent(
-                    persistent_ref,
-                    super::persistent::KIND_STREAM,
-                    l2_key,
-                    config.streams_ttl,
-                    async move {
-                        let result = inner.streams(&key2).await;
-                        if let (Some(recorder), Some(playability)) =
-                            (recorder, super::playability::Playability::of(&result))
-                        {
-                            recorder.record(&key2, playability);
-                        }
-                        result
-                    },
-                )
-                .await
+            let upstream = || {
+                let key = key.clone();
+                let recorder = recorder.clone();
+                async move {
+                    let result = inner.streams(&key).await;
+                    if let (Some(recorder), Some(playability)) =
+                        (recorder, super::playability::Playability::of(&result))
+                    {
+                        recorder.record(&key, playability);
+                    }
+                    result
+                }
             };
-            let result = super::stale::fetch_or_stale(fresh, stale, key, Box::pin(fetch)).await;
-            super::persistent::fallback_or_error(
+            let fetch = super::persistent::fetch_with_persistent(
+                persistent_ref,
+                super::persistent::KIND_STREAM,
+                l2_key,
+                config.streams_ttl,
+                upstream(),
+            );
+            let mut result =
+                super::stale::fetch_or_stale(fresh, stale, key.clone(), Box::pin(fetch)).await;
+            // fix-stream-age: a cached answer (memory, stale or a database
+            // row) whose media links have died is fetched again, never
+            // served: the player would only get 403s.
+            let alive = |streams: &Streams| {
+                super::link_expiry::links_alive(streams, super::link_expiry::now_secs())
+            };
+            if result.as_ref().is_ok_and(|streams| !alive(streams)) {
+                fresh.invalidate(&key).await;
+                stale.invalidate(&key).await;
+                result = upstream().await;
+                if let Ok(streams) = &result {
+                    fresh.insert(key.clone(), streams.clone()).await;
+                    stale.insert(key.clone(), streams.clone()).await;
+                    if let Some(persistent) = persistent_ref {
+                        super::persistent::persist(
+                            persistent,
+                            super::persistent::KIND_STREAM,
+                            l2_key,
+                            streams,
+                        );
+                    }
+                }
+            }
+            super::persistent::fallback_where(
                 result,
                 persistent_ref,
                 super::persistent::KIND_STREAM,
                 l2_key,
+                alive,
             )
             .await
         }

@@ -10,6 +10,7 @@ mod cache_config;
 mod cache_keys;
 mod cache_layer;
 mod cache_store;
+mod link_expiry;
 mod persistent;
 mod playability;
 mod stale;

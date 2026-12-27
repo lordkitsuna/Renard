@@ -101,7 +101,9 @@ where
         }
         Err(error) => error,
     };
-    if !error.is_login_wall() || error.is_age_restricted() {
+    // fix-guest-cutoff: a guest wall, or the guest cutoff it opened; not
+    // an age wall, which YouTube refuses signed in too.
+    if !error.is_guest_refusal() || error.is_age_restricted() {
         return Err(error);
     }
     let Some(credentials) = crate::x_youtube_cookies::viewer_credentials(state, headers).await
