@@ -194,11 +194,13 @@ pub fn incomplete_reason(formats: &[FormatDescription], streams: &Streams) -> Op
             best_height = best_height.max(Some(meta.height));
         }
     }
-    let plain_audio = !streams.audio_streams.is_empty();
+    // fix-sabr-only: only formats with a link count as "what the plain
+    // manifest offers" (URL-less ones are SABR-only).
+    let plain_audio = streams.audio_streams.iter().any(PipedStream::has_url);
     let plain_height = streams
         .video_streams
         .iter()
-        .filter(|stream| stream.width > 0)
+        .filter(|stream| stream.width > 0 && stream.has_url())
         .map(|stream| stream.height)
         .max();
     if plain_audio && !has_audio {

@@ -7,6 +7,8 @@ use sabr::FormatId;
 use sabr::FormatKey;
 
 use super::IndexSeed;
+use super::SABR_INDEX_SEED_TIMEOUT;
+use super::fetch_all;
 use super::index_seeds;
 use super::seed_urls;
 
@@ -156,5 +158,42 @@ fn seed_urls_prefer_the_fresh_url_then_the_same_file_from_the_plain_answer() {
         seed_urls(&fresh, &fresh_urls, None),
         HashMap::from([(1, "fresh-1".to_string())]),
         "without a plain answer only the fresh URLs remain"
+    );
+}
+
+fn seed(itag: i32) -> IndexSeed {
+    IndexSeed {
+        format: FormatId {
+            itag,
+            last_modified: 17,
+            xtags: String::new(),
+        },
+        url: format!("https://v.invalid/{itag}"),
+        init_len: 10,
+        index_end: 20,
+    }
+}
+
+/// fix-seed-timeout: one slow fetch used to drop every finished seed (one
+/// timeout over all of them); now only the slow one is left out, and the
+/// seeding still ends by the timeout.
+#[tokio::test(start_paused = true)]
+async fn a_slow_seed_leaves_out_only_itself() {
+    let started = tokio::time::Instant::now();
+    let fetched = fetch_all(vec![seed(248), seed(251), seed(140)], |seed| {
+        let slow = seed.format.itag == 251;
+        async move {
+            if slow {
+                tokio::time::sleep(SABR_INDEX_SEED_TIMEOUT * 2).await;
+            }
+            Some(bytes::Bytes::from_static(b"init+index"))
+        }
+    })
+    .await;
+    let itags: Vec<i32> = fetched.iter().map(|(seed, _)| seed.format.itag).collect();
+    assert_eq!(itags, vec![248, 140], "the finished seeds are kept");
+    assert!(
+        started.elapsed() <= SABR_INDEX_SEED_TIMEOUT + std::time::Duration::from_millis(10),
+        "and the seeding ends by the timeout"
     );
 }

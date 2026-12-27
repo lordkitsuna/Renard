@@ -140,6 +140,28 @@ impl std::fmt::Debug for PoToken {
     }
 }
 
+impl Streams {
+    /// Whether any format has a plain (non-SABR) link to play. A SABR-only
+    /// answer keeps its formats with an empty URL (rustypipe patch 10), so
+    /// "no formats" is not the test (fix-sabr-only).
+    #[must_use]
+    pub fn has_plain_links(&self) -> bool {
+        self.video_streams
+            .iter()
+            .chain(&self.audio_streams)
+            .any(PipedStream::has_url)
+    }
+}
+
+impl PipedStream {
+    /// Whether the stream has a link to fetch (an empty URL marks a format
+    /// only SABR can serve).
+    #[must_use]
+    pub fn has_url(&self) -> bool {
+        self.url.as_deref().is_some_and(|url| !url.is_empty())
+    }
+}
+
 /// One downloadable stream (audio or video) of a video.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -324,6 +346,28 @@ pub struct MetaInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// fix-sabr-only: an empty URL is no plain link.
+    #[test]
+    fn only_formats_with_a_link_are_plain_links() {
+        let format = |url: Option<&str>| PipedStream {
+            url: url.map(str::to_owned),
+            ..PipedStream::default()
+        };
+        let none = Streams::default();
+        assert!(!none.has_plain_links());
+        let url_less = Streams {
+            video_streams: vec![format(Some("")), format(None)],
+            audio_streams: vec![format(Some(""))],
+            ..Streams::default()
+        };
+        assert!(!url_less.has_plain_links());
+        let plain = Streams {
+            audio_streams: vec![format(Some("")), format(Some("https://x.invalid/a"))],
+            ..Streams::default()
+        };
+        assert!(plain.has_plain_links());
+    }
 
     /// The display-only fields stay out of the Piped JSON but survive the
     /// metadata cache form; the secret SABR values stay out of both.

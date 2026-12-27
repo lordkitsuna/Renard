@@ -462,3 +462,33 @@ async fn the_guest_cutoff_still_lets_a_signed_in_viewer_play() {
 
     test_db.drop_schema().await;
 }
+
+/// fix-wall-plain: after a guest refusal the signed-in answer is used even
+/// when SABR is not (here it has no SABR inputs): the plain manifest of the
+/// viewer's own links, instead of the guest refusal.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_walled_manifest_falls_back_to_the_signed_in_plain_links() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let path = format!("/x/dash/{GUEST_CUT_OFF_VIDEO}.mpd");
+    let (cookie, csrf) = signed_in(&router).await;
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    let (status, _, body) = send(&router, "GET", &path, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("<MPD"), "a manifest: {body}");
+    assert!(
+        body.contains("/proxy/videoplayback"),
+        "of proxied links: {body}"
+    );
+    test_db.drop_schema().await;
+}

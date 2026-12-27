@@ -96,7 +96,7 @@ pub(crate) fn with_sabr_dash<E>(
     if streams.livestream {
         return streams;
     }
-    let plain_empty = streams.video_streams.is_empty() && streams.audio_streams.is_empty();
+    let plain_empty = !streams.has_plain_links();
     let sabr_possible = streams.server_abr_streaming_url.is_some();
     if (plain_empty && sabr_possible) || state.sabr.prefer_sabr() {
         streams.dash = Some(format!(

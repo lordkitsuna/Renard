@@ -11,7 +11,7 @@ use extractor::{ExtractError, Extractor};
 use maud::{Markup, html};
 use model::VideoId;
 use model::comments::CommentsPage;
-use model::streams::Streams;
+use model::streams::{PipedStream, Streams};
 
 use api::{ApiState, UiPrefs, WebSession, WebSessionRejection, playlist_remember};
 
@@ -439,7 +439,7 @@ pub(crate) fn watch_body_with(
                 (stats_row(streams))
                 div class="watch-actions" {
                     @if let Some(actions) = actions { (actions) }
-                    @if !streams.livestream && !streams.audio_streams.is_empty() {
+                    @if !streams.livestream && streams.audio_streams.iter().any(PipedStream::has_url) {
                         a class="download-audio" hx-boost="false" download
                             href=(format!("/x/download/{}/audio", crate::urlenc::url_encode(id))) {
                             "Download audio"

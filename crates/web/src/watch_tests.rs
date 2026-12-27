@@ -1,7 +1,7 @@
 //! Unit tests for the watch page body and the comment items (5c-3).
 
 use model::comments::{Comment, CommentsPage};
-use model::streams::{ChapterSegment, StreamItem, Streams};
+use model::streams::{ChapterSegment, PipedStream, StreamItem, Streams};
 
 use crate::comments::{
     comment_item, comments_fragment_body, comments_section, replies_fragment_body,
@@ -202,7 +202,10 @@ fn captioned_videos_offer_the_transcript() {
 #[test]
 fn recorded_videos_offer_an_audio_download() {
     let mut streams = streams();
+    // A plain audio link (a URL-less format offers no download,
+    // fix-sabr-only).
     streams.audio_streams = vec![model::streams::PipedStream {
+        url: Some("https://example.invalid/a.m4a".to_owned()),
         itag: 140,
         ..model::streams::PipedStream::default()
     }];
@@ -477,4 +480,24 @@ fn comment_item_names_an_author_youtube_left_blank() {
         html.contains("Unnamed channel"),
         "a blank author gets a fallback name: {html}"
     );
+}
+
+/// fix-sabr-only: the audio download link appears only when an audio
+/// format has a link (a SABR-only answer keeps its formats URL-less, and
+/// the download then had nothing to fetch).
+#[test]
+fn the_audio_download_needs_a_plain_audio_link() {
+    let audio = |url: &str| PipedStream {
+        url: Some(url.to_owned()),
+        mime_type: Some("audio/mp4".to_owned()),
+        itag: 140,
+        ..PipedStream::default()
+    };
+    let mut video = streams();
+    video.audio_streams = vec![audio("")];
+    let html = watch_body(&video, "abc", None, None, None, false).into_string();
+    assert!(!html.contains("Download audio"), "{html}");
+    video.audio_streams = vec![audio("https://example.invalid/a.m4a")];
+    let html = watch_body(&video, "abc", None, None, None, false).into_string();
+    assert!(html.contains("Download audio"), "{html}");
 }

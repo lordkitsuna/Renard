@@ -1883,6 +1883,27 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-playback (12-26, behaviour audit): SABR sessions, seeds and walled manifests do what they say.
+- fix-sabr-ended: `SabrServe::reused` handed out a session that had ended
+  until the idle sweep, and every retry kept it alive, so the video fell
+  back to plain links (or a SABR-only one answered "retry shortly") for
+  minutes. An ended session is no longer reused.
+- fix-table-race: `get_or_open` left a gate in place when it returned an
+  existing stream, and two callers replacing the same ended stream could
+  both open one. The gate is released on every path, and replacing an
+  ended stream shares one gate.
+- fix-seed-timeout: the index-seed fetches shared one timeout, so one slow
+  format dropped every seed. Each fetch has its own timeout now.
+- fix-wall-plain: after a guest wall, `/x/dash` threw the signed-in answer
+  away when SABR was not usable for it, and the viewer got the guest
+  refusal. It now builds the plain manifest from the signed-in links, as
+  the kept-session path does.
+- fix-sabr-only: YouTube's SABR-only answers keep their formats with an
+  empty URL (rustypipe patch 10), but the SABR-only checks looked for empty
+  lists. `Streams::has_plain_links` (a format with a URL) decides it now in
+  `/streams`, `/x/dash`, the SABR completeness check and the watch page's
+  "Download audio" link (shown only with a plain audio link).
+
 fix-pause-resume (12-26, owner report): a long pause no longer kills the player or its place.
 - A paused SABR session is dropped after 120 s idle; on resume its segments
   answered 404. The player tried the plain links once, and when that

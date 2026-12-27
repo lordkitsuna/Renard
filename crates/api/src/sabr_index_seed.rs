@@ -118,22 +118,40 @@ fn player_meta(streams: &Streams, itag: i32) -> Option<&PipedStream> {
 }
 
 /// Fetch every seed concurrently and hand the bytes to the stream. A
-/// failed or short fetch only leaves that format to the session's pushes.
+/// failed, short or slow fetch only leaves that format to the session's
+/// pushes: each fetch has its own [`SABR_INDEX_SEED_TIMEOUT`], so the
+/// whole seeding still ends by then (fix-seed-timeout: one timeout over
+/// all of them dropped every finished seed when a single fetch was slow).
 /// The URLs are signed upstream addresses: never logged.
 pub(crate) async fn seed_stream(stream: &SabrStream, seeds: Vec<IndexSeed>) {
-    let fetches = seeds.into_iter().map(|seed| async move {
-        let bytes = fetch_seed(&seed).await?;
-        Some((seed, bytes))
-    });
-    let fetched = tokio::time::timeout(
-        SABR_INDEX_SEED_TIMEOUT,
-        futures_util::future::join_all(fetches),
-    )
-    .await
-    .unwrap_or_default();
-    for (seed, bytes) in fetched.into_iter().flatten() {
+    let fetch = |seed: &IndexSeed| {
+        let seed = seed.clone();
+        async move { fetch_seed(&seed).await }
+    };
+    for (seed, bytes) in fetch_all(seeds, fetch).await {
         stream.seed_init_and_index(&seed.format, bytes, seed.init_len);
     }
+}
+
+/// Runs `fetch` for every seed concurrently, each under its own
+/// [`SABR_INDEX_SEED_TIMEOUT`]; the seeds that came back, in order.
+async fn fetch_all<F, Fut>(seeds: Vec<IndexSeed>, fetch: F) -> Vec<(IndexSeed, Bytes)>
+where
+    F: Fn(&IndexSeed) -> Fut,
+    Fut: std::future::Future<Output = Option<Bytes>>,
+{
+    let fetch = &fetch;
+    let fetches = seeds.into_iter().map(|seed| async move {
+        let bytes = tokio::time::timeout(SABR_INDEX_SEED_TIMEOUT, fetch(&seed))
+            .await
+            .ok()??;
+        Some((seed, bytes))
+    });
+    futures_util::future::join_all(fetches)
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// Range-GET `0..=index_end` of one format; `None` unless the full range

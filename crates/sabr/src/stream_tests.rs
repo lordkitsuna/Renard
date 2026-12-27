@@ -1456,6 +1456,45 @@ async fn get_or_open_replaces_a_session_that_ended() {
     );
 }
 
+/// fix-table-race: two viewers that both find an ended session open ONE
+/// replacement (the second waits on the first's gate), and the table keeps
+/// the stream both of them hold.
+#[tokio::test]
+async fn concurrent_replacements_of_an_ended_session_open_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits::default());
+    let refused = || async {
+        let mut script = Vec::new();
+        for _ in 0..5 {
+            script.push(ScriptResponse::ump(vec![protection_part(3, 5)]));
+        }
+        script.push(parked());
+        let (stream, _log) = open(script, StreamLimits::default());
+        Ok::<_, NeverError>(Arc::new(stream))
+    };
+    let first = table
+        .get_or_open(key("alice", "video"), refused)
+        .await
+        .expect("opens");
+    let _ = first.get_segment(&video_format(), 0).await;
+    assert_eq!(first.readiness(), StreamReadiness::Ended);
+
+    let opens = AtomicUsize::new(0);
+    let counted = || async {
+        opens.fetch_add(1, Ordering::SeqCst);
+        slow_opener().await
+    };
+    let (one, two) = tokio::join!(
+        table.get_or_open(key("alice", "video"), counted),
+        table.get_or_open(key("alice", "video"), counted),
+    );
+    let (one, two) = (one.expect("opens"), two.expect("shares"));
+    assert_eq!(opens.load(Ordering::SeqCst), 1, "one replacement open");
+    assert!(Arc::ptr_eq(&one, &two), "both viewers hold the same stream");
+    let kept = table.get(&key("alice", "video")).expect("registered");
+    assert!(Arc::ptr_eq(&kept, &one), "the table keeps that stream");
+}
+
 /// A factory that waits before opening, so several opens overlap.
 async fn slow_opener() -> Result<Arc<SabrStream>, NeverError> {
     tokio::time::sleep(Duration::from_millis(50)).await;

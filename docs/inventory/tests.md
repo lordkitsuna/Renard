@@ -707,6 +707,21 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## fix-playback (12-26)
+- `sabr/src/stream_tests.rs`: two concurrent replacements of an ended
+  session open one stream.
+- `api/src/sabr_serve_tests.rs`: an ended session is not reused.
+- `api/src/sabr_index_seed_tests.rs`: a slow seed fetch leaves out only
+  itself (paused tokio clock).
+- `model/src/streams.rs`, `server/tests/sabr_routes.rs`: formats with an
+  empty URL are not plain links; such an answer is SABR-only.
+- `web/src/watch_tests.rs`: the "Download audio" link needs an audio
+  format with a URL.
+- `server/tests/web_youtube_cookie_routes.rs`: a walled manifest falls back
+  to the signed-in plain links.
+- `sabr_manifest_tests.rs` fixtures carry URLs (a URL-less format offers
+  nothing plain).
+
 ## fix-pause-resume (12-26)
 - `tests/browser/ui_smoke.cjs` `stream_recovery`: segment requests
   (`/proxy/videoplayback`, `/proxy/sabr/`) are refused with the 404 of a

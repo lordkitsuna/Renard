@@ -1516,7 +1516,9 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
                 // failed) can serve nothing more; handing it to the next
                 // viewer made every new play of the video stall at once.
                 if stream.readiness() != StreamReadiness::Ended {
-                    return Ok(Arc::clone(stream));
+                    let stream = Arc::clone(stream);
+                    release_gate(&mut inner, &key, &gate);
+                    return Ok(stream);
                 }
                 inner.streams.remove(&key);
             }
@@ -1545,7 +1547,9 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
                         SabrTableError::TooManyForUser
                     });
                 }
-                inner.opening.remove(&key);
+                // fix-table-race: only this open's own gate; a later open
+                // of the key may hold one by now.
+                release_gate(&mut inner, &key, &gate);
                 inner.streams.insert(key, Arc::clone(&stream));
                 drop(opening);
                 Ok(stream)
@@ -1591,9 +1595,20 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
             if let Some(gate) = inner.opening.get(key) {
                 return Ok(gate.clone());
             }
-            // The stream exists but nobody is opening: hand out a fresh
-            // private gate; the re-check in `get_or_open` returns it.
             let gate = Opening(Arc::new(tokio::sync::Mutex::new(())));
+            // fix-table-race: an ended stream is about to be replaced. The
+            // gate is shared so a caller arriving meanwhile waits for that
+            // open instead of running its own (two extractions, two
+            // upstream sessions, and the second overwriting the first).
+            // A live stream needs no shared gate: the re-check in
+            // `get_or_open` returns it.
+            if inner
+                .streams
+                .get(key)
+                .is_some_and(|stream| stream.readiness() == StreamReadiness::Ended)
+            {
+                inner.opening.insert(key.clone(), gate.clone());
+            }
             return Ok(gate);
         }
         if inner.streams.len() >= self.limits.max_streams_total {

@@ -370,10 +370,17 @@ impl SabrServe {
     }
 
     /// The live stream for `key` plus its current sid, when both still
-    /// exist and belong together.
+    /// exist, belong together and the session has not ended
+    /// (fix-sabr-ended: an ended one was handed out again until the idle
+    /// sweep, every retry keeping it alive, so the video fell back to
+    /// plain links, or a SABR-only one answered "retry shortly", for
+    /// minutes; skipping it lets the table replace it, web-4).
     fn reused(&self, key: &SabrKey) -> Option<SabrOpen> {
         let sid = self.key_sids.lock().ok()?.get(key).cloned()?;
         let entry = self.sids.lock().ok()?.get(&sid).cloned()?;
+        if entry.source.readiness() == StreamReadiness::Ended {
+            return None;
+        }
         (entry.key == *key).then(|| {
             let source = entry.source;
             let formats = source.formats();

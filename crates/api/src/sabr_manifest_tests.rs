@@ -17,6 +17,8 @@ const NOW: u64 = 1_700_000_000;
 
 /// A ten-second VOD with one video-only, one audio-only and one muxed
 /// stream (the muxed one carries a SABR URL too, and must never appear).
+/// A player answer whose formats all have plain links (fix-sabr-only:
+/// a format without a URL is SABR-only and offers nothing plain).
 fn streams() -> Streams {
     Streams {
         title: Some("SABR Test".to_string()),
@@ -26,6 +28,7 @@ fn streams() -> Streams {
                 mime_type: Some("video/mp4".into()),
                 codec: Some("av01.0.08M.08".into()),
                 video_only: true,
+                url: Some("https://www.youtube.com/videoplayback?itag=137".into()),
                 itag: 137,
                 bitrate: 4_000_000,
                 width: 1_280,
@@ -37,6 +40,7 @@ fn streams() -> Streams {
                 mime_type: Some("video/mp4".into()),
                 codec: Some("avc1.4d401e".into()),
                 video_only: false,
+                url: Some("https://www.youtube.com/videoplayback?itag=18".into()),
                 itag: 18,
                 bitrate: 500_000,
                 width: 640,
@@ -49,6 +53,7 @@ fn streams() -> Streams {
             mime_type: Some("audio/mp4".into()),
             codec: Some("mp4a.40.2".into()),
             video_only: false,
+            url: Some("https://www.youtube.com/videoplayback?itag=140".into()),
             itag: 140,
             bitrate: 128_000,
             ..Default::default()
@@ -511,6 +516,7 @@ fn a_session_without_audio_yet_is_incomplete() {
 fn a_session_stuck_at_the_bottom_of_the_ladder_is_incomplete() {
     let mut streams = streams();
     streams.video_streams.push(PipedStream {
+        url: Some("https://www.youtube.com/videoplayback?itag=394".into()),
         mime_type: Some("video/mp4".into()),
         codec: Some("av01.0.00M.08".into()),
         video_only: true,

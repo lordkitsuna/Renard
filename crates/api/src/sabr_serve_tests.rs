@@ -26,6 +26,7 @@ struct FakeSource {
     last_seen: Instant,
     requests: AtomicUsize,
     fail: Mutex<Option<StreamError>>,
+    ended: std::sync::atomic::AtomicBool,
 }
 
 impl FakeSource {
@@ -52,7 +53,13 @@ impl FakeSource {
             last_seen: Instant::now(),
             requests: AtomicUsize::new(0),
             fail: Mutex::new(None),
+            ended: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// Marks the fake's session as ended (YouTube refused it).
+    fn end(&self) {
+        self.ended.store(true, Ordering::Relaxed);
     }
 
     fn set_fail(&self, error: StreamError) {
@@ -105,6 +112,31 @@ impl SabrSegmentSource for FakeSource {
             .checked_add(idle_timeout)
             .is_none_or(|due| now >= due)
     }
+
+    fn readiness(&self) -> StreamReadiness {
+        if self.ended.load(Ordering::Relaxed) {
+            StreamReadiness::Ended
+        } else {
+            StreamReadiness::Answered
+        }
+    }
+}
+
+/// fix-sabr-ended: a session that ended is never handed out again (the
+/// open then replaces it in the table), while a live one is shared.
+#[test]
+fn an_ended_session_is_not_reused() {
+    let serve = serve();
+    let source = FakeSource::new();
+    let sid = serve.register_fake("u1".to_string(), &video_id(), source.clone());
+    let key = SabrKey {
+        owner: "u1".to_string(),
+        video_id: video_id().as_str().to_string(),
+    };
+    let open = serve.reused(&key).expect("a live session is reused");
+    assert_eq!(open.sid, sid);
+    source.end();
+    assert!(serve.reused(&key).is_none(), "an ended one is not");
 }
 
 fn serve() -> SabrServe {

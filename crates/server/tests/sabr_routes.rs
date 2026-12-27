@@ -30,6 +30,9 @@ use tower::ServiceExt;
 
 const ID: &str = "aaaaaaaaaaa";
 const ID_PLAIN: &str = "bbbbbbbbbbb";
+/// SABR-only as YouTube actually answers it (rustypipe patch 10): the
+/// formats are there, each with an empty URL.
+const ID_URLLESS: &str = "ccccccccccc";
 /// A sentinel for the SABR inputs: it may never appear in any response.
 const SABR_SENTINEL: &str = "SENTINEL-USTREAMER-CONFIG";
 
@@ -47,6 +50,30 @@ impl Extractor for SabrStubExtractor {
                     "https://sabr.example/x?sig={SABR_SENTINEL}"
                 )),
                 video_playback_ustreamer_config: Some(SABR_SENTINEL.to_string()),
+                ..Streams::default()
+            }),
+            ID_URLLESS => Ok(Streams {
+                title: Some("URL-less formats".to_string()),
+                duration: 10,
+                server_abr_streaming_url: Some(format!(
+                    "https://sabr.example/x?sig={SABR_SENTINEL}"
+                )),
+                video_playback_ustreamer_config: Some(SABR_SENTINEL.to_string()),
+                video_streams: vec![PipedStream {
+                    url: Some(String::new()),
+                    mime_type: Some("video/mp4".into()),
+                    video_only: true,
+                    itag: 137,
+                    width: 1_280,
+                    height: 720,
+                    ..Default::default()
+                }],
+                audio_streams: vec![PipedStream {
+                    url: Some(String::new()),
+                    mime_type: Some("audio/mp4".into()),
+                    itag: 140,
+                    ..Default::default()
+                }],
                 ..Streams::default()
             }),
             ID_PLAIN => Ok(Streams {
@@ -313,6 +340,23 @@ async fn sabr_only_video_gets_the_dash_url_only() {
     assert!(
         text.to_lowercase().find("sabr").is_none(),
         "the JSON says nothing about SABR: {text}"
+    );
+}
+
+/// fix-sabr-only: a SABR-only answer keeps its formats with an empty URL;
+/// it is still recognised as SABR-only (the dash field is our manifest).
+/// Empty lists, the shape the test above uses, never come from YouTube.
+#[tokio::test]
+async fn url_less_formats_count_as_sabr_only() {
+    let router = api::router(state(None));
+    let (status, _, body) =
+        send(router, Method::GET, &format!("/streams/{ID_URLLESS}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("valid JSON");
+    assert_eq!(
+        json["dash"].as_str(),
+        Some("https://example.com/x/dash/ccccccccccc.mpd"),
+        "{json}"
     );
 }
 

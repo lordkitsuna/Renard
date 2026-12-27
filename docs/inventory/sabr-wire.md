@@ -621,6 +621,9 @@ Run in a cloud session (the desktop was offline) with the pinned
 - rustypipe now keeps URL-less formats of a SABR-only response and applies
   the `n` transform to `serverAbrStreamingUrl`. Without the transform the
   SABR POST answered HTTP 403 even from a stable IP; with it, 200.
+  Trap: a SABR-only answer therefore has non-empty format lists. Test for
+  plain links with `Streams::has_plain_links`, never with `is_empty()`
+  (fix-sabr-only).
 - Cloud-session caveat: from the cloud container googlevideo answered 403
   regardless (egress IP not stable); live SABR runs were done on the
   MacBook VM (aarch64, stable IP) with a cross-built test binary

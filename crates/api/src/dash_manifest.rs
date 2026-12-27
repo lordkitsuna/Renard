@@ -159,10 +159,10 @@ where
             Err(error) => return Err(error.into()),
         },
     };
-    // SABR-only videos have no plain adaptive formats at all; with
-    // `prefer_sabr` every video takes the SABR path when it can.
-    let sabr_only =
-        !streams.livestream && streams.video_streams.is_empty() && streams.audio_streams.is_empty();
+    // SABR-only videos have no format with a link (fix-sabr-only: their
+    // formats are kept with an empty URL); with `prefer_sabr` every video
+    // takes the SABR path when it can.
+    let sabr_only = !streams.livestream && !streams.has_plain_links();
     // web-4: `?plain=1` is the player's recovery after a SABR stream died
     // mid-playback; a SABR-only video has nothing else to offer.
     let plain_asked = query.plain.is_some();
@@ -227,7 +227,7 @@ async fn sabr_dash<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let plain_exist = !streams.video_streams.is_empty() || !streams.audio_streams.is_empty();
+    let plain_exist = streams.has_plain_links();
     let owner = crate::sabr_proxy::owner_for(state, headers, peer.0).await;
     // The open runs in its own task: a client that gives up (the player
     // retries a manifest after 10 s) must not cancel it. On a fresh data
@@ -331,8 +331,12 @@ fn sabr_fallback_warning(video_id: &VideoId, reason: &str) {
 }
 
 /// The signed-in retry after a guest wall: the viewer's stored (or kept)
-/// cookies fetch their streams, and their own SABR stream serves them.
-/// `None` when they have no cookies or either step failed.
+/// cookies fetch their streams, and their own SABR stream serves them;
+/// when SABR is not usable for them (it failed, or would play worse), the
+/// plain manifest of those signed-in links, like the kept path
+/// (fix-wall-plain: the working signed-in answer used to be thrown away
+/// and the viewer got the guest refusal). `None` when they have no
+/// cookies, the signed-in fetch failed, or neither manifest can be built.
 async fn on_wall_dash<E>(
     state: &ApiState<E>,
     headers: &HeaderMap,
@@ -362,7 +366,16 @@ where
     };
     match sabr_dash(state, headers, peer, video_id, &streams, Viewer::Fetched).await {
         Some(Ok(response)) => Some(response),
-        _ => None,
+        // A SABR-only answer whose stream did not open: nothing plain.
+        Some(Err(_)) => None,
+        None => {
+            let streams = proxy_streams(
+                streams,
+                &state.public_url_proxy_base,
+                state.hash_secret.as_deref(),
+            );
+            build_mpd(&streams, &state.public_url_proxy_base).map(dash_response)
+        }
     }
 }
 
