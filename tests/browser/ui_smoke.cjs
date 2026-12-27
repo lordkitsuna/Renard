@@ -1154,6 +1154,9 @@ async function main() {
   await page.waitForTimeout(7000);
   const guestReports = reportBodies.length;
   const watchPage = (url) => url.pathname === "/ui/watch" && url.search === "?v=" + VIDEO_ID;
+  /* No saved position: a resume would seek on its own before the check's
+     seek (the earlier steps played this video past 5 s). */
+  await page.evaluate((id) => localStorage.removeItem("rp:pos:" + id), VIDEO_ID).catch(() => {});
   await page.route(watchPage, markSignedIn);
   await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.unroute(watchPage, markSignedIn);
@@ -1189,7 +1192,7 @@ async function main() {
   await page.waitForTimeout(1000);
   await page.unroute(REPORT_ROUTE, recordReport);
   const events = reportBodies.map((b) => b.event);
-  const seek = reportBodies.find((b) => b.event === "seek");
+  const seek = reportBodies.filter((b) => b.event === "seek").pop();
   const shapeOk = reportBodies.every((b) =>
     b.videoId === VIDEO_ID && typeof b.position === "number" &&
     typeof b.volume === "number" && b.muted === true);
