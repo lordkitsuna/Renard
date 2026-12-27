@@ -306,6 +306,9 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   history fills. Only those two: the page's quality reports, event logs
   and `ptracking` stay unsent (the owner's own browser blocks them and
   plays fine). Guests send nothing.
+  A playlist's "remember" setting does not stop them (owner 12-27: "No
+  that could anger YouTube"): it only keeps Renard from saving resume
+  positions, so a music playlist starts every song from the beginning.
 - Fetch like the page (owner 12-27, after the throwaway account was refused
   while real Chrome played on the same address): first the signed-in
   fetch uses the page's own `get_watch` request (yt-get-watch); once that
