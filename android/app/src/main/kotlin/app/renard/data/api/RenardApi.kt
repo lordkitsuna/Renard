@@ -118,6 +118,14 @@ class RenardApi(client: OkHttpClient = OkHttpClient()) {
         send(credentials.request("x/app/v1/progress").post(body).build())
     }
 
+    suspend fun reportWatching(credentials: Credentials, report: WatchReport) {
+        val body = json.encodeToString(WatchReport.serializer(), report).toRequestBody(JSON_TYPE)
+        send(credentials.request("x/watch-report").post(body).build())
+    }
+
+    suspend fun hold(credentials: Credentials, videoId: String): HoldState =
+        credentials.get(HoldState.serializer(), "x/sabr-hold/$videoId")
+
     /** The first comments, or the page [nextpage] names: more, or replies. */
     suspend fun comments(credentials: Credentials, videoId: String, nextpage: String?): CommentsPage {
         val path = if (nextpage == null) "comments/$videoId" else "nextpage/comments/$videoId"

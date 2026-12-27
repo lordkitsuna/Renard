@@ -2,8 +2,10 @@ package app.renard.data
 
 import app.renard.data.api.ApiException
 import app.renard.data.api.CommentsPage
+import app.renard.data.api.HoldState
 import app.renard.data.api.ProgressReport
 import app.renard.data.api.Transcript
+import app.renard.data.api.WatchReport
 import app.renard.data.cache.ProgressDao
 import app.renard.data.cache.ProgressRow
 import app.renard.download.Downloads
@@ -57,6 +59,22 @@ class WatchRepository(
         if (progress.service == "youtube") downloads.remember(progress.videoId, progress.position)
         unsent.put(ProgressRow(progress.service, progress.videoId, progress.position, progress.duration, progress.watchedAt))
         sendProgress(session)
+    }
+
+    /** Tells the server what the player does; a lost report is not sent again. */
+    suspend fun report(session: StoredSession, report: WatchReport) {
+        try {
+            accounts.call(session) { reportWatching(it, report) }
+        } catch (_: ApiException) {
+            // It would be wrong by the time it arrived.
+        }
+    }
+
+    /** Whether YouTube holds the video back; null if the server can't say. */
+    suspend fun hold(session: StoredSession, videoId: String): HoldState? = try {
+        accounts.call(session) { hold(it, videoId) }
+    } catch (_: ApiException) {
+        null
     }
 
     private suspend fun sendProgress(session: StoredSession) {

@@ -91,6 +91,10 @@ fun PlayerScreen(
                         if (!small) picture = it.boundsInWindow().roundToIntRect().toAndroidRect()
                     },
                 )
+                val hold = current.hold
+                if (hold != null && !small) {
+                    HoldNote(hold, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+                }
                 val offer = current.offer
                 if (current.failed && !small) {
                     Failed(playback::retry)

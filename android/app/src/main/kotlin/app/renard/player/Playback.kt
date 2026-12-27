@@ -2,6 +2,7 @@ package app.renard.player
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -12,6 +13,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -31,12 +33,15 @@ import app.renard.data.api.ApiException
 import app.renard.data.api.Prefs
 import app.renard.data.api.RenardApi
 import app.renard.data.api.Watch
+import app.renard.data.api.WatchReport
 import app.renard.download.LocalFiles
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,11 +65,16 @@ data class NowPlaying(
     /** A segment the user may skip. */
     val offer: SkipSegment? = null,
     val failed: Boolean = false,
+    /** Why it has not started yet, if YouTube makes it wait. */
+    val hold: Hold? = null,
 ) {
     /** The YouTube video, if it is one. */
     val video: Watch?
         get() = (program as? Program.Video)?.video
 }
+
+/** YouTube holds the video back until [until], in `SystemClock.elapsedRealtime`. */
+data class Hold(val until: Long, val adBreak: Boolean)
 
 /** The app's one player: it outlives the screens. For the main thread. */
 @MainThread
@@ -99,6 +109,11 @@ class Playback(
     /** What to try if the source in use fails. */
     private var others: List<Source> = emptyList()
     private var watching: Job? = null
+    private var waiting: Job? = null
+
+    /** Sent one after the other: the server needs them in order. */
+    private val reports = Channel<Pair<StoredSession, WatchReport>>(MAX_REPORTS, BufferOverflow.DROP_OLDEST)
+    private val reporter = WatchReporter { report -> mutableNow.value?.let { reports.trySend(it.session to report) } }
 
     /** What the player was given last. */
     private var opened: Opened? = null
@@ -127,6 +142,10 @@ class Playback(
             }
     }
 
+    init {
+        scope.launch { for ((session, report) in reports) watch.report(session, report) }
+    }
+
     /**
      * Plays [program] from where the user stopped, then the rest of [queue].
      * If it already plays it goes on.
@@ -140,6 +159,7 @@ class Playback(
         val sources = sources(program)
         val first = sources.firstOrNull() ?: return
         recordProgress()
+        if (current?.program?.target != program.target) reporter.end(player.playhead())
         auth.credentials = session.credentials
         skipper = Skipper((program as? Program.Video)?.video?.segments.orEmpty(), settings.skipModes.value)
         others = sources.drop(1)
@@ -169,12 +189,14 @@ class Playback(
 
     fun stop() {
         recordProgress()
+        reporter.end(player.playhead())
         discard()
     }
 
     /** Stops without recording: the account is gone. */
     fun discard() {
         if (mutableNow.value == null) return
+        stopWaiting()
         mutableNow.value = null
         opened = null
         player.stop()
@@ -220,6 +242,29 @@ class Playback(
         opened = Opened(source, soundOnly)
         player.prepare()
         player.playWhenReady = play
+        stopWaiting()
+        if (source is Source.Server && program is Program.Video) {
+            waiting = scope.launch { watchHold(program.video.id) }
+        }
+    }
+
+    /** Until the video starts, asks whether YouTube holds it back. */
+    private suspend fun watchHold(videoId: String) {
+        val session = mutableNow.value?.session ?: return
+        delay(FIRST_HOLD_MS)
+        while (true) {
+            val answer = watch.hold(session, videoId)
+            if (answer != null && answer.holdMs > 0) {
+                val hold = Hold(SystemClock.elapsedRealtime() + answer.holdMs, answer.adBreak)
+                mutableNow.update { it?.copy(hold = hold) }
+            }
+            delay(HOLD_MS)
+        }
+    }
+
+    private fun stopWaiting() {
+        waiting?.cancel()
+        mutableNow.update { it?.copy(hold = null) }
     }
 
     private fun details(program: Program) = MediaMetadata.Builder()
@@ -260,7 +305,9 @@ class Playback(
         while (scope.isActive) {
             delay(TICK_MS)
             applySkip()
-            if (++ticks % TICKS_PER_RECORD == 0) recordProgress()
+            ticks++
+            if (ticks % TICKS_PER_REPORT == 0) reporter.tick(player.playhead())
+            if (ticks % TICKS_PER_RECORD == 0) recordProgress()
         }
     }
 
@@ -332,15 +379,39 @@ class Playback(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mutableNow.update { it?.copy(playing = isPlaying) }
             watching?.cancel()
-            if (isPlaying) watching = scope.launch { follow() } else recordProgress()
+            if (isPlaying) {
+                mutableNow.value?.video?.let { reporter.play(it.id, player.playhead()) }
+                watching = scope.launch { follow() }
+            } else {
+                recordProgress()
+            }
+        }
+
+        // Not `isPlaying`: a stall is no pause.
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) reporter.pause(player.playhead())
+        }
+
+        /** Another app plays its sound for a moment. */
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) reporter.pause(player.playhead())
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            reporter.seek(from = player.playhead(oldPosition.positionMs), to = player.playhead(newPosition.positionMs))
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) advance()
+            if (playbackState == Player.STATE_READY) stopWaiting()
+            if (playbackState != Player.STATE_ENDED) return
+            reporter.end(player.playhead())
+            advance()
         }
 
         override fun onPlayerError(error: PlaybackException) {
             val program = mutableNow.value?.program ?: return
+            stopWaiting()
             val other = others.firstOrNull()
             when {
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
@@ -356,10 +427,23 @@ class Playback(
         }
     }
 
+    /** [position] in seconds; in a live stream it moves on with the window. */
+    private fun Player.playhead(position: Long = currentPosition): Double {
+        val timeline = currentTimeline
+        val start = if (timeline.isEmpty) 0 else timeline.getWindow(currentMediaItemIndex, Timeline.Window()).positionInFirstPeriodMs
+        return (start + position) / MS.toDouble()
+    }
+
     private companion object {
         const val MS = 1000L
         const val SEEK_MS = 10_000L
         const val TICK_MS = 250L
+        const val TICKS_PER_REPORT = 20 // 5 s
         const val TICKS_PER_RECORD = 60 // 15 s
+
+        /** More are only left without a connection. */
+        const val MAX_REPORTS = 16
+        const val FIRST_HOLD_MS = 1000L
+        const val HOLD_MS = 2000L
     }
 }

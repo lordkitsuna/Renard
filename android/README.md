@@ -21,6 +21,8 @@ The first-party app for a Renard server. Plan and scope:
   `ServerAuth` adds the session to media requests, for the server only.
 - Audio only leaves the video track out, so it is not loaded; for Twitch
   `SoundOnlyPlaylists` picks the stream without a picture.
+- `WatchReporter` tells the server what the player does with a YouTube
+  video; the server passes on what YouTube's own page would report.
 - `SettingsRepository` holds the account's preferences (the server's, with
   a local copy) and this device's own settings.
 - `Queue` (in `LibraryRepository`) is the playlist a video was opened from;

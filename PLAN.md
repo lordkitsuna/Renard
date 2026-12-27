@@ -172,6 +172,8 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
   (`docs/android/RELEASE.md`). Not tried yet: any real phone or tablet.
 - [x] android-8 (12-25) — audio only: no video reaches the phone. Not tried yet: a SABR
   stream of a kept session.
+- [x] android-9 (12-27) — the app sends watch reports and counts down YouTube's wait before
+  a video. Not tried yet: a real wait, and reports of a signed-in viewer.
 Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.
 
 ## Later (after Phase 7, decided)

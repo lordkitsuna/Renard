@@ -1,5 +1,6 @@
 package app.renard.data.api
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // The bodies of docs/openapi.json that the app uses. ContractTest checks
@@ -304,3 +305,29 @@ data class PlaylistPage(
 /** Where a clip is from. */
 @Serializable
 data class ClippedVideo(val videoId: String)
+
+/** What the player does with a video; [from] is where a seek began. Seconds. */
+@Serializable
+data class WatchReport(val videoId: String, val event: Event, val position: Double, val from: Double? = null) {
+    @Serializable
+    enum class Event {
+        @SerialName("play")
+        PLAY,
+
+        @SerialName("pause")
+        PAUSE,
+
+        @SerialName("seek")
+        SEEK,
+
+        @SerialName("tick")
+        TICK,
+
+        @SerialName("end")
+        END,
+    }
+}
+
+/** How long YouTube still holds a video back, and whether for an ad break. */
+@Serializable
+data class HoldState(val holdMs: Long, val adBreak: Boolean)

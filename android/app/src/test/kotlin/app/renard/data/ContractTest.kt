@@ -14,6 +14,7 @@ import app.renard.data.api.FollowResult
 import app.renard.data.api.FollowedChannel
 import app.renard.data.api.HistoryPage
 import app.renard.data.api.HistorySettings
+import app.renard.data.api.HoldState
 import app.renard.data.api.LinkStart
 import app.renard.data.api.LinkState
 import app.renard.data.api.LiveNow
@@ -33,6 +34,7 @@ import app.renard.data.api.TwitchStream
 import app.renard.data.api.TwitchToken
 import app.renard.data.api.TwitchVideo
 import app.renard.data.api.Watch
+import app.renard.data.api.WatchReport
 import java.io.File
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.StructureKind
@@ -87,6 +89,7 @@ class ContractTest {
         reads(ServerConfig.serializer().descriptor, answer("/config", "get", "200"), "ServerConfig")
         val formats = answer("/x/download/{videoId}/formats", "get", "200")
         reads(DownloadFormats.serializer().descriptor, formats, "DownloadFormats")
+        reads(HoldState.serializer().descriptor, answer("/x/sabr-hold/{videoId}", "get", "200"), "HoldState")
         val prefs = answer("/x/playlist-prefs", "get", "200").obj("items")
         reads(PlaylistPref.serializer().descriptor, resolve(prefs), "PlaylistPref")
     }
@@ -112,6 +115,12 @@ class ContractTest {
         val sent = names(ProgressReport.Entry.serializer().descriptor)
         assertTrue("$sent has all required", sent.containsAll(required(entry)))
         assertTrue("$sent are all known", entry.obj("properties").keys.containsAll(sent))
+        val watching = operation("/x/watch-report", "post").obj("requestBody").schema()
+        val happened = WatchReport.serializer().descriptor
+        assertTrue("all required", names(happened).containsAll(required(watching)))
+        assertTrue("all known", watching.obj("properties").keys.containsAll(names(happened)))
+        val events = watching.obj("properties").obj("event").getValue("enum").jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(events.toSet(), names(WatchReport.Event.serializer().descriptor))
     }
 
     private fun names(model: SerialDescriptor) = (0 until model.elementsCount).map(model::getElementName).toSet()

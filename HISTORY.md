@@ -2194,6 +2194,18 @@ fix-audio-only-bar (12-25): audio-only mode keeps the player's controls.
   the SponsorBlock bar). The browser smoke test now checks the bar's
   height; it failed before the fix (height 0).
 
+android-9 (12-27): watch reports and the ad-break countdown in the app.
+- `WatchReporter` sends `/x/watch-report` what the player does with a
+  YouTube video: play, pause, seek, a tick every 5 s, and the end, also
+  when the user closes it or opens another. A stall is no pause. One
+  request at a time, so they arrive in order; a lost one is not repeated.
+- Until a video starts, `Playback` asks `/x/sabr-hold/{id}` after 1 s and
+  then every 2 s, and the player counts down the wait. It names an ad
+  break only when the server does.
+- The player already waited 45 s for a manifest, as the web player does.
+- Tried in the emulator with a proxy that made up the wait and logged the
+  reports: a wait of 43 s still starts. Not tried with a real one.
+
 android-8 (12-25): audio only in the app.
 - The owner listens to podcasts where the signal is weak. A button on the
   three player screens, remembered on the device, as in the web player.
