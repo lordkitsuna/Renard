@@ -46,15 +46,20 @@ where
     // check; hand out an empty string rather than null.
     streams.category.get_or_insert_with(String::new);
     // When the extractor has no dislike count but a like count, estimate
-    // dislikes from the RYD rating. Dropping the handle (not awaiting it)
-    // cancels the in-flight request.
-    if streams.dislikes < 0
-        && streams.likes >= 0
-        && let Some(handle) = ryd_handle
-        && let Ok(Some(rating)) = handle.await
-        && let Some(dislikes) = dislikes_from_rating(streams.likes, rating)
-    {
-        streams.dislikes = dislikes;
+    // dislikes from the RYD rating. Otherwise the fetch is aborted: a
+    // dropped tokio handle would let it run on (fix-ryd-abort). The request
+    // may already have left by then; `ryd_enabled = false` is the way to
+    // never ask RYD.
+    if let Some(handle) = ryd_handle {
+        if streams.dislikes < 0 && streams.likes >= 0 {
+            if let Ok(Some(rating)) = handle.await
+                && let Some(dislikes) = dislikes_from_rating(streams.likes, rating)
+            {
+                streams.dislikes = dislikes;
+            }
+        } else {
+            handle.abort();
+        }
     }
     let streams = proxy_streams(
         streams,

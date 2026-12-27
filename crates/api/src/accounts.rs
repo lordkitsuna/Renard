@@ -129,10 +129,26 @@ pub(crate) fn login_limited(retry_after: u64) -> Response {
 }
 
 /// The key of a register attempt from the resolved client address:
-/// `reg:<address>`, the shared "unknown" bucket when the address cannot
-/// be resolved at all.
+/// `reg:<address>`, the shared `reg:unknown` bucket when the address
+/// cannot be resolved at all (apart from the login bucket of such
+/// clients, so failed logins never block registering and back).
 fn register_key(client: Option<IpAddr>) -> String {
-    client.map_or_else(|| "unknown".to_string(), |ip| format!("reg:{ip}"))
+    client.map_or_else(|| "reg:unknown".to_string(), |ip| format!("reg:{ip}"))
+}
+
+/// Counts one register attempt of the request's client (every attempt
+/// counts, success or not); `Err(retry_after_secs)` once the address is
+/// over [`REGISTER_ADDR_LIMIT`]. Shared by /register and
+/// /v1/account/register.
+pub(crate) fn register_attempt<E>(
+    state: &ApiState<E>,
+    peer: &PeerAddr,
+    headers: &HeaderMap,
+) -> Result<(), u64> {
+    let client = client_addr::resolve(peer.0, headers, state.limits.trust_forwarded_for()).client;
+    state
+        .login_limiter
+        .attempt(&register_key(client), REGISTER_ADDR_LIMIT, Instant::now())
 }
 
 /// What the bearer credential of a request turned out to be.
@@ -274,15 +290,9 @@ pub(crate) async fn register<E>(
             .user_facing()
             .into_response();
     }
-    // Every register attempt counts, success or not; a request whose
-    // client address cannot be resolved at all shares the "unknown" bucket.
-    let now = Instant::now();
-    let client = client_addr::resolve(peer.0, &headers, state.limits.trust_forwarded_for()).client;
-    let key = register_key(client);
-    if let Err(retry_after) = state.login_limiter.check(&key, REGISTER_ADDR_LIMIT, now) {
+    if let Err(retry_after) = register_attempt(&state, &peer, &headers) {
         return login_limited(retry_after);
     }
-    state.login_limiter.record_failure(&key, now);
     let (username, password) = match credentials(&body) {
         Ok(credentials) => credentials,
         Err(error) => return error.into_response(),
@@ -373,9 +383,12 @@ impl From<LoginRefusal> for LoginOutcome {
     }
 }
 
-/// The user a username and password belong to. The limiter runs before any
-/// lookup or hashing, an unknown user gets a dummy verify, and a success
-/// clears the name counter. The caller checks the database.
+/// The user a username and password belong to. Every route that checks a
+/// password goes through here (/login, /ui/login, /x/app/v1/sessions and
+/// /v1/account/login). The limiter counts the attempt before any lookup or
+/// hashing, an unknown user gets a dummy verify, and a success clears the
+/// name counter and gives the address its attempt back. The caller checks
+/// the database.
 pub(crate) async fn check_login<E>(
     state: &ApiState<E>,
     peer: &PeerAddr,
@@ -387,22 +400,29 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let db = state.db.as_ref().expect("the caller checked the database");
-    // Failed attempts are limited per account name and per resolved client
-    // address; a blocked request answers before any lookup or hashing.
+    // Attempts are limited per account name and per resolved client
+    // address. fix-login-limit: each is counted as it is let through, so
+    // parallel guesses cannot all pass before the first failure is
+    // recorded; a blocked request answers before any lookup or hashing.
     let now = Instant::now();
     let name_key = name_key(username);
     let addr_key =
         addr_key(client_addr::resolve(peer.0, headers, state.limits.trust_forwarded_for()).client);
-    if let Err(retry_after) = state.login_limiter.check(&name_key, NAME_LIMIT, now) {
+    let limiter = &state.login_limiter;
+    if let Err(retry_after) = limiter.attempt(&name_key, NAME_LIMIT, now) {
         return Err(LoginRefusal::Limited(retry_after));
     }
-    if let Err(retry_after) = state.login_limiter.check(&addr_key, ADDR_LIMIT, now) {
+    if let Err(retry_after) = limiter.attempt(&addr_key, ADDR_LIMIT, now) {
+        limiter.forgive(&name_key, now);
         return Err(LoginRefusal::Limited(retry_after));
     }
     let name = username.to_lowercase();
     let user = match db.user_by_username(&name).await {
         Ok(user) => user,
         Err(_) => {
+            // Our own failure is no guess.
+            limiter.forgive(&name_key, now);
+            limiter.forgive(&addr_key, now);
             return Err(LoginRefusal::Failure(
                 ApiError::unavailable("user lookup failed").user_facing(),
             ));
@@ -414,16 +434,13 @@ where
         tokio::task::spawn_blocking(move || auth::dummy_verify(&password))
             .await
             .expect("verify worker joined");
-        state.login_limiter.record_failure(&name_key, now);
-        state.login_limiter.record_failure(&addr_key, now);
         return Err(LoginRefusal::Invalid);
     };
     if !check_password(password, &user.password_hash).await {
-        state.login_limiter.record_failure(&name_key, now);
-        state.login_limiter.record_failure(&addr_key, now);
         return Err(LoginRefusal::Invalid);
     };
-    state.login_limiter.clear(&name_key);
+    limiter.clear(&name_key);
+    limiter.forgive(&addr_key, now);
     Ok(user)
 }
 

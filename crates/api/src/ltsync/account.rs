@@ -6,12 +6,15 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Json;
+use extractor::Extractor;
 use serde::Deserialize;
 use serde::Serialize;
 
 use crate::accounts::{
-    CreateAccountError, NOT_ENABLED, check_password, create_account, start_session,
+    CreateAccountError, LoginRefusal, NOT_ENABLED, check_login, check_password, create_account,
+    register_attempt, start_session,
 };
+use crate::client_addr::PeerAddr;
 use crate::config::ApiState;
 use crate::ltsync::error::{LtError, authenticated_session};
 
@@ -56,9 +59,12 @@ fn name_password(body: &Bytes) -> Result<(String, String), LtError> {
     Ok((name, password))
 }
 
-/// Register a new account and start its session.
+/// Register a new account and start its session. fix-login-limit: the
+/// per-address register limit of /register counts here too.
 pub(crate) async fn ltsync_register<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<JwtResponse>, LtError> {
     let Some(db) = state.db.as_ref() else {
@@ -67,6 +73,7 @@ pub(crate) async fn ltsync_register<E>(
     if !state.accounts.registration_enabled {
         return Err(LtError::disabled(REGISTRATION_DISABLED));
     }
+    register_attempt(&state, &peer, &headers).map_err(LtError::limited)?;
     let (name, password) = name_password(&body)?;
     auth::validate_username(&name).map_err(LtError::bad_request)?;
     auth::validate_password(&password).map_err(LtError::bad_request)?;
@@ -86,29 +93,29 @@ pub(crate) async fn ltsync_register<E>(
 }
 
 /// Log in an account and start its session; the same error for a wrong name
-/// and a wrong password.
+/// and a wrong password. fix-login-limit: the password check is the shared
+/// [`check_login`], so the per-name and per-address attempt limits of the
+/// other login routes hold here too (it used to check the password itself,
+/// with no limit).
 pub(crate) async fn ltsync_login<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
+    headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<JwtResponse>, LtError> {
+) -> Result<Json<JwtResponse>, LtError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
     let Some(db) = state.db.as_ref() else {
         return Err(LtError::not_found(NOT_ENABLED));
     };
     let (name, password) = name_password(&body)?;
-    let Some(user) = db
-        .user_by_username(&name.to_lowercase())
-        .await
-        .map_err(|_| LtError::unavailable("user lookup failed"))?
-    else {
-        // Keep the timing uniform with a wrong password.
-        tokio::task::spawn_blocking(move || auth::dummy_verify(&password))
-            .await
-            .expect("verify worker joined");
-        return Err(LtError::unauthorized(BAD_CREDENTIALS));
+    let user = match check_login(&state, &peer, &headers, &name, &password).await {
+        Ok(user) => user,
+        Err(LoginRefusal::Invalid) => return Err(LtError::unauthorized(BAD_CREDENTIALS)),
+        Err(LoginRefusal::Limited(retry_after)) => return Err(LtError::limited(retry_after)),
+        Err(LoginRefusal::Failure(error)) => return Err(error.into()),
     };
-    if !check_password(&password, &user.password_hash).await {
-        return Err(LtError::unauthorized(BAD_CREDENTIALS));
-    }
     let token = start_session(db, &user, state.accounts.session_ttl_secs)
         .await
         .map_err(LtError::from)?;

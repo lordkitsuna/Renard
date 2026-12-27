@@ -703,3 +703,7 @@ logged.
   in `public_url` as well.
 - SponsorBlock, DeArrow and Return YouTube Dislike are fetched by Renard
   itself; it cannot hand them off to other instances.
+- YouTube no longer publishes dislike counts, so with `[relay]
+  ryd_enabled = true` (the default) Renard asks the Return YouTube Dislike
+  API about every video it plays: that service sees each video id (from the
+  server's address, not who watched it). `ryd_enabled = false` stops it.

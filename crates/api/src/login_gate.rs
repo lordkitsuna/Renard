@@ -31,7 +31,7 @@ use crate::web_session::cookie_token;
 const LOGIN_REQUIRED: &str = "This Renard instance requires signing in.";
 
 /// Routes that need no credential (exact paths).
-const PUBLIC_PATHS: [&str; 6] = [
+const PUBLIC_PATHS: [&str; 11] = [
     "/healthcheck",
     "/config",
     "/login",
@@ -39,6 +39,14 @@ const PUBLIC_PATHS: [&str; 6] = [
     "/ui/login",
     // An app signs in here; listing sessions checks the caller itself.
     crate::app_sessions::SESSIONS_PATH,
+    // fix-login-limit: the LibreTube sync client reads /meta, then signs
+    // in or registers here (both routes answer with and without the
+    // trailing slash).
+    "/meta",
+    "/v1/account/login",
+    "/v1/account/login/",
+    "/v1/account/register",
+    "/v1/account/register/",
 ];
 
 /// Route prefixes that need no credential: the web UI's static files and

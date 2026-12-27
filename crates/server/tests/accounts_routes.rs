@@ -426,6 +426,56 @@ async fn login_is_blocked_after_ten_failures_with_429_and_retry_after() {
     test_db.drop_schema().await;
 }
 
+/// fix-login-limit: guesses sent at once used to pass the check together
+/// (each counted only after its password hash), so a burst got far more
+/// than ten tries. Now each is counted as it is let through.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_burst_of_parallel_guesses_gets_only_ten_tries() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    let failures = wrong_login("alice");
+    let guesses: Vec<_> = (0..30)
+        .map(|_| {
+            let router = router.clone();
+            let failures = failures.clone();
+            tokio::spawn(async move { post(router, "/login", &failures, None).await.0 })
+        })
+        .collect();
+    let mut tried = 0;
+    let mut limited = 0;
+    for guess in guesses {
+        match guess.await.expect("the guess ran") {
+            StatusCode::UNAUTHORIZED => tried += 1,
+            StatusCode::TOO_MANY_REQUESTS => limited += 1,
+            other => panic!("unexpected status {other}"),
+        }
+    }
+    assert_eq!(tried, 10, "exactly NAME_LIMIT guesses were checked");
+    assert_eq!(limited, 20, "the rest were refused before any hashing");
+    test_db.drop_schema().await;
+}
+
+/// A successful login does not count against the client's address.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn successful_logins_do_not_use_up_the_address_limit() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    // ADDR_LIMIT (crates/api/src/login_limit.rs) is 100.
+    for number in 1..=105 {
+        let (status, _value) = post(router.clone(), "/login", &body, None).await;
+        assert_eq!(status, StatusCode::OK, "login {number} succeeds");
+    }
+    test_db.drop_schema().await;
+}
+
 #[tokio::test]
 #[ignore = "requires test database"]
 async fn login_correct_password_is_still_blocked_while_limited() {
@@ -555,8 +605,8 @@ async fn register_and_other_routes_unchanged_without_peer_address() {
     let test_db = TestDb::new().await;
     let router = registration_app(&test_db);
     // The in-process router carries no peer address, so every register
-    // attempt shares the one "unknown" address bucket and the per-address
-    // limit applies after the register address limit.
+    // attempt shares the one unresolved-address register bucket, and the
+    // register address limit applies.
     let mut last_token: Option<String> = None;
     for number in 1..=25 {
         let name = format!("user{number:02}");

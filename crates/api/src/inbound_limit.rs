@@ -35,8 +35,12 @@ pub struct LimitsConfig {
     pub search_per_second: u32,
     /// Burst allowance above the sustained rate, the search routes.
     pub search_burst: u32,
-    /// Whether `X-Forwarded-For` / `X-Real-IP` name the client; the
-    /// headers count only when the peer is private or loopback.
+    /// Whether `X-Forwarded-For` / `X-Real-IP` name the client for TCP
+    /// peers that are not loopback (`client_addr::resolve`). Unix-socket
+    /// and loopback peers are always trusted; with this on, so is EVERY
+    /// TCP peer, public addresses included, so the port must be reachable
+    /// only by the proxy (a client that reaches it directly can then claim
+    /// any address and dodge the per-address limits).
     pub trust_forwarded_for: bool,
 }
 

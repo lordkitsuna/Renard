@@ -174,3 +174,71 @@ fn limiter_elapsed_saturates_when_clock_goes_backwards() {
         Ok(()) => panic!("failures inside the window must still block"),
     }
 }
+
+/// fix-login-limit: `attempt` counts as it lets an attempt through, so
+/// the limit holds for attempts that have not finished yet.
+#[test]
+fn attempt_counts_before_the_outcome_is_known() {
+    let limiter = LoginLimiter::new();
+    let now = Instant::now();
+    for number in 1..=NAME_LIMIT {
+        assert!(
+            limiter.attempt("name:alice", NAME_LIMIT, now).is_ok(),
+            "attempt {number} is let through"
+        );
+    }
+    assert!(
+        limiter.attempt("name:alice", NAME_LIMIT, now).is_err(),
+        "the next one is blocked although none has finished"
+    );
+    assert!(
+        limiter.check("name:alice", NAME_LIMIT, now).is_err(),
+        "check sees the same count"
+    );
+}
+
+#[test]
+fn a_blocked_attempt_is_not_counted() {
+    let limiter = LoginLimiter::new();
+    let now = Instant::now();
+    for _ in 0..NAME_LIMIT {
+        limiter
+            .attempt("name:alice", NAME_LIMIT, now)
+            .expect("allowed");
+    }
+    for _ in 0..5 {
+        assert!(limiter.attempt("name:alice", NAME_LIMIT, now).is_err());
+    }
+    limiter.forgive("name:alice", now);
+    assert!(
+        limiter.attempt("name:alice", NAME_LIMIT, now).is_ok(),
+        "one forgiven attempt frees exactly one place"
+    );
+    assert!(limiter.attempt("name:alice", NAME_LIMIT, now).is_err());
+}
+
+#[test]
+fn forgive_gives_back_one_attempt_of_its_own_window_only() {
+    let limiter = LoginLimiter::new();
+    let start = Instant::now();
+    limiter
+        .attempt("addr:x", ADDR_LIMIT, start)
+        .expect("allowed");
+    let later = start + Duration::from_secs(WINDOW_SECS + 1);
+    limiter
+        .attempt("addr:x", 1, later)
+        .expect("a new window starts");
+    // The first attempt belonged to the old window: nothing to give back
+    // from the new one.
+    limiter.forgive("addr:x", start);
+    assert!(
+        limiter.check("addr:x", 1, later).is_err(),
+        "the new window keeps its attempt"
+    );
+    limiter.forgive("addr:x", later);
+    assert!(limiter.check("addr:x", 1, later).is_ok());
+    // Forgiving never goes below zero.
+    limiter.forgive("addr:x", later);
+    limiter.forgive("name:nobody", later);
+    assert!(limiter.check("addr:x", 1, later).is_ok());
+}

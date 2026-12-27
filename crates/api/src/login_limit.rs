@@ -52,16 +52,30 @@ impl LoginLimiter {
     /// rounded up, with the time left in the window otherwise.
     pub fn check(&self, key: &str, limit: u32, now: Instant) -> Result<(), u64> {
         let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        match entries.get(key) {
-            Some(entry)
-                if elapsed_since(entry.window_start, now) < Duration::from_secs(WINDOW_SECS)
-                    && entry.failures >= limit =>
-            {
-                let window_end = entry.window_start + Duration::from_secs(WINDOW_SECS);
-                let left = window_end.checked_duration_since(now).unwrap_or_default();
-                Err((left.as_secs().div_ceil(SECONDS)).max(SECONDS))
-            }
-            _ => Ok(()),
+        blocked(&entries, key, limit, now)
+    }
+
+    /// [`LoginLimiter::check`] and [`LoginLimiter::record_failure`] in one
+    /// step (fix-login-limit): an allowed attempt is counted before the
+    /// caller looks anything up, so attempts running in parallel cannot
+    /// all pass the check before the first failure is recorded. A login
+    /// that turns out right gives its count back with
+    /// [`LoginLimiter::forgive`]. A blocked attempt is not counted.
+    pub fn attempt(&self, key: &str, limit: u32, now: Instant) -> Result<(), u64> {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        blocked(&entries, key, limit, now)?;
+        count(&mut entries, key, now);
+        Ok(())
+    }
+
+    /// Takes back one attempt that [`LoginLimiter::attempt`] counted at
+    /// `counted_at`, unless its window has started over since.
+    pub fn forgive(&self, key: &str, counted_at: Instant) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = entries.get_mut(key)
+            && entry.window_start <= counted_at
+        {
+            entry.failures = entry.failures.saturating_sub(1);
         }
     }
 
@@ -72,29 +86,7 @@ impl LoginLimiter {
     /// window start is evicted, so the map never exceeds `MAX_KEYS`.
     pub fn record_failure(&self, key: &str, now: Instant) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        if entries.len() >= MAX_KEYS && !entries.contains_key(key) {
-            entries.retain(|_, entry| {
-                elapsed_since(entry.window_start, now) < Duration::from_secs(WINDOW_SECS)
-            });
-            if entries.len() >= MAX_KEYS {
-                let oldest = entries
-                    .iter()
-                    .min_by_key(|(_, entry)| entry.window_start)
-                    .map(|(name, _)| name.clone());
-                if let Some(name) = oldest {
-                    entries.remove(&name);
-                }
-            }
-        }
-        let entry = entries.entry(key.to_string()).or_insert(Entry {
-            failures: 0,
-            window_start: now,
-        });
-        if elapsed_since(entry.window_start, now) >= Duration::from_secs(WINDOW_SECS) {
-            entry.failures = 0;
-            entry.window_start = now;
-        }
-        entry.failures += 1;
+        count(&mut entries, key, now);
     }
 
     /// Forgets every recorded failure of the key (e.g. after a login
@@ -110,6 +102,54 @@ impl LoginLimiter {
         let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         entries.len()
     }
+}
+
+/// `Err(retry_after_secs)` when `key` has `limit` failures inside its
+/// current window; see [`LoginLimiter::check`].
+fn blocked(
+    entries: &HashMap<String, Entry>,
+    key: &str,
+    limit: u32,
+    now: Instant,
+) -> Result<(), u64> {
+    match entries.get(key) {
+        Some(entry)
+            if elapsed_since(entry.window_start, now) < Duration::from_secs(WINDOW_SECS)
+                && entry.failures >= limit =>
+        {
+            let window_end = entry.window_start + Duration::from_secs(WINDOW_SECS);
+            let left = window_end.checked_duration_since(now).unwrap_or_default();
+            Err((left.as_secs().div_ceil(SECONDS)).max(SECONDS))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Counts one attempt for `key`; see [`LoginLimiter::record_failure`].
+fn count(entries: &mut HashMap<String, Entry>, key: &str, now: Instant) {
+    if entries.len() >= MAX_KEYS && !entries.contains_key(key) {
+        entries.retain(|_, entry| {
+            elapsed_since(entry.window_start, now) < Duration::from_secs(WINDOW_SECS)
+        });
+        if entries.len() >= MAX_KEYS {
+            let oldest = entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.window_start)
+                .map(|(name, _)| name.clone());
+            if let Some(name) = oldest {
+                entries.remove(&name);
+            }
+        }
+    }
+    let entry = entries.entry(key.to_string()).or_insert(Entry {
+        failures: 0,
+        window_start: now,
+    });
+    if elapsed_since(entry.window_start, now) >= Duration::from_secs(WINDOW_SECS) {
+        entry.failures = 0;
+        entry.window_start = now;
+    }
+    entry.failures += 1;
 }
 
 /// The key of an account name: trimmed and lowercased, the name part

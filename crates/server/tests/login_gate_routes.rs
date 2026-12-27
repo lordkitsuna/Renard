@@ -109,6 +109,31 @@ async fn without_a_login_only_the_public_routes_answer() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+/// fix-login-limit: the LibreTube sync client must be able to read /meta
+/// and sign in (or register) on a gated instance.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_libretube_sign_in_routes_stay_open() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let (status, _, _) = send(&router, "GET", "/meta", &[], "").await;
+    assert_eq!(status, StatusCode::OK, "/meta stays public");
+    let account = r#"{"name":"lt","password":"correct horse battery"}"#;
+    for path in ["/v1/account/register", "/v1/account/login/"] {
+        let (status, _, body) = send(&router, "POST", path, &[], account).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{path} answers past the gate: {body}"
+        );
+        assert!(body.contains("jwt"), "{path} signs in: {body}");
+    }
+    // Everything else under /v1 still needs the login.
+    let (status, _, _) = send(&router, "GET", "/v1/subscriptions/", &[], "").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    test_db.drop_schema().await;
+}
+
 #[tokio::test]
 #[ignore = "requires test database"]
 async fn every_renard_credential_passes_the_gate() {

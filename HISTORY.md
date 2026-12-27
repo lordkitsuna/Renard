@@ -1883,6 +1883,27 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-login-limit (12-26, behaviour audit): every password check is limited.
+- The LibreTube routes `/v1/account/login` and `/v1/account/register`
+  checked passwords and created accounts with no attempt limit (only the
+  general inbound limit). Login now goes through the shared `check_login`
+  (10 failures per name, 100 per address, per 15 minutes); register counts
+  against the same 20-per-address limit as `/register`.
+- The limit held only for guesses sent one after another: each failure was
+  recorded after the password hash, so a burst sent at once all passed the
+  check (30 parallel guesses: 30 tries, now 10). `LoginLimiter::attempt`
+  checks and counts in one step; a right password gives the address its
+  count back (`forgive`) and clears the name's.
+- Unresolved clients' register attempts no longer share the login bucket
+  (`reg:unknown`), so failed logins cannot block registering and back.
+- With `[accounts] login_required`, the gate let no LibreTube client sign
+  in: `/meta` and the /v1 login and register routes are public now.
+- fix-ryd-abort: the Return YouTube Dislike fetch that /streams starts
+  alongside the extractor is aborted when it is not needed (the comment
+  said dropping the handle cancelled it; a dropped tokio handle detaches).
+  INSTALL.md now says RYD sees every played video id while enabled.
+- Doc: `trust_forwarded_for` trusts every TCP peer, public ones included.
+
 fix-dub-track (12-26): SABR plays the original audio, not a dub.
 - Reported by the install agent from the owner's server: b1_yS1SeTvs
   (English original, 20 dubbed tracks) played a non-English track, with

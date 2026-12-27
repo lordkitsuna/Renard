@@ -17,6 +17,8 @@ use crate::config::ApiState;
 pub(crate) struct LtError {
     status: StatusCode,
     message: String,
+    /// The `Retry-After` seconds of a rate-limited answer.
+    retry_after: Option<u64>,
 }
 
 impl LtError {
@@ -24,6 +26,19 @@ impl LtError {
         Self {
             status,
             message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    /// Too many login or register attempts (429), with the seconds to
+    /// wait.
+    pub(crate) fn limited(retry_after: u64) -> Self {
+        Self {
+            retry_after: Some(retry_after),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many login attempts. Try again later.",
+            )
         }
     }
 
@@ -60,12 +75,18 @@ impl LtError {
 
 impl IntoResponse for LtError {
     fn into_response(self) -> Response {
-        (
+        let mut response = (
             self.status,
             [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
             self.message,
         )
-            .into_response()
+            .into_response();
+        if let Some(seconds) = self.retry_after {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, seconds.into());
+        }
+        response
     }
 }
 

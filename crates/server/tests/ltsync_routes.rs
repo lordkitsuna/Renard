@@ -966,3 +966,73 @@ async fn ltsync_channel_objects_have_id() {
 
     test_db.drop_schema().await;
 }
+
+/// fix-login-limit: /v1/account/login used to check the password itself,
+/// with no attempt limit. It now shares the other login routes' limits.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn v1_login_is_limited_like_the_other_login_routes() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    v1_register(router.clone(), "alice").await;
+    let wrong = json!({"name": "alice", "password": "wrong password here"}).to_string();
+    for attempt in 1..=10 {
+        let (status, _text, _type) =
+            post_text(router.clone(), "/v1/account/login", &wrong, None).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "failure {attempt} is a 401"
+        );
+    }
+    let right = json!({"name": "alice", "password": PASSWORD}).to_string();
+    let (status, text, content_type) =
+        post_text(router.clone(), "/v1/account/login", &right, None).await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "after ten failures even the right password waits"
+    );
+    assert_eq!(text, "Too many login attempts. Try again later.");
+    assert!(content_type.is_some_and(|value| value.starts_with("text/plain")));
+    // The limit is per account name, across the login routes.
+    let piped = json!({"username": "alice", "password": PASSWORD}).to_string();
+    let (status, _value) = post(router, "/login", &piped, None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "/login shares it");
+    test_db.drop_schema().await;
+}
+
+/// fix-login-limit: /v1/account/register counts against the same
+/// per-address register limit as /register.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn v1_register_shares_the_register_address_limit() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    // REGISTER_ADDR_LIMIT (crates/api/src/login_limit.rs) is 20.
+    for number in 1..=20 {
+        let name = format!("user{number:02}");
+        let body = json!({"name": name, "password": PASSWORD}).to_string();
+        let path = if number % 2 == 0 {
+            "/v1/account/register"
+        } else {
+            "/register"
+        };
+        let body = if path == "/register" {
+            json!({"username": name, "password": PASSWORD}).to_string()
+        } else {
+            body
+        };
+        let (status, _text, _type) = post_text(router.clone(), path, &body, None).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "register {number} via {path} succeeds"
+        );
+    }
+    let body = json!({"name": "user21", "password": PASSWORD}).to_string();
+    let (status, text, _type) = post_text(router, "/v1/account/register", &body, None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "the 21st is refused");
+    assert_eq!(text, "Too many login attempts. Try again later.");
+    test_db.drop_schema().await;
+}
