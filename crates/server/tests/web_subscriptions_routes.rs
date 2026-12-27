@@ -701,3 +701,70 @@ async fn subscriptions_page_takes_missing_avatars_from_channel_data() {
     );
     test_db.drop_schema().await;
 }
+
+/// fix-twitch-unsub: the subscriptions page's unsubscribe form for a Twitch
+/// follow (numeric user id, `service=twitch`) removes the follow; it was
+/// refused with a 400 by the YouTube id check.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_twitch_follow_can_be_unsubscribed() {
+    let test_db = TestDb::new().await;
+    register(registration_app(&test_db), "alice").await;
+    let db = test_db.db();
+    let alice = db
+        .user_by_username("alice")
+        .await
+        .expect("the lookup works")
+        .expect("alice is registered")
+        .id;
+    db.subscribe_twitch(alice, "4242424242", "On Air", "onair")
+        .await
+        .expect("followed");
+    let router = db_app(&test_db);
+    let token = ui_login(router.clone()).await;
+    let cookie = format!("rp_session={token}");
+    let csrf = csrf_of(&token);
+    let body = format!("channel_id=4242424242&service=twitch&csrf={csrf}&next=/ui/subscriptions");
+    let (status, _headers, text) = send(
+        router.clone(),
+        "POST",
+        "/ui/unsubscribe",
+        Some("http://localhost"),
+        Some(&cookie),
+        &body,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "the unsubscribe redirects: {text}"
+    );
+    let follows = db
+        .list_subscriptions(alice, "twitch")
+        .await
+        .expect("the follows list");
+    assert!(follows.is_empty(), "the follow is gone: {follows:?}");
+    // A Twitch id is refused for subscribing here, and a malformed one
+    // for unsubscribing.
+    for body in [
+        format!("channel_id=4242424242&service=twitch&csrf={csrf}"),
+        format!("channel_id=UC01234567890123456789AB&service=twitch&csrf={csrf}"),
+    ] {
+        let path = if body.contains("4242") {
+            "/ui/subscribe"
+        } else {
+            "/ui/unsubscribe"
+        };
+        let (status, _headers, _text) = send(
+            router.clone(),
+            "POST",
+            path,
+            Some("http://localhost"),
+            Some(&cookie),
+            &body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path} {body}");
+    }
+    test_db.drop_schema().await;
+}

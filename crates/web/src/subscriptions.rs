@@ -275,17 +275,25 @@ where
             .user_facing()
             .into_response();
     };
-    if !valid_channel_id(channel_id) {
+    // fix-twitch-unsub: a Twitch follow's id is Twitch's numeric user id,
+    // never a YouTube `UC…` id; the YouTube check refused every Twitch
+    // unsubscribe with a 400. Twitch is unsubscribe-only here.
+    let is_twitch = fields.get("service").map(|s| s.as_str()) == Some("twitch");
+    let valid = if is_twitch {
+        !subscribe && valid_twitch_user_id(channel_id)
+    } else {
+        valid_channel_id(channel_id)
+    };
+    if !valid {
         return ApiError::invalid_request(INVALID_REQUEST)
             .user_facing()
             .into_response();
     }
-    let is_twitch = fields.get("service").map(|s| s.as_str()) == Some("twitch");
     let db = state.db.as_ref().expect("the database was checked above");
     let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
         return crate::pages::redirect("/ui/login");
     };
-    let result = if is_twitch && !subscribe {
+    let result = if is_twitch {
         db.unsubscribe(user.id, "twitch", channel_id)
             .await
             .map(|_| ())
@@ -305,6 +313,11 @@ where
             .unwrap_or("/ui/"),
     );
     (StatusCode::SEE_OTHER, [(header::LOCATION, next)]).into_response()
+}
+
+/// A Twitch user id as follows store it: 1-20 ASCII digits.
+fn valid_twitch_user_id(id: &str) -> bool {
+    (1..=20).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// `POST /ui/subscribe`: subscribe the session user to the channel

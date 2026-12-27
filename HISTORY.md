@@ -1883,6 +1883,19 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+fix-web-ui (12-26, behaviour audit): web forms and links do what they show.
+- fix-twitch-unsub: the subscriptions page's unsubscribe button for a
+  Twitch follow always answered 400: the handler checked its numeric
+  Twitch user id against the YouTube `UC…` grammar. A `service=twitch`
+  form now takes a Twitch user id (1-20 digits) and only unsubscribes.
+- fix-shaka-prefs: volume, mute and speed were saved only by the native
+  player; the Shaka player (nearly every video) restored them but never
+  saved a change.
+- fix-channel-links: description links to `youtube.com/channel/…`,
+  `/c/…` and `/user/…` kept their path, which here is a Piped JSON route,
+  so they opened raw JSON. A channel id goes to `/ui/channel/{id}`; a
+  legacy name (no web page for it) opens on YouTube in a new tab.
+
 fix-playback (12-26, behaviour audit): SABR sessions, seeds and walled manifests do what they say.
 - fix-sabr-ended: `SabrServe::reused` handed out a session that had ended
   until the idle sweep, and every retry kept it alive, so the video fell

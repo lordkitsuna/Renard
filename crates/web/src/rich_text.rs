@@ -159,6 +159,28 @@ fn target(url: &str, video: &str) -> Option<(String, Option<u64>, bool)> {
                 return Some(watch(&id, t));
             }
         }
+        // fix-channel-links: `/channel/`, `/c/` and `/user/` are Piped JSON
+        // routes here, so a link kept as-is opened raw JSON. A channel id
+        // goes to the web channel page; a legacy name has no web page
+        // (YouTube's own resolution of it), so it opens on YouTube.
+        let segments: Vec<&str> = path
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        match segments.first().copied() {
+            Some("channel") => {
+                return segments
+                    .get(1)
+                    .filter(|id| api::valid_channel_id(id))
+                    .map(|id| (format!("/ui/channel/{id}"), None, false))
+                    .or_else(|| Some((url.to_owned(), None, true)));
+            }
+            Some("c" | "user") => return Some((url.to_owned(), None, true)),
+            _ => {}
+        }
         // Every other YouTube page has a YouTube-style path here.
         return Some((path.to_owned(), None, false));
     }

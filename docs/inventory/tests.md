@@ -707,6 +707,14 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## fix-web-ui (12-26)
+- `server/tests/web_subscriptions_routes.rs`: a Twitch follow is removed by
+  its unsubscribe form; a Twitch id cannot subscribe, a YouTube id with
+  `service=twitch` is refused.
+- `tests/browser/ui_smoke.cjs` `volume_rate_saved`: volume and speed set
+  on the Shaka player survive a reload.
+- `web/src/rich_text_tests.rs`: channel links never open the JSON API.
+
 ## fix-playback (12-26)
 - `sabr/src/stream_tests.rs`: two concurrent replacements of an ended
   session open one stream.

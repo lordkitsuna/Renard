@@ -1365,6 +1365,11 @@
             media.addEventListener("timeupdate", onTimeUpdate);
             media.addEventListener("pause", savePosition);
             media.addEventListener("ended", onEnded);
+            /* fix-shaka-prefs: and volume, mute and speed, which only the
+               native path saved, so Shaka (nearly every video) never
+               remembered them. */
+            media.addEventListener("volumechange", savePrefs);
+            media.addEventListener("ratechange", savePrefs);
             var start = payload.livestream === true ? 0 : initialPosition();
             tryShaka(media, payload, videoId, start).then(function (ok) {
               if (ok || mine !== generation) {

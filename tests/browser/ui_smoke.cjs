@@ -1006,6 +1006,47 @@ async function main() {
   errors.length = 0;
   await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
 
+  /* ---- f3. volume_rate_saved (fix-shaka-prefs) --------------------------- */
+  /* Volume and speed set on the Shaka player survive a reload. */
+  errors.length = 0;
+  await poll(page, () => {
+    const v = document.querySelector("video");
+    return v && v.readyState >= 1 ? true : null;
+  }, 30000);
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.volume = 0.37;
+      v.playbackRate = 1.5;
+    }
+  }).catch(() => {});
+  await page.waitForTimeout(300);
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const restored = await poll(page, () => {
+    const v = document.querySelector("video");
+    return v && v.readyState >= 1 && Math.abs(v.volume - 0.37) < 0.01 && v.playbackRate === 1.5
+      ? { volume: v.volume, rate: v.playbackRate }
+      : null;
+  }, 30000);
+  const after = restored || (await page.evaluate(() => {
+    const v = document.querySelector("video");
+    return v ? { volume: v.volume, rate: v.playbackRate } : null;
+  }).catch(() => null));
+  record(
+    "volume_rate_saved",
+    restored !== null && errors.length === 0,
+    "after reload: " + JSON.stringify(after) + "; " + errSummary(),
+    true
+  );
+  /* Back to the defaults for the checks below. */
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.volume = 1;
+      v.playbackRate = 1;
+    }
+  }).catch(() => {});
+
   /* ---- g. sponsorblock_loaded -------------------------------------------- */
   errors.length = 0;
   await page.waitForFunction(() => window.rpPlayer !== undefined, null, {

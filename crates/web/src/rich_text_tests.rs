@@ -105,3 +105,28 @@ fn plain_text_keeps_words_and_breaks() {
         "a\nlink & b"
     );
 }
+
+/// fix-channel-links: `/channel/`, `/c/` and `/user/` are Piped JSON routes
+/// on this site; a channel id link goes to the web channel page, a legacy
+/// name link (no web page) opens on YouTube in a new tab.
+#[test]
+fn channel_links_never_open_the_json_api() {
+    let id = render(
+        r#"<a href="https://www.youtube.com/channel/UC01234567890123456789AB/videos">x</a>"#,
+    );
+    assert_eq!(
+        id,
+        r#"<a href="/ui/channel/UC01234567890123456789AB">x</a>"#
+    );
+    for url in [
+        "https://www.youtube.com/c/SomeName",
+        "https://www.youtube.com/user/SomeName",
+        "https://www.youtube.com/channel/not-an-id",
+    ] {
+        let html = render(&format!(r#"<a href="{url}">x</a>"#));
+        assert_eq!(
+            html,
+            format!(r#"<a href="{url}" target="_blank" rel="noopener noreferrer nofollow">x</a>"#)
+        );
+    }
+}
