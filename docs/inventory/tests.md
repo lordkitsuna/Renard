@@ -707,6 +707,12 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## sabr-start (12-27)
+- `api/src/dash_manifest_wait_tests.rs`
+  `the_drive_asks_for_the_first_listed_segment`; the ticket test also
+  checks the announced wait is kept for the slow-start note.
+- `live_signin` SABR checks ask for segment 1.
+
 ## yt-get-watch (12-27)
 - `extractor/src/rusty_pipe_extractor.rs`
   `the_get_watch_body_is_laid_out_like_the_browsers`: the signed-in

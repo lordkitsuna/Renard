@@ -86,10 +86,15 @@ async fn an_announced_server_wait_is_waited_out() {
         wait_until: Some(now + TICKET),
     });
     assert!(TICKET > SABR_MANIFEST_WAIT, "the case this guards");
-    let formats = wait_for_timeline(&source).await;
+    let waited = wait_for_timeline(&source).await;
     assert!(
-        formats.is_some(),
+        waited.formats.is_some(),
         "the manifest waits past the announced wait"
+    );
+    assert_eq!(
+        waited.announced_until,
+        Some(now + TICKET),
+        "the wait is kept for the slow-start note"
     );
 }
 
@@ -101,9 +106,80 @@ async fn without_a_ticket_the_budget_still_ends_the_wait() {
         wait_until: None,
     });
     let started = tokio::time::Instant::now();
-    assert!(wait_for_timeline(&source).await.is_none());
+    assert!(wait_for_timeline(&source).await.formats.is_none());
     assert!(
         started.elapsed() < TICKET,
         "no announced wait: the manifest gives up at its own budget"
     );
+}
+
+/// An answered source whose one format has its init and a single segment
+/// of unknown duration (not usable yet), recording the segments asked for.
+struct DriveSource {
+    asked: std::sync::Mutex<Vec<i64>>,
+}
+
+impl SabrSegmentSource for DriveSource {
+    fn get_init(
+        &self,
+        _format: &FormatId,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        Box::pin(async { Ok(Bytes::from_static(b"INIT")) })
+    }
+
+    fn get_segment(
+        &self,
+        _format: &FormatId,
+        sequence: i64,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.push(sequence);
+        }
+        Box::pin(async { Ok(Bytes::from_static(b"SEGMENT")) })
+    }
+
+    fn formats(&self) -> Vec<FormatDescription> {
+        vec![FormatDescription {
+            key: FormatKey {
+                itag: 136,
+                last_modified: 1,
+            },
+            xtags: String::new(),
+            mime_type: Some("video/mp4; codecs=\"avc1.4d401f\"".to_string()),
+            bitrate_bps: Some(1_000_000),
+            has_init: true,
+            init_segment: Some(Bytes::from_static(b"INIT")),
+            timeline: vec![TimelineEntry {
+                sequence: 1,
+                start_ms: 0,
+                duration_ms: 0,
+                byte_len: None,
+            }],
+        }]
+    }
+
+    fn is_idle(&self, _idle_timeout: Duration, _now: tokio::time::Instant) -> bool {
+        false
+    }
+
+    fn readiness(&self) -> StreamReadiness {
+        StreamReadiness::Answered
+    }
+}
+
+/// The drive asks for the first segment the timeline lists: media
+/// segments are numbered from 1, and segment 0 never arrives.
+#[tokio::test(start_paused = true)]
+async fn the_drive_asks_for_the_first_listed_segment() {
+    let source = Arc::new(DriveSource {
+        asked: std::sync::Mutex::new(Vec::new()),
+    });
+    let dyn_source: Arc<dyn SabrSegmentSource> = Arc::clone(&source) as Arc<dyn SabrSegmentSource>;
+    let _ = wait_for_timeline(&dyn_source).await;
+    let asked = source
+        .asked
+        .lock()
+        .map(|asked| asked.clone())
+        .unwrap_or_default();
+    assert_eq!(asked, vec![1], "the segments the drive asked for");
 }

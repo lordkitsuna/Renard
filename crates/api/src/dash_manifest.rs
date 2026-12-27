@@ -255,6 +255,7 @@ where
     let extractor = Arc::clone(&state.extractor);
     let id = video_id.clone();
     let fetched = streams.clone();
+    let started = tokio::time::Instant::now();
     let opening = tokio::spawn(async move {
         match viewer {
             Viewer::Fetched => {
@@ -284,7 +285,10 @@ where
             };
         }
     };
-    let Some(formats) = wait_for_timeline(&open.source).await else {
+    let opened = tokio::time::Instant::now();
+    let waited = wait_for_timeline(&open.source).await;
+    slow_start_note(video_id, started, opened, waited.announced_until);
+    let Some(formats) = waited.formats else {
         // The session ended or never answered (e.g. YouTube marked the
         // stream protected): the plain manifest, when there is one.
         if plain_exist {
@@ -332,6 +336,39 @@ where
             )))
         }
     }
+}
+
+/// A start slower than this gets a line naming where the time went.
+const SLOW_START: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// One info line when a SABR manifest took longer than [`SLOW_START`]:
+/// the time to open the stream (player answer, PO token, session), the
+/// wait YouTube announced before its first media (a wait ticket, counted
+/// from the open) and the time until the stream described its formats.
+fn slow_start_note(
+    video_id: &VideoId,
+    started: tokio::time::Instant,
+    opened: tokio::time::Instant,
+    server_wait_until: Option<tokio::time::Instant>,
+) {
+    let described = tokio::time::Instant::now();
+    if described.duration_since(started) < SLOW_START {
+        return;
+    }
+    let announced = server_wait_until.map_or_else(
+        || "none".to_owned(),
+        |until| format!("{} ms", until.saturating_duration_since(opened).as_millis()),
+    );
+    let timestamp = time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    eprintln!(
+        "{timestamp} INFO sabr: {} slow start: open {} ms, announced wait {announced}, \
+         described after {} ms more",
+        video_id.as_str(),
+        opened.duration_since(started).as_millis(),
+        described.duration_since(opened).as_millis(),
+    );
 }
 
 /// One warn line when a video that could use SABR gets the plain
@@ -397,6 +434,13 @@ where
     }
 }
 
+/// What [`wait_for_timeline`] ended with: the format snapshot (see there)
+/// and the end of the last wait YouTube announced, for the slow-start note.
+struct TimelineWait {
+    formats: Option<Vec<FormatDescription>>,
+    announced_until: Option<tokio::time::Instant>,
+}
+
 /// Poll the stream until every format YouTube has announced (a
 /// `FORMAT_INITIALIZATION_METADATA` part arrived) can carry a
 /// Representation (init received and a measured segment duration), or the
@@ -410,7 +454,7 @@ where
 /// [`SABR_MANIFEST_DRIVE`]); formats still waiting for their init push
 /// are only polled. A failed drive is not the caller's problem, the loop
 /// simply moves on.
-async fn wait_for_timeline(source: &Arc<dyn SabrSegmentSource>) -> Option<Vec<FormatDescription>> {
+async fn wait_for_timeline(source: &Arc<dyn SabrSegmentSource>) -> TimelineWait {
     /// The stream-layer id for one described format.
     fn format_id(format: &FormatDescription) -> FormatId {
         FormatId {
@@ -435,20 +479,28 @@ async fn wait_for_timeline(source: &Arc<dyn SabrSegmentSource>) -> Option<Vec<Fo
     }
     let mut deadline = tokio::time::Instant::now() + SABR_MANIFEST_WAIT;
     let mut driven: Vec<i32> = Vec::new();
+    let mut announced_until = None;
     loop {
         let readiness = source.readiness();
         if readiness == StreamReadiness::Ended {
-            return None;
+            return TimelineWait {
+                formats: None,
+                announced_until,
+            };
         }
         // YouTube's wait ticket (4–24 s before the first media, 2026-12-24)
         // would otherwise run the budget out and drop SABR for plain links.
         if let Some(until) = source.server_wait_until() {
+            announced_until = Some(until);
             deadline = deadline.max(until + SABR_MANIFEST_WAIT);
         }
         if readiness == StreamReadiness::Pending {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
-                return None;
+                return TimelineWait {
+                    formats: None,
+                    announced_until,
+                };
             }
             tokio::time::sleep(SABR_MANIFEST_POLL.min(remaining)).await;
             continue;
@@ -470,11 +522,17 @@ async fn wait_for_timeline(source: &Arc<dyn SabrSegmentSource>) -> Option<Vec<Fo
             .iter()
             .all(|format| format.mime_type.is_none() || usable(format));
         if any_usable && announced_settled {
-            return Some(formats);
+            return TimelineWait {
+                formats: Some(formats),
+                announced_until,
+            };
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Some(formats);
+            return TimelineWait {
+                formats: Some(formats),
+                announced_until,
+            };
         }
         // An announced format with no timeline yet cannot be steered:
         // its init push is in flight and a segment request on an empty
@@ -494,9 +552,13 @@ async fn wait_for_timeline(source: &Arc<dyn SabrSegmentSource>) -> Option<Vec<Fo
         driven.push(target.key.itag);
         let id = format_id(target);
         let has_init = target.has_init;
+        // The first segment the timeline lists: media segments are
+        // numbered from 1 (sequence 0 never comes, so asking for it only
+        // ran the drive's 2 s out).
+        let first = target.timeline.first().map_or(1, |entry| entry.sequence);
         let _ = tokio::time::timeout(SABR_MANIFEST_DRIVE.min(remaining), async {
             if has_init {
-                source.get_segment(&id, 0).await
+                source.get_segment(&id, first).await
             } else {
                 source.get_init(&id).await
             }

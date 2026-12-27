@@ -260,7 +260,8 @@ async fn sabr_serves(check: &str, video: &VideoId, streams: &model::Streams) -> 
         return false;
     };
     let itag = key.itag;
-    let result = stream.get_segment(&sabr::FormatId::from(key), 0).await;
+    // Media segments are numbered from 1: segment 0 never arrives.
+    let result = stream.get_segment(&sabr::FormatId::from(key), 1).await;
     let statuses = stream.protection_status_values();
     stream.close();
     match result {
@@ -269,7 +270,7 @@ async fn sabr_serves(check: &str, video: &VideoId, streams: &model::Streams) -> 
                 check,
                 true,
                 &format!(
-                    "{}: itag {itag} segment 0 served ({} bytes)",
+                    "{}: itag {itag} segment 1 served ({} bytes)",
                     video.as_str(),
                     bytes.len()
                 ),
@@ -281,7 +282,7 @@ async fn sabr_serves(check: &str, video: &VideoId, streams: &model::Streams) -> 
                 check,
                 false,
                 &format!(
-                    "{}: itag {itag} segment 0 failed: {error}; token attached: {}; \
+                    "{}: itag {itag} segment 1 failed: {error}; token attached: {}; \
                      protection-status values {:?}",
                     video.as_str(),
                     streams.po_token.is_some(),

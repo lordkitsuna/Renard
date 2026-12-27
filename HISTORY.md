@@ -1900,6 +1900,18 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+sabr-start (12-27, owner: "lets keep debugging ... coordinate"): where a slow start goes.
+- Measured with the fork session on two networks: desktop WEB SABR
+  sessions (every signed-in video) are announced a ~4 s wait before the
+  first media; MWEB and the real browser (capture 12-27) get none. A
+  fresh server's first video waited 14 s for its manifest (debug build).
+- Fixes: the manifest's drive asked for segment 0, which never exists
+  (segments count from 1), so each drive ran its 2 s out; it now asks for
+  the first listed segment. live_signin's SABR checks asked the same and
+  always failed. A manifest slower than 2 s logs where the time went.
+- Open: why desktop gets the wait (12-24 ruled out the request content;
+  the HTTP/TLS stack and the client are left).
+
 yt-get-watch (12-27, owner: "lets go with both ... #1 up now"): signed-in fetches ask like the page.
 - Why: the throwaway account plays in real Chrome on the server's address
   while Renard's signed-in player calls are refused. A capture of that

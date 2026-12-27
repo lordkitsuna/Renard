@@ -782,6 +782,14 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
 
 
 ## Wait tickets (sabr-web-2, measured 2026-12-24)
+- 12-27 (two networks, guest, dQw4w9WgXcQ): a desktop WEB session is
+  announced a 4.0–4.8 s wait ~130 ms after it opens, every time; MWEB
+  none (first segments after 0.6–0.9 s). The browser's first SABR request
+  after a `get_watch` (capture 2026-12-27) got 1–13 MB of media within
+  0.2 s, no wait. Media segments are numbered from 1: asking for
+  segment 0 waits forever (a test and the manifest's drive did).
+- A manifest slower than 2 s logs `sabr: <id> slow start: open N ms,
+  announced wait N ms, described after N ms more`.
 - A first response may carry only NEXT_REQUEST_POLICY with `backoffMs`
   (4–24 s seen), SABR_CONTEXT_UPDATE (57) of type 5 (a ms timestamp, the
   same duration and an opaque blob) and part 67: no media, no protection
