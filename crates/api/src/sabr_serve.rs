@@ -829,6 +829,7 @@ pub fn sabr_input_with_version(
         // Set by the caller that can reach the minter (web-1).
         po_token_source: None,
         audio_track_id: original_track_id(&streams.audio_streams),
+        cpn: streams.watch_reports.as_ref().map(|urls| urls.cpn.clone()),
     })
 }
 

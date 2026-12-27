@@ -109,7 +109,9 @@ Findings: HISTORY.md sabr-web-2. In order:
 Nothing queued. Left on purpose (docs/inventory/sabr-wire.md "Browser
 behaviour"): preferred formats (Renard's player needs exact codecs), the
 rare per-format reports (field 6), the audio-language context, pacing.
-Done: sabr-web-6 (12-25) — every WEB request presents the keeper's
+Done: yt-watch-reports (12-27) — signed-in playback reported to YouTube
+as the page does (to confirm after deploy: the account's history fills);
+sabr-web-6 (12-25) — every WEB request presents the keeper's
 browser (headers, sign-in hash, context; TLS left as is, owner 12-25);
 sabr-web-5 (12-24) — WEB sessions behave like the browser where
 Renard's player allows; sabr-web-3 (12-24) — WEB requests in the browser's layout;

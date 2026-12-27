@@ -170,6 +170,32 @@ pub struct VideoPlayer {
     /// **Secret:** never log it or embed it in an error message.
     #[serde(default)]
     pub video_playback_ustreamer_config: Option<String>,
+    /// The playback report URLs, when the answer had both (patch 22).
+    #[serde(default)]
+    pub playback_tracking: Option<PlaybackTracking>,
+}
+
+/// The report URLs a player sends while playing (rustpiped patch 22):
+/// `playbackTracking.videostatsPlaybackUrl` and `videostatsWatchtimeUrl`.
+///
+/// **Secret:** both carry signed ids. Never log them or put them in an
+/// error message.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PlaybackTracking {
+    /// Sent once when playback starts (`/api/stats/playback`).
+    pub playback_url: String,
+    /// Sent while watching, with the played ranges (`/api/stats/watchtime`).
+    pub watchtime_url: String,
+    /// A fresh content playback nonce for this playback: the reports and
+    /// the SABR session that plays it share it, as the page's do.
+    pub cpn: String,
+}
+
+impl std::fmt::Debug for PlaybackTracking {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PlaybackTracking(<redacted>)")
+    }
 }
 
 /// Video metadata from the player

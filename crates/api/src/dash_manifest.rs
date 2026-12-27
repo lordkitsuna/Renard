@@ -129,13 +129,8 @@ where
                     .streams_with_credentials(&video_id, &credentials),
             )
             .await;
-            crate::x_youtube_cookies::note_signed_in(
-                &state,
-                &headers,
-                &video_id,
-                fetched.as_ref().map(|_| ()),
-            )
-            .await;
+            crate::x_youtube_cookies::note_signed_in(&state, &headers, &video_id, fetched.as_ref())
+                .await;
             Some(fetched)
         }
         None => None,
@@ -375,13 +370,7 @@ where
             .streams_with_credentials(video_id, &credentials),
     )
     .await;
-    crate::x_youtube_cookies::note_signed_in(
-        state,
-        headers,
-        video_id,
-        fetched.as_ref().map(|_| ()),
-    )
-    .await;
+    crate::x_youtube_cookies::note_signed_in(state, headers, video_id, fetched.as_ref()).await;
     let streams = match fetched {
         Ok(streams) => streams,
         Err(error) => {

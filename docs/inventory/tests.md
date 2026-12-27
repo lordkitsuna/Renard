@@ -707,6 +707,23 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## yt-watch-reports (12-27)
+- `api/src/watch_reports_tests.rs`: guest streams report nothing; the
+  first play sends the playback report once with the answer's nonce; the
+  page's schedule (10, 20, 30, 54, 94, 134); a report's range and next
+  time; pause and resume at once (and nothing while paused); a seek splits
+  the ranges; the end is final and a replay starts over; another viewer
+  cannot report; bad positions are cleaned and `Debug` hides the URL.
+- `server/tests/web_youtube_cookie_routes.rs`
+  `a_signed_in_viewer_reports_watching`: no report before a signed-in
+  fetch; the signed-in page carries `data-watch-reports` and no report URL;
+  cross-site and Origin-less cookie posts are 403; a play sends one report
+  to the offered URL as the viewer's account.
+- `web/src/watch_tests.rs`: only a signed-in page asks for reports.
+- `tests/browser/ui_smoke.cjs` f6 `watch_reports_sent`: no events from a
+  guest page; play, tick, seek (with `from`) and pause from a signed-in one
+  (answered in the browser, never sent on). Batch run only (plays a video).
+
 ## fix-config-and-loops (12-27)
 - `server/src/server_config.rs`: zero limits and a zero check rate are
   refused (and accepted with the feature off).

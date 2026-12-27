@@ -298,6 +298,14 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   (fix-audio-only-video), so the client receives no video. The server's
   SABR session keeps asking YouTube for audio and video, as the web
   player does; no audio-only SABR session.
+- Playback reports (owner 12-27, yt-watch-reports): "I don't care if they
+  know what I watch." A viewer who watches signed in has their player's
+  play, pause, seek and end turned into the playback reports YouTube's own
+  page sends (`/api/stats/playback`, `/api/stats/watchtime`), as their
+  account, so the account looks like a person watching and the account's
+  history fills. Only those two: the page's quality reports, event logs
+  and `ptracking` stay unsent (the owner's own browser blocks them and
+  plays fine). Guests send nothing.
 
 ## Name and look (owner 12-19)
 - The project is **Renard** (was rustpiped). Program, packages, paths and the

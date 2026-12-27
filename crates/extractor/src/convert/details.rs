@@ -1,4 +1,5 @@
 use model::streams::Streams;
+use model::streams::WatchReportUrls;
 use rustypipe::model::richtext::ToHtml;
 use rustypipe::model::{VideoDetails, VideoPlayer};
 use time::format_description::well_known::Rfc3339;
@@ -76,6 +77,14 @@ pub fn streams_from_player(player: &VideoPlayer) -> Streams {
         // The PO token never comes from the player response itself: it is
         // minted separately (botguard) by the SABR path when configured.
         po_token: None,
+        watch_reports: player
+            .playback_tracking
+            .as_ref()
+            .map(|tracking| WatchReportUrls {
+                playback: tracking.playback_url.clone(),
+                watchtime: tracking.watchtime_url.clone(),
+                cpn: tracking.cpn.clone(),
+            }),
         was_live: details.is_live_content,
         loudness_db: main_loudness(&player.audio_streams),
     }

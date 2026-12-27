@@ -367,6 +367,22 @@ impl Extractor for RustyPipeExtractor {
         Ok(streams)
     }
 
+    async fn send_watch_report(
+        &self,
+        url: &str,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> Result<(), ExtractError> {
+        let cookie = self.signed_in_cookie(credentials).await?;
+        self.client
+            .query()
+            .user_auth_cookie(&cookie)
+            .authenticated()
+            .send_playback_report(url, video_id.as_str())
+            .await
+            .map_err(map_credentialed_error)
+    }
+
     /// The SABR path (yt-sabr-4a). Without botguard this is exactly the
     /// plain fresh fetch (IOS player response, no token). With botguard
     /// the player response is fetched with the configured web-family

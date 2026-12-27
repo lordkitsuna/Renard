@@ -119,6 +119,16 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
         self.inner.streams_with_credentials(video_id, credentials)
     }
 
+    /// Never cached: a report is sent every time.
+    fn send_watch_report(
+        &self,
+        url: &str,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> impl Future<Output = Result<(), ExtractError>> + Send {
+        self.inner.send_watch_report(url, video_id, credentials)
+    }
+
     /// Fetches the first comments page, cached per video id.
     fn comments(
         &self,

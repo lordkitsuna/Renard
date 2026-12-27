@@ -58,6 +58,8 @@ pub struct YouTubeCookies {
     renewed: Arc<Mutex<HashMap<Uuid, OffsetDateTime>>>,
     /// Accounts YouTube is refusing, paused for a while (fix-account-pause).
     refusals: Arc<crate::account_refusal::AccountRefusals>,
+    /// Signed-in viewers' playback reports (yt-watch-reports).
+    pub(crate) watch_reports: Arc<crate::watch_reports::WatchReports>,
 }
 
 impl YouTubeCookies {
@@ -71,6 +73,7 @@ impl YouTubeCookies {
             keeper: None,
             renewed: Arc::default(),
             refusals: Arc::default(),
+            watch_reports: Arc::default(),
         }
     }
 
@@ -300,21 +303,32 @@ fn account_paused<E>(state: &ApiState<E>, user: Uuid) -> bool {
 }
 
 /// Notes how a signed-in fetch for the viewer of `headers` went: a
-/// success clears their refusals; YouTube's bare refusal counts towards
+/// success clears their refusals and keeps the answer's playback report
+/// URLs; YouTube's bare refusal counts towards
 /// pausing their signed-in requests, and starting a pause is logged.
 pub(crate) async fn note_signed_in<E>(
     state: &ApiState<E>,
     headers: &HeaderMap,
     video_id: &VideoId,
-    outcome: Result<(), &ExtractError>,
+    outcome: Result<&Streams, &ExtractError>,
 ) where
     E: Extractor + Send + Sync + 'static,
 {
     let refusals = &state.youtube_cookies.refusals;
     match outcome {
-        Ok(()) => {
+        Ok(streams) => {
             if let Some(user) = crate::sabr_proxy::viewer_id(state, headers).await {
                 refusals.note_success(user);
+                // yt-watch-reports: the viewer watches signed in, so their
+                // player's reports go to YouTube as theirs.
+                if let Some(urls) = &streams.watch_reports {
+                    state.youtube_cookies.watch_reports.offer(
+                        user,
+                        video_id.as_str(),
+                        urls.clone(),
+                        Instant::now(),
+                    );
+                }
             }
         }
         Err(error) if crate::account_refusal::is_account_refusal(error) => {

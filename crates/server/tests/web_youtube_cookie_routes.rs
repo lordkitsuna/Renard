@@ -492,3 +492,122 @@ async fn a_walled_manifest_falls_back_to_the_signed_in_plain_links() {
     );
     test_db.drop_schema().await;
 }
+
+/// Posts one player event to `/x/watch-report` as JSON.
+async fn report(
+    router: &Router,
+    origin: Option<&str>,
+    cookie: Option<&str>,
+    body: &str,
+) -> StatusCode {
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri("/x/watch-report")
+        .header(header::HOST, "localhost")
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(origin) = origin {
+        builder = builder.header(header::ORIGIN, origin);
+    }
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    let request = builder
+        .body(Body::from(body.to_owned()))
+        .expect("the request builds");
+    router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("the request succeeds")
+        .status()
+}
+
+/// The reports sent so far, waiting briefly for the background send.
+async fn sent_reports(at_least: usize) -> Vec<(String, String)> {
+    for _ in 0..50 {
+        let sent = common::SENT_WATCH_REPORTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if sent.len() >= at_least {
+            return sent;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    common::SENT_WATCH_REPORTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// yt-watch-reports: a viewer who watches signed in has the player's
+/// events turned into YouTube's playback report, sent as their account;
+/// a page from another site cannot report for them, and a guest's events
+/// send nothing.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_signed_in_viewer_reports_watching() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let play =
+        format!(r#"{{"videoId":"{BOT_WALLED_VIDEO}","event":"play","position":0,"volume":80}}"#);
+
+    // A guest: accepted, nothing sent.
+    let status = report(&router, Some("http://localhost"), None, &play).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (cookie, csrf) = signed_in(&router).await;
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    // Before the video was fetched signed in, there is nothing to report.
+    let status = report(&router, Some("http://localhost"), Some(&cookie), &play).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(
+        sent_reports(0).await.is_empty(),
+        "no report without an offer"
+    );
+
+    let bot = format!("/ui/watch?v={BOT_WALLED_VIDEO}");
+    let (status, _, body) = send(&router, "GET", &bot, None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains(r#"data-watch-reports="1""#),
+        "a page fetched signed in asks the player to report: {body}"
+    );
+    assert!(
+        !body.contains("api/stats"),
+        "the report URLs never reach the page: {body}"
+    );
+
+    // Another site's page posting with the viewer's cookie is refused.
+    let status = report(&router, Some("https://evil.example"), Some(&cookie), &play).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let status = report(&router, None, Some(&cookie), &play).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "no Origin, no Referer");
+    let bad = r#"{"videoId":"x","event":"play","position":0}"#;
+    let status = report(&router, Some("http://localhost"), Some(&cookie), bad).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "an invalid video id");
+
+    let status = report(&router, Some("http://localhost"), Some(&cookie), &play).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let sent = sent_reports(1).await;
+    assert_eq!(sent.len(), 1, "the playback report, once");
+    let (url, sapisid) = &sent[0];
+    assert!(
+        url.starts_with(common::STUB_PLAYBACK_REPORT),
+        "the offered URL with the report's parameters added: {url}"
+    );
+    assert!(url.contains("cpn=stub-cpn-0123456"), "{url}");
+    assert!(url.contains("volume=80"), "{url}");
+    assert_eq!(sapisid, "good", "sent as the viewer's own account");
+
+    test_db.drop_schema().await;
+}

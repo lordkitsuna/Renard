@@ -1883,6 +1883,29 @@ sabr-web-3 (12-24): WEB requests in the browser's layout.
   (with a seek), protection status 1 on all 26 answers; the kept-session
   end-to-end test passed.
 
+yt-watch-reports (12-27, owner: "lets work on sending that data"): a signed-in viewer's watching is reported to YouTube.
+- Why: from 01:52 UTC YouTube refused every signed-in player call of the
+  owner's throwaway account while the owner's own account played fine in
+  Firefox on the same address. A Firefox capture (sanitized) showed the
+  page reporting playback all along; Renard had streamed hours as the
+  account without a single report.
+- rustypipe patch 22: the player response's two report URLs
+  (`playbackTracking`), with a fresh playback nonce, and
+  `send_playback_report` (a browser-profile GET with the login cookie,
+  youtube.com only, errors without the URL).
+- `api::watch_reports`: per (user, video) state from each signed-in fetch
+  (`note_signed_in`); the page's schedule (10, 20, 30, 54 s, then every
+  40 s, pause and resume at once, comma ranges after a seek, `final=1` at
+  the end). `POST /x/watch-report` takes the player's events (Origin
+  checked for cookie sessions) and sends the due reports in the
+  background as the viewer's account. The SABR session uses the reports'
+  nonce. `Extractor::send_watch_report` (passed through the rate layer).
+- Web: a page fetched signed in carries `data-watch-reports`; player.js
+  then posts play, pause, seek, a 5 s tick and the end (keepalive on
+  leaving).
+- Unconfirmed until deployed: whether YouTube counts these GETs (the
+  page POSTs with its XSRF token). Check: the account's YouTube history.
+
 fix-config-and-loops (12-27, behaviour audit, last group): settings and loops do what they say.
 - fix-limits-zero: a zero `[limits]` rate or burst passed validation and
   then panicked at start; it is refused unless the limits are off. A zero

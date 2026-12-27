@@ -94,6 +94,11 @@ pub struct Streams {
     /// never printed: [`PoToken`]'s `Debug` redacts it.
     #[serde(skip)]
     pub po_token: Option<PoToken>,
+    /// The report URLs a signed-in player sends while playing
+    /// (yt-watch-reports; `playbackTracking` of the player response).
+    /// Signed: never serialized, never printed.
+    #[serde(skip)]
+    pub watch_reports: Option<WatchReportUrls>,
     /// Whether the video is or was a live stream (a finished stream may
     /// have a chat replay). Not part of the Piped JSON; kept in the
     /// metadata cache ([`crate::in_cache_form`]).
@@ -137,6 +142,24 @@ impl PoToken {
 impl std::fmt::Debug for PoToken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("PoToken(<redacted>)")
+    }
+}
+
+/// The two report URLs of a player response (yt-watch-reports). Their
+/// query carries signed ids: the only printed form is `<redacted>`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WatchReportUrls {
+    /// Sent once when playback starts (`/api/stats/playback`).
+    pub playback: String,
+    /// Sent while watching (`/api/stats/watchtime`).
+    pub watchtime: String,
+    /// The playback nonce the reports and the SABR session share.
+    pub cpn: String,
+}
+
+impl std::fmt::Debug for WatchReportUrls {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WatchReportUrls(<redacted>)")
     }
 }
 

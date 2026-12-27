@@ -471,6 +471,20 @@ fn the_autoplay_switch_needs_a_next_video() {
     assert!(!plain.contains("data-next-url") && !plain.contains("data-autoplay"));
 }
 
+/// yt-watch-reports: only a page fetched signed in to YouTube asks the
+/// player to report what it does.
+#[test]
+fn only_a_signed_in_page_asks_for_watch_reports() {
+    let extras = WatchExtras {
+        watch_reports: true,
+        ..WatchExtras::default()
+    };
+    let page = watch_body_with(&streams(), "abc", None, None, (None, false), &extras).into_string();
+    assert!(page.contains(r#"data-watch-reports="1""#), "{page}");
+    let guest = watch_body(&streams(), "abc", None, None, None, false).into_string();
+    assert!(!guest.contains("data-watch-reports"), "{guest}");
+}
+
 #[test]
 fn comment_item_names_an_author_youtube_left_blank() {
     let mut nameless = comment();

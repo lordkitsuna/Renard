@@ -53,6 +53,16 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
         (**self).streams_with_credentials(video_id, credentials)
     }
 
+    /// Delegates: the trait default would refuse.
+    fn send_watch_report(
+        &self,
+        url: &str,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> impl Future<Output = Result<(), ExtractError>> + Send {
+        (**self).send_watch_report(url, video_id, credentials)
+    }
+
     /// Fetches the first page of the video's comments.
     fn comments(
         &self,

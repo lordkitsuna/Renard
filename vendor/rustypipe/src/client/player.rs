@@ -485,6 +485,13 @@ impl MapResponse<VideoPlayer> for response::Player {
             .as_ref()
             .and_then(|c| c.media_ustreamer_request_config.as_ref())
             .and_then(|c| c.video_playback_ustreamer_config.clone());
+        let playback_tracking = self.playback_tracking.as_ref().and_then(|tracking| {
+            Some(crate::model::PlaybackTracking {
+                playback_url: tracking.videostats_playback_url.as_ref()?.base_url.clone(),
+                watchtime_url: tracking.videostats_watchtime_url.as_ref()?.base_url.clone(),
+                cpn: util::generate_content_playback_nonce(),
+            })
+        });
         let video_details =
             self.video_details
                 .ok_or(ExtractionError::InvalidData(Cow::Borrowed(
@@ -660,6 +667,7 @@ impl MapResponse<VideoPlayer> for response::Player {
                     .or_else(|| ctx.visitor_data.map(str::to_owned)),
                 server_abr_streaming_url,
                 video_playback_ustreamer_config,
+                playback_tracking,
             },
             warnings,
         })

@@ -219,6 +219,16 @@ upstream bugs block the Piped API and no release fixes them yet:
    gzipped request body (no compression crate in rustypipe) and the page's
    own context values (`configInfo`, `deviceExperimentId`, `rolloutToken`,
    `remoteHost`).
+22. `playback reports` (yt-watch-reports, 2026-12-27): the player response's
+   `playbackTracking.videostatsPlaybackUrl` / `videostatsWatchtimeUrl` base
+   URLs are kept as `VideoPlayer.playback_tracking` (with a fresh content
+   playback nonce; `Debug` redacted; dropped unless both are present), and
+   `RustyPipeQuery::send_playback_report` sends one report: a GET from the
+   `BrowserProfile` browser with the query's login cookie, only to
+   `https://*.youtube.com`, adding the page's identity parameters (`c`,
+   `cver`, `cplayer`, `cbr`, `cbrver`, `cos`, `cplatform`, `hl`, `cr`) the
+   URL lacks; its errors never carry the URL. yt-dlp's "mark watched" uses
+   the same two URLs as plain GETs.
 
 The workspace `Cargo.toml` maps `rustypipe` to this path via
 `[patch.crates-io]`; `vendor/` is excluded from the workspace.
@@ -300,3 +310,6 @@ once a release contains them.
   — patch 21 (`BrowserProfile`, `desktop_request_builder`, `ContextClient`,
   `MapRespOptions.page`, the player's browser playback context; context
   and request field order as the browser's; tests).
+- `src/client/response/player.rs`, `src/model/mod.rs`, `src/client/player.rs`,
+  `src/client/mod.rs` — patch 22 (`PlaybackTracking`,
+  `VideoPlayer.playback_tracking`, `RustyPipeQuery::send_playback_report`).

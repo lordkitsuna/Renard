@@ -82,13 +82,7 @@ where
     let mut kept_error = None;
     if let Some(kept) = crate::x_youtube_cookies::kept_viewer_credentials(state, headers).await {
         let fetched = Box::pin(state.extractor.streams_with_credentials(video_id, &kept)).await;
-        crate::x_youtube_cookies::note_signed_in(
-            state,
-            headers,
-            video_id,
-            fetched.as_ref().map(|_| ()),
-        )
-        .await;
+        crate::x_youtube_cookies::note_signed_in(state, headers, video_id, fetched.as_ref()).await;
         match fetched {
             Ok(streams) => {
                 return Ok(ViewerStreams {
@@ -133,13 +127,7 @@ where
             .streams_with_credentials(video_id, &credentials),
     )
     .await;
-    crate::x_youtube_cookies::note_signed_in(
-        state,
-        headers,
-        video_id,
-        fetched.as_ref().map(|_| ()),
-    )
-    .await;
+    crate::x_youtube_cookies::note_signed_in(state, headers, video_id, fetched.as_ref()).await;
     match fetched {
         Ok(streams) => Ok(ViewerStreams {
             streams,

@@ -27,6 +27,10 @@
   var poster = null;
   var startAttribute = null;
   var noHistory = false;
+  /* yt-watch-reports: the slot's data-watch-reports (the page was fetched
+     signed in to YouTube); the player then tells /x/watch-report what it
+     does, and the server sends YouTube the page's playback reports. */
+  var watchReports = false;
   var positionKey = "rp:pos:";
   var prefsKey = "rp:prefs";
   var video = null;
@@ -448,6 +452,77 @@
     lastSavedAt = video.currentTime;
     savePosition();
   }
+  /* yt-watch-reports: one player event for /x/watch-report. Fire and
+     forget; `leaving` keeps the request alive past the page. */
+  const REPORT_TICK_MS = 5000;
+  function sendWatchReport(event, from, leaving) {
+    if (!watchReports || !video || !videoId) {
+      return;
+    }
+    const body = {
+      videoId: videoId,
+      event: event,
+      position: isFinite(video.currentTime) ? video.currentTime : 0,
+      volume: Math.round((isFinite(video.volume) ? video.volume : 1) * 100),
+      muted: !!video.muted
+    };
+    if (typeof from === "number" && isFinite(from)) {
+      body.from = from;
+    }
+    try {
+      fetch("/x/watch-report", {
+        method: "POST",
+        credentials: "same-origin",
+        keepalive: !!leaving,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      }).catch(function () { /* a lost report changes nothing here */ });
+    } catch (err) {
+      /* never throw */
+    }
+  }
+  /* The events a player element reports: play (also after a stall; the
+     server ignores a play while playing), pause, seek with the position
+     before it, the end, and a tick every REPORT_TICK_MS while playing. */
+  function wireWatchReports(media) {
+    if (!watchReports) {
+      return;
+    }
+    let lastTime = 0;
+    let lastTick = 0;
+    media.addEventListener("playing", function () {
+      if (media === video) {
+        sendWatchReport("play");
+      }
+    });
+    media.addEventListener("pause", function () {
+      if (media === video && !media.ended) {
+        sendWatchReport("pause");
+      }
+    });
+    media.addEventListener("ended", function () {
+      if (media === video) {
+        sendWatchReport("end");
+      }
+    });
+    media.addEventListener("seeking", function () {
+      if (media === video) {
+        sendWatchReport("seek", lastTime);
+      }
+    });
+    media.addEventListener("timeupdate", function () {
+      if (media !== video || media.seeking) {
+        return;
+      }
+      lastTime = media.currentTime;
+      const now = Date.now();
+      if (!media.paused && now - lastTick >= REPORT_TICK_MS) {
+        lastTick = now;
+        sendWatchReport("tick");
+      }
+    });
+  }
+
   function onEnded() {
     if (noHistory) {
       return;
@@ -491,6 +566,7 @@
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("pause", savePosition);
     video.addEventListener("ended", onEnded);
+    wireWatchReports(video);
     video.addEventListener("volumechange", savePrefs);
     video.addEventListener("ratechange", savePrefs);
     video.addEventListener("error", function () {
@@ -1380,6 +1456,7 @@
             media.addEventListener("timeupdate", onTimeUpdate);
             media.addEventListener("pause", savePosition);
             media.addEventListener("ended", onEnded);
+            wireWatchReports(media);
             /* fix-shaka-prefs: and volume, mute and speed, which only the
                native path saved, so Shaka (nearly every video) never
                remembered them. */
@@ -1573,6 +1650,7 @@
   window.addEventListener("pagehide", function () {
     if (video && !video.ended) {
       savePosition();
+      sendWatchReport("end", null, true);
     }
   });
 
@@ -1596,6 +1674,7 @@
       poster = target.getAttribute("data-poster");
       startAttribute = target.getAttribute("data-start");
       noHistory = target.getAttribute("data-no-history") === "1";
+      watchReports = target.getAttribute("data-watch-reports") === "1";
       uiPrefs = loadUiPrefs(target);
       positionKey = "rp:pos:" + videoId;
       shakaTried = false;
@@ -1615,6 +1694,10 @@
     clearTimeout(retryTimer);
     retryTimer = 0;
     try {
+      /* A boosted swap leaves the video: the page's final report. */
+      if (video && !video.ended) {
+        sendWatchReport("end", null, true);
+      }
       if (video) {
         video.pause();
       }
@@ -1633,6 +1716,7 @@
       poster = null;
       startAttribute = null;
       noHistory = false;
+      watchReports = false;
       positionKey = "rp:pos:";
       currentQuality = -1;
       qualities = [];

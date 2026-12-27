@@ -868,3 +868,35 @@ off), dQw4w9WgXcQ and others, Shaka with ABR off switching 2160p ↔ 360p.
   12. They are the same `en-US.4` track in three variants per itag: plain,
   `drc=1` (stable volume) and `vb=1` (voice boost). All count as original;
   which variant a session plays is not chosen yet.
+
+## Playback reports (yt-watch-reports, Firefox capture 2026-12-27)
+
+From the owner's signed-in Firefox (sanitized report; ~4.5 min, a seek, a
+manual quality pick, a pause):
+- Sent and answered 204: `/api/stats/playback` once (~3.7 s after play),
+  `/api/stats/watchtime`, `/api/stats/atr` (body `atr` = the attestation
+  response, 2.5 KB, not sent by Renard). Blocked by the owner's blocker
+  (status 0), and the account plays fine without them: `/api/stats/qoe`,
+  `/youtubei/v1/log_event`, `/ptracking`.
+- The URLs are the player response's `playbackTracking.videostatsPlaybackUrl`
+  / `videostatsWatchtimeUrl` `baseUrl` (keys confirmed in yt-dlp's
+  `_mark_watched`). The base URL carries the signed ids (`ei`, `plid`,
+  `of`, `vm`, `cl`), `docid` and `len`; the player adds `ns=yt
+  el=detailpage cpn ver=2 cmt fs rt lact state volume muted rtn rti st et`
+  (`final=1` when leaving) and the browser identity (`c cver cplayer=UNIPLAYER
+  cbr cbrver cos cplatform hl cr`).
+- `rt` is seconds since play started. Scheduled reports at rt 10, 20, 30,
+  ~54, then every 40 s (`rtn` names the next). A pause and a resume each
+  report at once (the resume with an empty range at the position). After
+  a seek, `st`/`et` are comma lists of the ranges played since the last
+  report.
+- The page POSTs with form body `session_token=` (the page's XSRF token)
+  and page headers (`x-youtube-identity-token`, `x-youtube-page-label`,
+  `x-youtube-ad-signals`, ...); cookie, no `Authorization`. Renard has no
+  page, so it sends plain GETs like yt-dlp (whose comments say they mark
+  the history) with the browser profile's headers and the cookie.
+- The cpn is shared with the SABR session that plays the video, as the
+  page's is (`WatchReportUrls.cpn` → `SabrStartInput.cpn`).
+- Unconfirmed: whether YouTube counts GET reports without `session_token`
+  as watching. Check after a deploy: the account's YouTube history lists
+  videos watched through Renard.

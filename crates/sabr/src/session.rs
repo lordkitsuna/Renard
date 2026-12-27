@@ -399,6 +399,9 @@ pub struct SabrStartInput {
     /// player state's audio track id. Empty lets YouTube choose, and on a
     /// video with auto-dubs it chose a dub (seen 2026-12-22: Bangla).
     pub audio_track_id: String,
+    /// The playback nonce to use (yt-watch-reports: the one the viewer's
+    /// playback reports carry); `None` makes a fresh one.
+    pub cpn: Option<String>,
 }
 
 impl std::fmt::Debug for SabrStartInput {
@@ -837,7 +840,7 @@ impl DriverVars {
             / 8;
         Self {
             url: input.url.clone(),
-            cpn: new_content_playback_nonce(),
+            cpn: input.cpn.clone().unwrap_or_else(new_content_playback_nonce),
             rn: 0,
             playback_cookie: Vec::new(),
             po_token: input.po_token.clone().unwrap_or_default(),

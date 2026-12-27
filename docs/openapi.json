@@ -3565,6 +3565,72 @@
         }
       }
     },
+    "/x/watch-report": {
+      "post": {
+        "summary": "The web player's event; for a viewer who watches signed in to YouTube, the server sends YouTube the playback reports its own page would (yt-watch-reports)",
+        "description": "Always 204 for a valid body, also when nothing is sent (a guest stream, a paused account, no report due). A web session cookie needs this site's Origin (or Referer); a request with an Authorization header needs none.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "videoId": {
+                    "type": "string"
+                  },
+                  "event": {
+                    "type": "string",
+                    "enum": [
+                      "play",
+                      "pause",
+                      "seek",
+                      "tick",
+                      "end"
+                    ]
+                  },
+                  "position": {
+                    "type": "number",
+                    "description": "The playing position in seconds"
+                  },
+                  "from": {
+                    "type": "number",
+                    "description": "seek only: the position before the jump"
+                  },
+                  "volume": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "default": 100
+                  },
+                  "muted": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                },
+                "required": [
+                  "videoId",
+                  "event",
+                  "position"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Taken"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/x/twitch/session": {
       "get": {
         "summary": "Whose Twitch session token is stored for ad-free viewing, never the token",

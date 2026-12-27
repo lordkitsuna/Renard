@@ -61,6 +61,12 @@ impl ApiError {
         Self::new(status, kind, message)
     }
 
+    /// A request the caller may not make (403), such as another site's
+    /// page posting with this site's session cookie.
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+    }
+
     /// A request for a video that does not exist.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", message)

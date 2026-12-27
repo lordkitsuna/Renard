@@ -59,6 +59,18 @@ pub const MEMBERS_ONLY_VIDEO: &str = "membersOnl1";
 /// How often the stub was asked for [`AGE_WALLED_VIDEO`] signed in.
 pub static SIGNED_IN_FETCHES_OF_WALLED: AtomicUsize = AtomicUsize::new(0);
 
+/// The playback report URLs the stub's signed-in answer for
+/// [`BOT_WALLED_VIDEO`] carries (yt-watch-reports).
+pub const STUB_PLAYBACK_REPORT: &str =
+    "https://www.youtube.com/api/stats/playback?docid=botWalled01&ei=stub&len=100";
+pub const STUB_WATCHTIME_REPORT: &str =
+    "https://www.youtube.com/api/stats/watchtime?docid=botWalled01&ei=stub&len=100";
+
+/// The reports the stub was asked to send, with the fake `SAPISID` they
+/// were sent as.
+pub static SENT_WATCH_REPORTS: std::sync::Mutex<Vec<(String, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// An extractor that returns `NotFound` for every video (an age wall for
 /// [`AGE_WALLED_VIDEO`]), so the `/streams` route tests need no network
 /// and no data directory.
@@ -92,6 +104,26 @@ impl Extractor for StubExtractor {
             });
         }
         Err(ExtractError::NotFound)
+    }
+
+    /// Records the report instead of sending it.
+    async fn send_watch_report(
+        &self,
+        url: &str,
+        _video_id: &VideoId,
+        credentials: &model::credentials::Credentials,
+    ) -> Result<(), ExtractError> {
+        let sapisid = credentials
+            .expose_cookie()
+            .split(';')
+            .find_map(|part| part.trim().strip_prefix("SAPISID="))
+            .unwrap_or_default()
+            .to_owned();
+        SENT_WATCH_REPORTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((url.to_owned(), sapisid));
+        Ok(())
     }
 
     /// Resolves only [`STUB_CLIP`].
@@ -133,6 +165,11 @@ impl Extractor for StubExtractor {
         } else if cookie.contains("SAPISID=good") && video_id.as_str() == BOT_WALLED_VIDEO {
             Ok(Streams {
                 title: Some(BOT_WALLED_TITLE.to_owned()),
+                watch_reports: Some(model::streams::WatchReportUrls {
+                    playback: STUB_PLAYBACK_REPORT.to_owned(),
+                    watchtime: STUB_WATCHTIME_REPORT.to_owned(),
+                    cpn: "stub-cpn-0123456".to_owned(),
+                }),
                 ..Streams::default()
             })
         } else if cookie.contains("SAPISID=good") {

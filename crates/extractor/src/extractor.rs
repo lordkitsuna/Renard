@@ -61,6 +61,20 @@ pub trait Extractor {
         async { Err(ExtractError::CredentialsUnsupported) }
     }
 
+    /// Sends one playback report AS the user whose `credentials` these
+    /// are (yt-watch-reports): `url` is a [`model::streams::WatchReportUrls`]
+    /// URL with the report's parameters added. The default refuses with
+    /// [`ExtractError::CredentialsUnsupported`].
+    fn send_watch_report(
+        &self,
+        url: &str,
+        video_id: &VideoId,
+        credentials: &Credentials,
+    ) -> impl Future<Output = Result<(), ExtractError>> + Send {
+        let _ = (url, video_id, credentials);
+        async { Err(ExtractError::CredentialsUnsupported) }
+    }
+
     /// Fetches the first page of the video's comments.
     fn comments(
         &self,

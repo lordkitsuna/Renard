@@ -23,6 +23,27 @@ pub(crate) struct Player {
     pub player_config: PlayerConfig,
     #[serde(default)]
     pub heartbeat_params: HeartbeatParams,
+    /// The report URLs a player sends while playing (rustpiped patch 22).
+    #[serde(default)]
+    #[serde_as(deserialize_as = "DefaultOnError")]
+    pub playback_tracking: Option<PlaybackTracking>,
+}
+
+/// The `playbackTracking` URLs kept by rustpiped patch 22. Their query
+/// carries signed ids: treat them like tokens, never log them.
+#[derive(Default, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PlaybackTracking {
+    #[serde(default)]
+    pub videostats_playback_url: Option<TrackingUrl>,
+    #[serde(default)]
+    pub videostats_watchtime_url: Option<TrackingUrl>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrackingUrl {
+    pub base_url: String,
 }
 
 #[serde_as]

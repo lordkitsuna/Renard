@@ -1114,6 +1114,99 @@ async function main() {
   errors.length = 0;
   await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
 
+  /* ---- f6. watch_reports_sent (yt-watch-reports) ------------------------ */
+  /* A page fetched signed in (here: the attribute added on the way in)
+     reports play, a tick, seek with the position before it, and pause to
+     /x/watch-report; the reports are answered here, never sent on. A page
+     without the attribute reports nothing. */
+  errors.length = 0;
+  const reportBodies = [];
+  const REPORT_ROUTE = "**/x/watch-report";
+  const recordReport = (route) => {
+    try {
+      reportBodies.push(JSON.parse(route.request().postData() || "{}"));
+    } catch (err) {
+      reportBodies.push({ unparsable: true });
+    }
+    return route.fulfill({ status: 204, body: "" });
+  };
+  const markSignedIn = async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace(
+      'id="player-slot"',
+      'id="player-slot" data-watch-reports="1"'
+    );
+    return route.fulfill({ response, body: html });
+  };
+  await page.route(REPORT_ROUTE, recordReport);
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await poll(page, () => {
+    const v = document.querySelector("video");
+    return v && v.readyState >= 1 ? true : null;
+  }, 30000);
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.muted = true;
+      v.play().catch(() => {});
+    }
+  }).catch(() => {});
+  await page.waitForTimeout(7000);
+  const guestReports = reportBodies.length;
+  const watchPage = (url) => url.pathname === "/ui/watch" && url.search === "?v=" + VIDEO_ID;
+  await page.route(watchPage, markSignedIn);
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.unroute(watchPage, markSignedIn);
+  await poll(page, () => {
+    const v = document.querySelector("video");
+    return v && v.readyState >= 1 ? true : null;
+  }, 30000);
+  reportBodies.length = 0;
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.muted = true;
+      v.play().catch(() => {});
+    }
+  }).catch(() => {});
+  await poll(page, () => {
+    const v = document.querySelector("video");
+    return v && !v.paused && v.currentTime > 6 ? true : null;
+  }, 30000);
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.currentTime = 60;
+    }
+  }).catch(() => {});
+  await page.waitForTimeout(3000);
+  await page.evaluate(() => {
+    const v = document.querySelector("video");
+    if (v) {
+      v.pause();
+    }
+  }).catch(() => {});
+  await page.waitForTimeout(1000);
+  await page.unroute(REPORT_ROUTE, recordReport);
+  const events = reportBodies.map((b) => b.event);
+  const seek = reportBodies.find((b) => b.event === "seek");
+  const shapeOk = reportBodies.every((b) =>
+    b.videoId === VIDEO_ID && typeof b.position === "number" &&
+    typeof b.volume === "number" && b.muted === true);
+  const reportsOk = guestReports === 0 &&
+    events.indexOf("play") !== -1 && events.indexOf("tick") !== -1 &&
+    events.indexOf("pause") !== -1 && seek !== undefined &&
+    seek.from > 5 && seek.from < 50 && shapeOk;
+  record(
+    "watch_reports_sent",
+    reportsOk,
+    "guest page sent " + guestReports + "; signed-in page sent " + events.join(",") +
+      "; seek from " + (seek ? Math.round(seek.from) : "none") + "; shapes ok " + shapeOk,
+    true
+  );
+  errors.length = 0;
+  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+
   /* ---- g. sponsorblock_loaded -------------------------------------------- */
   errors.length = 0;
   await page.waitForFunction(() => window.rpPlayer !== undefined, null, {

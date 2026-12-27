@@ -38,6 +38,14 @@ fn channel_link(uploader_url: Option<&str>) -> Option<String> {
     Some(format!("/ui/channel/{id}"))
 }
 
+/// Whether the player reports what it does (yt-watch-reports): only on a
+/// page fetched signed in to YouTube.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reporting {
+    Off,
+    Watching,
+}
+
 /// The player mount slot: the 16:9 box the player island (phase 5d) fills,
 /// with the video ID and poster exposed as data attributes, an optional
 /// start offset in seconds, the hashed player script URLs (`data-shaka-src`,
@@ -50,6 +58,7 @@ fn player_slot(
     start: Option<u64>,
     (history, no_history): (Option<&str>, bool),
     player_prefs: Option<(&UiPrefs, &str)>,
+    reporting: Reporting,
 ) -> Markup {
     let poster = thumbnail
         .and_then(crate::card::image_src)
@@ -87,7 +96,8 @@ fn player_slot(
             data-history-csrf=[history.filter(|_| !no_history).map(|h| h.to_string())]
             data-history-url=[history.filter(|_| !no_history).map(|_| "/ui/history".to_string())]
             data-prefs=[prefs_json]
-            data-prefs-csrf=[prefs_csrf] {
+            data-prefs-csrf=[prefs_csrf]
+            data-watch-reports=[(reporting == Reporting::Watching).then_some("1")] {
             @if let Some(img) = img {
                 (img)
             }
@@ -347,6 +357,9 @@ pub(crate) struct WatchExtras<'a> {
     pub next_url: Option<String>,
     /// The panel of the playlist the page was opened from (ux-3).
     pub queue: Option<&'a Markup>,
+    /// Whether the viewer watches signed in to YouTube, so the player
+    /// reports what it does (yt-watch-reports, `data-watch-reports`).
+    pub watch_reports: bool,
 }
 
 /// `content` as is, or inside a closed `<details>` labelled `label` when
@@ -429,6 +442,11 @@ pub(crate) fn watch_body_with(
                     start,
                     (history, no_history),
                     history.map(|csrf| (prefs, csrf)),
+                    if extras.watch_reports {
+                        Reporting::Watching
+                    } else {
+                        Reporting::Off
+                    },
                 ))
                 // The player's pickers and settings go in this row under the
                 // video (player.js, player-sb.js), not inside its frame.
@@ -549,13 +567,11 @@ async fn watch_streams<E>(
     state: &ApiState<E>,
     headers: &HeaderMap,
     video_id: &VideoId,
-) -> Result<Streams, ExtractError>
+) -> Result<api::ViewerStreams, ExtractError>
 where
     E: Extractor + Send + Sync + 'static,
 {
-    api::viewer_streams(state, headers, video_id)
-        .await
-        .map(|viewer| viewer.streams)
+    api::viewer_streams(state, headers, video_id).await
 }
 
 /// `GET /ui/watch?v=<id>`: the full watch page. A missing or invalid ID is a
@@ -610,7 +626,7 @@ where
         _ => false,
     };
     match Box::pin(watch_streams(&state.0, &headers, &video_id)).await {
-        Ok(streams) => {
+        Ok(api::ViewerStreams { streams, signed_in }) => {
             let page = Box::pin(state.0.extractor.comments(&video_id)).await.ok();
             let actions = match session.as_ref() {
                 Ok(session) => {
@@ -635,6 +651,7 @@ where
                     .unwrap_or_default(),
                 next_url,
                 queue: queue_panel.as_ref(),
+                watch_reports: signed_in,
             };
             let body = watch_body_with(
                 &streams,
