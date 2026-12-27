@@ -54,8 +54,12 @@ folder, then put `run.sh` there.
   saying it did not run; set `RENARD_REQUIRE_BROWSER=1` to make a missing
   runner fail instead (do that on any machine that has one).
 - The other browser tests (`browser_playback`, `browser_sabr`,
-  `browser_signed_in`, `browser_screenshots`) are ignored network tests
-  and need the runner.
+  `browser_signed_in`, `browser_screenshots`, `browser_smoke_signed_in`)
+  are ignored network tests and need the runner.
+- `net_browser_ui_smoke_signed_in` runs the same smoke signed in: it also
+  needs the test database, `RENARD_BOTGUARD_BIN` and `RENARD_SIGNIN_DIR`
+  (below). From an address YouTube bot-walls for guests, this is the one
+  to trust; the guest smoke fails its watch checks there.
 
 ## Network tests
 

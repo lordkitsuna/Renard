@@ -394,3 +394,62 @@ async fn net_signin_twitch_token_is_accepted() {
         "skipped: none of the usual channels is live",
     );
 }
+
+/// The collaboration-video uploader check of `extractor/tests/live_streams.rs`,
+/// signed in (owner 12-27: guests are often bot-walled from the test
+/// address): the signed-in page's answer names the collaborators too.
+#[tokio::test]
+#[ignore = "network + a real YouTube account (RENARD_SIGNIN_DIR)"]
+async fn net_signin_collaboration_video_names_its_uploader() {
+    let Some(raw) = secret("youtube-cookies.txt") else {
+        report(
+            "youtube_collaboration",
+            true,
+            "skipped: no youtube-cookies.txt",
+        );
+        return;
+    };
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs(),
+    )
+    .expect("time fits");
+    let header = api::normalize_cookie_input(&raw, now)
+        .unwrap_or_else(|error| panic!("the cookie file was refused: {error}"));
+    let credentials = Credentials::from_cookie_header(header).expect("a cookie header");
+    let bin = std::env::var_os("RENARD_BOTGUARD_BIN")
+        .map(PathBuf::from)
+        .expect("RENARD_BOTGUARD_BIN points at rustypipe-botguard");
+    let storage = std::env::temp_dir().join(format!("renard-signin-collab-{}", std::process::id()));
+    std::fs::create_dir_all(&storage).expect("storage dir");
+    let config = extractor::BotguardConfig {
+        bin,
+        snapshot_file: storage.join("bg_snapshot.bin"),
+    };
+    let extractor =
+        RustyPipeExtractor::with_botguard(&storage, config, extractor::SabrPlayerClient::Mweb)
+            .expect("the botguard extractor starts");
+    let video_id = VideoId::try_new("l5OZu-IrXpw").expect("valid video ID");
+    let streams = extractor
+        .streams_with_credentials(&video_id, &credentials)
+        .await
+        .expect("a collaboration video loads signed in");
+    std::fs::remove_dir_all(&storage).ok();
+    let uploader = streams.uploader.unwrap_or_default();
+    report("youtube_collaboration", true, &uploader);
+    assert!(
+        uploader.contains("Blender Studio"),
+        "the collaborators are the uploader: {uploader}"
+    );
+    assert!(
+        streams.uploader_avatar.is_some_and(|a| !a.is_empty()),
+        "the first collaborator's avatar is the uploader avatar"
+    );
+    assert_eq!(
+        streams.uploader_url.as_deref(),
+        Some("/channel/UCz75RVbH8q2jdBJ4SnwuZZQ"),
+        "the uploader links the first collaborator"
+    );
+}

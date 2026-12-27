@@ -1900,6 +1900,25 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+signed-in-smoke (12-27, owner: "Lets do that moving them to signed in versions. The anon route will be bot blocked frequently"): the browser smoke runs signed in.
+- `net_browser_ui_smoke_signed_in` (`crates/server/tests/browser_smoke_signed_in.rs`,
+  ignored: test database, runner, botguard, `RENARD_SIGNIN_DIR`): the app
+  in-process with the real extractor; a registered user holds the test
+  YouTube login; `ui_smoke.cjs --signed-in` logs in before the first
+  check. Its pages' watch reports are answered locally.
+- `ui_smoke.cjs`: `signed_in` check; `player_prefs` saves the account's
+  preferences on the settings page (and puts the old ones back);
+  `watch_reports_sent` has no guest half signed in and still marks the
+  page (without a kept session the server serves a signed-in viewer as a
+  guest while the guest fetch works); `transcript_seek` shows the panel
+  text when it has no lines.
+- First runs: 24/24 signed in, including `watch_reports_sent` (play,
+  tick, seek with its start, pause) and the checks the guest bot wall had
+  failed. The plain-link and default-path tests stay guest-only: a
+  signed-in fetch is the desktop web player, SABR without plain links.
+- `net_signin_collaboration_video_names_its_uploader` (`live_signin.rs`):
+  the collaboration uploader check through the signed-in fetch.
+
 fork-audit (12-27, owner: deploy the tested state first, then the audited fork): rustypipe edcf9d7 and two host checks.
 - Pin raised from c4b8391 to edcf9d7: the fork's security audit (its
   RENARD-CHANGES.md "The security audit of 2026-12-27"): https-only stream

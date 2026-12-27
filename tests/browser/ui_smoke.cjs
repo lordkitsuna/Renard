@@ -26,12 +26,16 @@ const PLAY_PAUSE_KEY = "k";
 const POSITION_KEY = "rp:pos:" + VIDEO_ID;
 
 function parseArgs(argv) {
-  const args = { base: null, loginUser: null, loginPassFile: null, shots: null };
+  const args = { base: null, loginUser: null, loginPassFile: null, signedIn: false, shots: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--login") {
+    if (arg === "--login" || arg === "--signed-in") {
+      /* --login signs in for the history check at the end; --signed-in
+         signs in before the first check, so every page is fetched with
+         the account's YouTube session (guests are often bot-walled). */
       args.loginUser = argv[++i];
       args.loginPassFile = argv[++i];
+      args.signedIn = arg === "--signed-in";
     } else if (arg === "--shots") {
       args.shots = argv[++i];
     } else if (!args.base) {
@@ -240,6 +244,40 @@ async function main() {
       })
       .catch(() => {});
     await page.keyboard.press(PLAY_PAUSE_KEY);
+  }
+
+  /* Fills the login form; true once the page has left /ui/login. */
+  async function logIn() {
+    const password = fs.readFileSync(args.loginPassFile, "utf8").trim();
+    await page.goto(args.base + "/ui/login", { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.fill('input[name="username"]', args.loginUser).catch(() => {});
+    await page.fill('input[name="password"]', password).catch(() => {});
+    return Promise.all([
+      page
+        .waitForURL(
+          (u) => new URL(u).pathname !== "/ui/login",
+          { timeout: 30000 }
+        )
+        .then(() => true, () => false),
+      page.keyboard.press("Enter"),
+    ])
+      .then((pair) => pair[0])
+      .catch(() => false);
+  }
+
+  /* ---- 0. signed_in (only with --signed-in) ------------------------------ */
+  /* Every later page is fetched as the account. The watch reports its
+     pages send are answered here, never passed on to YouTube: the smoke
+     plays the same video many times. */
+  if (args.signedIn) {
+    errors.length = 0;
+    const loggedIn = await logIn();
+    record("signed_in", loggedIn, "logged in=" + loggedIn + "; " + errSummary(), true);
+    if (!loggedIn) {
+      await browser.close();
+      process.exit(1);
+    }
+    await page.route("**/x/watch-report", (route) => route.fulfill({ status: 204, body: "" }));
   }
 
   /* ---- a. search_page -------------------------------------------------- */
@@ -469,10 +507,17 @@ async function main() {
   const inSlot = await page
     .evaluate(() => Boolean(document.querySelector("#player-slot video")))
     .catch(() => false);
+  /* Diagnostic only: what the panel shows when it has no lines. */
+  const transcriptNote = lineCount != null ? "" : await page
+    .evaluate(() => {
+      const panel = document.querySelector("#transcript");
+      return panel ? panel.textContent.replace(/\s+/g, " ").trim().slice(0, 120) : "no panel";
+    })
+    .catch(() => "unreadable");
   record(
     "transcript_seek",
     lineCount != null && seekedTo != null && sameUrl && inSlot && errors.length === 0,
-    "lines=" + String(lineCount) + "; target=" + String(target) + "s; currentTime=" +
+    "lines=" + String(lineCount) + (transcriptNote ? " (panel: " + transcriptNote + ")" : "") + "; target=" + String(target) + "s; currentTime=" +
       (seekedTo == null ? "not reached" : Math.round(seekedTo * 10) / 10 + "s") +
       "; url unchanged=" + sameUrl + "; video still in the slot=" + inSlot + "; " + errSummary(),
     true
@@ -650,13 +695,47 @@ async function main() {
      English with an active English track); a quality pick is saved as the
      new default. The defaults are restored for the later checks. */
   errors.length = 0;
-  await page.evaluate(() => {
-    localStorage.setItem(
-      "rp:uiPrefs",
-      JSON.stringify({ quality: 360, codec: "vp9", bufferSeconds: 30, subtitles: "en" })
-    );
-  });
-  await page.reload({ waitUntil: "domcontentloaded" });
+  /* Signed in, the preferences are the account's: set on the settings
+     page (the form a user saves), the old values put back afterwards. */
+  const prefsFields = ["quality", "codec", "bufferSeconds", "subtitles"];
+  async function saveSettings(values) {
+    await page.goto(args.base + "/ui/settings", { waitUntil: "domcontentloaded", timeout: 60000 });
+    const before = {};
+    for (const name of prefsFields) {
+      const field = '.prefs-form [name="' + name + '"]';
+      before[name] = await page.inputValue(field, { timeout: 5000 }).catch(() => null);
+      if (name === "bufferSeconds") {
+        await page.fill(field, values[name], { timeout: 5000 }).catch(() => {});
+      } else {
+        await page.selectOption(field, values[name], { timeout: 5000 }).catch(() => {});
+      }
+    }
+    await Promise.all([
+      page.waitForNavigation({ timeout: 30000 }).catch(() => {}),
+      page.click('.prefs-form button[type="submit"]', { timeout: 5000 }).catch(() => {}),
+    ]);
+    return before;
+  }
+  const prefPosts = [];
+  const notePrefPost = (req) => {
+    if (req.method() === "POST" && new URL(req.url()).pathname === "/ui/prefs") {
+      prefPosts.push(req.postData() || "");
+    }
+  };
+  let savedSettings = null;
+  if (args.signedIn) {
+    savedSettings = await saveSettings({ quality: "360", codec: "vp9", bufferSeconds: "30", subtitles: "en" });
+    page.on("request", notePrefPost);
+    await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  } else {
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "rp:uiPrefs",
+        JSON.stringify({ quality: 360, codec: "vp9", bufferSeconds: 30, subtitles: "en" })
+      );
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+  }
   const prefsState = await poll(
     page,
     () => {
@@ -721,20 +800,40 @@ async function main() {
   await page
     .selectOption("#player-controls .player-quality", "auto", { timeout: 5000 })
     .catch(() => {});
-  const savedAfterPick = await poll(
-    page,
-    () => {
-      try {
-        const saved = JSON.parse(localStorage.getItem("rp:uiPrefs") || "{}");
-        return saved.quality === null ? "auto saved" : null;
-      } catch (err) {
+  const savedAfterPick = args.signedIn
+    ? await (async () => {
+        for (let waited = 0; waited < 5000; waited += 250) {
+          if (prefPosts.some((body) => /(^|&)quality=auto(&|$)/.test(body))) {
+            return "auto saved to the account";
+          }
+          await page.waitForTimeout(250);
+        }
         return null;
-      }
-    },
-    5000
-  );
-  await page.evaluate(() => localStorage.removeItem("rp:uiPrefs"));
-  await page.reload({ waitUntil: "domcontentloaded" });
+      })()
+    : await poll(
+        page,
+        () => {
+          try {
+            const saved = JSON.parse(localStorage.getItem("rp:uiPrefs") || "{}");
+            return saved.quality === null ? "auto saved" : null;
+          } catch (err) {
+            return null;
+          }
+        },
+        5000
+      );
+  if (args.signedIn) {
+    page.off("request", notePrefPost);
+    const restore = {};
+    for (const name of prefsFields) {
+      restore[name] = savedSettings[name] == null ? "" : savedSettings[name];
+    }
+    await saveSettings(restore);
+    await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  } else {
+    await page.evaluate(() => localStorage.removeItem("rp:uiPrefs"));
+    await page.reload({ waitUntil: "domcontentloaded" });
+  }
   await poll(page, () => (document.querySelector("#player-slot video") ? true : null), 15000);
   const playingAgain = await advanceBy(0.3, 20000);
   const prefsOk =
@@ -1139,24 +1238,31 @@ async function main() {
     return route.fulfill({ response, body: html });
   };
   await page.route(REPORT_ROUTE, recordReport);
-  await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
-  await poll(page, () => {
-    const v = document.querySelector("video");
-    return v && v.readyState >= 1 ? true : null;
-  }, 30000);
-  await page.evaluate(() => {
-    const v = document.querySelector("video");
-    if (v) {
-      v.muted = true;
-      v.play().catch(() => {});
-    }
-  }).catch(() => {});
-  await page.waitForTimeout(7000);
+  /* A guest page reports nothing; signed in there is no guest page (the
+     viewer's page may be either). */
+  if (!args.signedIn) {
+    await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await poll(page, () => {
+      const v = document.querySelector("video");
+      return v && v.readyState >= 1 ? true : null;
+    }, 30000);
+    await page.evaluate(() => {
+      const v = document.querySelector("video");
+      if (v) {
+        v.muted = true;
+        v.play().catch(() => {});
+      }
+    }).catch(() => {});
+    await page.waitForTimeout(7000);
+  }
   const guestReports = reportBodies.length;
   const watchPage = (url) => url.pathname === "/ui/watch" && url.search === "?v=" + VIDEO_ID;
   /* No saved position: a resume would seek on its own before the check's
      seek (the earlier steps played this video past 5 s). */
   await page.evaluate((id) => localStorage.removeItem("rp:pos:" + id), VIDEO_ID).catch(() => {});
+  /* Signed in too: the server serves a signed-in viewer as a guest when
+     the guest fetch works (no kept session here), and that page does not
+     report. */
   await page.route(watchPage, markSignedIn);
   await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.unroute(watchPage, markSignedIn);
@@ -1203,7 +1309,7 @@ async function main() {
   record(
     "watch_reports_sent",
     reportsOk,
-    "guest page sent " + guestReports + "; signed-in page sent " + events.join(",") +
+    (args.signedIn ? "no guest page" : "guest page sent " + guestReports) + "; signed-in page sent " + events.join(",") +
       "; seek from " + (seek ? Math.round(seek.from) : "none") + "; shapes ok " + shapeOk,
     true
   );
@@ -1468,22 +1574,8 @@ async function main() {
   /* ---- j. history_write (only with --login) -------------------------------- */
   if (args.loginUser) {
     errors.length = 0;
-    const password = fs.readFileSync(args.loginPassFile, "utf8").trim();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(args.base + "/ui/login", { waitUntil: "domcontentloaded", timeout: 60000 });
-    await page.fill('input[name="username"]', args.loginUser).catch(() => {});
-    await page.fill('input[name="password"]', password).catch(() => {});
-    const loggedIn = await Promise.all([
-      page
-        .waitForURL(
-          (u) => new URL(u).pathname !== "/ui/login",
-          { timeout: 30000 }
-        )
-        .then(() => true, () => false),
-      page.keyboard.press("Enter"),
-    ])
-      .then((pair) => pair[0])
-      .catch(() => false);
+    const loggedIn = args.signedIn || await logIn();
     if (loggedIn) {
       await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
       const played = await playMuted(30000);

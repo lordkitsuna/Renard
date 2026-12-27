@@ -234,6 +234,11 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
 - `membersOnly` / `ageRestricted` stay `null` in `/x/feed` until a player answer for the
   video is seen or its listing shows a members-only badge (lib-1/2), or the optional
   `[feed] check_new_items` background check has run.
+- The guest smoke fails its watch checks while YouTube bot-walls the
+  test address for guests; `net_browser_ui_smoke_signed_in` (12-27) runs
+  the same checks signed in and passed 24/24. Guest-only network tests
+  (plain links, the default path, the SABR canary's plain formats) still
+  meet that wall: a signed-in fetch has no plain links to test.
 - Browser smoke `net_browser_ui_smoke` (16 checks) needs YouTube: from the cloud address
   every YouTube check fails while YouTube answers it 403. The owner's desktop runs it
   (16/16, 12-19). `autoplay_next` failed once in three runs (12-11). It has no

@@ -707,6 +707,12 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## signed-in-smoke (12-27)
+- `server/tests/browser_smoke_signed_in.rs` `net_browser_ui_smoke_signed_in`
+  (`ui_smoke.cjs --signed-in`: check `signed_in`, signed-in paths of
+  `player_prefs` and `watch_reports_sent`).
+- `server/tests/live_signin.rs` `net_signin_collaboration_video_names_its_uploader`.
+
 ## fork-audit (12-27)
 - `sabr/src/transport_tests.rs` `only_googlevideo_urls_are_sabr_urls`,
   `the_transport_refuses_other_hosts`.
