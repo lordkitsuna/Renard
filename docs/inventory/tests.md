@@ -707,6 +707,11 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## fork-audit (12-27)
+- `sabr/src/transport_tests.rs` `only_googlevideo_urls_are_sabr_urls`,
+  `the_transport_refuses_other_hosts`.
+- `api/src/hls.rs` `only_allowed_upstream_hosts_are_fetched`.
+
 ## sabr-hold (12-27)
 - `server/tests/sabr_routes.rs` `the_hold_route_tells_the_wait_left`.
 - Browser smoke f7 `hold_note_shown` (made-up hold answer, delayed

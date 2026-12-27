@@ -1900,6 +1900,19 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+fork-audit (12-27, owner: deploy the tested state first, then the audited fork): rustypipe edcf9d7 and two host checks.
+- Pin raised from c4b8391 to edcf9d7: the fork's security audit (its
+  RENARD-CHANGES.md "The security audit of 2026-12-27"): https-only stream
+  and manifest URLs, the session PO token only for YouTube hosts, bounded
+  framesets and botguard runs, player code refetched after 1 hour.
+- SABR requests go only to https googlevideo.com hosts, also after a
+  redirect part or an HTTP redirect (`sabr::is_googlevideo_url`, checked
+  in `HttpSabrTransport`; a refused host is retried and then ends the
+  session like an unreachable one, nothing is sent to it). The HLS sidx
+  fetch checks the stream's host
+  against the proxy's allowed domains before fetching (only its
+  redirects were checked).
+
 sabr-hold (12-27, owner via the fork session: "Yes, add a message so that it's clear what's happening"): the player says why a video waits.
 - The wait YouTube announces before a SABR stream's first media is the
   ad break the page would show (fork session, captures and live; see

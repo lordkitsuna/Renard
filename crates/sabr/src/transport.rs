@@ -194,6 +194,15 @@ impl HttpSabrTransport {
             return Ok(client);
         }
         let built = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() < MAX_HTTP_REDIRECTS
+                    && is_googlevideo_url(attempt.url().as_str())
+                {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
             .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
             .pool_idle_timeout(Duration::from_secs(POOL_IDLE_TIMEOUT_SECS))
             .build()
@@ -225,6 +234,27 @@ pub trait SabrTransport {
     ) -> impl std::future::Future<Output = Result<TransportResponse, TransportError>> + Send;
 }
 
+/// HTTP redirects a SABR request may follow (googlevideo hosts only).
+const MAX_HTTP_REDIRECTS: usize = 5;
+
+/// Whether `url` is an https URL on googlevideo.com or one of its
+/// subdomains, without user info or a port: the only place SABR requests
+/// go. A forged player response or redirect part cannot point the server
+/// elsewhere.
+pub fn is_googlevideo_url(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let host_ok = parsed
+        .host_str()
+        .is_some_and(|host| host == "googlevideo.com" || host.ends_with(".googlevideo.com"));
+    parsed.scheme() == "https"
+        && host_ok
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && parsed.port().is_none()
+}
+
 impl SabrTransport for HttpSabrTransport {
     async fn post(
         &self,
@@ -232,6 +262,14 @@ impl SabrTransport for HttpSabrTransport {
         query: &SabrQuery,
         body: Vec<u8>,
     ) -> Result<TransportResponse, TransportError> {
+        if !is_googlevideo_url(&url) {
+            // The URL comes from YouTube's answers (the player response, a
+            // redirect part): only googlevideo serves SABR.
+            return Err(TransportError {
+                kind: "host",
+                message: "the SABR URL is not an https googlevideo.com URL".to_owned(),
+            });
+        }
         let client = self.client()?;
         let mut request = client.post(url);
         match &self.browser_headers {

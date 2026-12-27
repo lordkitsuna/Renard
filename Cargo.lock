@@ -2227,7 +2227,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 [[package]]
 name = "rustypipe"
 version = "0.11.4"
-source = "git+https://github.com/lordkitsuna/rustypipe?rev=c4b8391f18a0ad1a5336761331bf249ba75a5786#c4b8391f18a0ad1a5336761331bf249ba75a5786"
+source = "git+https://github.com/lordkitsuna/rustypipe?rev=edcf9d7b5066610f6ba0db48dbe9e270bcd74325#edcf9d7b5066610f6ba0db48dbe9e270bcd74325"
 dependencies = [
  "data-encoding",
  "flate2",

@@ -61,9 +61,15 @@ async fn sidx_for(stream: &PipedStream) -> Result<Arc<sidx::Sidx>, ApiError> {
     }
     let start = stream.index_start.max(0) as u64;
     let end = stream.index_end.max(0) as u64;
+    // The URL comes from YouTube's answer: only the proxy's allowed hosts
+    // (YouTube's own) over https are fetched, as for redirects.
+    let allowed = proxy::ProxyConfig::default().allowed_domains;
+    if !upstream_allowed(&url, &allowed) {
+        return Err(ApiError::upstream("the stream is not on an allowed host"));
+    }
     // The api state carries no HTTP client, so the proxy client is built per
     // cache miss; a box is fetched at most once per stream per TTL.
-    let client = proxy::client(&proxy::ProxyConfig::default().allowed_domains);
+    let client = proxy::client(&allowed);
     let bytes = client
         .get(&url)
         .header("Range", format!("bytes={start}-{end}"))
@@ -78,6 +84,11 @@ async fn sidx_for(stream: &PipedStream) -> Result<Arc<sidx::Sidx>, ApiError> {
     let sidx = Arc::new(parsed);
     sidx_cache().insert(url, sidx.clone()).await;
     Ok(sidx)
+}
+
+/// Whether the server may fetch `url`: https on one of `allowed`.
+fn upstream_allowed(url: &str, allowed: &[String]) -> bool {
+    url::Url::parse(url).is_ok_and(|parsed| proxy::redirect_allowed(&parsed, allowed))
 }
 
 /// The codec family of `codec`: the part before the first dot (e.g. `avc1`
@@ -341,6 +352,25 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The index fetch goes only to YouTube's hosts over https (security
+    /// review 12-27: the stream URL comes from YouTube's answer).
+    #[test]
+    fn only_allowed_upstream_hosts_are_fetched() {
+        let allowed = proxy::ProxyConfig::default().allowed_domains;
+        assert!(upstream_allowed(
+            "https://rr1---sn-abc.googlevideo.com/videoplayback?itag=140",
+            &allowed
+        ));
+        for bad in [
+            "http://rr1---sn-abc.googlevideo.com/videoplayback",
+            "https://example.org/videoplayback",
+            "https://googlevideo.com.example.org/x",
+            "not a url",
+        ] {
+            assert!(!upstream_allowed(bad, &allowed), "{bad} is refused");
+        }
+    }
     use model::streams::Streams;
 
     fn video(

@@ -93,3 +93,43 @@ async fn idle_timeout_wakes_a_waiting_reader_by_itself() {
     };
     assert_eq!(error.kind(), "read-timeout");
 }
+
+/// SABR requests go only to googlevideo over https (security review
+/// 12-27: the URL comes from YouTube's answers).
+#[test]
+fn only_googlevideo_urls_are_sabr_urls() {
+    for good in [
+        "https://rr1---sn-abc.googlevideo.com/videoplayback?sabr=1",
+        "https://googlevideo.com/x",
+    ] {
+        assert!(is_googlevideo_url(good), "{good} is allowed");
+    }
+    for bad in [
+        "http://rr1---sn-abc.googlevideo.com/videoplayback",
+        "https://googlevideo.com.example.org/x",
+        "https://evilgooglevideo.com/x",
+        "https://user@rr1.googlevideo.com/x",
+        "https://rr1.googlevideo.com:8443/x",
+        "https://127.0.0.1/x",
+        "not a url",
+    ] {
+        assert!(!is_googlevideo_url(bad), "{bad} is refused");
+    }
+}
+
+/// The transport refuses another host before sending anything.
+#[tokio::test]
+async fn the_transport_refuses_other_hosts() {
+    let transport = HttpSabrTransport::new();
+    let result = transport
+        .post(
+            "https://example.com/videoplayback".to_owned(),
+            &SabrQuery::new("AbCd1234".to_string(), 1),
+            Vec::new(),
+        )
+        .await;
+    let Err(error) = result else {
+        panic!("a request to another host must not be sent");
+    };
+    assert_eq!(error.kind(), "host");
+}
