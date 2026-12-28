@@ -66,6 +66,19 @@ struct Representation {
 /// video (nothing else can play it); otherwise only with `prefer_sabr`
 /// and when SABR is not `declined` (the player asked for the plain links
 /// with `?plain=1`, or the attestor holds no fresh trusted visitor).
+/// Whether a plain manifest could be built: a separate video or audio
+/// format with a link. A muxed format alone (itag 18, which signed-in web
+/// answers carry next to their SABR formats) is not one, so such a video
+/// counts as SABR-only here (fix-plain-404: after a restart the app's
+/// `?plain=1` recovery got "No DASH streams" until it asked without it).
+fn has_plain_dash_links(streams: &Streams) -> bool {
+    streams
+        .video_streams
+        .iter()
+        .any(|stream| stream.video_only && stream.has_url())
+        || streams.audio_streams.iter().any(PipedStream::has_url)
+}
+
 fn sabr_wanted(sabr_only: bool, prefer_sabr: bool, declined: bool) -> bool {
     sabr_only || (prefer_sabr && !declined)
 }
@@ -179,7 +192,11 @@ where
     // SABR-only videos have no format with a link (fix-sabr-only: their
     // formats are kept with an empty URL); with `prefer_sabr` every video
     // takes the SABR path when it can.
-    let sabr_only = !streams.livestream && !streams.has_plain_links();
+    // A muxed link next to SABR formats counts as SABR-only too
+    // (fix-plain-404); without SABR inputs it stays the plain 404.
+    let sabr_only = !streams.livestream
+        && (!streams.has_plain_links()
+            || (!has_plain_dash_links(&streams) && streams.server_abr_streaming_url.is_some()));
     // web-4: `?plain=1` is the player's recovery after a SABR stream died
     // mid-playback; a SABR-only video has nothing else to offer.
     let plain_asked = query.plain.is_some();
@@ -244,7 +261,7 @@ async fn sabr_dash<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let plain_exist = streams.has_plain_links();
+    let plain_exist = has_plain_dash_links(streams);
     let owner = crate::sabr_proxy::owner_for(state, headers, peer.0).await;
     // The open runs in its own task: a client that gives up (the player
     // retries a manifest after 10 s) must not cancel it. On a fresh data

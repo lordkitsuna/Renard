@@ -449,3 +449,27 @@ fn sabr_is_tried_only_when_preferred_and_not_declined() {
     // Declined: the player's `?plain=1` recovery, or no trusted visitor.
     assert!(!sabr_wanted(false, true, true));
 }
+
+/// fix-plain-404: a signed-in web answer has SABR formats without links
+/// and a muxed itag 18 with one; the plain manifest has nothing to offer,
+/// so `?plain=1` must not take the plain path for it.
+#[test]
+fn a_muxed_link_alone_is_no_plain_manifest() {
+    let sabr = |mut stream: PipedStream| {
+        stream.url = Some(String::new());
+        stream
+    };
+    let mut muxed = video_stream(18, 500_000);
+    muxed.video_only = false;
+    let signed_in = vod_streams(
+        vec![sabr(video_stream(137, 2_500_000)), muxed],
+        vec![sabr(audio_stream(140, None))],
+    );
+    assert!(signed_in.has_plain_links(), "the muxed format has a link");
+    assert!(!has_plain_dash_links(&signed_in));
+    assert!(build_mpd(&signed_in, PROXY_BASE).is_none());
+    let plain = vod_streams(vec![video_stream(137, 2_500_000)], vec![]);
+    assert!(has_plain_dash_links(&plain));
+    let audio_only = vod_streams(vec![], vec![audio_stream(140, None)]);
+    assert!(has_plain_dash_links(&audio_only));
+}

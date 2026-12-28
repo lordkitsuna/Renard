@@ -707,6 +707,9 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## fix-plain-404 (12-27)
+- `api/src/dash_manifest_tests.rs` `a_muxed_link_alone_is_no_plain_manifest`.
+
 ## signed-in-smoke (12-27)
 - `server/tests/browser_smoke_signed_in.rs` `net_browser_ui_smoke_signed_in`
   (`ui_smoke.cjs --signed-in`: check `signed_in`, signed-in paths of

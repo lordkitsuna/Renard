@@ -1900,6 +1900,20 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+fix-plain-404 (12-27, live log of 7de7b10 from the install agent): the app's recovery after a restart gets SABR, not a 404.
+- After the deploy restart the Android app's SABR stream was gone; it
+  asked `/x/dash/{id}.mpd?plain=1` (the player's recovery) and got 404
+  "No DASH streams" four times, then SABR without `plain`. A signed-in
+  web answer has a link only on the muxed itag 18, so the video did not
+  count as SABR-only and `plain` took the plain path, which builds from
+  separate formats only. Inferred from the code and the log (no warning
+  line, 0.6 s answers); the query string is not logged.
+- `has_plain_dash_links` (dash_manifest.rs): a plain manifest needs a
+  separate video or audio format with a link. A video whose answer has
+  SABR inputs and only a muxed link counts as SABR-only (one without SABR
+  inputs keeps the plain 404); a failed SABR open falls back to plain only
+  when a plain manifest can be built.
+
 fork-correctness (12-27, owner: "Yes" to the offline work on the fork's next version): rustypipe 15d9eb9.
 - Pin edcf9d7 -> 15d9eb9: the fork's correctness audit (its RENARD-CHANGES.md
   "The correctness audit of 2026-12-27"; 74ba93b) plus fields the owner
