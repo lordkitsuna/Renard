@@ -80,7 +80,8 @@
   }
 
   /* The start position: the server's data-start (from ?t=) wins, then the
-     saved position when it is past the first 5 s. */
+     saved position when it is past the first 5 s (the stored one of the
+     signed-in user once adoptStoredPosition ran). */
   function initialPosition() {
     if (recoverAt !== null) {
       var at = recoverAt;
@@ -101,6 +102,25 @@
       return saved;
     }
     return 0;
+  }
+
+  /* web-resume: the position the server keeps for the signed-in user (from
+     any device, its resume rules applied: 0 is the start) replaces this
+     browser's own, so every load of the page, a rebuild or the native
+     fallback included, starts there until playback saves a newer one. */
+  function adoptStoredPosition(stored) {
+    if (noHistory || stored === null) {
+      return;
+    }
+    var at = parseInt(stored, 10);
+    if (isNaN(at) || at < 0) {
+      return;
+    }
+    if (at > 5) {
+      storageSet(positionKey, String(at));
+    } else {
+      storageRemove(positionKey);
+    }
   }
 
   /* Restore {volume, muted, rate}; parse errors are ignored, every value is
@@ -1771,6 +1791,7 @@
       watchReports = target.getAttribute("data-watch-reports") === "1";
       uiPrefs = loadUiPrefs(target);
       positionKey = "rp:pos:" + videoId;
+      adoptStoredPosition(target.getAttribute("data-resume"));
       shakaTried = false;
       autoRetries = 0;
       lastSavedAt = -Infinity;

@@ -1258,7 +1258,20 @@ async function main() {
   const guestReports = reportBodies.length;
   const watchPage = (url) => url.pathname === "/ui/watch" && url.search === "?v=" + VIDEO_ID;
   /* No saved position: a resume would seek on its own before the check's
-     seek (the earlier steps played this video past 5 s). */
+     seek (the earlier steps played this video past 5 s). Signed in, the
+     server keeps one too (web-resume): the history page forgets it. */
+  if (args.signedIn) {
+    await page.goto(args.base + "/ui/history", { waitUntil: "domcontentloaded", timeout: 60000 });
+    const remove = page.locator(
+      'form.history-remove:has(input[name="video_id"][value="' + VIDEO_ID + '"]) button'
+    );
+    if (await remove.count().catch(() => 0)) {
+      await Promise.all([
+        page.waitForNavigation({ timeout: 30000 }).catch(() => {}),
+        remove.first().click({ timeout: 5000 }).catch(() => {}),
+      ]);
+    }
+  }
   await page.evaluate((id) => localStorage.removeItem("rp:pos:" + id), VIDEO_ID).catch(() => {});
   /* Signed in too: the server serves a signed-in viewer as a guest when
      the guest fetch works (no kept session here), and that page does not
@@ -1601,6 +1614,38 @@ async function main() {
         "; POST /ui/history: " +
         (post ? "204 seen" : "no 204 (saw: " + historyPosts.map((p) => p.status).join(",") + ")");
       record("history_write", post !== undefined, detail + "; " + errSummary(), true);
+
+      /* ---- j2. server_resume (web-resume) -------------------------------- */
+      /* The position history_write stored on the server is where the player
+         starts, with this browser's own position removed: another device
+         would have none. */
+      errors.length = 0;
+      await page.evaluate((key) => localStorage.removeItem(key), POSITION_KEY).catch(() => {});
+      await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+      const stored = await page
+        .evaluate(() => {
+          const slot = document.getElementById("player-slot");
+          return slot ? slot.getAttribute("data-resume") : null;
+        })
+        .catch(() => null);
+      const startedAt = await poll(
+        page,
+        () => {
+          const v = document.querySelector("video");
+          return v && v.readyState >= 1 ? v.currentTime : null;
+        },
+        30000
+      );
+      const storedAt = stored === null ? NaN : parseInt(stored, 10);
+      record(
+        "server_resume",
+        post !== undefined && storedAt > 5 && startedAt != null && startedAt >= storedAt - 2,
+        "data-resume=" + (stored === null ? "MISSING" : stored) +
+          "; currentTime at load: " +
+          (startedAt == null ? "not ready" : Math.round(startedAt * 10) / 10 + "s") +
+          "; " + errSummary(),
+        true
+      );
     } else {
       record(
         "history_write",

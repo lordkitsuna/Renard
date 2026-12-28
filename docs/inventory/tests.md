@@ -707,6 +707,14 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## web-resume (12-27)
+- `web/src/watch_tests.rs` `a_stored_position_becomes_data_resume`,
+  `no_data_resume_without_history`, `a_stored_position_resumes_by_the_app_rules`.
+- `server/tests/web_history_routes.rs` (DB)
+  `watch_page_resumes_at_the_position_another_device_stored`.
+- Browser smoke j2 `server_resume` (with a login: after `history_write`,
+  the browser's own position removed, the player starts at `data-resume`).
+
 ## fix-plain-404 (12-27)
 - `api/src/dash_manifest_tests.rs` `a_muxed_link_alone_is_no_plain_manifest`.
 

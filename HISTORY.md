@@ -1900,6 +1900,21 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+web-resume (12-27, owner: a video watched in the app started over on the desktop, and the app then did too): the web player resumes where any device stopped.
+- The watch page resumed only from the browser's own `rp:pos:<id>`, never
+  from the stored history, then posted its position to `/ui/history`
+  (latest wins), so the app's position was overwritten with the desktop's
+  new one. Confirmed from the code; the app's side reads and writes the
+  server as it should.
+- `watch.rs`: signed in (a playlist that remembers, too), the slot carries
+  `data-resume`, the stored position by the app's rules (`resume_at`: the
+  first 5 s and the last 10 s start over). `player.js` puts it in place
+  of the browser's `rp:pos:<id>` when the page loads, so every load in
+  the page (a rebuild, the native fallback) starts there until playback
+  saves a newer position; `?t=` still wins.
+- Browser smoke: `watch_reports_sent` signed in also removes the video
+  from the history first (it needs a start at 0).
+
 fix-plain-404 (12-27, live log of 7de7b10 from the install agent): the app's recovery after a restart gets SABR, not a 404.
 - After the deploy restart the Android app's SABR stream was gone; it
   asked `/x/dash/{id}.mpd?plain=1` (the player's recovery) and got 404

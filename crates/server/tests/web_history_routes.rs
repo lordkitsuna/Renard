@@ -23,7 +23,7 @@ use server::app::app_with_database;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
-use common::accounts::{NOT_ENABLED, app, post, register, registration_app};
+use common::accounts::{NOT_ENABLED, app, post, post_text, register, registration_app};
 use db::TestDb;
 
 const ID: &str = "aaaaaaaaaaa";
@@ -685,6 +685,51 @@ async fn watch_page_exposes_history_attrs_only_when_logged_in() {
     assert!(
         !page.contains("data-history-url"),
         "the url attribute is absent when logged out"
+    );
+    test_db.drop_schema().await;
+}
+
+/// web-resume: a position the app stored is where the web player starts,
+/// so a video goes on where another device left it.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn watch_page_resumes_at_the_position_another_device_stored() {
+    let test_db = TestDb::new().await;
+    let router = db_app(
+        &test_db,
+        HistoryTestExtractor {
+            uploads: HashMap::new(),
+        },
+    );
+    let token = register(registration_app(&test_db), "alice").await;
+    let cookie = format!("rp_session={}", ui_login(router.clone()).await);
+    let watch = format!("/ui/watch?v={ID}");
+    let (_status, _headers, page) = send(router.clone(), &watch, Some(&cookie)).await;
+    assert!(
+        !page.contains("data-resume"),
+        "no data-resume before anything is stored"
+    );
+    let report = json!({"entries": [{
+        "videoId": ID, "position": 300, "duration": 600, "watchedAt": 1_700_000_000_000_i64
+    }]});
+    let (status, _body, _type) = post_text(
+        router.clone(),
+        "/x/app/v1/progress",
+        &report.to_string(),
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "the app's report is stored");
+    let (status, _headers, page) = send(router.clone(), &watch, Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "the watch page answers");
+    assert!(
+        page.contains(r#"data-resume="300""#),
+        "the stored position reaches the player slot"
+    );
+    let (_status, _headers, page) = send(router, &watch, None).await;
+    assert!(
+        !page.contains("data-resume"),
+        "a guest gets no stored position"
     );
     test_db.drop_schema().await;
 }

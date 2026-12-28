@@ -48,7 +48,8 @@ enum Reporting {
 
 /// The player mount slot: the 16:9 box the player island (phase 5d) fills,
 /// with the video ID and poster exposed as data attributes, an optional
-/// start offset in seconds, the hashed player script URLs (`data-shaka-src`,
+/// start offset in seconds, the signed-in user's stored position
+/// (`data-resume`, web-resume), the hashed player script URLs (`data-shaka-src`,
 /// `data-player-src`, `data-player-sb-src`, `data-player-mini-src`) the ui.js
 /// loader fetches on demand, and the poster image shown until the player
 /// lands.
@@ -56,6 +57,7 @@ fn player_slot(
     id: &str,
     thumbnail: Option<&str>,
     start: Option<u64>,
+    resume: Option<u64>,
     (history, no_history): (Option<&str>, bool),
     player_prefs: Option<(&UiPrefs, &str)>,
     reporting: Reporting,
@@ -89,6 +91,7 @@ fn player_slot(
     html! {
         div id="player-slot" class="player-slot"
             data-video-id=(id) data-poster=(poster) data-start=[start]
+            data-resume=[resume.filter(|_| history.is_some() && !no_history)]
             data-shaka-src=(shaka) data-player-src=(player) data-player-sb-src=(player_sb)
             data-player-mini-src=(player_mini)
             data-player-history-src=(player_history)
@@ -360,7 +363,25 @@ pub(crate) struct WatchExtras<'a> {
     /// Whether the viewer watches signed in to YouTube, so the player
     /// reports what it does (yt-watch-reports, `data-watch-reports`).
     pub watch_reports: bool,
+    /// Where the player starts when the link names no time: the position
+    /// the server keeps for the user, from any device (web-resume).
+    pub resume: Option<u64>,
 }
+
+/// The second a stored position resumes at, by the app's and the player's
+/// rules: the start for a barely begun or a finished video.
+pub(crate) fn resume_at(position: i64, duration: Option<i64>) -> u64 {
+    let finished = duration.is_some_and(|duration| duration > 0 && duration - position < FINISHED);
+    if position <= BEGUN || finished {
+        return 0;
+    }
+    u64::try_from(position).unwrap_or(0)
+}
+
+/// A position up to this many seconds in is the start.
+const BEGUN: i64 = 5;
+/// A position fewer than this many seconds from the end is finished.
+const FINISHED: i64 = 10;
 
 /// `content` as is, or inside a closed `<details>` labelled `label` when
 /// the user's preferences start that section collapsed (prefs-2).
@@ -440,6 +461,7 @@ pub(crate) fn watch_body_with(
                     id,
                     streams.thumbnail_url.as_deref(),
                     start,
+                    extras.resume,
                     (history, no_history),
                     history.map(|csrf| (prefs, csrf)),
                     if extras.watch_reports {
@@ -574,6 +596,22 @@ where
     api::viewer_streams(state, headers, video_id).await
 }
 
+/// Where the user stopped watching the video on any device (web-resume);
+/// none when nothing is stored or the lookup fails, so the player falls
+/// back to this browser's own position.
+async fn stored_resume<E>(
+    state: &ApiState<E>,
+    session: &WebSession,
+    video_id: &VideoId,
+) -> Option<u64> {
+    let db = state.db.as_ref()?;
+    let row = db
+        .get_watch(session.user_id, video_id.as_str())
+        .await
+        .ok()??;
+    Some(resume_at(row.position_seconds, row.duration))
+}
+
 /// `GET /ui/watch?v=<id>`: the full watch page. A missing or invalid ID is a
 /// friendly 400, a missing video a friendly 404, an age-restricted one a 403
 /// that says Renard cannot play it, another lasting refusal a 404 with
@@ -625,6 +663,10 @@ where
         }
         _ => false,
     };
+    let resume = match session.as_ref().ok() {
+        Some(session) if !no_history => stored_resume(&state.0, session, &video_id).await,
+        _ => None,
+    };
     match Box::pin(watch_streams(&state.0, &headers, &video_id)).await {
         Ok(api::ViewerStreams { streams, signed_in }) => {
             let page = Box::pin(state.0.extractor.comments(&video_id)).await.ok();
@@ -652,6 +694,7 @@ where
                 next_url,
                 queue: queue_panel.as_ref(),
                 watch_reports: signed_in,
+                resume,
             };
             let body = watch_body_with(
                 &streams,

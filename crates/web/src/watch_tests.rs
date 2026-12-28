@@ -6,7 +6,7 @@ use model::streams::{ChapterSegment, PipedStream, StreamItem, Streams};
 use crate::comments::{
     comment_item, comments_fragment_body, comments_section, replies_fragment_body,
 };
-use crate::watch::{WatchExtras, watch_body, watch_body_with};
+use crate::watch::{WatchExtras, resume_at, watch_body, watch_body_with};
 
 /// A fully-populated stream used by the watch page tests.
 fn streams() -> Streams {
@@ -400,6 +400,65 @@ fn watch_page_without_start_has_no_data_start() {
     assert!(
         !html.contains("data-start"),
         "no data-start attribute when the page was not asked to start at an offset"
+    );
+}
+
+/// web-resume: the signed-in user's stored position reaches the player
+/// slot, so a video started on another device goes on where it stopped.
+#[test]
+fn a_stored_position_becomes_data_resume() {
+    let extras = WatchExtras {
+        resume: Some(754),
+        ..WatchExtras::default()
+    };
+    let page = watch_body_with(
+        &streams(),
+        "abc",
+        None,
+        None,
+        (Some("csrf"), false),
+        &extras,
+    )
+    .into_string();
+    assert!(
+        page.contains("data-resume=\"754\""),
+        "the stored position must reach the player slot as data-resume"
+    );
+}
+
+/// No stored position for a guest, or in a playlist that remembers none.
+#[test]
+fn no_data_resume_without_history() {
+    let extras = WatchExtras {
+        resume: Some(754),
+        ..WatchExtras::default()
+    };
+    for history in [(None, false), (Some("csrf"), true)] {
+        let page = watch_body_with(&streams(), "abc", None, None, history, &extras).into_string();
+        assert!(
+            !page.contains("data-resume"),
+            "no data-resume when the page keeps no history ({history:?})"
+        );
+    }
+}
+
+/// The app's resume rules: a barely begun or a finished video starts over.
+#[test]
+fn a_stored_position_resumes_by_the_app_rules() {
+    assert_eq!(resume_at(754, Some(1200)), 754);
+    assert_eq!(resume_at(754, None), 754);
+    assert_eq!(resume_at(5, Some(1200)), 0, "the first 5 s are the start");
+    assert_eq!(resume_at(6, Some(1200)), 6);
+    assert_eq!(
+        resume_at(1191, Some(1200)),
+        0,
+        "under 10 s from the end is finished"
+    );
+    assert_eq!(resume_at(1190, Some(1200)), 1190);
+    assert_eq!(
+        resume_at(754, Some(0)),
+        754,
+        "an unknown length finishes nothing"
     );
 }
 
