@@ -81,12 +81,14 @@ class WatchViewModel(
         mutableState.value = WatchState()
         viewModelScope.launch {
             try {
-                coroutineScope {
-                    val queue = async { queue() }
-                    val program = watch.load(session, id)
-                    show(program.video)
-                    playback.play(session, program, queue.await())
-                    seekToStart()
+                playback.loading {
+                    coroutineScope {
+                        val queue = async { queue() }
+                        val program = watch.load(session, id)
+                        show(program.video)
+                        playback.play(session, program, queue.await())
+                        seekToStart()
+                    }
                 }
             } catch (error: ApiException) {
                 mutableState.value = WatchState(problem = error.toErrorText())

@@ -174,6 +174,8 @@ and G1-G6: `docs/android/API_GAPS.md`; what must be installed: `docs/android/TOO
   stream of a kept session.
 - [x] android-9 (12-27) — the app sends watch reports and counts down YouTube's wait before
   a video. Not tried yet: a real wait, and reports of a signed-in viewer.
+- [x] android-10 (12-28) — playing on in the background: also when the user leaves while a
+  video loads, and after a pause in which Android ended the service.
 Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optional.
 
 ## Later (after Phase 7, decided)

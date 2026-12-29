@@ -2278,6 +2278,19 @@ fix-audio-only-bar (12-25): audio-only mode keeps the player's controls.
   the SponsorBlock bar). The browser smoke test now checks the bar's
   height; it failed before the fix (height 0).
 
+android-10 (12-28): playing on in the background.
+- The owner's app did not stay alive and showed no media notification.
+  Two ways to that were found in the emulator.
+- `PlaybackService` was only started with a new video. Android ends it
+  some time into a pause, or when the paused app is swiped away; playing
+  on then had no service. Now every play starts it.
+- Leaving the app or turning the screen off while a video loaded: Android
+  cut off the network and it never started. `Playback.loading` now has the
+  service in the foreground from the start of a load, with a "Loading"
+  notification that Media3's replaces, and keeps the processor awake.
+- Tried on Android 16 and 17: both cases, a load that fails, and autoplay
+  with the screen off. Without the notification permission too.
+
 android-9 (12-27): watch reports and the ad-break countdown in the app.
 - `WatchReporter` sends `/x/watch-report` what the player does with a
   YouTube video: play, pause, seek, a tick every 5 s, and the end, also

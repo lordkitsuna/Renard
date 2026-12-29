@@ -2,6 +2,7 @@ package app.renard.player
 
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
@@ -118,6 +119,15 @@ class Playback(
     /** What the player was given last. */
     private var opened: Opened? = null
 
+    private var loads = 0
+    private val mutableLoading = MutableStateFlow(false)
+
+    /** Whether something is loaded that is to play. */
+    val loading: StateFlow<Boolean> = mutableLoading.asStateFlow()
+
+    private val awake = context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "renard:loading")
+
     /** Whether the sound plays without the picture, which is then not loaded. */
     val audioOnly: StateFlow<Boolean> get() = settings.audioOnly
 
@@ -147,6 +157,36 @@ class Playback(
     }
 
     /**
+     * Runs [load], which gets something and plays it. The user may leave the
+     * app meanwhile: Android then cuts off its network unless the service
+     * is in the foreground by that time.
+     */
+    suspend fun <T> loading(load: suspend () -> T): T {
+        loads++
+        mutableLoading.value = true
+        awake.acquire(LOAD_MS)
+        startService()
+        try {
+            return load()
+        } finally {
+            if (awake.isHeld) awake.release()
+            mutableLoading.value = --loads > 0
+        }
+    }
+
+    /**
+     * Without it Android stops the app in the background, and there is no
+     * notification. It ends some time into a pause, so each play starts it.
+     */
+    private fun startService() {
+        try {
+            context.startService(Intent(context, PlaybackService::class.java))
+        } catch (_: IllegalStateException) {
+            // Not allowed from the background; the next play tries again.
+        }
+    }
+
+    /**
      * Plays [program] from where the user stopped, then the rest of [queue].
      * If it already plays it goes on.
      */
@@ -165,7 +205,7 @@ class Playback(
         others = sources.drop(1)
         mutableNow.value = NowPlaying(session, program, queue)
         open(program, first, if (queue?.remember == false) 0 else program.start() * MS)
-        context.startService(Intent(context, PlaybackService::class.java))
+        startService()
     }
 
     fun retry() {
@@ -349,20 +389,22 @@ class Playback(
         val next = inQueue ?: ended.upNext ?: return
         if (settings.prefs.value?.autoplayNext != true) return
         scope.launch {
-            val following = try {
-                watch.load(session, next)
-            } catch (_: ApiException) {
-                return@launch // The ended video stays.
+            loading {
+                val following = try {
+                    watch.load(session, next)
+                } catch (_: ApiException) {
+                    return@loading // The ended video stays.
+                }
+                val rest = try {
+                    queue?.takeIf { inQueue != null }?.let { library.extend(session, it, next) }
+                } catch (_: ApiException) {
+                    queue // Ends early.
+                }
+                // Meanwhile the user may have chosen something else.
+                if (mutableNow.value?.video?.id != ended.id || player.playbackState != Player.STATE_ENDED) return@loading
+                play(session, following, rest)
+                mutableAdvanced.tryEmit(next)
             }
-            val rest = try {
-                queue?.takeIf { inQueue != null }?.let { library.extend(session, it, next) }
-            } catch (_: ApiException) {
-                queue // Ends early.
-            }
-            // Meanwhile the user may have chosen something else.
-            if (mutableNow.value?.video?.id != ended.id || player.playbackState != Player.STATE_ENDED) return@launch
-            play(session, following, rest)
-            mutableAdvanced.tryEmit(next)
         }
     }
 
@@ -389,7 +431,7 @@ class Playback(
 
         // Not `isPlaying`: a stall is no pause.
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!playWhenReady) reporter.pause(player.playhead())
+            if (playWhenReady) startService() else reporter.pause(player.playhead())
         }
 
         /** Another app plays its sound for a moment. */
@@ -443,6 +485,9 @@ class Playback(
 
         /** More are only left without a connection. */
         const val MAX_REPORTS = 16
+
+        /** Longer than any answer is waited for. */
+        const val LOAD_MS = 120_000L
         const val FIRST_HOLD_MS = 1000L
         const val HOLD_MS = 2000L
     }

@@ -86,9 +86,11 @@ class TwitchChannelViewModel(
         mutableState.update { it.copy(loaded = false, problem = null) }
         viewModelScope.launch {
             try {
-                val stream = twitch.stream(session, login)
-                mutableState.update { it.copy(loaded = true, stream = stream) }
-                if (stream != null) playback.play(session, Program.Live(stream))
+                playback.loading {
+                    val stream = twitch.stream(session, login)
+                    mutableState.update { it.copy(loaded = true, stream = stream) }
+                    if (stream != null) playback.play(session, Program.Live(stream))
+                }
             } catch (error: ApiException) {
                 mutableState.update { it.copy(problem = error.toErrorText()) }
             }

@@ -76,6 +76,8 @@
     </plurals>
     <string name="starts">Starts %1$s</string>
     <string name="not_playable">There is nothing to play yet.</string>
+    <string name="loading_video">Loading the video…</string>
+    <string name="loading_channel">Loading videos</string>
     <string name="held">YouTube is holding this video: %1$d s</string>
     <string name="held_for_ads">YouTube is holding this video for an ad break: %1$d s</string>
     <string name="playback_failed">The video stopped and could not be started again.</string>

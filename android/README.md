@@ -18,6 +18,8 @@ The first-party app for a Renard server. Plan and scope:
   is dropped on a schema change and on sign-out.
 - `player/Playback` is the one player, used from the main thread; screens
   observe `now`. `PlaybackService` keeps it going in the background.
+  Anything that loads something to play does it in `Playback.loading`, or
+  Android cuts it off when the user leaves.
   `ServerAuth` adds the session to media requests, for the server only.
 - Audio only leaves the video track out, so it is not loaded; for Twitch
   `SoundOnlyPlaylists` picks the stream without a picture.

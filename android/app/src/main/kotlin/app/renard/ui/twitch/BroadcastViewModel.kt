@@ -65,8 +65,9 @@ class BroadcastViewModel(
         mutableState.value = BroadcastState()
         viewModelScope.launch {
             try {
-                val broadcast = watch.broadcast(session, id)
-                playback.play(session, broadcast)
+                val broadcast = playback.loading {
+                    watch.broadcast(session, id).also { playback.play(session, it) }
+                }
                 seekToStart()
                 show(broadcast.video)
             } catch (error: ApiException) {
