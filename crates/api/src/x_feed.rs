@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -279,6 +279,7 @@ where
 /// `GET /x/streams/{service}/{id}`: the stream metadata with feed metadata.
 pub(crate) async fn x_streams<E>(
     State(state): State<ApiState<E>>,
+    headers: HeaderMap,
     Path((service, video_id)): Path<(String, String)>,
 ) -> Result<Response, ApiError>
 where
@@ -292,13 +293,15 @@ where
     }
     let id =
         VideoId::try_new(&video_id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
-    // Every media and image URL goes through the proxy, as in /streams.
+    // The viewer's own fetch, as in /streams (x-streams-viewer): a session
+    // or API key fetches as its user, so a linked service passes the guest
+    // bot check too. Every media and image URL goes through the proxy.
+    let viewer = Box::pin(crate::viewer_streams::viewer_streams(&state, &headers, &id))
+        .await
+        .map_err(|error| ApiError::from(error).with_reason_status())?;
+    let signed_in = viewer.signed_in;
     let streams = proxy_streams(
-        state
-            .extractor
-            .streams(&id)
-            .await
-            .map_err(|error| ApiError::from(error).with_reason_status())?,
+        viewer.streams,
         &state.public_url_proxy_base,
         state.hash_secret.as_deref(),
     );
@@ -324,11 +327,25 @@ where
     });
     // The anonymous player answered with streams (fresh or cached), so
     // the video is neither members-only nor age-restricted; an upcoming
-    // video has not been checked yet.
-    let known = (!upcoming).then_some(false);
+    // video has not been checked yet, and a signed-in answer says nothing
+    // about guests.
+    let known = (!upcoming && !signed_in).then_some(false);
     value["membersOnly"] = serde_json::json!(known);
     value["ageRestricted"] = serde_json::json!(known);
-    Ok(Json(value).into_response())
+    let mut response = Json(value).into_response();
+    let answer = response.headers_mut();
+    answer.insert(
+        header::VARY,
+        HeaderValue::from_static("Cookie, Authorization"),
+    );
+    if signed_in {
+        // The user's own answer: never kept by a shared cache.
+        answer.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    Ok(response)
 }
 
 /// The query parameters of /x/subscriptions.

@@ -1900,6 +1900,22 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+x-streams-viewer (12-29, owner: "Yes" to the /x/streams change): `/x/streams/youtube/{id}` fetches as the viewer.
+- After key-viewer the install agent's log still showed Foxden's
+  `/x/streams/youtube/{id}` and `/x/hls` 503 with the guest bot check:
+  both fetched as a guest whoever asked.
+- `x_streams` takes the viewer's fetch (`viewer_streams`, like `/streams`):
+  a session or API key gets the user's kept session and signed-in retry;
+  that answer is `private, no-store` (Vary: Cookie, Authorization) and its
+  membersOnly/ageRestricted are null (it says nothing about guests).
+- `with_sabr_dash` (streams.rs) uses the `/x/dash` rule
+  (`has_plain_dash_links`): a signed-in answer's only link is the muxed
+  itag 18, so its `dash` field now points at `/x/dash` (in `/streams` and
+  `/x/streams` alike), which plays with the same key.
+- `/x/hls` stays guest-only: it is built from plain links, which a
+  signed-in answer lacks. A linked service plays `/x/dash` with its key
+  on every request.
+
 key-viewer (12-28, owner: "yes the API key is meant to be a per user secret so it should be treated as being that user"): an API key plays as its user.
 - Foxden (linked with a user's key, `Authorization: Key rpk_…`) got the
   guest bot check on every video: `sabr_proxy::viewer_id` took only a

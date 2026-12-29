@@ -456,35 +456,40 @@ async fn an_api_key_plays_as_its_user() {
     assert_eq!(status, StatusCode::CREATED, "the key is created");
     let key = value["key"].as_str().expect("the full key is returned");
 
-    let path = format!("/streams/{BOT_WALLED_VIDEO}");
-    let request = Request::get(&path)
-        .header(header::HOST, "localhost")
-        .header(header::AUTHORIZATION, format!("Key {key}"))
-        .body(Body::empty())
-        .expect("the request builds");
-    let response = router
-        .clone()
-        .oneshot(request)
-        .await
-        .expect("the request runs");
-    let status = response.status();
-    let private = response.headers()[header::CACHE_CONTROL].clone();
-    let bytes = to_bytes(response.into_body(), 64 * 1024)
-        .await
-        .expect("the body reads");
-    let body = String::from_utf8_lossy(&bytes);
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(
-        body.contains(BOT_WALLED_TITLE),
-        "the signed-in answer: {body}"
-    );
-    assert_eq!(
-        private, "private, no-store",
-        "the user's own answer is never shared"
-    );
+    // The Piped route and the /x/ detail (x-streams-viewer) alike.
+    for path in [
+        format!("/streams/{BOT_WALLED_VIDEO}"),
+        format!("/x/streams/youtube/{BOT_WALLED_VIDEO}"),
+    ] {
+        let request = Request::get(&path)
+            .header(header::HOST, "localhost")
+            .header(header::AUTHORIZATION, format!("Key {key}"))
+            .body(Body::empty())
+            .expect("the request builds");
+        let response = router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("the request runs");
+        let status = response.status();
+        let private = response.headers()[header::CACHE_CONTROL].clone();
+        let bytes = to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .expect("the body reads");
+        let body = String::from_utf8_lossy(&bytes);
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        assert!(
+            body.contains(BOT_WALLED_TITLE),
+            "{path}: the signed-in answer: {body}"
+        );
+        assert_eq!(
+            private, "private, no-store",
+            "{path}: the user's own answer is never shared"
+        );
 
-    let (status, _, _) = send(&router, "GET", &path, None, None, "").await;
-    assert_ne!(status, StatusCode::OK, "a guest gets the refusal");
+        let (status, _, _) = send(&router, "GET", &path, None, None, "").await;
+        assert_ne!(status, StatusCode::OK, "{path}: a guest gets the refusal");
+    }
 
     test_db.drop_schema().await;
 }

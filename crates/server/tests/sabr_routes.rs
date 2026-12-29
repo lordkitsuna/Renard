@@ -33,6 +33,9 @@ const ID_PLAIN: &str = "bbbbbbbbbbb";
 /// SABR-only as YouTube actually answers it (rustypipe patch 10): the
 /// formats are there, each with an empty URL.
 const ID_URLLESS: &str = "ccccccccccc";
+/// A signed-in web answer: URL-less SABR formats and the muxed itag 18,
+/// which alone has a link.
+const ID_MUXED: &str = "ddddddddddd";
 /// A sentinel for the SABR inputs: it may never appear in any response.
 const SABR_SENTINEL: &str = "SENTINEL-USTREAMER-CONFIG";
 
@@ -68,6 +71,41 @@ impl Extractor for SabrStubExtractor {
                     height: 720,
                     ..Default::default()
                 }],
+                audio_streams: vec![PipedStream {
+                    url: Some(String::new()),
+                    mime_type: Some("audio/mp4".into()),
+                    itag: 140,
+                    ..Default::default()
+                }],
+                ..Streams::default()
+            }),
+            ID_MUXED => Ok(Streams {
+                title: Some("Muxed link only".to_string()),
+                duration: 10,
+                server_abr_streaming_url: Some(format!(
+                    "https://sabr.example/x?sig={SABR_SENTINEL}"
+                )),
+                video_playback_ustreamer_config: Some(SABR_SENTINEL.to_string()),
+                video_streams: vec![
+                    PipedStream {
+                        url: Some(String::new()),
+                        mime_type: Some("video/mp4".into()),
+                        video_only: true,
+                        itag: 137,
+                        width: 1_280,
+                        height: 720,
+                        ..Default::default()
+                    },
+                    PipedStream {
+                        url: Some("https://www.youtube.com/videoplayback?itag=18".into()),
+                        mime_type: Some("video/mp4".into()),
+                        video_only: false,
+                        itag: 18,
+                        width: 640,
+                        height: 360,
+                        ..Default::default()
+                    },
+                ],
                 audio_streams: vec![PipedStream {
                     url: Some(String::new()),
                     mime_type: Some("audio/mp4".into()),
@@ -358,6 +396,27 @@ async fn url_less_formats_count_as_sabr_only() {
         Some("https://example.com/x/dash/ccccccccccc.mpd"),
         "{json}"
     );
+}
+
+/// x-streams-viewer: a signed-in answer's only link is the muxed itag 18,
+/// which no DASH manifest can use, so its dash field is our manifest too
+/// (the rule of /x/dash itself, fix-plain-404), in /streams and /x/streams.
+#[tokio::test]
+async fn a_muxed_link_alone_gets_the_dash_url() {
+    for path in [
+        format!("/streams/{ID_MUXED}"),
+        format!("/x/streams/youtube/{ID_MUXED}"),
+    ] {
+        let router = api::router(state(None));
+        let (status, _, body) = send(router, Method::GET, &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        let json: serde_json::Value = serde_json::from_slice(&body).expect("valid JSON");
+        assert_eq!(
+            json["dash"].as_str(),
+            Some("https://example.com/x/dash/ddddddddddd.mpd"),
+            "{path}: {json}"
+        );
+    }
 }
 
 #[tokio::test]

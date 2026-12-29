@@ -707,6 +707,11 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## x-streams-viewer (12-29)
+- `server/tests/web_youtube_cookie_routes.rs` (DB) `an_api_key_plays_as_its_user`
+  also asks `/x/streams/youtube/{id}`.
+- `server/tests/sabr_routes.rs` `a_muxed_link_alone_gets_the_dash_url`.
+
 ## key-viewer (12-28)
 - `server/tests/web_youtube_cookie_routes.rs` (DB) `an_api_key_plays_as_its_user`.
 

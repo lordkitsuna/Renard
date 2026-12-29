@@ -96,7 +96,9 @@ pub(crate) fn with_sabr_dash<E>(
     if streams.livestream {
         return streams;
     }
-    let plain_empty = !streams.has_plain_links();
+    // A muxed link alone (a signed-in answer's itag 18) makes no DASH
+    // manifest either (x-streams-viewer).
+    let plain_empty = !crate::dash_manifest::has_plain_dash_links(&streams);
     let sabr_possible = streams.server_abr_streaming_url.is_some();
     if (plain_empty && sabr_possible) || state.sabr.prefer_sabr() {
         streams.dash = Some(format!(

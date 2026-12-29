@@ -2636,6 +2636,7 @@
     "/x/streams/{service}/{id}": {
       "get": {
         "summary": "Item detail (YouTube video id or Twitch login)",
+        "description": "Credentials are optional. With a session token or API key a YouTube video is fetched as that user (with their stored YouTube login, past the guest bot check), and the answer is `Cache-Control: private, no-store`; membersOnly and ageRestricted are then null.",
         "security": [],
         "parameters": [
           {

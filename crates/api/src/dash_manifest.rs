@@ -71,7 +71,7 @@ struct Representation {
 /// answers carry next to their SABR formats) is not one, so such a video
 /// counts as SABR-only here (fix-plain-404: after a restart the app's
 /// `?plain=1` recovery got "No DASH streams" until it asked without it).
-fn has_plain_dash_links(streams: &Streams) -> bool {
+pub(crate) fn has_plain_dash_links(streams: &Streams) -> bool {
     streams
         .video_streams
         .iter()
