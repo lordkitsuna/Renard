@@ -707,6 +707,11 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## feed-thumb-fallback (12-29)
+- `api/src/x_feed.rs` `only_a_youtube_video_gets_a_thumbnail_fallback`.
+- `server/tests/x_feed_routes.rs` (DB) `x_feed_items_carry_a_signed_hqdefault_fallback`
+  (`/x/feed` and `/x/feed/items`; the proxy's qhash check accepts it).
+
 ## sabr-end-log (12-29)
 - `api/src/sabr_proxy_tests.rs` `a_stream_end_names_its_kind_but_never_reqwest_text`.
 - `api/src/sabr_serve_tests.rs` `a_stream_end_is_logged_once`.

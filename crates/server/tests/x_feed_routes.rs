@@ -997,3 +997,86 @@ async fn youtube_live_streams_show_in_the_feed_and_the_live_list() {
     assert!(entry["login"].is_null());
     test_db.drop_schema().await;
 }
+
+/// feed-thumb-fallback: every YouTube feed item names its signed
+/// `hqdefault` picture, for when its stored custom thumbnail's `sqp`
+/// expired; a Twitch item names none.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn x_feed_items_carry_a_signed_hqdefault_fallback() {
+    const SECRET: &str = "feed-thumb-test-secret";
+    const VIDEO: &str = "dQw4w9WgXcQ";
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, db_extractor()), "alice").await;
+    let (status, _value) = subscribe(db_app(&test_db, db_extractor()), &token, CHANNEL_A).await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+    ensure_feed_state(&test_db, CHANNEL_A).await;
+    let item = StreamItem {
+        title: Some("custom picture".to_string()),
+        thumbnail: Some(format!(
+            "https://i.ytimg.com/vi/{VIDEO}/hq720_custom_1.jpg?sqp=old-signature&rs=old"
+        )),
+        uploaded: 1_000,
+        ..Default::default()
+    };
+    let payload = serde_json::to_string(&item)
+        .expect("the item serializes")
+        .replace('\'', "''");
+    let sql = format!(
+        "INSERT INTO feed_items (service, channel_id, video_id, uploaded_ms, payload, discovered_at) \
+         VALUES ('youtube', '{CHANNEL_A}', '{VIDEO}', 1000, '{payload}', now())"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(test_db.db().pool())
+        .await
+        .expect("the item row inserts");
+
+    let mut config = ServerConfig::default();
+    config.accounts.registration_enabled = true;
+    config.proxy.hash_secret = Some(SECRET.to_owned());
+    let signed_app = || {
+        app_with_database(
+            &config,
+            db_extractor(),
+            RelayConfig::default(),
+            Some(test_db.db().clone()),
+        )
+    };
+    let (status, feed) = get_json(signed_app(), &format!("/x/feed?authToken={token}"), None).await;
+    assert_eq!(status, StatusCode::OK, "the feed fetches");
+    let (status, items) = get_json(
+        signed_app(),
+        &format!("/x/feed/items?authToken={token}&ids=youtube:{CHANNEL_A}:{VIDEO}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the items fetch");
+    for entry in [&feed["items"][0], &items["items"][0]] {
+        assert!(
+            entry["thumbnail"]
+                .as_str()
+                .is_some_and(|url| url.contains("hq720_custom_1.jpg")),
+            "the stored thumbnail is kept: {entry}"
+        );
+        let fallback = entry["thumbnailFallback"]
+            .as_str()
+            .unwrap_or_else(|| panic!("a fallback: {entry}"));
+        let path = format!("/vi/{VIDEO}/hqdefault.jpg");
+        assert!(
+            fallback.contains(&format!("{path}?host=i.ytimg.com&qhash=")),
+            "the proxied hqdefault: {fallback}"
+        );
+        assert!(!fallback.contains("sqp"), "no YouTube query: {fallback}");
+        let qhash = fallback.rsplit("qhash=").next().unwrap_or_default();
+        let expected = proxy::query_hash(
+            &[("host".to_owned(), "i.ytimg.com".to_owned())],
+            &path,
+            SECRET,
+        );
+        assert!(
+            proxy::qhash_matches(Some(qhash), &expected),
+            "the proxy accepts its signature: {fallback}"
+        );
+    }
+    test_db.drop_schema().await;
+}

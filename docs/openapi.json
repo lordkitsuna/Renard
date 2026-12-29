@@ -192,6 +192,13 @@
               "$ref": "#/components/schemas/Thumbnail"
             }
           },
+          "thumbnailFallback": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Proxied URL of the YouTube video's hqdefault picture, for when thumbnail fails (a stored custom thumbnail's signed query can expire); null for Twitch items"
+          },
           "uploaderName": {
             "type": [
               "string",

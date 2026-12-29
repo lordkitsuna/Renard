@@ -198,9 +198,36 @@ where
         };
         value["membersOnly"] = serde_json::json!(known.members_only);
         value["ageRestricted"] = serde_json::json!(known.age_restricted);
+        value["thumbnailFallback"] = serde_json::json!(thumbnail_fallback(
+            &row.service,
+            &row.video_id,
+            &state.public_url_proxy_base,
+            state.hash_secret.as_deref(),
+        ));
         items.push(value);
     }
     Ok(items)
+}
+
+/// The proxied `hqdefault` picture of a YouTube video (feed-thumb-fallback):
+/// a stored `thumbnail` may be a custom one whose signed query (`sqp`)
+/// YouTube no longer accepts, while `hqdefault` exists for every video and
+/// carries no query. `None` for Twitch rows and malformed ids.
+fn thumbnail_fallback(
+    service: &str,
+    video_id: &str,
+    proxy_base: &str,
+    hash_secret: Option<&str>,
+) -> Option<String> {
+    if service != "youtube" {
+        return None;
+    }
+    let video_id = VideoId::try_new(video_id).ok()?;
+    Some(crate::proxy_images::proxy_image_str(
+        &format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id.as_str()),
+        proxy_base,
+        hash_secret,
+    ))
 }
 
 /// The most keys one `/x/feed/items` request may name.
@@ -593,6 +620,25 @@ fn decode_cursor(raw: &str) -> Result<db::XFeedCursor, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_youtube_video_gets_a_thumbnail_fallback() {
+        assert_eq!(
+            thumbnail_fallback("youtube", "dQw4w9WgXcQ", "https://rp.example/proxy", None)
+                .as_deref(),
+            Some("https://rp.example/proxy/vi/dQw4w9WgXcQ/hqdefault.jpg?host=i.ytimg.com")
+        );
+        assert_eq!(
+            thumbnail_fallback("twitch", "live-1000", "https://rp.example/proxy", None),
+            None,
+            "a Twitch item has no hqdefault"
+        );
+        assert_eq!(
+            thumbnail_fallback("youtube", "../../x", "https://rp.example/proxy", None),
+            None,
+            "a malformed id builds no path"
+        );
+    }
 
     #[test]
     fn cursor_round_trips() {

@@ -2630,3 +2630,14 @@ sabr-end-log (12-29, owner: "Yes" to the two logging changes): a dead SABR strea
   sabr/src/transport.rs saying otherwise is wrong; left for a sabr change).
 - The access log keeps a `/proxy/sabr/*` 502 at INFO (`access_level`);
   every other 5xx, a segment's 504 included, still warns.
+
+feed-thumb-fallback (12-29, owner: "Yes" to the field): `/x/feed` items name a signed hqdefault picture.
+- Foxden's `/proxy/vi/{id}/hq720_custom_N.jpg` thumbnails answered 404 on
+  first fetch. `/x/feed` serves the thumbnail URL stored when the video was
+  found, and the custom picture's YouTube `sqp` query on it may no longer
+  be accepted (inferred, not probed). A client cannot build its own
+  fallback: every proxied image needs the server's `qhash`.
+- `render_items` (x_feed.rs, `/x/feed` and `/x/feed/items`) adds
+  `thumbnailFallback`: the proxied, signed `i.ytimg.com/vi/{id}/hqdefault.jpg`
+  for a YouTube item with a valid id, null for Twitch. `thumbnail` is unchanged.
+- openapi.json documents the field.
