@@ -707,6 +707,11 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## sabr-end-log (12-29)
+- `api/src/sabr_proxy_tests.rs` `a_stream_end_names_its_kind_but_never_reqwest_text`.
+- `api/src/sabr_serve_tests.rs` `a_stream_end_is_logged_once`.
+- `server/src/logging_tests.rs` `a_sabr_segment_502_is_info_and_other_failures_warn`.
+
 ## x-streams-viewer (12-29)
 - `server/tests/web_youtube_cookie_routes.rs` (DB) `an_api_key_plays_as_its_user`
   also asks `/x/streams/youtube/{id}`.

@@ -453,6 +453,54 @@ fn stream_error_kind(error: &StreamError) -> &'static str {
     }
 }
 
+/// The transport tags whose text after `tag: ` is Renard's own fixed words
+/// (a status code, a timeout), safe for a log line.
+const TRANSPORT_TAGS_WITH_OWN_TEXT: [&str; 3] = ["http-status", "read-timeout", "host"];
+/// The transport tags whose text comes from reqwest: that text names the
+/// request URL with YouTube's signed query, so only the tag is logged.
+const TRANSPORT_TAGS_TAG_ONLY: [&str; 3] = ["client", "request", "body"];
+
+/// Why a stream ended, for its one log line (sabr-end-log): the kind
+/// label plus the safe detail of that kind. `None` for an error that does
+/// not end the stream (a missing segment, a slow one). Never upstream
+/// text that could carry a URL, a token or a cookie.
+pub(crate) fn stream_end_detail(error: &StreamError) -> Option<String> {
+    use sabr::SabrSessionError as Session;
+    let kind = stream_error_kind(error);
+    let detail = match error {
+        StreamError::NotFound | StreamError::Timeout | StreamError::InitUnavailable => {
+            return None;
+        }
+        StreamError::Protected { status, .. } => format!("{kind}, status {status}"),
+        StreamError::SessionFailed(Session::Transport(message)) => {
+            let (tag, text) = message.split_once(": ").unwrap_or((message.as_str(), ""));
+            if TRANSPORT_TAGS_WITH_OWN_TEXT.contains(&tag) {
+                format!("{kind}, {tag}: {text}")
+            } else if TRANSPORT_TAGS_TAG_ONLY.contains(&tag) {
+                format!("{kind}, {tag}")
+            } else {
+                kind.to_owned()
+            }
+        }
+        StreamError::SessionFailed(Session::Server { error_type, code }) => {
+            format!("{kind}, {} {code}", wire_tag(error_type))
+        }
+        StreamError::SessionFailed(Session::Protection { status, .. }) => {
+            format!("{kind}, status {status}")
+        }
+        StreamError::SessionFailed(_) => kind.to_owned(),
+    };
+    Some(detail)
+}
+
+/// A wire tag cut to a short, plain token (letters, digits, `_`, `.`, `-`).
+fn wire_tag(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        .take(40)
+        .collect()
+}
+
 /// Maps one typed [`StreamError`] to a status; the message never carries
 /// session details, only the shape of the failure.
 fn stream_error_response(error: &StreamError) -> Response {

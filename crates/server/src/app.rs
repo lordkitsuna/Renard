@@ -100,8 +100,7 @@ where
 }
 
 /// One access line per request: method, path (never the query string),
-/// status and latency in milliseconds. A 5xx response is logged as a
-/// warning, so extractor and proxy failures stand out in the journal.
+/// status and latency in milliseconds, at [`crate::logging::access_level`].
 /// Headers, cookies, tokens and bodies are never passed to the logger.
 async fn access_log(
     request: axum::extract::Request,
@@ -114,7 +113,7 @@ async fn access_log(
     let status = response.status().as_u16();
     let latency_ms = started.elapsed().as_millis();
     let line = crate::logging::request_line(&method, &uri, status, latency_ms);
-    crate::logging::access(&line, status);
+    crate::logging::access(&uri, &line, status);
     response
 }
 

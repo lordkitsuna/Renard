@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -376,7 +377,7 @@ impl SabrServe {
             )
             .await?;
         let source: Arc<dyn SabrSegmentSource> =
-            Arc::new(StreamSource::new(opened.clone(), fallbacks));
+            Arc::new(StreamSource::new(opened.clone(), fallbacks, &key.video_id));
         let sid = self.register(&key, &source);
         Ok(SabrOpen {
             sid,
@@ -1022,16 +1023,50 @@ struct StreamSource {
     fallbacks: Arc<Mutex<InitFallbacks>>,
     /// Fetched init bytes, so each fallback init is fetched once.
     fetched: Mutex<HashMap<i32, Bytes>>,
+    /// The video, for the one line that says why the stream ended.
+    video_id: String,
+    /// Set once that line is written: every later request gets the same
+    /// error, and one line per request filled the journal (live 12-29).
+    end_logged: AtomicBool,
 }
 
 impl StreamSource {
-    fn new(stream: Arc<SabrStream>, fallbacks: Arc<Mutex<InitFallbacks>>) -> Self {
+    fn new(stream: Arc<SabrStream>, fallbacks: Arc<Mutex<InitFallbacks>>, video_id: &str) -> Self {
         Self {
             stream,
             fallbacks,
             fetched: Mutex::new(HashMap::new()),
+            video_id: video_id.to_owned(),
+            end_logged: AtomicBool::new(false),
         }
     }
+
+    /// Passes `result` through, writing the stream-ended line the first
+    /// time an error says the stream is over.
+    fn noting_end(&self, result: Result<Bytes, StreamError>) -> Result<Bytes, StreamError> {
+        if let Err(error) = &result
+            && let Some(line) = stream_end_line(&self.end_logged, &self.video_id, error)
+        {
+            let timestamp = time::OffsetDateTime::now_utc()
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap_or_default();
+            eprintln!("{timestamp} WARN {line}");
+        }
+        result
+    }
+}
+
+/// The stream-ended log line for `error`, at most once per `logged` flag
+/// (sabr-end-log). The video id is public; the detail never carries a
+/// URL, token or cookie (see `stream_end_detail`).
+fn stream_end_line(logged: &AtomicBool, video_id: &str, error: &StreamError) -> Option<String> {
+    let detail = crate::sabr_proxy::stream_end_detail(error)?;
+    if logged.swap(true, Ordering::Relaxed) {
+        return None;
+    }
+    Some(format!(
+        "sabr: the stream for {video_id} ended ({detail}); its later segments answer 502"
+    ))
 }
 
 impl SabrSegmentSource for StreamSource {
@@ -1042,7 +1077,7 @@ impl SabrSegmentSource for StreamSource {
         let stream = Arc::clone(&self.stream);
         let format = format.clone();
         Box::pin(async move {
-            match stream.get_init(&format).await {
+            match self.noting_end(stream.get_init(&format).await) {
                 Ok(bytes) => Ok(bytes),
                 Err(StreamError::InitUnavailable) => {
                     if let Some(bytes) = self
@@ -1079,7 +1114,7 @@ impl SabrSegmentSource for StreamSource {
     ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
         let stream = Arc::clone(&self.stream);
         let format = format.clone();
-        Box::pin(async move { stream.get_segment(&format, sequence).await })
+        Box::pin(async move { self.noting_end(stream.get_segment(&format, sequence).await) })
     }
 
     fn formats(&self) -> Vec<FormatDescription> {

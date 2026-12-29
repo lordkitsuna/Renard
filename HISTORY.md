@@ -2614,3 +2614,19 @@ sabr-web-5 (12-24): WEB sessions behave like the browser.
   of 20 videos, meaning unknown), streamer context 4, browser pacing.
 - Live: 30 + 30 segments with a seek and a 247 -> 136 switch, protection
   status 1 throughout.
+
+sabr-end-log (12-29, owner: "Yes" to the two logging changes): a dead SABR stream says why, once.
+- Foxden's relay retried a dead stream's segments about 130 times a second:
+  8678 `GET /proxy/sabr/* 502` WARN lines in one minute, and no line said
+  why the stream had died (the 91-byte body matched only
+  `session:transport`).
+- `StreamSource` (sabr_serve.rs) writes one WARN per stream the first time
+  a request learns the session ended: `sabr: the stream for {id} ended
+  ({kind}, {detail}); its later segments answer 502`.
+  `stream_end_detail` (sabr_proxy.rs) gives the kind label plus only
+  Renard's own words: the transport tag, the HTTP status, the protection
+  status, a cut server error tag. reqwest's error text names the request
+  URL with YouTube's signed query, so it is never logged (the comment in
+  sabr/src/transport.rs saying otherwise is wrong; left for a sabr change).
+- The access log keeps a `/proxy/sabr/*` 502 at INFO (`access_level`);
+  every other 5xx, a segment's 504 included, still warns.

@@ -104,13 +104,23 @@ pub fn log(level: Level, message: &str) {
     eprintln!("{timestamp} {} {message}", level.as_str());
 }
 
-/// Logs an access line: info normally, warning on a server-side failure, so
-/// extractor and proxy failures stand out in the journal.
-pub fn access(line: &str, status: u16) {
-    if status >= 500 {
-        log(Level::Warn, line);
+/// Logs an access line at [`access_level`].
+pub fn access(uri: &str, line: &str, status: u16) {
+    log(access_level(uri, status), line);
+}
+
+/// The level of an access line: info normally, warning on a server-side
+/// failure, so extractor and proxy failures stand out in the journal. A
+/// SABR segment's 502 stays info: it means the stream ended, which one
+/// warning per stream already says (sabr-end-log), and a client retrying
+/// it wrote 8678 warnings in one minute (live 12-29).
+pub fn access_level(uri: &str, status: u16) -> Level {
+    if status == 502 && request_path(uri) == "/proxy/sabr/*" {
+        Level::Info
+    } else if status >= 500 {
+        Level::Warn
     } else {
-        log(Level::Info, line);
+        Level::Info
     }
 }
 

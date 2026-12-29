@@ -205,3 +205,73 @@ fn media_path_shape() {
         format!("/proxy/sabr/{SID}/137_1700/42")
     );
 }
+
+#[test]
+fn a_stream_end_names_its_kind_but_never_reqwest_text() {
+    use sabr::SabrSessionError as Session;
+    let url_text = "request: error sending request for url \
+                    (https://rr1.googlevideo.com/videoplayback?sig=SECRETSIG&pot=SECRETPOT)";
+    let detail = stream_end_detail(&StreamError::SessionFailed(Session::Transport(
+        url_text.to_owned(),
+    )))
+    .expect("a failed session ends the stream");
+    assert_eq!(detail, "session:transport, request", "the tag only");
+    for leak in ["googlevideo", "SECRET", "?", "http"] {
+        assert!(
+            !detail.contains(leak),
+            "{leak} must not reach the log: {detail}"
+        );
+    }
+
+    let status = stream_end_detail(&StreamError::SessionFailed(Session::Transport(
+        "http-status: server returned HTTP 403".to_owned(),
+    )));
+    assert_eq!(
+        status.as_deref(),
+        Some("session:transport, http-status: server returned HTTP 403"),
+        "Renard's own words keep the status code"
+    );
+
+    let unknown = stream_end_detail(&StreamError::SessionFailed(Session::Transport(
+        "something-new: https://example.invalid/?token=x".to_owned(),
+    )));
+    assert_eq!(
+        unknown.as_deref(),
+        Some("session:transport"),
+        "an unknown tag logs the kind alone"
+    );
+
+    let server = stream_end_detail(&StreamError::SessionFailed(Session::Server {
+        error_type: "sabr.malformed config <&>?x=1".to_owned(),
+        code: 3,
+    }));
+    assert_eq!(
+        server.as_deref(),
+        Some("session:server, sabr.malformedconfigx1 3"),
+        "a wire tag is cut to plain characters"
+    );
+
+    assert_eq!(
+        stream_end_detail(&StreamError::Protected {
+            status: 2,
+            max_retries: 1
+        })
+        .as_deref(),
+        Some("protected, status 2")
+    );
+    assert_eq!(
+        stream_end_detail(&StreamError::SessionFailed(Session::Stalled)).as_deref(),
+        Some("session:stalled")
+    );
+    for alive in [
+        StreamError::NotFound,
+        StreamError::Timeout,
+        StreamError::InitUnavailable,
+    ] {
+        assert_eq!(
+            stream_end_detail(&alive),
+            None,
+            "{alive:?} does not end the stream"
+        );
+    }
+}

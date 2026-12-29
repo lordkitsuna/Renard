@@ -406,3 +406,28 @@ fn sabr_names_the_original_track_when_dubs_exist() {
     let untyped = vec![track(None, None)];
     assert_eq!(original_track_id(&untyped), "");
 }
+
+#[test]
+fn a_stream_end_is_logged_once() {
+    use std::sync::atomic::AtomicBool;
+    let logged = AtomicBool::new(false);
+    let failed = StreamError::SessionFailed(sabr::SabrSessionError::Stalled);
+    assert_eq!(
+        stream_end_line(&logged, "dQw4w9WgXcQ", &StreamError::NotFound),
+        None,
+        "a missing segment is not an end"
+    );
+    assert_eq!(
+        stream_end_line(&logged, "dQw4w9WgXcQ", &failed).as_deref(),
+        Some(
+            "sabr: the stream for dQw4w9WgXcQ ended (session:stalled); \
+             its later segments answer 502"
+        ),
+        "the first failure is logged"
+    );
+    assert_eq!(
+        stream_end_line(&logged, "dQw4w9WgXcQ", &failed),
+        None,
+        "every later failure of the same stream is not"
+    );
+}

@@ -103,3 +103,20 @@ fn init_selects_which_levels_are_emitted() {
         "logging a line does not change the level"
     );
 }
+
+#[test]
+fn a_sabr_segment_502_is_info_and_other_failures_warn() {
+    assert_eq!(
+        access_level("/proxy/sabr/SID/299_1/23?expire=1&qhash=x", 502),
+        Level::Info,
+        "a SABR segment's 502: the stream's own end line warns once"
+    );
+    assert_eq!(
+        access_level("/proxy/sabr/SID/299_1/23?expire=1&qhash=x", 504),
+        Level::Warn,
+        "a SABR segment's timeout still warns"
+    );
+    assert_eq!(access_level("/x/dash/dQw4w9WgXcQ.mpd", 502), Level::Warn);
+    assert_eq!(access_level("/streams/dQw4w9WgXcQ", 500), Level::Warn);
+    assert_eq!(access_level("/proxy/sabr/SID/299_1/23", 200), Level::Info);
+}
