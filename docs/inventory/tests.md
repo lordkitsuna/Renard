@@ -707,6 +707,9 @@ headers are not attributes and are not counted).
   plain accounts 404 (cookie and bearer) and no Settings link, admins get
   the page, the JSON (bearer and cookie, `counts.users`) and the link.
 
+## key-viewer (12-28)
+- `server/tests/web_youtube_cookie_routes.rs` (DB) `an_api_key_plays_as_its_user`.
+
 ## web-resume (12-27)
 - `web/src/watch_tests.rs` `a_stored_position_becomes_data_resume`,
   `no_data_resume_without_history`, `a_stored_position_resumes_by_the_app_rules`.

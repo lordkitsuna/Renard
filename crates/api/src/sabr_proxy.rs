@@ -265,13 +265,15 @@ pub fn verify_signed(
     Ok(())
 }
 
-/// The signed-in viewer of this request: a bearer session token, or the
-/// web UI's `rp_session` cookie (the browser player sends no bearer token).
+/// The signed-in viewer of this request: a bearer session token, one of
+/// the user's API keys (key-viewer: a key is that user, so another service
+/// linked with it plays as them), or the web UI's `rp_session` cookie (the
+/// browser player sends no bearer token).
 pub(crate) async fn viewer_id<E>(state: &ApiState<E>, headers: &HeaderMap) -> Option<uuid::Uuid>
 where
     E: Extractor + Send + Sync + 'static,
 {
-    if let Ok((user, _session)) = crate::accounts::authenticate_session(state, headers).await {
+    if let Ok((user, _source)) = crate::accounts::authenticate(state, headers).await {
         return Some(user.id);
     }
     let token = crate::web_session::cookie_token(headers)?;
@@ -284,7 +286,7 @@ where
 }
 
 /// The owner bucket for this request: `"u{id}"` for a signed-in viewer
-/// (bearer token or web session cookie), else `"anon-{network}"` — the
+/// (bearer token, API key or web session cookie), else `"anon-{network}"` — the
 /// IPv4 /24 or IPv6 /64 of the resolved client address (never the full
 /// address), or `"anon-unknown"`.
 pub async fn owner_for<E>(state: &ApiState<E>, headers: &HeaderMap, peer: Peer) -> String

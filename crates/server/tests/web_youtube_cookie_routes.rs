@@ -15,7 +15,7 @@ use server::app::app_with_database;
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
-use common::accounts::register;
+use common::accounts::{post, register};
 use common::{
     AGE_WALLED_VIDEO, BOT_WALLED_TITLE, BOT_WALLED_VIDEO, GUEST_CUT_OFF_VIDEO,
     SIGNED_IN_FETCHES_OF_WALLED, StubExtractor,
@@ -421,6 +421,70 @@ async fn streams_for_a_signed_in_viewer_are_their_own_and_private() {
         "private, no-store",
         "the viewer's own answer is never shared"
     );
+
+    test_db.drop_schema().await;
+}
+
+/// key-viewer: an API key is its user, so a service linked with one (a
+/// media server) plays through the user's stored YouTube login too; a
+/// guest gets the wall.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn an_api_key_plays_as_its_user() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let token = register(router.clone(), "alice").await;
+    let cookie = format!("rp_session={}", ui_login(&router).await);
+    let csrf = csrf_of(cookie.trim_start_matches("rp_session="));
+    let form = format!("cookies={}&csrf={csrf}", encode("SAPISID=good; SID=s"));
+    send(
+        &router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    let (status, value) = post(
+        router.clone(),
+        "/x/api-keys",
+        r#"{"name":"media server"}"#,
+        Some(&format!("Bearer {token}")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "the key is created");
+    let key = value["key"].as_str().expect("the full key is returned");
+
+    let path = format!("/streams/{BOT_WALLED_VIDEO}");
+    let request = Request::get(&path)
+        .header(header::HOST, "localhost")
+        .header(header::AUTHORIZATION, format!("Key {key}"))
+        .body(Body::empty())
+        .expect("the request builds");
+    let response = router
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("the request runs");
+    let status = response.status();
+    let private = response.headers()[header::CACHE_CONTROL].clone();
+    let bytes = to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .expect("the body reads");
+    let body = String::from_utf8_lossy(&bytes);
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.contains(BOT_WALLED_TITLE),
+        "the signed-in answer: {body}"
+    );
+    assert_eq!(
+        private, "private, no-store",
+        "the user's own answer is never shared"
+    );
+
+    let (status, _, _) = send(&router, "GET", &path, None, None, "").await;
+    assert_ne!(status, StatusCode::OK, "a guest gets the refusal");
 
     test_db.drop_schema().await;
 }

@@ -1900,6 +1900,16 @@ rustypipe-fork (12-27, owner-approved): rustypipe comes from our own fork.
   (protection status 1 throughout, guests and signed in); the vendored copy
   gives the same result on that machine, so the switch is not the cause.
 
+key-viewer (12-28, owner: "yes the API key is meant to be a per user secret so it should be treated as being that user"): an API key plays as its user.
+- Foxden (linked with a user's key, `Authorization: Key rpk_…`) got the
+  guest bot check on every video: `sabr_proxy::viewer_id` took only a
+  session token or the web cookie, so a key was a guest for YouTube.
+- `viewer_id` now takes any credential `authenticate` accepts. With it a
+  key gets the user's kept session and signed-in retry, owns the SABR
+  streams it opens (`owner_for`), sends watch reports and plays Twitch
+  with the linked Twitch account (ad-free); the routes that
+  manage cookies, keys and sessions still refuse keys.
+
 web-resume (12-27, owner: a video watched in the app started over on the desktop, and the app then did too): the web player resumes where any device stopped.
 - The watch page resumed only from the browser's own `rp:pos:<id>`, never
   from the stored history, then posted its position to `/ui/history`

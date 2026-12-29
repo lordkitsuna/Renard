@@ -172,6 +172,10 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
 - API keys: per user, created/revoked in the web UI (Settings → API keys), stored hashed,
   shown once, long-lived; sent as `Authorization: Key <key>` (plain Piped tokens unchanged);
   requests with a key get a per-key rate-limit bucket instead of the per-address one.
+  A key is its user (owner, 12-28: "the API key is meant to be a per user secret so it
+  should be treated as being that user"): it plays through the user's YouTube login and
+  kept session, owns their SABR streams and sends their watch reports. Managing cookies,
+  keys, sessions and chat stays session-only.
 - Twitch: `thumbnailTemplate` (proxied, `{width}x{height}`) plus `thumbnail` at 640x360; VOD
   `expiresAt` (created + channel retention) and muted segments if the same GQL call has them.
 - 12-10 design (`docs/design-library-extensions.md`): `thumbnailTemplate` is replaced by

@@ -99,7 +99,8 @@ app: cookies, Twitch linking, chat sending and key management refuse them.
   (`viewer_id` in `crates/api/src/sabr_proxy.rs`). A SABR segment is served
   only to the viewer who opened the stream, so its URL signature is not
   enough: the player must send the session header on **every** segment.
-- An API key does not identify the viewer there; it needs a session token.
+- An API key identifies its user there too (key-viewer, 12-28), like a
+  session token.
 - ExoPlayer can do this through its OkHttp data source. Casting usually
   can't, so signed URLs bound to the session are needed only for that.
 - The header must go only to the configured Renard server, never to another
