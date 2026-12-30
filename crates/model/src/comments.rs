@@ -32,7 +32,7 @@ pub struct Comment {
     pub like_count: i64,
     /// Number of replies the comment has.
     pub reply_count: i64,
-    /// Whether the current user hearted the comment (always false without auth).
+    /// Whether the video's creator hearted the comment.
     pub hearted: bool,
     /// Whether the comment is pinned by the video's creator.
     pub pinned: bool,

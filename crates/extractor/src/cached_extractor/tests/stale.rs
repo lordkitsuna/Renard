@@ -39,3 +39,36 @@ async fn not_found_after_expiry_returns_error_not_stale() {
         "the fetch is attempted once"
     );
 }
+
+/// A refusal of this server's address (bot check, captcha, "try again
+/// later") is the upstream refusing, like a throttle: the last good value
+/// is served. A lasting answer about the content is never replaced.
+#[test]
+fn address_refusals_are_stale_eligible_and_lasting_answers_are_not() {
+    use crate::cached_extractor::stale::is_stale_eligible;
+    use crate::extract_error::UnavailableKind;
+
+    let refused = ExtractError::Unavailable {
+        reason: "try again later".to_owned(),
+        kind: UnavailableKind::Refused,
+    };
+    assert!(is_stale_eligible(&refused), "{refused:?}");
+    let bot_check = ExtractError::unavailable("Sign in to confirm you're not a bot");
+    assert!(is_stale_eligible(&bot_check), "{bot_check:?}");
+    assert!(
+        is_stale_eligible(&ExtractError::Throttled),
+        "a throttle serves the stale value"
+    );
+
+    let private = ExtractError::Unavailable {
+        reason: "This video is private".to_owned(),
+        kind: UnavailableKind::Private,
+    };
+    assert!(!is_stale_eligible(&private), "{private:?}");
+    let age = ExtractError::unavailable("Sign in to confirm your age");
+    assert!(!is_stale_eligible(&age), "{age:?}");
+    assert!(
+        !is_stale_eligible(&ExtractError::NotFound),
+        "not found is a lasting answer"
+    );
+}

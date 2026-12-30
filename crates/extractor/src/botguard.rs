@@ -229,8 +229,13 @@ impl BotguardClient {
         (now < entry.valid_until - margin).then(|| entry.token.clone())
     }
 
+    /// Caches `token` for `video_id`, first dropping the tokens that have
+    /// expired (one entry per video ever minted would otherwise stay for
+    /// the life of the server).
     fn store(&self, video_id: &str, token: PoToken, valid_until: OffsetDateTime) {
         if let Ok(mut cache) = self.cache.lock() {
+            let now = OffsetDateTime::now_utc();
+            cache.retain(|_, entry| entry.valid_until > now);
             cache.insert(video_id.to_string(), CachedToken { token, valid_until });
         }
     }
