@@ -81,6 +81,24 @@ fn watch_page_marks_the_slot_for_the_player_island() {
 }
 
 #[test]
+fn live_and_vod_slots_name_the_versioned_shaka_url() {
+    let expected = format!(
+        r#"data-twitch-shaka-src="/ui/static/shaka.js?v={}""#,
+        crate::assets::shaka_hash()
+    );
+    let live_page = render(&live(), None, None, None);
+    assert!(
+        live_page.contains(&expected),
+        "the live slot names the cacheable Shaka URL {expected}: {live_page}"
+    );
+    let vod_page = render_vod(&vod(false), None);
+    assert!(
+        vod_page.contains(&expected),
+        "the VOD slot names the cacheable Shaka URL {expected}: {vod_page}"
+    );
+}
+
+#[test]
 fn offline_page_says_so_and_carries_no_player() {
     let page = render_offline_page("someone", None, None, None);
     assert!(page.contains("someone"), "{page}");

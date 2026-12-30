@@ -274,6 +274,23 @@
   document.addEventListener("htmx:afterSettle", islands);
   document.addEventListener("htmx:beforeSwap", beforeSwap);
 
+  /* Back/forward restores the page without htmx:beforeSwap, so a player
+     whose page the restore took away was never torn down: its detached
+     <video> (paused by the browser) kept its Shaka player and streaming
+     session. A player in the preserved mini-player stays. */
+  document.addEventListener("htmx:historyRestore", function () {
+    try {
+      var player = window.rpPlayer;
+      var video =
+        player && typeof player.currentVideo === "function" ? player.currentVideo() : null;
+      if (video && !video.isConnected && typeof player.teardown === "function") {
+        player.teardown();
+      }
+    } catch (error) {
+      // Never throw.
+    }
+  });
+
   /* ux-3: the playlist queue beside the player opens at the current
      entry (the list is positioned, so offsetTop is relative to it). */
   function showQueueCurrent() {

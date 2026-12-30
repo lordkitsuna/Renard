@@ -80,6 +80,13 @@ fn player_src() -> String {
     format!("/ui/static/twitch.js?v={}", crate::assets::twitch_hash())
 }
 
+/// The versioned URL of the vendored Shaka Player, carried on the slot as
+/// `data-twitch-shaka-src` for the island to load: the bare URL is served
+/// `no-cache` without a validator, so every page load fetched it again.
+fn shaka_src() -> String {
+    format!("/ui/static/shaka.js?v={}", crate::assets::shaka_hash())
+}
+
 /// The versioned URL of the live-chat island. The chat section carries it
 /// as a `data-island-src` marker (htmx strips `<script>` from boosted
 /// swaps), which ui.js loads on the first page with chat, offline pages
@@ -279,7 +286,8 @@ fn render_body(
             }
             div class="twitch-live-row" {
                 div id="player-slot" class="player-slot"
-                    data-player-src=(player_src()) data-twitch-login=(live.login) {}
+                    data-player-src=(player_src()) data-twitch-shaka-src=(shaka_src())
+                    data-twitch-login=(live.login) {}
                 (chat_section(&live.login, emote_base, send))
             }
             (vods_section(&live.login, vods))
@@ -354,7 +362,8 @@ fn render_vod_body(vod: &TwitchVodView) -> Markup {
             }
             div class="twitch-live-row" {
                 div id="player-slot" class="player-slot"
-                    data-player-src=(player_src()) data-twitch-vod=(vod.id) {}
+                    data-player-src=(player_src()) data-twitch-shaka-src=(shaka_src())
+                    data-twitch-vod=(vod.id) {}
                 (chat_replay_section(vod))
             }
         }
