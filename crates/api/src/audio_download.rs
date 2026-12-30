@@ -197,13 +197,16 @@ fn http() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| proxy::client(&["googlevideo.com".to_owned()]))
 }
 
-/// Whether `url` is an https URL on a googlevideo host.
+/// Whether `url` is an https URL on a googlevideo host. The host is the
+/// one the HTTP client will connect to (parsed, so a `\` or `@` in the
+/// authority cannot hide another host behind a googlevideo suffix).
 fn upstream_ok(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
-        return false;
-    };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    host.ends_with(".googlevideo.com")
+    url::Url::parse(url).is_ok_and(|parsed| {
+        parsed.scheme() == "https"
+            && parsed
+                .host_str()
+                .is_some_and(|host| host.ends_with(".googlevideo.com"))
+    })
 }
 
 /// The URL of one upstream piece (the `range` query parameter, like the

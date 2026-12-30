@@ -87,3 +87,45 @@ fn bad_input_is_refused() {
         Err(CookieInputError::Malformed(1))
     );
 }
+
+/// A name or value that would break the stored `Cookie` header (a control
+/// character, or a `;` that starts another pair) is refused, in both forms
+/// (security review 12-30).
+#[test]
+fn values_that_break_the_header_are_refused() {
+    assert_eq!(
+        normalize_cookie_input("SAPISID=a\u{1}b; SID=s", NOW),
+        Err(CookieInputError::Malformed(1))
+    );
+    assert_eq!(
+        normalize_cookie_input("SAPISID=a\rX-Injected: 1; SID=s", NOW),
+        Err(CookieInputError::Malformed(1))
+    );
+    for (name, value) in [
+        ("SAPISID", "a; INJECTED=1"),
+        ("SAPISID", "a\u{7f}"),
+        ("SAP=ISID", "a"),
+    ] {
+        let input = [
+            row(".youtube.com", LATER, name, value),
+            row(".youtube.com", LATER, "SID", "s1"),
+        ]
+        .join("\n");
+        assert_eq!(
+            normalize_cookie_input(&input, NOW),
+            Err(CookieInputError::Malformed(1)),
+            "{name:?}={value:?}"
+        );
+    }
+    // Rows of other sites are skipped before any check.
+    let input = [
+        row(".google.com", LATER, "NID", "odd;value"),
+        row(".youtube.com", LATER, "SAPISID", "a1"),
+        row(".youtube.com", LATER, "SID", "s1"),
+    ]
+    .join("\n");
+    assert_eq!(
+        normalize_cookie_input(&input, NOW).as_deref(),
+        Ok("SAPISID=a1; SID=s1")
+    );
+}

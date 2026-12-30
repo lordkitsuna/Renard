@@ -392,3 +392,42 @@ async fn a_signed_in_open_skips_the_seed_fetch_only_while_flagged() {
         "a guest open seeds even when flagged"
     );
 }
+
+/// A stream opened with a viewer's own cookies or answer is never filed
+/// under a shared guest bucket, where every guest of that network would
+/// reuse it (security review 12-30): the signed-in opens refuse it, and
+/// the wall retry goes without the credentials.
+#[tokio::test]
+async fn a_guest_bucket_never_gets_a_signed_in_stream() {
+    let guest = format!("{ANON_OWNER_PREFIX}192/0/2/24");
+    let extractor = flagged(false);
+    let fetched = serve()
+        .open_stream_fetched(&extractor, &video(), guest.clone(), sabr_streams())
+        .await;
+    assert!(
+        matches!(fetched, Err(SabrServeError::Unavailable)),
+        "the viewer's answer is not filed under a guest bucket"
+    );
+    let kept = serve()
+        .open_stream_kept(&extractor, &video(), guest.clone(), credentials())
+        .await;
+    assert!(
+        matches!(kept, Err(SabrServeError::Unavailable)),
+        "a kept session is not opened for a guest bucket"
+    );
+    assert_eq!(
+        extractor.signed_in.load(Ordering::SeqCst),
+        0,
+        "no fetch as the viewer"
+    );
+
+    let walled = Recorder::failing_with(age_wall());
+    let _result = serve()
+        .open_stream_signed_in(&walled, &video(), guest, Some(credentials()))
+        .await;
+    assert_eq!(
+        walled.signed_in.load(Ordering::SeqCst),
+        0,
+        "no retry as the viewer for a guest bucket"
+    );
+}

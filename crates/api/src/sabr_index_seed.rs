@@ -21,14 +21,25 @@ use sabr::SabrStream;
 const SABR_INDEX_SEED_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One format to seed: where its `init ‖ index` bytes are and how many of
-/// them are the init.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// them are the init. Its `Debug` leaves the URL out (a signed upstream
+/// address, often with the PO token).
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct IndexSeed {
     pub(crate) format: FormatId,
     pub(crate) url: String,
     pub(crate) init_len: usize,
     /// Last byte of the index (inclusive), the end of the range GET.
     pub(crate) index_end: u64,
+}
+
+impl std::fmt::Debug for IndexSeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IndexSeed")
+            .field("format", &self.format)
+            .field("init_len", &self.init_len)
+            .field("index_end", &self.index_end)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The seeds the stream's formats allow: every format whose player
@@ -164,9 +175,23 @@ pub(crate) fn upstream_client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| proxy::client(&[]))
 }
 
+/// Whether the plain upstream range GETs of SABR streams (the seeds here,
+/// the init fallbacks in `sabr_serve`) may fetch `url`: https on one of
+/// the proxy's allowed hosts (YouTube's own). The URL comes from
+/// YouTube's answer; the check keeps a bad one from reaching any other
+/// host, the same rule the HLS index fetch follows.
+pub(crate) fn upstream_allowed(url: &str) -> bool {
+    static ALLOWED: OnceLock<Vec<String>> = OnceLock::new();
+    let allowed = ALLOWED.get_or_init(|| proxy::ProxyConfig::default().allowed_domains);
+    url::Url::parse(url).is_ok_and(|parsed| proxy::redirect_allowed(&parsed, allowed))
+}
+
 /// Range-GET `0..=index_end` of one format; `None` unless the full range
 /// came back.
 async fn fetch_seed(seed: &IndexSeed) -> Option<Bytes> {
+    if !upstream_allowed(&seed.url) {
+        return None;
+    }
     let response = upstream_client()
         .get(&seed.url)
         .header(

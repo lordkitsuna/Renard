@@ -224,7 +224,7 @@ fn build_media(stream: &PipedStream, sidx: &sidx::Sidx, media_url: &str) -> Stri
         out.push_str(&format!(
             "#EXT-X-BYTERANGE:{}@{}\n",
             segment.size,
-            base + segment.offset
+            base.saturating_add(segment.offset)
         ));
     }
     out.push_str("#EXT-X-ENDLIST\n");

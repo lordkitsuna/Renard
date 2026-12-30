@@ -133,6 +133,19 @@ fn only_googlevideo_hosts_are_fetched() {
     assert!(!upstream_ok("https://evil.example/?h=.googlevideo.com"));
 }
 
+/// A `\` or `@` in the authority must not hide another host behind a
+/// googlevideo suffix (the client connects to the parsed host).
+#[test]
+fn a_disguised_host_is_not_fetched() {
+    for disguised in [
+        "https://evil.example\\@rr1---sn-x.googlevideo.com/videoplayback",
+        "https://evil.example\\.googlevideo.com/videoplayback",
+        "https://rr1---sn-x.googlevideo.com@evil.example/videoplayback",
+    ] {
+        assert!(!upstream_ok(disguised), "{disguised} is refused");
+    }
+}
+
 #[test]
 fn pieces_use_the_range_parameter() {
     assert_eq!(
