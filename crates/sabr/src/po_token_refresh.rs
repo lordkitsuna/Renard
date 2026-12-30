@@ -14,6 +14,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Mints a fresh PO token (decoded bytes, see [`crate::po_token_bytes`])
 /// for the session's content, or `None` when minting failed. Implementors
@@ -32,6 +33,14 @@ const DEFAULT_MAX_REJECTS: i32 = 5;
 /// has no bound, but a server that never stops answering "pending" must
 /// not keep a session alive forever.
 const MAX_PENDING_IN_A_ROW: u32 = 20;
+
+/// The longest the driver waits for one mint before treating it as
+/// failed (the request then goes out with the old token). Botguard's own
+/// hard call timeout is 10 s (`extractor::botguard::BOTGUARD_CALL_TIMEOUT`;
+/// a mint takes ~24 ms warm, ~1 s cold); twice that leaves room for a
+/// source that waits on something else first, and a stuck source no
+/// longer stalls the stream.
+pub(crate) const MINT_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What the session does with a status 2 or 3.
 #[derive(Debug, PartialEq, Eq)]
@@ -95,12 +104,17 @@ impl TokenRefresh {
 
     /// Mints when a refusal asked for it; the new token for the next
     /// request, or `None` (nothing due, or the mint failed: the request
-    /// goes out with the old token and the server judges again).
+    /// goes out with the old token and the server judges again). A mint
+    /// that takes longer than [`MINT_TIMEOUT`] counts as failed.
     pub(crate) async fn mint_if_needed(&mut self) -> Option<Vec<u8>> {
         if !std::mem::take(&mut self.needed) {
             return None;
         }
-        self.source.mint().await.filter(|token| !token.is_empty())
+        tokio::time::timeout(MINT_TIMEOUT, self.source.mint())
+            .await
+            .ok()
+            .flatten()
+            .filter(|token| !token.is_empty())
     }
 }
 
@@ -127,6 +141,32 @@ mod tests {
         assert_eq!(refresh.mint_if_needed().await, Some(b"fresh".to_vec()));
         assert_eq!(refresh.mint_if_needed().await, None);
         assert_eq!(refresh.on_refused(3, 2), RefreshVerdict::GiveUp);
+    }
+
+    struct StuckSource;
+
+    impl PoTokenSource for StuckSource {
+        fn mint(&self) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send + '_>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    /// A mint that never finishes gives up after `MINT_TIMEOUT` as a
+    /// failed mint, and the next refusal asks for a mint again.
+    #[tokio::test(start_paused = true)]
+    async fn a_stuck_mint_times_out_as_a_failure() {
+        let mut refresh = TokenRefresh::new(Arc::new(StuckSource));
+        assert_eq!(refresh.on_refused(2, 1), RefreshVerdict::Continue);
+        let started = tokio::time::Instant::now();
+        assert_eq!(refresh.mint_if_needed().await, None);
+        let waited = started.elapsed();
+        assert!(
+            waited >= MINT_TIMEOUT && waited < MINT_TIMEOUT + Duration::from_secs(1),
+            "the mint is abandoned at the timeout, waited {waited:?}"
+        );
+        assert_eq!(refresh.mint_if_needed().await, None, "nothing due any more");
+        assert_eq!(refresh.on_refused(2, 1), RefreshVerdict::Continue);
+        assert!(refresh.needed, "a later refusal asks for a mint again");
     }
 
     /// `max_retries` 0 means a budget of 5 rejections.

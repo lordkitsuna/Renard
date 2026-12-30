@@ -62,6 +62,14 @@ struct SharedCells {
     server_wait: ServerWait,
 }
 
+/// What the driver task starts with besides the input and the transport.
+struct DriverSetup {
+    cells: SharedCells,
+    pins: SabrPinHandle,
+    /// See [`SabrSession::start_with_assembly_cap`].
+    max_assembling_bytes: usize,
+}
+
 // ── Limits, all named ────────────────────────────────────────────────
 
 /// How many redirect-without-media responses in a row are a loop. Real
@@ -83,6 +91,14 @@ const MAX_CONSECUTIVE_EMPTY_MEDIA: u32 = 3;
 /// One assembled segment larger than this is protocol nonsense or a hostile
 /// server; end the session.
 const MAX_SEGMENT_DATA_BYTES: usize = 16 * 1024 * 1024;
+/// Default cap on the bytes of all half-received segments of one session
+/// together. Media part headers carry a one-byte id, so a hostile server
+/// can keep 256 segments open at once: without this cap that is up to
+/// 256 x [`MAX_SEGMENT_DATA_BYTES`] (4 GiB) per session. Real traffic
+/// has one segment per pushed format open at a time (video and audio,
+/// briefly a third during a quality ramp; `docs/inventory/sabr-wire.md`,
+/// "Partial segments"), so four maximal segments is ample headroom.
+pub const DEFAULT_MAX_ASSEMBLING_BYTES: usize = 4 * MAX_SEGMENT_DATA_BYTES;
 /// Items buffered for the consumer before the driver feels backpressure.
 const MAX_QUEUED_ITEMS: usize = 64;
 /// Protection status values kept as evidence per session (about one per
@@ -574,7 +590,9 @@ pub enum SabrError {
     RedirectLoop,
     /// The server kept sending empty media parts.
     Stalled,
-    /// A single segment exceeded [`MAX_SEGMENT_DATA_BYTES`].
+    /// A single segment exceeded [`MAX_SEGMENT_DATA_BYTES`], or all
+    /// half-received segments together exceeded the session's assembly
+    /// cap ([`SabrSession::start_with_assembly_cap`]).
     SegmentTooLarge,
     /// The server asked us to reload the player response before
     /// continuing: the caller must re-extract and start a new session.
@@ -774,6 +792,8 @@ struct DriverVars {
     audio_track_id: String,
     /// Open media parts keyed by header id.
     assembling: HashMap<u64, Assembling>,
+    /// Cap on the bytes held in `assembling`, all entries together.
+    max_assembling_bytes: usize,
     /// Header id of the most recent non-init media part (MediaEnd has no
     /// id of its own, so this disambiguates).
     last_media_id: Option<u64>,
@@ -802,16 +822,16 @@ struct DriverVars {
 }
 
 impl DriverVars {
-    fn new(
-        input: &SabrStartInput,
-        config: Vec<u8>,
-        cells: SharedCells,
-        pins: SabrPinHandle,
-    ) -> Self {
-        let SharedCells {
-            protection_statuses,
-            server_wait,
-        } = cells;
+    fn new(input: &SabrStartInput, config: Vec<u8>, setup: DriverSetup) -> Self {
+        let DriverSetup {
+            cells:
+                SharedCells {
+                    protection_statuses,
+                    server_wait,
+                },
+            pins,
+            max_assembling_bytes,
+        } = setup;
         let format_specs = input
             .video_formats
             .iter()
@@ -896,6 +916,7 @@ impl DriverVars {
             player_time_ms: 0,
             buffered: BTreeMap::new(),
             assembling: HashMap::new(),
+            max_assembling_bytes,
             last_media_id: None,
             consecutive_empty_media: 0,
             redirects_without_media: 0,
@@ -1181,8 +1202,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
     tx: mpsc::Sender<SabrItem>,
     mut control_rx: watch::Receiver<Control>,
     terminal: Arc<std::sync::Mutex<Option<SabrError>>>,
-    cells: SharedCells,
-    pins: SabrPinHandle,
+    setup: DriverSetup,
 ) {
     let config = match decode_ustreamer_config(&input.ustreamer_config) {
         Ok(config) => config,
@@ -1191,7 +1211,7 @@ async fn run_driver<T: SabrTransport + Send + Sync + 'static>(
             return;
         }
     };
-    let mut vars = DriverVars::new(&input, config, cells, pins);
+    let mut vars = DriverVars::new(&input, config, setup);
     loop {
         // Consumer steering takes priority over everything else. A seek or
         // a drive applies once, when it is new: the watch keeps the last
@@ -1525,6 +1545,20 @@ fn rotate_url(current: &str, target: &str) -> Option<String> {
     Some(rotated)
 }
 
+/// Bytes received so far into all half-received segments.
+fn assembling_bytes(vars: &DriverVars) -> usize {
+    vars.assembling.values().map(|open| open.data.len()).sum()
+}
+
+/// Bytes reserved for all half-received segments (at least the bytes
+/// received).
+fn reserved_bytes(vars: &DriverVars) -> usize {
+    vars.assembling
+        .values()
+        .map(|open| open.data.capacity())
+        .sum()
+}
+
 /// Count one part of `part_type` in the diagnostics table. A type not yet
 /// in a full table is not added: the type number is the server's.
 fn count_part_type(observed: &mut BTreeMap<u32, u64>, part_type: u32) {
@@ -1567,10 +1601,20 @@ async fn handle_part(
             // grows, and the cached segment keeps no spare capacity the
             // stream's byte cap does not count. Only a hint: more bytes
             // still grow the buffer, and the size limit still applies.
+            // The reservations of all open segments stay within the
+            // assembly cap: a hostile server opening many headers with
+            // huge sizes must not reserve memory it never sends.
+            let replaced = vars
+                .assembling
+                .get(&header.header_id)
+                .map_or(0, |open| open.data.capacity());
+            let budget = vars
+                .max_assembling_bytes
+                .saturating_sub(reserved_bytes(vars).saturating_sub(replaced));
             let capacity = header
                 .segment_length_bytes
                 .and_then(|length| usize::try_from(length).ok())
-                .map_or(0, |length| length.min(MAX_SEGMENT_DATA_BYTES));
+                .map_or(0, |length| length.min(MAX_SEGMENT_DATA_BYTES).min(budget));
             let entry = Assembling {
                 format,
                 is_initialization: is_init,
@@ -1586,12 +1630,18 @@ async fn handle_part(
         }
         DecodedPart::Media { header_id, bytes } => {
             let id = u64::from(header_id);
+            let open_total = assembling_bytes(vars);
             let Some(entry) = vars.assembling.get_mut(&id) else {
                 // A media part with no open header: ignore it (the count
                 // of unknown/orphan parts is kept by the caller).
                 return Ok(PartAction::Continue);
             };
             if entry.data.len() + bytes.len() > MAX_SEGMENT_DATA_BYTES {
+                return Ok(PartAction::End(SabrError::SegmentTooLarge));
+            }
+            if open_total.saturating_add(bytes.len()) > vars.max_assembling_bytes {
+                // Too many half-received segments at once: a hostile or
+                // broken server, never real traffic (see the default).
                 return Ok(PartAction::End(SabrError::SegmentTooLarge));
             }
             entry.data.extend_from_slice(&bytes);
@@ -1928,7 +1978,27 @@ impl SabrSession {
     where
         T: SabrTransport + Send + Sync + 'static,
     {
+        Self::start_with_assembly_cap(input, transport, DEFAULT_MAX_ASSEMBLING_BYTES)
+    }
+
+    /// [`Self::start`] with a cap on the bytes of all half-received
+    /// segments together (default [`DEFAULT_MAX_ASSEMBLING_BYTES`]): a
+    /// media part that would pass it ends the session with
+    /// [`SabrError::SegmentTooLarge`]. A zero cap is rejected.
+    pub fn start_with_assembly_cap<T>(
+        input: SabrStartInput,
+        transport: T,
+        max_assembling_bytes: usize,
+    ) -> Result<Self, SabrError>
+    where
+        T: SabrTransport + Send + Sync + 'static,
+    {
         input.validate()?;
+        if max_assembling_bytes == 0 {
+            return Err(SabrError::InvalidInput(
+                "the assembly cap must be positive".to_string(),
+            ));
+        }
         let (tx, rx) = mpsc::channel(MAX_QUEUED_ITEMS);
         let (control_tx, control_rx) = watch::channel(Control::Idle);
         let terminal = Arc::new(std::sync::Mutex::new(None));
@@ -1941,11 +2011,14 @@ impl SabrSession {
             tx,
             control_rx,
             Arc::clone(&terminal),
-            SharedCells {
-                protection_statuses: Arc::clone(&protection_statuses),
-                server_wait: Arc::clone(&server_wait),
+            DriverSetup {
+                cells: SharedCells {
+                    protection_statuses: Arc::clone(&protection_statuses),
+                    server_wait: Arc::clone(&server_wait),
+                },
+                pins: pins.clone(),
+                max_assembling_bytes,
             },
-            pins.clone(),
         ));
         Ok(Self {
             pins,

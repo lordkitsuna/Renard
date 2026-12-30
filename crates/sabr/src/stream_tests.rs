@@ -1642,3 +1642,154 @@ async fn a_hostile_segment_time_does_not_overflow_the_position() {
     let key = FormatKey::from_format_id(&video_format());
     assert_eq!(shared.formats[&key].position_ms(), Some(i64::MAX));
 }
+
+// ── Anchor walk after eviction (decisions-d3, item 46) ──────────────
+
+/// Bytes of each segment in the anchor tests' index.
+const ANCHOR_SEG_BYTES: usize = 100;
+
+/// A bare stream state whose video format got an init push indexing ten
+/// 100-byte segments, with a cache that holds two of them. Returns the
+/// state and the stream offset where media starts (the push length).
+fn anchored_shared() -> (Arc<Mutex<Shared>>, i64) {
+    let shared = bare_shared();
+    let size = u32::try_from(ANCHOR_SEG_BYTES).expect("small");
+    let (_init, push) = seed_bytes(&[(size, 5000); 10]);
+    let base = i64::try_from(push.len()).expect("small");
+    let init = SabrSegment {
+        format: video_format(),
+        is_initialization: true,
+        sequence_number: Some(0),
+        start_ms: 0,
+        duration_ms: 0,
+        start_byte_range: 0,
+        bitrate_bps: None,
+        data: Bytes::from(push),
+    };
+    assert!(deliver(&shared, &Arc::new(Notify::new()), init));
+    // Small limits only after the init push, which is larger than one
+    // test segment.
+    {
+        let mut state = shared.lock().expect("test lock");
+        state.limits.max_cached_bytes = 2 * ANCHOR_SEG_BYTES + ANCHOR_SEG_BYTES / 2;
+        state.limits.max_segment_bytes = ANCHOR_SEG_BYTES;
+    }
+    (shared, base)
+}
+
+/// Segment `sequence` (1-based in the index) as YouTube pushes it: its
+/// stream offset behind the init push, and a number from YouTube's own
+/// space (1000 + sequence), which is not the index's.
+fn anchored_segment(base: i64, sequence: i64) -> SabrSegment {
+    let len = i64::try_from(ANCHOR_SEG_BYTES).expect("small");
+    SabrSegment {
+        format: video_format(),
+        is_initialization: false,
+        sequence_number: Some(i32::try_from(1000 + sequence).expect("small")),
+        start_ms: (sequence - 1) * 5000,
+        duration_ms: 5000,
+        start_byte_range: base + (sequence - 1) * len,
+        bitrate_bps: None,
+        data: Bytes::from(vec![
+            u8::try_from(sequence).expect("small");
+            ANCHOR_SEG_BYTES
+        ]),
+    }
+}
+
+/// Play 1..3, seek forward to 7..8 (the cache evicts 1..3), seek back to
+/// 5..6: the anchor walk from segment 3 must still number them 5 and 6,
+/// although segment 3's bytes are gone. Before the fix, eviction cleared
+/// the row size the walk needs, the walk gave up, and the segments were
+/// cached under YouTube's numbers (1005, 1006), where no player asks.
+#[tokio::test]
+async fn segments_after_a_backward_seek_past_evicted_anchors_keep_their_numbers() {
+    let (shared, base) = anchored_shared();
+    let notify = Arc::new(Notify::new());
+    for sequence in [1, 2, 3, 7, 8, 5, 6] {
+        assert!(deliver(&shared, &notify, anchored_segment(base, sequence)));
+    }
+    let state = shared.lock().expect("test lock");
+    let key = FormatKey::from_format_id(&video_format());
+    let format = &state.formats[&key];
+    let cached: Vec<i64> = format.segments.keys().copied().collect();
+    assert_eq!(
+        cached,
+        vec![5, 6],
+        "the last two segments, under index numbers"
+    );
+    for (&sequence, segment) in &format.segments {
+        assert_eq!(
+            segment.data[0],
+            u8::try_from(sequence).expect("small"),
+            "segment {sequence} holds its own bytes"
+        );
+    }
+    assert!(
+        format.timeline.keys().all(|&sequence| sequence <= 10),
+        "no row in YouTube's numbering: {:?}",
+        format.timeline.keys().collect::<Vec<_>>()
+    );
+    // Callers still see evicted rows as evicted.
+    assert_eq!(format.timeline[&3].byte_len, None, "segment 3 was evicted");
+    assert_eq!(format.timeline[&5].byte_len, Some(ANCHOR_SEG_BYTES));
+    let offsets: Vec<i64> = format
+        .anchored_bytes
+        .iter()
+        .map(|&(offset, _)| offset)
+        .collect();
+    assert!(
+        offsets.windows(2).all(|pair| pair[0] < pair[1]),
+        "anchors stay in offset order without repeats: {offsets:?}"
+    );
+}
+
+/// A segment cached again after its eviction is visible again, and a
+/// resent segment adds no second anchor.
+#[tokio::test]
+async fn a_segment_cached_again_after_eviction_is_visible_again() {
+    let (shared, base) = anchored_shared();
+    let notify = Arc::new(Notify::new());
+    for sequence in [1, 2, 3, 1] {
+        assert!(deliver(&shared, &notify, anchored_segment(base, sequence)));
+    }
+    let state = shared.lock().expect("test lock");
+    let key = FormatKey::from_format_id(&video_format());
+    let format = &state.formats[&key];
+    assert!(
+        format.segments.contains_key(&1),
+        "segment 1 is cached again"
+    );
+    assert_eq!(
+        format.timeline[&1].byte_len,
+        Some(ANCHOR_SEG_BYTES),
+        "and its row says so"
+    );
+    assert_eq!(format.anchored_bytes.len(), 3, "one anchor per offset");
+}
+
+/// The assembly cap must hold at least one segment the cache accepts.
+#[tokio::test]
+async fn open_rejects_an_assembly_cap_below_the_segment_cap() {
+    let limits = StreamLimits {
+        max_cached_bytes: 1000,
+        max_segment_bytes: 100,
+        max_assembling_bytes: 99,
+        ..StreamLimits::default()
+    };
+    let transport = ScriptedTransport::new(vec![parked()]);
+    let opened = SabrStream::open(
+        crate::session::session_tests::fake_input(),
+        transport,
+        limits,
+    );
+    assert!(
+        matches!(
+            opened,
+            Err(StreamError::SessionFailed(SabrSessionError::InvalidInput(
+                _
+            )))
+        ),
+        "an assembly cap below the segment cap is rejected"
+    );
+}

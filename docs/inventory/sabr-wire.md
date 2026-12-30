@@ -168,6 +168,28 @@ video (library only; no routes exist yet). Non-obvious behaviour:
 - `transport::IdleTimeoutStream` enforces `SEGMENT_IDLE_TIMEOUT` (30 s) per
   chunk and maps the deadline to `TransportError::Timeout`; the driver
   turns a stalled stream into `SabrSessionError::Stalled`.
+- **Partial segments** (decisions-d3): media headers carry a one-byte id,
+  so a hostile server can hold 256 segments open at once, each up to
+  `MAX_SEGMENT_DATA_BYTES` (16 MiB): about 4 GiB per session. All open
+  segments together are capped (`StreamLimits::max_assembling_bytes`,
+  `SabrSession::start_with_assembly_cap`, default
+  `DEFAULT_MAX_ASSEMBLING_BYTES` = 64 MiB); a media part past it ends the
+  session as `SegmentTooLarge`, the error callers already map (502). A
+  header's size hint (`segment_length_bytes`) reserves only what the cap
+  still allows. Why 64 MiB, from the sizes we have: segments are 5.24 s
+  (sidx, below); 243 (VP9 360p) seq 1 was 131 920 B live; the 1080p60
+  player fixture (rustypipe `testfiles/player`, itag 299) peaks at
+  4.19 Mbit/s, ~2.7 MB a segment; no 4K fixture exists, but 2160p at
+  20–25 Mbit/s would be 13–16 MB a segment (inferred), the per-segment
+  cap. YouTube keeps one segment per pushed format open (video + audio,
+  a third during a quality ramp such as 243 → 271), so four maximal
+  segments is ample, and real 1080p traffic stays under ~6 MB open.
+  256 MiB would allow 320 MiB per stream with the 64 MiB cache, 5 GiB
+  for a full table of 16; 64 MiB keeps that at 2 GiB.
+- **PO-token mint timeout** (decisions-d3): the web-1 refresh awaits the
+  mint before the next request; a mint taking longer than `MINT_TIMEOUT`
+  (20 s, twice botguard's own `BOTGUARD_CALL_TIMEOUT` of 10 s) counts as
+  a failed mint: the request goes out with the old token.
 
 ## Random-access stream layer (yt-sabr-3a)
 
@@ -202,7 +224,13 @@ cache; callers fetch by `(format, sequence)` with `get_init` /
   cannot resume at an offset).
 - **Cache**: `max_cached_bytes` (default 64 MiB) with a global LRU over
   `(format, sequence)`; eviction keeps timeline rows (`byte_len` → None)
-  so estimates survive. `max_segment_bytes` (default 16 MiB, must be
+  so estimates survive; each row also keeps its stream length
+  (`stream_len`) through eviction, for the byte-anchor walk. Until
+  decisions-d3 eviction cleared the only size, and a segment anchored
+  past an evicted row (seek forward, evict, seek back) fell back to
+  YouTube's own number (`1005` instead of `5`), where no player asks.
+  Anchors are kept sorted by offset, one per offset. `max_segment_bytes`
+  (default 16 MiB, must be
   < the cache cap): an oversized segment ends the stream as
   `SessionFailed(SabrSessionError::SegmentTooLarge)`. `open` rejects
   nonsense limits (`InvalidInput`) instead of livelocking.
