@@ -11,6 +11,8 @@
 
 use std::fmt;
 
+use bytes::Bytes;
+
 use crate::proto::{self, ProtoError, Reader, Value, expect_bytes, expect_varint, varint_to_i64};
 
 /// `visibility` value meaning the player is visible.
@@ -1215,8 +1217,8 @@ pub enum DecodedPart {
     Media {
         /// The 1-byte segment header id prefixing the payload.
         header_id: u8,
-        /// The media bytes themselves.
-        bytes: Vec<u8>,
+        /// The media bytes themselves (a view of the part payload).
+        bytes: Bytes,
     },
     /// The end marker of the current segment.
     MediaEnd,
@@ -1241,26 +1243,27 @@ pub enum DecodedPart {
         /// Raw UMP part type.
         part_type: u32,
         /// Raw payload.
-        payload: Vec<u8>,
+        payload: Bytes,
     },
 }
 
 /// Decodes one UMP payload by its part type. Only the wire layer is
 /// applied; session rules (redirect limits, backoff caps) are the
-/// session driver's job.
-pub fn classify(part_type: u32, payload: &[u8]) -> Result<DecodedPart, ProtoError> {
+/// session driver's job. Media and unknown parts keep views of `payload`
+/// instead of copies.
+pub fn classify(part_type: u32, payload: &Bytes) -> Result<DecodedPart, ProtoError> {
     use crate::ump::part_type;
     match part_type {
         part_type::MEDIA_HEADER => Ok(DecodedPart::MediaHeader(SabrMediaHeader::from_bytes(
             payload,
         )?)),
         part_type::MEDIA => {
-            let Some((&header_id, bytes)) = payload.split_first() else {
+            let Some(&header_id) = payload.first() else {
                 return Err(ProtoError::Truncated);
             };
             Ok(DecodedPart::Media {
                 header_id,
-                bytes: bytes.to_vec(),
+                bytes: payload.slice(1..),
             })
         }
         part_type::MEDIA_END => Ok(DecodedPart::MediaEnd),
@@ -1286,7 +1289,7 @@ pub fn classify(part_type: u32, payload: &[u8]) -> Result<DecodedPart, ProtoErro
         )),
         other => Ok(DecodedPart::Unknown {
             part_type: other,
-            payload: payload.to_vec(),
+            payload: payload.clone(),
         }),
     }
 }

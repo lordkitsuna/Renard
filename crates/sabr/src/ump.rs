@@ -9,6 +9,8 @@
 use std::error::Error;
 use std::fmt;
 
+use bytes::{Bytes, BytesMut};
+
 /// Largest part payload we accept, in bytes. A single 4K media part has
 /// been observed well under this; anything bigger is treated as hostile
 /// or corrupt input and rejected before the payload is allocated.
@@ -180,8 +182,8 @@ pub fn write_compact_int(value: u64, out: &mut Vec<u8>) -> Result<(), UmpError> 
 pub struct Part {
     /// Raw UMP part type number (see [`part_type`] for the known ones).
     pub part_type: u32,
-    /// Payload bytes, owned.
-    pub payload: Vec<u8>,
+    /// Payload bytes: a shared view of the reader's buffer (no copy).
+    pub payload: Bytes,
 }
 
 /// Incremental UMP part reader. Feed arbitrary byte chunks with
@@ -193,7 +195,7 @@ pub struct Part {
 /// is parsed, before its bytes are buffered or allocated.
 #[derive(Debug)]
 pub struct UmpReader {
-    buf: Vec<u8>,
+    buf: BytesMut,
     limit: u64,
 }
 
@@ -213,7 +215,7 @@ impl UmpReader {
     /// Reader with a custom per-part payload limit, in bytes.
     pub fn with_limit(limit: u64) -> Self {
         Self {
-            buf: Vec::new(),
+            buf: BytesMut::new(),
             limit,
         }
     }
@@ -277,11 +279,10 @@ impl UmpReader {
         if self.buf.len() - header_len < size {
             return Ok(None);
         }
-        let payload = self
-            .buf
-            .drain(..header_len + size)
-            .skip(header_len)
-            .collect();
+        // Split the part off the front instead of draining it: no copy of
+        // the payload and no shift of the bytes behind it.
+        let mut frame = self.buf.split_to(header_len + size);
+        let payload = frame.split_off(header_len).freeze();
         Ok(Some(Part { part_type, payload }))
     }
 

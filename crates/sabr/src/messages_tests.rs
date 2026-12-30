@@ -1,3 +1,5 @@
+use bytes::Bytes;
+
 use crate::messages::{
     self, BufferedRange, ClientAbrState, ClientInfo, DecodedPart, FormatId,
     FormatInitializationMetadata, NextRequestPolicy, ProtectionState, SabrContext, SabrMediaHeader,
@@ -291,7 +293,7 @@ fn interleaved_stream_classifies_into_typed_parts() {
         decoded[1],
         DecodedPart::Media {
             header_id: 7,
-            bytes: b"MX".to_vec(),
+            bytes: Bytes::from_static(b"MX"),
         },
     );
     match &decoded[2] {
@@ -306,7 +308,7 @@ fn interleaved_stream_classifies_into_typed_parts() {
         decoded[4],
         DecodedPart::Unknown {
             part_type: 1234,
-            payload: b"future".to_vec(),
+            payload: Bytes::from_static(b"future"),
         },
     );
 }
@@ -314,7 +316,7 @@ fn interleaved_stream_classifies_into_typed_parts() {
 #[test]
 fn media_part_without_header_id_is_truncated() {
     assert_eq!(
-        classify(part_type::MEDIA, &[]),
+        classify(part_type::MEDIA, &Bytes::new()),
         Err(crate::proto::ProtoError::Truncated)
     );
 }
@@ -323,7 +325,7 @@ fn media_part_without_header_id_is_truncated() {
 fn reload_player_response_is_typed() {
     let part = Part {
         part_type: part_type::RELOAD_PLAYER_RESPONSE,
-        payload: Vec::new(),
+        payload: Bytes::new(),
     };
     assert_eq!(
         classify(part.part_type, &part.payload),
@@ -346,7 +348,7 @@ fn malformed_payloads_error_instead_of_panicking() {
     ];
     for (kind, bytes) in valid {
         for cut in 0..=bytes.len() {
-            let _ = classify(kind, &bytes[..cut]);
+            let _ = classify(kind, &Bytes::copy_from_slice(&bytes[..cut]));
         }
     }
     // Pseudo-random payloads for every known part type.
@@ -372,7 +374,7 @@ fn malformed_payloads_error_instead_of_panicking() {
             payload.push((state >> 33) as u8);
         }
         for &kind in &kinds {
-            let _ = classify(kind, &payload);
+            let _ = classify(kind, &Bytes::copy_from_slice(&payload));
         }
         let _ = SabrMediaHeader::from_bytes(&payload);
         let _ = NextRequestPolicy::from_bytes(&payload);

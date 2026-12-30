@@ -1551,6 +1551,15 @@ async fn handle_part(
                 // ramps the push away from it (yt-sabr-4d live runs).
                 vars.pins.adopt(&format);
             }
+            // The header names the segment's exact size: reserve it once,
+            // so the bytes are not copied again each time the buffer
+            // grows, and the cached segment keeps no spare capacity the
+            // stream's byte cap does not count. Only a hint: more bytes
+            // still grow the buffer, and the size limit still applies.
+            let capacity = header
+                .segment_length_bytes
+                .and_then(|length| usize::try_from(length).ok())
+                .map_or(0, |length| length.min(MAX_SEGMENT_DATA_BYTES));
             let entry = Assembling {
                 format,
                 is_initialization: is_init,
@@ -1559,7 +1568,7 @@ async fn handle_part(
                 duration_ms: header.resolved_duration_ms(),
                 bitrate_bps: header.bitrate_bps,
                 start_byte_range: header.start_byte_range,
-                data: Vec::new(),
+                data: Vec::with_capacity(capacity),
             };
             vars.assembling.insert(header.header_id, entry);
             Ok(PartAction::Continue)

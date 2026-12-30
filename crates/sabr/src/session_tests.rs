@@ -911,7 +911,7 @@ async fn unknown_part_types_are_observed_not_fatal() {
     assert_eq!(segments(&items).len(), 1, "an unknown part is ignored");
     // classify itself agrees that 99 is unknown:
     assert!(matches!(
-        classify(99, b"x"),
+        classify(99, &Bytes::from_static(b"x")),
         Ok(DecodedPart::Unknown { part_type: 99, .. })
     ));
 }

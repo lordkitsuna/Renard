@@ -1,3 +1,5 @@
+use bytes::Bytes;
+
 use crate::ump::{
     self, MAX_COMPACT_INT_VALUE, MAX_PART_PAYLOAD_BYTES, Part, UmpError, UmpReader, part_type,
     read_compact_int, write_compact_int,
@@ -125,23 +127,23 @@ fn fixture_stream_parses_identically_whole_or_byte_by_byte() {
     let expected = vec![
         Part {
             part_type: part_type::MEDIA_HEADER,
-            payload: b"header-bytes".to_vec(),
+            payload: Bytes::from_static(b"header-bytes"),
         },
         Part {
             part_type: part_type::MEDIA,
-            payload: vec![0x07, b'M', b'X'],
+            payload: Bytes::from_static(&[0x07, b'M', b'X']),
         },
         Part {
             part_type: part_type::MEDIA_END,
-            payload: Vec::new(),
+            payload: Bytes::new(),
         },
         Part {
             part_type: part_type::NEXT_REQUEST_POLICY,
-            payload: vec![0x20, 0xFA],
+            payload: Bytes::from_static(&[0x20, 0xFA]),
         },
         Part {
             part_type: 77,
-            payload: b"opaque".to_vec(),
+            payload: Bytes::from_static(b"opaque"),
         },
     ];
     assert_eq!(parse_whole(&stream), Ok(expected.clone()));
@@ -165,7 +167,7 @@ fn truncated_header_and_payload_report_typed_errors() {
 fn complete_part() -> Part {
     Part {
         part_type: part_type::MEDIA,
-        payload: vec![1, 2, 3, 4],
+        payload: Bytes::from_static(&[1, 2, 3, 4]),
     }
 }
 
@@ -215,7 +217,7 @@ fn unknown_part_type_passes_through_untouched() {
         parts,
         vec![Part {
             part_type: 4242,
-            payload: b"anything".to_vec(),
+            payload: Bytes::from_static(b"anything"),
         }]
     );
 }
