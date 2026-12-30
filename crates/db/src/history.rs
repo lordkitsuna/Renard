@@ -156,33 +156,42 @@ impl Db {
         .await?)
     }
 
-    /// The user's most recent YouTube watches, newest first, up to `limit` rows;
-    /// when `before` is given only watches strictly older than it are listed.
+    /// The user's most recent YouTube watches, newest first (then by video
+    /// id inside one millisecond), up to `limit` rows. `before` is the
+    /// cursor of the previous page: its last row's watch time (compared
+    /// to the millisecond, as the API hands it out) and, when given, its
+    /// video id, so rows of that same millisecond after it are not skipped.
     pub async fn list_history(
         &self,
         user_id: Uuid,
         limit: i64,
-        before: Option<OffsetDateTime>,
+        before: Option<(OffsetDateTime, Option<&str>)>,
     ) -> Result<Vec<HistoryRow>, DbError> {
         let rows =
             match before {
-                Some(before) => sqlx::query_as::<_, HistoryRow>(
+                Some((before, after_id)) => sqlx::query_as::<_, HistoryRow>(
                     "SELECT service, video_id, title, uploader_name, uploader_url, thumbnail_url, \
-                        duration, position_seconds, watched_at \
-                 FROM watch_history \
-                 WHERE user_id = $1 AND service = 'youtube' AND watched_at < $2 \
-                 ORDER BY watched_at DESC, video_id LIMIT $3",
+                            duration, position_seconds, watched_at \
+                     FROM watch_history \
+                     WHERE user_id = $1 AND service = 'youtube' \
+                       AND (date_trunc('milliseconds', watched_at) \
+                                < date_trunc('milliseconds', $2::timestamptz) \
+                            OR (date_trunc('milliseconds', watched_at) \
+                                    = date_trunc('milliseconds', $2::timestamptz) \
+                                AND $3::text IS NOT NULL AND video_id > $3)) \
+                     ORDER BY date_trunc('milliseconds', watched_at) DESC, video_id LIMIT $4",
                 )
                 .bind(user_id)
                 .bind(before)
+                .bind(after_id)
                 .bind(limit)
                 .fetch_all(&self.pool)
                 .await?,
                 None => sqlx::query_as::<_, HistoryRow>(
                     "SELECT service, video_id, title, uploader_name, uploader_url, thumbnail_url, \
-                        duration, position_seconds, watched_at \
-                 FROM watch_history WHERE user_id = $1 AND service = 'youtube' \
-                 ORDER BY watched_at DESC, video_id LIMIT $2",
+                            duration, position_seconds, watched_at \
+                     FROM watch_history WHERE user_id = $1 AND service = 'youtube' \
+                     ORDER BY date_trunc('milliseconds', watched_at) DESC, video_id LIMIT $2",
                 )
                 .bind(user_id)
                 .bind(limit)

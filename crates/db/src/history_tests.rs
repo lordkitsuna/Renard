@@ -79,7 +79,7 @@ async fn watch_history_round_trip() {
     assert_eq!(page.len(), 2, "limit caps the page");
     let before = page[1].watched_at;
     let older = db
-        .list_history(alice.id, 10, Some(before))
+        .list_history(alice.id, 10, Some((before, None)))
         .await
         .expect("paged list succeeds");
     assert_eq!(older.len(), 1, "before excludes the newer rows");
@@ -221,5 +221,57 @@ async fn watched_video_ids_answers_only_for_the_ids_asked() {
             .expect("an empty lookup succeeds")
             .is_empty(),
         "no ids asked, none answered"
+    );
+}
+
+/// Paging walks every row once even when several share one millisecond:
+/// the cursor's video id breaks the tie.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn history_pages_do_not_skip_rows_of_one_millisecond() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create alice succeeds");
+    let ids = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"];
+    for id in ids {
+        db.record_watch(alice.id, id, 10, Some(100), None, None, None, None)
+            .await
+            .expect("record succeeds");
+    }
+    // All four in one millisecond, at different microseconds.
+    sqlx::query(
+        "UPDATE watch_history SET watched_at = \
+             '2026-12-30 10:00:00.123'::timestamptz \
+             + (ascii(video_id) - 97) * interval '1 microsecond' \
+         WHERE user_id = $1",
+    )
+    .bind(alice.id)
+    .execute(db.pool())
+    .await
+    .expect("set the times");
+    let mut seen = Vec::new();
+    let mut cursor: Option<(time::OffsetDateTime, String)> = None;
+    for _ in 0..10 {
+        let page = db
+            .list_history(
+                alice.id,
+                3,
+                cursor.as_ref().map(|(at, id)| (*at, Some(id.as_str()))),
+            )
+            .await
+            .expect("page succeeds");
+        let Some(last) = page.last() else {
+            break;
+        };
+        cursor = Some((last.watched_at, last.video_id.clone()));
+        seen.extend(page.iter().map(|row| row.video_id.clone()));
+    }
+    assert_eq!(
+        seen,
+        ids.to_vec(),
+        "every row once, in id order inside the millisecond"
     );
 }

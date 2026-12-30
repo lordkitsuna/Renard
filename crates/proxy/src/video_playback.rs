@@ -1,6 +1,5 @@
 //! The `GET /videoplayback` passthrough handler and the proxy router.
 
-use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
@@ -128,10 +127,13 @@ pub async fn video_playback(
             let text = value
                 .to_str()
                 .map_err(|_| ProxyError::BadRange("non-UTF-8 range header".to_string()))?;
-            ByteRange::from_str(text)
+            ByteRange::resolve(text, content_length)
         })
-        .transpose()?;
-    let mut forward_range_header = false;
+        .transpose()?
+        .flatten();
+    // A suffix range with no known length resolves to nothing: the header
+    // then goes upstream as it is.
+    let mut forward_range_header = range_header.is_some() && client_range.is_none();
     if !pairs.iter().any(|(key, _)| key == "range")
         && let Some(range) = client_range
     {
@@ -172,6 +174,7 @@ pub async fn video_playback(
     let upstream_response = upstream.send().await?;
     let headers = upstream_response.headers().clone();
     let mut status = upstream_response.status();
+    crate::proxy_error::refuse_redirect(status)?;
 
     let content_range = if range_header.is_some() && status == StatusCode::OK {
         client_range.and_then(|range| {

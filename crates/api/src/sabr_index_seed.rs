@@ -94,7 +94,10 @@ pub(crate) fn seed_urls(
     plain: Option<&Streams>,
 ) -> HashMap<i32, String> {
     let mut urls = HashMap::new();
-    for meta in fresh.video_streams.iter().chain(fresh.audio_streams.iter()) {
+    // The pool the session asks for (dubbed tracks share the original's
+    // itags; a dub's entry would take the original's slot).
+    let fresh_audio = crate::sabr_serve::original_audio(&fresh.audio_streams);
+    for meta in fresh.video_streams.iter().chain(fresh_audio.iter()) {
         if let Some(url) = fresh_urls.get(&meta.itag) {
             urls.insert(meta.itag, url.clone());
             continue;
@@ -106,6 +109,7 @@ pub(crate) fn seed_urls(
                 .chain(plain.audio_streams.iter())
                 .find(|candidate| {
                     candidate.itag == meta.itag
+                        && candidate.xtags == meta.xtags
                         && candidate.last_modified.is_some()
                         && candidate.last_modified == meta.last_modified
                 })
@@ -120,13 +124,19 @@ pub(crate) fn seed_urls(
     urls
 }
 
-/// The player metadata of one itag (video or audio).
-fn player_meta(streams: &Streams, itag: i32) -> Option<&PipedStream> {
+/// The player metadata of one itag (video, or audio of the original
+/// track: a dubbed track shares the itag but not the byte ranges).
+fn player_meta(streams: &Streams, itag: i32) -> Option<PipedStream> {
     streams
         .video_streams
         .iter()
-        .chain(streams.audio_streams.iter())
         .find(|stream| stream.itag == itag)
+        .cloned()
+        .or_else(|| {
+            crate::sabr_serve::original_audio(&streams.audio_streams)
+                .into_iter()
+                .find(|stream| stream.itag == itag)
+        })
 }
 
 /// Fetch every seed concurrently and hand the bytes to the stream. A

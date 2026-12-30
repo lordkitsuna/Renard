@@ -2763,3 +2763,22 @@ decisions-b1 (12-30, owner: the numbered decision list, all as recommended):
 - Smoke: `watch_reports_sent` clears this browser's saved position before
   its load (a resume to 66 s preceded the check's seek); the check also
   records the video's state when it seeks. Confirmed at the next batch run.
+
+decisions-b2 (12-30, owner's decision list, as recommended):
+- 2/3: `ServerConfig::secret_warnings`: a `[proxy] hash_secret` under 32
+  characters and an unset `[twitch] token_key` are warned about at
+  startup and by `check-config` (never quoting the secret); nothing is
+  refused. `MIN_SECRET_CHARS` shared with the `token_key` check.
+- 50: proxy Range: suffix ranges served, unsatisfiable ranges 416 with
+  `Content-Range: bytes */CLEN`; an unfollowed upstream 3xx (and the
+  `/twitchvod` redirect refusal) is 502 on every route
+  (`proxy_error::refuse_redirect`). docs/inventory/proxy.md.
+- 53: the sabr crate's poisoned-lock recovery is one helper,
+  `lock_or_recover` (same behaviour).
+- 55: history pages key on (watch millisecond, video id): `list_history`
+  takes the previous page's last id; `/x/history` takes `beforeId` and
+  answers `nextBeforeId` (openapi.json), the web "Older" link carries
+  `before_id`. Old cursors without the id still work.
+- 56: SABR index seeds take metadata and plain URLs from the original
+  audio track only (a dub shares the itag, not the byte ranges), and
+  match the plain answer's file by `xtags` too.

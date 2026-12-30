@@ -166,7 +166,7 @@ pub(crate) fn history_body(
         @if rows.len() >= PAGE_SIZE {
             @if let Some(last) = rows.last() {
                 p class="history-more" {
-                    a class="button-link" href=(format!("{PAGE}?before={}", last.watched_at.unix_timestamp_nanos())) {
+                    a class="button-link" href=(older_link(last)) {
                         "Older"
                     }
                 }
@@ -175,7 +175,18 @@ pub(crate) fn history_body(
     }
 }
 
-/// `GET /ui/history[?before=<unix ns>]`: one page of the user's watches.
+/// The "Older" link after `last`: its watch time and video id, so the
+/// next page starts right after it even inside one millisecond.
+fn older_link(last: &HistoryRow) -> String {
+    format!(
+        "{PAGE}?before={}&before_id={}",
+        last.watched_at.unix_timestamp_nanos(),
+        last.video_id
+    )
+}
+
+/// `GET /ui/history[?before=<unix ns>[&before_id=<video id>]]`: one page of
+/// the user's watches.
 pub async fn history_page<E>(
     state: State<ApiState<E>>,
     session: Result<WebSession, WebSessionRejection>,
@@ -201,7 +212,11 @@ where
         .and_then(|v| v.parse::<i128>().ok())
         .and_then(|ns| OffsetDateTime::from_unix_timestamp_nanos(ns).ok());
     let limit = i64::try_from(PAGE_SIZE).unwrap_or(30);
-    let body = match db.list_history(user.id, limit, before).await {
+    let before_id = query
+        .get("before_id")
+        .and_then(|id| api::VideoId::try_new(id).ok());
+    let cursor = before.map(|at| (at, before_id.as_ref().map(api::VideoId::as_str)));
+    let body = match db.list_history(user.id, limit, cursor).await {
         Ok(rows) => {
             let rows: Vec<HistoryRow> = rows
                 .into_iter()

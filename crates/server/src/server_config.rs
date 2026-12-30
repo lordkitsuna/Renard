@@ -14,6 +14,10 @@ use crate::rate_limit_section::RateLimitSection;
 use crate::relay_section::RelaySection;
 
 /// The server config.
+/// The shortest secret worth its name: `[twitch] token_key` must be this
+/// long, and a shorter `[proxy] hash_secret` is warned about.
+const MIN_SECRET_CHARS: usize = 32;
+
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfig {
@@ -398,10 +402,12 @@ impl ServerConfig {
             .twitch
             .token_key
             .as_deref()
-            .is_some_and(|key| key.chars().count() < 32)
+            .is_some_and(|key| key.chars().count() < MIN_SECRET_CHARS)
         {
             return Err(ConfigError::Validation {
-                message: "[twitch] token_key must be at least 32 characters".to_string(),
+                message: format!(
+                    "[twitch] token_key must be at least {MIN_SECRET_CHARS} characters"
+                ),
             });
         }
         crate::logging::Level::parse(&self.log_level)
@@ -425,6 +431,34 @@ impl ServerConfig {
                       (for example the output of `openssl rand -hex 32`)"
                 .to_string(),
         })
+    }
+
+    /// Warnings about secrets that work but are weak, for the startup log
+    /// and `check-config` (owner decisions 2 and 3, 12-30): never the
+    /// secrets themselves, only what is wrong with them.
+    pub fn secret_warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let hash_secret_chars = self
+            .proxy
+            .hash_secret
+            .as_deref()
+            .map_or(0, |secret| secret.trim().chars().count());
+        if hash_secret_chars > 0 && hash_secret_chars < MIN_SECRET_CHARS {
+            warnings.push(format!(
+                "[proxy] hash_secret is shorter than {MIN_SECRET_CHARS} characters: a signed \
+                 link lets anyone guess it offline and open the proxy (for example \
+                 `openssl rand -hex 32`)"
+            ));
+        }
+        if self.twitch.token_key.is_none() {
+            warnings.push(
+                "[twitch] token_key is not set: stored Twitch tokens and YouTube cookies \
+                 are encrypted with a key derived from [proxy] hash_secret, the same \
+                 secret that signs every proxy link"
+                    .to_string(),
+            );
+        }
+        warnings
     }
 
     /// Loads the config from `path`, or returns the defaults when `path`
@@ -677,6 +711,33 @@ hash_secret = "secret"
                 "zero or inconsistent rate limit values are rejected: {text}"
             );
         }
+    }
+
+    #[test]
+    fn weak_secrets_are_warned_about_without_quoting_them() {
+        let short: ServerConfig =
+            toml::from_str("[proxy]\nhash_secret = \"s3cretvalue\"\n").expect("parses");
+        let warnings = short.secret_warnings();
+        assert_eq!(
+            warnings.len(),
+            2,
+            "a short secret and no token_key: {warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .all(|warning| !warning.contains("s3cretvalue")),
+            "a warning never quotes the secret"
+        );
+        let strong: ServerConfig = toml::from_str(&format!(
+            "[proxy]\nhash_secret = \"{0}\"\n[twitch]\ntoken_key = \"{0}\"\n",
+            "a".repeat(MIN_SECRET_CHARS)
+        ))
+        .expect("parses");
+        assert!(
+            strong.secret_warnings().is_empty(),
+            "long secrets and a token_key: no warning"
+        );
     }
 
     #[test]

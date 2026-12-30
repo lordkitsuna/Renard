@@ -465,10 +465,7 @@ impl std::fmt::Debug for SabrStream {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Formats and cached sizes only — never segment data, never the
         // session URL.
-        let shared = match self.shared.lock() {
-            Ok(shared) => shared,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let shared = crate::lock_or_recover(&self.shared);
         f.debug_struct("SabrStream")
             .field("formats", &shared.order.len())
             .field("cached_bytes", &shared.cached_bytes)
@@ -596,10 +593,7 @@ impl SabrStream {
     /// the underlying session, in the order seen — evidence only, values
     /// only. A repeated `2` or a `3` is the PO-token wall.
     pub fn protection_status_values(&self) -> Vec<i32> {
-        match self.protection_statuses.lock() {
-            Ok(seen) => seen.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        crate::lock_or_recover(&self.protection_statuses).clone()
     }
 
     /// Whether the player response this stream was opened from scheduled
@@ -613,10 +607,7 @@ impl SabrStream {
     /// first answer stretch their own deadlines past it: googlevideo
     /// hands out 4–24 s waits before the first media (2026-12-24).
     pub fn server_wait_until(&self) -> Option<tokio::time::Instant> {
-        let until = match self.server_wait.lock() {
-            Ok(slot) => *slot,
-            Err(poisoned) => *poisoned.into_inner(),
-        }?;
+        let until = (*crate::lock_or_recover(&self.server_wait))?;
         (until > tokio::time::Instant::now()).then_some(until)
     }
 
@@ -624,10 +615,7 @@ impl SabrStream {
     /// started waiting before (or during) the wait gets its full
     /// `request_wait` once the wait is over.
     fn stretched(&self, deadline: tokio::time::Instant) -> tokio::time::Instant {
-        let request_wait = match self.shared.lock() {
-            Ok(shared) => shared.limits.request_wait,
-            Err(poisoned) => poisoned.into_inner().limits.request_wait,
-        };
+        let request_wait = crate::lock_or_recover(&self.shared).limits.request_wait;
         match self.server_wait_until() {
             Some(until) => deadline.max(until + request_wait),
             None => deadline,
@@ -638,11 +626,7 @@ impl SabrStream {
     /// selection order (video formats first). Snapshot: cheap clone, no
     /// lock held afterwards.
     pub fn formats(&self) -> Vec<FormatDescription> {
-        let shared = self.shared.lock();
-        let shared = match shared {
-            Ok(shared) => shared,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let shared = crate::lock_or_recover(&self.shared);
         shared
             .order
             .iter()
@@ -744,10 +728,7 @@ impl SabrStream {
     /// Wall time of the most recent caller request; the table uses this
     /// for idle expiry.
     fn last_request(&self) -> tokio::time::Instant {
-        let shared = match self.shared.lock() {
-            Ok(shared) => shared,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let shared = crate::lock_or_recover(&self.shared);
         shared.last_request
     }
 
@@ -776,10 +757,7 @@ impl SabrStream {
         mut probe: impl FnMut(&mut Shared) -> Lookup,
     ) -> Result<Bytes, StreamError> {
         let mut deadline = {
-            let mut shared = match self.shared.lock() {
-                Ok(shared) => shared,
-                Err(poisoned) => poisoned.into_inner(),
-            };
+            let mut shared = crate::lock_or_recover(&self.shared);
             shared.last_request = tokio::time::Instant::now();
             tokio::time::Instant::now() + shared.limits.request_wait
         };
@@ -790,10 +768,7 @@ impl SabrStream {
         waiter.as_mut().enable();
         loop {
             let demand = {
-                let mut shared = match self.shared.lock() {
-                    Ok(shared) => shared,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
+                let mut shared = crate::lock_or_recover(&self.shared);
                 shared.last_request = tokio::time::Instant::now();
                 match probe(&mut shared) {
                     Lookup::Found(bytes) => return Ok(bytes),
@@ -823,10 +798,7 @@ impl SabrStream {
                     continue;
                 }
                 // One last probe: the wake-up and the deadline can race.
-                let mut shared = match self.shared.lock() {
-                    Ok(shared) => shared,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
+                let mut shared = crate::lock_or_recover(&self.shared);
                 return match probe(&mut shared) {
                     Lookup::Found(bytes) => Ok(bytes),
                     Lookup::Fatal(error) => Err(error),
@@ -1105,10 +1077,7 @@ async fn run_pump(
 /// Cache one delivered segment. Returns false when the stream had to
 /// end because the segment was oversized.
 fn deliver(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, segment: SabrSegment) -> bool {
-    let mut shared = match shared.lock() {
-        Ok(shared) => shared,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let mut shared = crate::lock_or_recover(shared);
     shared.answered = true;
     let key = FormatKey::from_format_id(&segment.format);
     if !shared.formats.contains_key(&key) {
@@ -1340,10 +1309,7 @@ fn record_format_initialization(
     notify: &Arc<Notify>,
     meta: crate::messages::FormatInitializationMetadata,
 ) {
-    let mut shared = match shared.lock() {
-        Ok(shared) => shared,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let mut shared = crate::lock_or_recover(shared);
     shared.answered = true;
     if let Some(format) = &meta.format {
         let key = FormatKey::from_format_id(format);
@@ -1364,10 +1330,7 @@ fn record_format_initialization(
 /// Record the session's end (clean or with a cause) and wake waiters.
 /// The first terminal cause sticks.
 fn finish(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, reason: Option<SabrSessionError>) {
-    let mut shared = match shared.lock() {
-        Ok(shared) => shared,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let mut shared = crate::lock_or_recover(shared);
     if shared.terminal.is_none() {
         shared.terminal = Some(reason);
     }
@@ -1473,10 +1436,7 @@ fn release_gate<K: SabrStreamKey>(inner: &mut TableInner<K>, key: &K, gate: &Ope
 
 impl<K: SabrStreamKey> std::fmt::Debug for SabrStreamTable<K> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let inner = match self.inner.lock() {
-            Ok(inner) => inner,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let inner = crate::lock_or_recover(&self.inner);
         f.debug_struct("SabrStreamTable")
             .field("streams", &inner.streams.len())
             .field("opening", &inner.opening.len())
@@ -1498,10 +1458,7 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
 
     /// Number of live streams.
     pub fn len(&self) -> usize {
-        let inner = match self.inner.lock() {
-            Ok(inner) => inner,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let inner = crate::lock_or_recover(&self.inner);
         inner.streams.len()
     }
 
@@ -1512,10 +1469,7 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
 
     /// The live stream for `key`, without opening anything.
     pub fn get(&self, key: &K) -> Option<Arc<SabrStream>> {
-        let inner = match self.inner.lock() {
-            Ok(inner) => inner,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let inner = crate::lock_or_recover(&self.inner);
         inner.streams.get(key).cloned()
     }
 
@@ -1664,9 +1618,6 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
     }
 
     fn lock_inner(&self) -> std::sync::MutexGuard<'_, TableInner<K>> {
-        match self.inner.lock() {
-            Ok(inner) => inner,
-            Err(poisoned) => poisoned.into_inner(),
-        }
+        crate::lock_or_recover(&self.inner)
     }
 }

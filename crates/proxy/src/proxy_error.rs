@@ -33,20 +33,51 @@ pub enum ProxyError {
     /// instead of following them to another host.
     #[error("redirect refused")]
     RedirectRefused,
+    /// The range cannot be served from a file of this length (the length
+    /// when known): 416 with `Content-Range: bytes */LENGTH`.
+    #[error("range not satisfiable")]
+    RangeNotSatisfiable(Option<u64>),
     /// The upstream request failed.
     #[error("upstream request failed")]
     Upstream(#[from] reqwest::Error),
 }
 
+/// Refuses an upstream redirect the client would get as is: the proxy
+/// client stops at a redirect its allowlist refuses, and the response
+/// headers drop `Location`, so the client would get a 3xx going nowhere.
+/// A 304 is no redirect and passes.
+pub(crate) fn refuse_redirect(status: StatusCode) -> Result<(), ProxyError> {
+    if status.is_redirection() && status != StatusCode::NOT_MODIFIED {
+        return Err(ProxyError::RedirectRefused);
+    }
+    Ok(())
+}
+
 impl IntoResponse for ProxyError {
     fn into_response(self) -> Response {
-        let status = if matches!(self, ProxyError::Upstream(_)) {
-            StatusCode::BAD_GATEWAY
-        } else {
-            StatusCode::BAD_REQUEST
+        // A refused redirect is the upstream misbehaving, not the client.
+        let status = match self {
+            ProxyError::Upstream(_) | ProxyError::RedirectRefused => StatusCode::BAD_GATEWAY,
+            ProxyError::RangeNotSatisfiable(_) => StatusCode::RANGE_NOT_SATISFIABLE,
+            _ => StatusCode::BAD_REQUEST,
+        };
+        let content_range = match self {
+            ProxyError::RangeNotSatisfiable(Some(clen)) => {
+                axum::http::HeaderValue::from_str(&format!("bytes */{clen}")).ok()
+            }
+            _ => None,
         };
         let mut response = (status, self.to_string()).into_response();
         response.headers_mut().extend(cors_headers());
+        if let Some(value) = content_range {
+            response
+                .headers_mut()
+                .insert(axum::http::header::CONTENT_RANGE, value);
+        }
         response
     }
 }
+
+#[cfg(test)]
+#[path = "proxy_error_tests.rs"]
+mod proxy_error_tests;

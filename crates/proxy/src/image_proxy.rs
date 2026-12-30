@@ -70,6 +70,7 @@ pub async fn image_proxy(
         .header(header::USER_AGENT, USER_AGENT)
         .send()
         .await?;
+    crate::proxy_error::refuse_redirect(upstream_response.status())?;
     let headers = upstream_response.headers().clone();
     Ok(serve(cache, &key, admit, upstream_response, headers).await?)
 }

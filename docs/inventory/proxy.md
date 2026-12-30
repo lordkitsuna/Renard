@@ -37,3 +37,14 @@ Checks (2.4):
 - rewrite: main.rs:365, `query.get("rewrite") != Some("false")` — off only for exactly `rewrite=false`; skips manifest rewriting, body returned unchanged.
 
 POST (2.5): piped-proxy: client POST → 405 (main.rs:281-287); upstream POST only when `video_playback && c=WEB` (`is_web`, main.rs:398, 449-450) with a fixed `Body::from("x\0")` (main.rs:459); request headers forwarded by allow-list (main.rs:464-472); UMP responses are transformed by `UmpTransformStream` (ump_stream.rs:57) at main.rs:638. Ours: true client→upstream passthrough on `/videoplayback` and `/videoplayback/{*rest}` — client body streamed via `reqwest::Body::wrap_stream(body.into_data_stream())` (video_playback_post.rs), only `content-type`/`accept` request headers forwarded (allow-list), no UMP transform (the browser SABR adapter parses UMP itself); end-to-end SABR check deferred to phase 5 (needs rustypipe SABR fields).
+
+## Range and redirect answers (decisions-b2, 12-30)
+
+- `bytes=-N` (suffix) is served as `START-(clen-1)` when the URL carries
+  `clen`, forwarded upstream as it is otherwise; `bytes=-0` is 416.
+- A start at or past `clen`, or an end before the start, is 416 with
+  `Content-Range: bytes */CLEN` (no header without `clen`).
+- An upstream 3xx (other than 304) that the client would get as is (the
+  allowlist redirect policy stops at it, and `Location` is not passed on)
+  is 502 on every route; `/twitchvod` refusing redirects is 502 too (was
+  400).

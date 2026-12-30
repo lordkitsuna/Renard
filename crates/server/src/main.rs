@@ -94,6 +94,9 @@ fn main() {
             match cli::check_config(config.as_deref()) {
                 Ok(config) => {
                     println!("renard: config OK");
+                    for warning in config.secret_warnings() {
+                        println!("renard: warning: {warning}");
+                    }
                     for line in cli::botguard_report_lines(&config) {
                         println!("renard: {line}");
                     }
@@ -133,6 +136,9 @@ async fn main_inner(command: cli::Command) {
         &config.log_level,
         std::env::var("RUST_LOG").ok().as_deref(),
     ));
+    for warning in config.secret_warnings() {
+        server::logging::warn(&warning);
+    }
     match command {
         cli::Command::Serve { .. } => {
             if let Err(err) = run(config).await {

@@ -53,3 +53,13 @@ pub use ump::{
 
 #[cfg(test)]
 mod browser_layout_tests;
+
+/// Locks `mutex`, going on with its data when a holder panicked: every
+/// lock in this crate guards plain bookkeeping that stays usable, and a
+/// stream must keep serving its other viewers (one place for the rule
+/// the crate used in about twenty).
+pub(crate) fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

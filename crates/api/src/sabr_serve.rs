@@ -792,7 +792,7 @@ fn requested_streams(streams: &[PipedStream], cap: usize) -> Vec<&PipedStream> {
 /// would otherwise fill up with other languages, and the player could
 /// start in one of them). Streams without track information count as
 /// original, the same rule as the audio download.
-fn original_audio(streams: &[PipedStream]) -> Vec<PipedStream> {
+pub(crate) fn original_audio(streams: &[PipedStream]) -> Vec<PipedStream> {
     let original = |stream: &&PipedStream| {
         stream
             .audio_track_type

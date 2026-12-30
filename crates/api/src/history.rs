@@ -84,6 +84,10 @@ pub(crate) struct ListHistoryParams {
     limit: Option<i64>,
     #[serde(default)]
     before: Option<i64>,
+    /// The previous page's last video id (`nextBeforeId`): rows of the
+    /// same millisecond after it come next instead of being skipped.
+    #[serde(default, rename = "beforeId")]
+    before_id: Option<String>,
 }
 
 /// The body of the record route.
@@ -124,6 +128,7 @@ pub(crate) struct HistoryItem {
 pub(crate) struct HistoryResponse {
     items: Vec<HistoryItem>,
     next_before: Option<i64>,
+    next_before_id: Option<String>,
 }
 
 /// The response of the settings routes.
@@ -173,8 +178,17 @@ where
         .ok_or_else(|| ApiError::not_found(NOT_ENABLED).user_facing())?;
     let limit = parse_limit(params.limit)?;
     let before = parse_before(params.before)?;
+    let before_id = params
+        .before_id
+        .as_deref()
+        .map(|id| VideoId::try_new(id).map_err(|_| invalid_request()))
+        .transpose()?;
     let rows = db
-        .list_history(user.id, limit, before)
+        .list_history(
+            user.id,
+            limit,
+            before.map(|at| (at, before_id.as_ref().map(VideoId::as_str))),
+        )
         .await
         .map_err(|_| ApiError::unavailable("history lookup failed").user_facing())?;
     let items: Vec<HistoryItem> = rows
@@ -190,11 +204,14 @@ where
             )
         })
         .collect();
-    let next_before = items
-        .last()
-        .filter(|_| items.len() as i64 == limit)
-        .map(|item| item.watched_at);
-    Ok(Json(HistoryResponse { items, next_before }))
+    let last = items.last().filter(|_| items.len() as i64 == limit);
+    let next_before = last.map(|item| item.watched_at);
+    let next_before_id = last.map(|item| item.id.clone());
+    Ok(Json(HistoryResponse {
+        items,
+        next_before,
+        next_before_id,
+    }))
 }
 
 /// Record a watch: one row per video, latest watch wins; a best-effort

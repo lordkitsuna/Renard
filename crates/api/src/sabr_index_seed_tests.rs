@@ -216,3 +216,38 @@ fn only_allowed_upstream_hosts_are_fetched() {
         assert!(!upstream_allowed(bad), "{bad} is refused");
     }
 }
+
+#[test]
+fn a_dubbed_track_never_lends_its_ranges_or_url_to_the_original() {
+    let track = |kind: &str, init_end: i32, url: &str| PipedStream {
+        audio_track_type: Some(kind.to_string()),
+        xtags: Some(format!("lang={kind}")),
+        url: Some(url.to_string()),
+        last_modified: Some("17".to_string()),
+        ..stream(140, init_end, init_end + 1, init_end + 50)
+    };
+    // The dub comes first: an itag-only lookup would pick it.
+    let fresh = Streams {
+        audio_streams: vec![track("dubbed", 900, ""), track("original", 700, "")],
+        ..Default::default()
+    };
+    let plain = Streams {
+        audio_streams: vec![
+            track("dubbed", 900, "plain-dub"),
+            track("original", 700, "plain-original"),
+        ],
+        ..Default::default()
+    };
+    let urls = seed_urls(&fresh, &HashMap::new(), Some(&plain));
+    assert_eq!(
+        urls.get(&140).map(String::as_str),
+        Some("plain-original"),
+        "the original track's file, not the dub's"
+    );
+    let seeds = index_seeds(&fresh, &[described(140)], &urls);
+    assert_eq!(seeds.len(), 1, "one seed for the requested format");
+    assert_eq!(
+        seeds[0].init_len, 701,
+        "the original track's init range, not the dub's"
+    );
+}

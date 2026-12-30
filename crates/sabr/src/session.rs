@@ -1469,10 +1469,7 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
             )));
         }
         let until = tokio::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
-        match vars.server_wait.lock() {
-            Ok(mut slot) => *slot = Some(until),
-            Err(poisoned) => *poisoned.into_inner() = Some(until),
-        }
+        *crate::lock_or_recover(&vars.server_wait) = Some(until);
         // Sleep the backoff, but wake early if the consumer steers.
         tokio::select! {
             _ = tokio::time::sleep(std::time::Duration::from_millis(ms as u64)) => {}
@@ -2003,20 +2000,14 @@ impl SabrSession {
     /// `None` means a clean end (the consumer closed it or the server
     /// closed the stream without an error part).
     pub fn terminal_error(&self) -> Option<SabrError> {
-        match self.terminal.lock() {
-            Ok(slot) => slot.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        crate::lock_or_recover(&self.terminal).clone()
     }
 
     /// Every `STREAM_PROTECTION_STATUS` (part 58) status value seen, in
     /// the order seen — diagnostics/evidence only, values only. A
     /// repeated `2` or a `3` is the PO-token wall.
     pub fn protection_status_values(&self) -> Vec<i32> {
-        match self.protection_statuses.lock() {
-            Ok(seen) => seen.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        crate::lock_or_recover(&self.protection_statuses).clone()
     }
 
     /// The shared diagnostics cell itself (for wrappers that outlive the

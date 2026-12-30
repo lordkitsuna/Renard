@@ -40,6 +40,7 @@ pub async fn manifest_proxy(
         .send()
         .await?;
     let status = upstream_response.status();
+    crate::proxy_error::refuse_redirect(status)?;
     let content_type = upstream_response
         .headers()
         .get(header::CONTENT_TYPE)

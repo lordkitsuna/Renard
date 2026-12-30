@@ -3069,6 +3069,15 @@
               "type": "integer"
             },
             "description": "Unix ms; nextBefore of the previous page"
+          },
+          {
+            "name": "beforeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "nextBeforeId of the previous page: with before, the next page starts right after that video even inside one millisecond"
           }
         ],
         "responses": {
@@ -3090,6 +3099,13 @@
                         "integer",
                         "null"
                       ]
+                    },
+                    "nextBeforeId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The last item's video id; pass it as beforeId with before"
                     }
                   },
                   "required": [

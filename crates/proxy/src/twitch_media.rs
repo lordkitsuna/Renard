@@ -62,6 +62,7 @@ pub async fn twitch_media(
         upstream = upstream.header(header::RANGE, range);
     }
     let upstream_response = upstream.send().await?;
+    crate::proxy_error::refuse_redirect(upstream_response.status())?;
     let headers = upstream_response.headers().clone();
     Ok(serve(cache, &key, admit, upstream_response, headers).await?)
 }

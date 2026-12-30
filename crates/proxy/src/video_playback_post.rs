@@ -64,6 +64,7 @@ pub async fn video_playback_post(
         .await?;
     let headers = upstream_response.headers().clone();
     let status = upstream_response.status();
+    crate::proxy_error::refuse_redirect(status)?;
     let mut response = Response::builder()
         .status(status)
         .body(Body::from_stream(upstream_response.bytes_stream()))
