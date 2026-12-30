@@ -377,6 +377,7 @@
   var NORMALIZE_KEY = "rp:normalize";
   var audioCtx = null;
   var gainNode = null;
+  var sourceNode = null;
   var graphVideo = null;
   var gestureSeen = false;
 
@@ -409,6 +410,15 @@
         audioCtx.resume().catch(function () { /* stays suspended */ });
       }
       var source = audioCtx.createMediaElementSource(video);
+      /* The previous video's graph stays wired to the long-lived context
+         (and keeps that element alive) until it is disconnected. */
+      if (sourceNode) {
+        sourceNode.disconnect();
+      }
+      if (gainNode) {
+        gainNode.disconnect();
+      }
+      sourceNode = source;
       gainNode = audioCtx.createGain();
       source.connect(gainNode);
       gainNode.connect(audioCtx.destination);

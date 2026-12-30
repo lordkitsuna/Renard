@@ -26,6 +26,9 @@
   /* At most this many message nodes stay in the list; older ones are
      dropped as new ones arrive. */
   const MAX_NODES = 200;
+  /* At most this many message ids keep their display name for reply
+     lines; the oldest are forgotten first. */
+  const MAX_NAMES = 2000;
   /* How far from the bottom still counts as "at the bottom". */
   const BOTTOM_SLACK = 24;
   const HIDDEN_KEY = "rp:chatHidden";
@@ -365,6 +368,30 @@
     }
   }
 
+  /* Rows rendered in one go (a replay page) stick the view to the bottom
+     once at the end: reading scrollHeight after each append would lay the
+     list out again for every row. */
+  let scrollHeld = false;
+  let scrollOwed = false;
+  function withHeldScroll(render) {
+    if (scrollHeld) {
+      render();
+      return;
+    }
+    scrollHeld = true;
+    try {
+      render();
+    } finally {
+      scrollHeld = false;
+    }
+    if (scrollOwed) {
+      scrollOwed = false;
+      if (atBottom && list) {
+        list.scrollTop = list.scrollHeight;
+      }
+    }
+  }
+
   /* A new node sticks the view to the bottom only while the user is at
      the bottom; scrolling up stops the follow and arms the button. */
   function appendNode(node) {
@@ -374,7 +401,11 @@
     list.appendChild(node);
     trimList();
     if (atBottom) {
-      list.scrollTop = list.scrollHeight;
+      if (scrollHeld) {
+        scrollOwed = true;
+      } else {
+        list.scrollTop = list.scrollHeight;
+      }
     } else {
       pending += 1;
       setText(newBtn, pending + " new messages");
@@ -406,6 +437,9 @@
         : login || "unknown";
     if (message.id) {
       names.set(String(message.id), display);
+      if (names.size > MAX_NAMES) {
+        names.delete(names.keys().next().value);
+      }
     }
     const row = document.createElement("div");
     row.className = message.isAction ? "chat-msg chat-action" : "chat-msg";
@@ -739,11 +773,13 @@
   }
 
   function replayFlush(now) {
-    while (replay.pending.length && replay.pending[0].offsetSeconds <= now) {
-      const message = replay.pending.shift();
-      replay.shown = Math.max(replay.shown, message.offsetSeconds);
-      renderMessage(message);
-    }
+    withHeldScroll(() => {
+      while (replay.pending.length && replay.pending[0].offsetSeconds <= now) {
+        const message = replay.pending.shift();
+        replay.shown = Math.max(replay.shown, message.offsetSeconds);
+        renderMessage(message);
+      }
+    });
   }
 
   function replayFetch() {
@@ -777,41 +813,7 @@
           setStatus("unavailable");
           return;
         }
-        let pageMax = -1;
-        for (const message of data.messages) {
-          const offset = Number.isInteger(message.offsetSeconds) ? message.offsetSeconds : -1;
-          if (offset < 0) {
-            continue;
-          }
-          const key =
-            offset + "|" + (message.login || "") + "|" + (typeof message.text === "string" ? message.text : "");
-          if (replay.seen.has(key)) {
-            continue;
-          }
-          replay.seen.add(key);
-          if (offset > pageMax) {
-            pageMax = offset;
-          }
-          if (offset <= replay.now) {
-            replay.shown = Math.max(replay.shown, offset);
-            renderMessage(message);
-          } else {
-            replay.pending.push(message);
-          }
-        }
-        if (pageMax > replay.floor) {
-          replay.floor = pageMax;
-        }
-        if (typeof data.nextCursor === "string" && data.nextCursor) {
-          replay.cursor = data.nextCursor;
-          const parsed = /^o?(\d+)$/.exec(data.nextCursor);
-          replay.anchor = Math.max(pageMax + 1, parsed ? Number(parsed[1]) : 0);
-        } else {
-          replay.cursor = null;
-          replay.done = true;
-          setStatus("end of chat");
-        }
-        replayFlush(replay.now);
+        withHeldScroll(() => replayPage(data));
       })
       .catch(() => {
         if (replay !== mine) {
@@ -821,6 +823,46 @@
         replay.done = true;
         setStatus("unavailable");
       });
+  }
+
+  /* One fetched replay page: its new messages up to the player's time are
+     shown, the later ones wait in `pending`. */
+  function replayPage(data) {
+    let pageMax = -1;
+    for (const message of data.messages) {
+      const offset = Number.isInteger(message.offsetSeconds) ? message.offsetSeconds : -1;
+      if (offset < 0) {
+        continue;
+      }
+      const key =
+        offset + "|" + (message.login || "") + "|" + (typeof message.text === "string" ? message.text : "");
+      if (replay.seen.has(key)) {
+        continue;
+      }
+      replay.seen.add(key);
+      if (offset > pageMax) {
+        pageMax = offset;
+      }
+      if (offset <= replay.now) {
+        replay.shown = Math.max(replay.shown, offset);
+        renderMessage(message);
+      } else {
+        replay.pending.push(message);
+      }
+    }
+    if (pageMax > replay.floor) {
+      replay.floor = pageMax;
+    }
+    if (typeof data.nextCursor === "string" && data.nextCursor) {
+      replay.cursor = data.nextCursor;
+      const parsed = /^o?(\d+)$/.exec(data.nextCursor);
+      replay.anchor = Math.max(pageMax + 1, parsed ? Number(parsed[1]) : 0);
+    } else {
+      replay.cursor = null;
+      replay.done = true;
+      setStatus("end of chat");
+    }
+    replayFlush(replay.now);
   }
 
   function replayTick() {
@@ -978,6 +1020,14 @@
     }
   });
   document.addEventListener("htmx:afterSettle", mount);
+  /* Back/forward restores the page without htmx:beforeSwap: a panel the
+     restore took away still held its EventSource (or replay timers);
+     close them. */
+  document.addEventListener("htmx:historyRestore", () => {
+    if (section && !section.isConnected) {
+      unmount();
+    }
+  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", mount);

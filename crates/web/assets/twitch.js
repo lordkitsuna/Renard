@@ -149,8 +149,11 @@
       onReady();
       return;
     }
+    /* The slot names the versioned URL, which the browser keeps cached;
+       the bare one is revalidated (re-downloaded) on every load. */
+    let versioned = slot ? sameOriginUrl(slot.getAttribute("data-twitch-shaka-src")) : null;
     let script = document.createElement("script");
-    script.src = "/ui/static/shaka.js";
+    script.src = versioned || "/ui/static/shaka.js";
     script.onload = function () {
       if (window.shaka) {
         onReady();
@@ -525,6 +528,14 @@
     }
   });
   document.addEventListener("htmx:afterSettle", mount);
+  /* Back/forward restores the page without htmx:beforeSwap: a slot the
+     restore took away still had its Shaka player (a live one keeps
+     refreshing its playlist); release it. */
+  document.addEventListener("htmx:historyRestore", function () {
+    if (slot && !slot.isConnected) {
+      unmount();
+    }
+  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", mount);
