@@ -1,7 +1,11 @@
 //! Unit tests for the SABR segment URL signing and verification, the
 //! owner address bucketing and the path/format parsing helpers.
 
+use std::future::Future;
 use std::net::IpAddr;
+use std::pin::Pin;
+
+use sabr::FormatDescription;
 
 use super::*;
 
@@ -274,4 +278,61 @@ fn a_stream_end_names_its_kind_but_never_reqwest_text() {
             "{alive:?} does not end the stream"
         );
     }
+}
+
+/// A source that names one mime type for every format.
+struct NamedMime(&'static str);
+
+impl SabrSegmentSource for NamedMime {
+    fn get_init(
+        &self,
+        _format: &FormatId,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        Box::pin(async { Err(StreamError::NotFound) })
+    }
+
+    fn get_segment(
+        &self,
+        _format: &FormatId,
+        _sequence: i64,
+    ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>> {
+        Box::pin(async { Err(StreamError::NotFound) })
+    }
+
+    fn formats(&self) -> Vec<FormatDescription> {
+        Vec::new()
+    }
+
+    fn mime_type(&self, _key: &FormatKey) -> Option<String> {
+        Some(self.0.to_owned())
+    }
+
+    fn is_idle(&self, _idle_timeout: Duration, _now: tokio::time::Instant) -> bool {
+        false
+    }
+}
+
+/// The stream's mime type becomes the segment's `Content-Type` only when
+/// it is a valid header value; anything else would fail the answer's
+/// builder (security review 12-30), so it reads as the generic type.
+#[test]
+fn a_mime_type_that_is_no_header_value_is_not_sent() {
+    assert_eq!(
+        source_content_type(&NamedMime("video/mp4; codecs=\"avc1\""), 137, 1),
+        "video/mp4; codecs=\"avc1\""
+    );
+    for bad in ["video/mp4\r\nSet-Cookie: x=1", "video/mp4\n", "audio/\u{0}"] {
+        assert_eq!(
+            source_content_type(&NamedMime(bad), 137, 1),
+            "application/octet-stream",
+            "{bad:?} is not sent"
+        );
+    }
+    let response = bytes_response(
+        &Method::GET,
+        StatusCode::OK,
+        &Bytes::from_static(b"x"),
+        &source_content_type(&NamedMime("video/mp4\n"), 137, 1),
+    );
+    assert_eq!(response.status(), StatusCode::OK, "the answer builds");
 }

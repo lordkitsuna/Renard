@@ -297,7 +297,11 @@ where
         Some(user) => format!("u{user}"),
         None => {
             let client = resolve(peer, headers, state.limits.trust_forwarded_for()).client;
-            format!("anon-{}", address_bucket(client))
+            format!(
+                "{}{}",
+                crate::sabr_serve::ANON_OWNER_PREFIX,
+                address_bucket(client)
+            )
         }
     }
 }
@@ -329,7 +333,9 @@ fn parse_format(format: &str) -> Option<(i32, u64)> {
 }
 
 /// The format's mime type as the stream reported it, or the generic
-/// binary type (SABR media parts are all ISO BMFF fragments).
+/// binary type (SABR media parts are all ISO BMFF fragments). A reported
+/// type that is no valid header value counts as none: the answer's
+/// builder would otherwise fail on YouTube's text.
 fn source_content_type(source: &dyn SabrSegmentSource, itag: i32, last_modified: u64) -> String {
     let key = FormatKey {
         itag,
@@ -337,6 +343,7 @@ fn source_content_type(source: &dyn SabrSegmentSource, itag: i32, last_modified:
     };
     source
         .mime_type(&key)
+        .filter(|mime| HeaderValue::from_str(mime).is_ok())
         .unwrap_or_else(|| "application/octet-stream".to_string())
 }
 

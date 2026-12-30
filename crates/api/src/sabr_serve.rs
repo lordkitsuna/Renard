@@ -110,6 +110,16 @@ pub trait SabrSegmentSource: Send + Sync + 'static {
     }
 }
 
+/// The owner-bucket prefix of a caller who is not signed in (see
+/// [`crate::sabr_proxy::owner_for`]): every guest of one address network
+/// shares that bucket.
+pub(crate) const ANON_OWNER_PREFIX: &str = "anon-";
+
+/// Whether `owner` is a shared guest bucket rather than one user's.
+fn is_shared_owner(owner: &str) -> bool {
+    owner.starts_with(ANON_OWNER_PREFIX)
+}
+
 /// The (owner, video) key of the stream table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SabrKey {
@@ -287,7 +297,8 @@ impl SabrServe {
     /// `credentials` (the viewer's own stored cookies) are given, the
     /// player response is fetched once more AS the viewer. The stream is
     /// keyed by `owner` (the viewer's own bucket), so nobody else is ever
-    /// served it.
+    /// served it; a shared guest bucket never gets the credentials (see
+    /// [`SabrServe::open_stream_fetched`]).
     pub async fn open_stream_signed_in<E>(
         &self,
         extractor: &Arc<E>,
@@ -298,6 +309,7 @@ impl SabrServe {
     where
         E: Extractor + Send + Sync + 'static,
     {
+        let credentials = credentials.filter(|_| !is_shared_owner(&owner));
         let key = SabrKey {
             owner,
             video_id: video_id.as_str().to_string(),
@@ -314,6 +326,10 @@ impl SabrServe {
     /// streams' metadata anyway, and a second signed-in fetch would only
     /// repeat it. A credentialed fetch is never cached, so `streams`
     /// still carries the SABR inputs.
+    ///
+    /// A shared guest bucket is refused: the viewer's own answer must
+    /// never be filed where every guest of their network would reuse it
+    /// (the viewer's second lookup failing, a session ending mid-request).
     pub async fn open_stream_fetched<E>(
         &self,
         extractor: &Arc<E>,
@@ -324,6 +340,9 @@ impl SabrServe {
     where
         E: Extractor + Send + Sync + 'static,
     {
+        if is_shared_owner(&owner) {
+            return Err(SabrServeError::Unavailable);
+        }
         let key = SabrKey {
             owner,
             video_id: video_id.as_str().to_string(),
@@ -340,7 +359,8 @@ impl SabrServe {
     /// AS the viewer first, for every video. When YouTube refuses it, the
     /// guest fetch takes over, unless the attestor has no trusted visitor
     /// (a guest web-client session would then be refused after a minute;
-    /// failing now lets the manifest serve plain links at once).
+    /// failing now lets the manifest serve plain links at once). A shared
+    /// guest bucket is refused, as in [`SabrServe::open_stream_fetched`].
     pub async fn open_stream_kept<E>(
         &self,
         extractor: &Arc<E>,
@@ -351,6 +371,9 @@ impl SabrServe {
     where
         E: Extractor + Send + Sync + 'static,
     {
+        if is_shared_owner(&owner) {
+            return Err(SabrServeError::Unavailable);
+        }
         let key = SabrKey {
             owner,
             video_id: video_id.as_str().to_string(),
@@ -1008,6 +1031,9 @@ fn url_encode_component(value: &str) -> String {
 /// signed upstream address: it is never logged, and failures answer with
 /// the same caller-safe error as a missing fallback.
 async fn fetch_init_range(fallback: &InitFallback) -> Result<Bytes, StreamError> {
+    if !crate::sabr_index_seed::upstream_allowed(&fallback.url) {
+        return Err(StreamError::InitUnavailable);
+    }
     let response = crate::sabr_index_seed::upstream_client()
         .get(&fallback.url)
         .header(reqwest::header::RANGE, format!("bytes={}", fallback.range))

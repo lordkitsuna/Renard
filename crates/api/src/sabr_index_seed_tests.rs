@@ -11,6 +11,7 @@ use super::SABR_INDEX_SEED_TIMEOUT;
 use super::fetch_all;
 use super::index_seeds;
 use super::seed_urls;
+use super::upstream_allowed;
 
 fn stream(itag: i32, init_end: i32, index_start: i32, index_end: i32) -> PipedStream {
     PipedStream {
@@ -196,4 +197,22 @@ async fn a_slow_seed_leaves_out_only_itself() {
         started.elapsed() <= SABR_INDEX_SEED_TIMEOUT + std::time::Duration::from_millis(10),
         "and the seeding ends by the timeout"
     );
+}
+
+/// The seed and init-fallback GETs reach only YouTube's hosts over https
+/// (the URLs come from YouTube's answer).
+#[test]
+fn only_allowed_upstream_hosts_are_fetched() {
+    assert!(upstream_allowed(
+        "https://rr1---sn-abc.googlevideo.com/videoplayback?itag=140"
+    ));
+    for bad in [
+        "http://rr1---sn-abc.googlevideo.com/videoplayback",
+        "https://example.org/videoplayback",
+        "https://googlevideo.com.example.org/x",
+        "https://127.0.0.1/videoplayback",
+        "not a url",
+    ] {
+        assert!(!upstream_allowed(bad), "{bad} is refused");
+    }
 }

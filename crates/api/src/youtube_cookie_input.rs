@@ -115,7 +115,10 @@ fn parse_netscape(
         let Ok(expiry) = expiry.trim().parse::<i64>() else {
             return Err(CookieInputError::Malformed(index + 1));
         };
-        if name.is_empty() {
+        if name.is_empty() || name.contains('=') || !fits_cookie_header(name) {
+            return Err(CookieInputError::Malformed(index + 1));
+        }
+        if !fits_cookie_header(value) {
             return Err(CookieInputError::Malformed(index + 1));
         }
         if expiry > 0 && expiry < now_unix {
@@ -145,13 +148,26 @@ fn parse_header(
                 return Err(CookieInputError::Malformed(index + 1));
             };
             let name = name.trim();
-            if name.is_empty() || name.contains(char::is_whitespace) {
+            let value = value.trim();
+            if name.is_empty()
+                || name.contains(char::is_whitespace)
+                || !fits_cookie_header(name)
+                || !fits_cookie_header(value)
+            {
                 return Err(CookieInputError::Malformed(index + 1));
             }
-            cookies.insert(name.to_owned(), value.trim().to_owned());
+            cookies.insert(name.to_owned(), value.to_owned());
         }
     }
     Ok(())
+}
+
+/// Whether `text` can stand in one pair of the stored `Cookie` header: no
+/// control character (a line break would end the header the session
+/// keeper and every signed-in request send) and no `;` (it would start
+/// another pair).
+fn fits_cookie_header(text: &str) -> bool {
+    !text.chars().any(|c| c.is_control() || c == ';')
 }
 
 fn check_sign_in(
