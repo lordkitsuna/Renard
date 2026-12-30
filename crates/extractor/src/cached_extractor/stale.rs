@@ -7,7 +7,6 @@ use std::hash::Hash;
 use moka::future::Cache;
 
 use crate::extract_error::ExtractError;
-use crate::extract_error::UnavailableKind;
 
 /// Fetches `key` through the `fresh` cache and keeps every success in the
 /// `stale` cache; when the fetch fails with a throttle or upstream error,
@@ -48,18 +47,8 @@ where
 }
 
 /// Whether a stale value is preferable to failing with `error`: only when
-/// the upstream refused (rate limit, circuit breaker, upstream error, or
-/// YouTube's refusal of this server's address: a bot check, captcha or
-/// "try again later", which says nothing about the content), never for
-/// "not found", a lasting unavailability or invalid-input errors.
+/// the upstream refused (rate limit, circuit breaker, upstream error),
+/// never for "not found" or invalid-input errors.
 pub(super) fn is_stale_eligible(error: &ExtractError) -> bool {
-    match error {
-        ExtractError::Upstream(_) | ExtractError::Throttled => true,
-        ExtractError::Unavailable {
-            kind: UnavailableKind::Refused,
-            ..
-        } => true,
-        ExtractError::Unavailable { .. } => error.is_bot_check(),
-        _ => false,
-    }
+    matches!(error, ExtractError::Upstream(_) | ExtractError::Throttled)
 }
