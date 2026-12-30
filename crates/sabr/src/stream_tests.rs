@@ -1583,3 +1583,62 @@ async fn a_request_waits_out_an_announced_server_wait() {
         "the announced wait is over"
     );
 }
+
+// ── Hostile upstream values ──────────────────────────────────────────
+
+/// A bare stream state holding the video format, for `deliver` tests.
+fn bare_shared() -> Arc<Mutex<Shared>> {
+    let key = FormatKey::from_format_id(&video_format());
+    let mut formats = HashMap::new();
+    formats.insert(key.clone(), FormatState::new(String::new()));
+    Arc::new(Mutex::new(Shared {
+        limits: StreamLimits::default(),
+        order: vec![key],
+        formats,
+        cached_bytes: 0,
+        lru: VecDeque::new(),
+        terminal: None,
+        last_request: tokio::time::Instant::now(),
+        answered: false,
+    }))
+}
+
+/// One media segment of the video format, numbered by the server.
+fn media_segment(sequence: i32, start_ms: i64, data: &'static [u8]) -> SabrSegment {
+    SabrSegment {
+        format: video_format(),
+        is_initialization: false,
+        sequence_number: Some(sequence),
+        start_ms,
+        duration_ms: SEG_MS,
+        start_byte_range: 0,
+        bitrate_bps: None,
+        data: Bytes::from_static(data),
+    }
+}
+
+/// A server resending one segment replaces its cache entry: the LRU
+/// keeps one entry per cached segment and the byte count stays exact.
+#[tokio::test]
+async fn a_resent_segment_keeps_one_lru_entry() {
+    let shared = bare_shared();
+    let notify = Arc::new(Notify::new());
+    for _ in 0..100 {
+        assert!(deliver(&shared, &notify, media_segment(1, 0, b"same")));
+    }
+    let shared = shared.lock().expect("test lock");
+    assert_eq!(shared.lru.len(), 1, "one entry for one cached segment");
+    assert_eq!(shared.cached_bytes, 4);
+}
+
+/// Segment times are the server's varints: the playback position of a
+/// segment ending past `i64::MAX` saturates instead of overflowing.
+#[tokio::test]
+async fn a_hostile_segment_time_does_not_overflow_the_position() {
+    let shared = bare_shared();
+    let notify = Arc::new(Notify::new());
+    assert!(deliver(&shared, &notify, media_segment(1, i64::MAX, b"x")));
+    let shared = shared.lock().expect("test lock");
+    let key = FormatKey::from_format_id(&video_format());
+    assert_eq!(shared.formats[&key].position_ms(), Some(i64::MAX));
+}

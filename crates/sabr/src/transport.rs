@@ -12,8 +12,10 @@
 //!
 //! The full streaming URL is a credential: its path embeds a signed token.
 //! Anything that leaves this module as a [`TransportError`] carries only an
-//! error kind and a message; the URL is never interpolated into one, and
-//! neither [`SabrQuery`] nor [`TransportResponse`] derive `Debug`.
+//! error kind and a message; the URL is never interpolated into one (a
+//! reqwest error's `Display` names its URL, so it is stripped first, see
+//! [`TransportError::from_reqwest`]), and [`TransportResponse`]'s `Debug`
+//! shows only the status.
 
 use futures_util::Stream;
 use futures_util::stream::BoxStream;
@@ -43,13 +45,31 @@ pub struct TransportError {
     /// What kind of failure this is (a short tag like `"connect"`, `"body"`,
     /// `"http-status"`). For logs, never user-facing.
     kind: &'static str,
-    /// Error display text. From reqwest or the body stream; neither is the
-    /// URL, but neither is a secret either.
+    /// Error display text: our own text, or a reqwest error's with its URL
+    /// removed ([`TransportError::from_reqwest`]).
     message: String,
 }
 
 impl TransportError {
-    /// Build an error from a kind tag and the source error's `Display` text.
+    /// Build an error from a reqwest error. reqwest's `Display` ends with
+    /// `for url (...)`, the signed request URL: the URL is removed first,
+    /// and the causes (connect, TLS, I/O errors) are appended instead, so
+    /// the message says what failed without naming where.
+    pub(crate) fn from_reqwest(kind: &'static str, error: reqwest::Error) -> Self {
+        let error = error.without_url();
+        let mut message = error.to_string();
+        let mut cause = std::error::Error::source(&error);
+        while let Some(inner) = cause {
+            message.push_str(": ");
+            message.push_str(&inner.to_string());
+            cause = std::error::Error::source(inner);
+        }
+        Self { kind, message }
+    }
+
+    /// Build an error from a kind tag and the source error's `Display` text
+    /// (scripted transports in tests).
+    #[cfg(test)]
     pub(crate) fn new(kind: &'static str, source: &dyn std::fmt::Display) -> Self {
         Self {
             kind,
@@ -206,7 +226,7 @@ impl HttpSabrTransport {
             .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
             .pool_idle_timeout(Duration::from_secs(POOL_IDLE_TIMEOUT_SECS))
             .build()
-            .map_err(|e| TransportError::new("client", &e))?;
+            .map_err(|e| TransportError::from_reqwest("client", e))?;
         // A racing initializer wins; both clients are equivalent.
         Ok(self.client.get_or_init(|| built))
     }
@@ -302,7 +322,7 @@ impl SabrTransport for HttpSabrTransport {
             .body(body)
             .send()
             .await
-            .map_err(|e| TransportError::new("request", &e))?;
+            .map_err(|e| TransportError::from_reqwest("request", e))?;
 
         let status = response.status().as_u16();
         if !response.status().is_success() {
@@ -397,7 +417,7 @@ impl Stream for IdleTimeoutStream {
             std::task::Poll::Ready(chunk) => {
                 this.timer = None;
                 std::task::Poll::Ready(
-                    chunk.map(|r| r.map_err(|e| TransportError::new("body", &e))),
+                    chunk.map(|r| r.map_err(|e| TransportError::from_reqwest("body", e))),
                 )
             }
             std::task::Poll::Pending => {

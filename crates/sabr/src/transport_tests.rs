@@ -133,3 +133,24 @@ async fn the_transport_refuses_other_hosts() {
     };
     assert_eq!(error.kind(), "host");
 }
+
+/// A reqwest error names its request URL in `Display`; the transport
+/// error built from it must not (the URL carries YouTube's signature).
+#[tokio::test]
+async fn reqwest_errors_lose_their_url() {
+    // A scheme reqwest refuses fails before any connection is made.
+    let error = reqwest::Client::new()
+        .get("ftp://sabr.invalid/videoplayback?sig=FAKE-SIGNATURE")
+        .send()
+        .await
+        .expect_err("reqwest refuses an ftp URL");
+    assert!(
+        error.to_string().contains("FAKE-SIGNATURE"),
+        "precondition: reqwest's own text names the URL"
+    );
+    let transport_error = TransportError::from_reqwest("request", error);
+    let shown = transport_error.to_string();
+    assert!(shown.starts_with("request: "), "{shown}");
+    assert!(!shown.contains("FAKE-SIGNATURE"), "{shown}");
+    assert!(!shown.contains("sabr.invalid"), "{shown}");
+}

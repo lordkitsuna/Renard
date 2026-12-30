@@ -85,6 +85,13 @@ const MAX_CONSECUTIVE_EMPTY_MEDIA: u32 = 3;
 const MAX_SEGMENT_DATA_BYTES: usize = 16 * 1024 * 1024;
 /// Items buffered for the consumer before the driver feels backpressure.
 const MAX_QUEUED_ITEMS: usize = 64;
+/// Protection status values kept as evidence per session (about one per
+/// answer in real traffic); a server repeating the part stops being
+/// recorded here instead of growing the record without bound.
+const MAX_RECORDED_PROTECTION_STATUSES: usize = 1024;
+/// Distinct part types counted for diagnostics (YouTube uses a few
+/// dozen); past this, new types are no longer added to the table.
+const MAX_OBSERVED_PART_TYPES: usize = 256;
 
 /// Empty answers in a row after which the driver parks until the consumer
 /// steers (see `run_driver`).
@@ -1406,10 +1413,7 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
         let bytes = chunk.map_err(|e| transport_error(&e))?;
         reader.feed(&bytes).map_err(|e| parse_error(&e))?;
         while let Some(part) = reader.next_part().map_err(|e| parse_error(&e))? {
-            vars.observed
-                .entry(part.part_type)
-                .and_modify(|n| *n += 1)
-                .or_insert(1);
+            count_part_type(&mut vars.observed, part.part_type);
             let decoded = classify(part.part_type, &part.payload).map_err(|e| proto_error(&e))?;
             let action = match decoded {
                 DecodedPart::NextRequestPolicy(policy) => {
@@ -1524,6 +1528,16 @@ fn rotate_url(current: &str, target: &str) -> Option<String> {
     Some(rotated)
 }
 
+/// Count one part of `part_type` in the diagnostics table. A type not yet
+/// in a full table is not added: the type number is the server's.
+fn count_part_type(observed: &mut BTreeMap<u32, u64>, part_type: u32) {
+    if let Some(count) = observed.get_mut(&part_type) {
+        *count = count.saturating_add(1);
+    } else if observed.len() < MAX_OBSERVED_PART_TYPES {
+        observed.insert(part_type, 1);
+    }
+}
+
 /// Handle one decoded part: assemble media, deliver segments, report the
 /// terminal conditions.
 async fn handle_part(
@@ -1611,7 +1625,11 @@ async fn handle_part(
                 return Ok(PartAction::Continue);
             }
             if !entry.is_initialization {
-                vars.player_time_ms = vars.player_time_ms.max(entry.start_ms + entry.duration_ms);
+                // Saturating: both times are the server's varints, and an
+                // overflow panicked the driver (debug) or wrapped (release).
+                vars.player_time_ms = vars
+                    .player_time_ms
+                    .max(entry.start_ms.saturating_add(entry.duration_ms));
                 record_buffered(vars, &entry);
                 if vars.first_media_at.is_none() {
                     vars.first_media_at = Some(std::time::Instant::now());
@@ -1658,7 +1676,9 @@ async fn handle_part(
             // values are the evidence the live tests print). A 2 or a 3
             // is the PO-token wall: with a token source the session mints
             // a new token and keeps the media (web-1), otherwise it ends.
-            if let Ok(mut seen) = vars.protection_statuses.lock() {
+            if let Ok(mut seen) = vars.protection_statuses.lock()
+                && seen.len() < MAX_RECORDED_PROTECTION_STATUSES
+            {
                 seen.push(status.status);
             }
             match status.state() {
@@ -1762,7 +1782,7 @@ fn record_buffered(vars: &mut DriverVars, entry: &Assembling) {
         return;
     };
     let start = entry.start_ms;
-    let end = start + entry.duration_ms;
+    let end = start.saturating_add(entry.duration_ms);
     let key = (entry.format.itag, entry.format.last_modified);
     let track = vars.buffered.entry(key).or_insert_with(|| BufferedTrack {
         format: entry.format.clone(),

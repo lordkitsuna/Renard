@@ -394,7 +394,8 @@ impl FormatState {
     fn position_ms(&self) -> Option<i64> {
         let (sequence, _) = self.segments.iter().next_back()?;
         let row = self.timeline.get(sequence)?;
-        Some(row.start_ms + row.duration_ms)
+        // The server's varints: saturate rather than overflow.
+        Some(row.start_ms.saturating_add(row.duration_ms))
     }
 
     /// Estimated start time (ms) of `sequence`, derived from the last
@@ -1125,9 +1126,10 @@ fn deliver(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, segment: SabrSegme
         return false;
     }
     // `(sequence, new bytes, replaced bytes)` for the cache bookkeeping
-    // that has to happen after the format borrow ends; `None` for an
-    // init segment or an ignored part.
-    let mut cached_media: Option<(i64, usize, usize)> = None;
+    // that has to happen after the format borrow ends (replaced: `None`
+    // when the sequence was not cached); `None` for an init segment or
+    // an ignored part.
+    let mut cached_media: Option<(i64, usize, Option<usize>)> = None;
     if let Some(state) = shared.formats.get_mut(&key) {
         if let Some(bitrate) = segment.bitrate_bps
             && state.bitrate_bps.is_none()
@@ -1192,12 +1194,20 @@ fn deliver(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, segment: SabrSegme
                 // new seek for a distant target again.
                 state.pending_seek_ms = None;
             }
-            cached_media = Some((sequence, byte_len, replaced.map_or(0, |old| old.data.len())));
+            cached_media = Some((sequence, byte_len, replaced.map(|old| old.data.len())));
         }
     }
-    if let Some((sequence, byte_len, replaced_len)) = cached_media {
-        shared.cached_bytes = shared.cached_bytes + byte_len - replaced_len;
-        shared.lru.push_back((key, sequence));
+    if let Some((sequence, byte_len, replaced)) = cached_media {
+        shared.cached_bytes = shared.cached_bytes + byte_len - replaced.unwrap_or(0);
+        let entry = (key, sequence);
+        if replaced.is_some()
+            && let Some(at) = shared.lru.iter().position(|e| *e == entry)
+        {
+            // A resent segment replaces its entry: a server resending one
+            // segment over and over must not grow the LRU without bound.
+            shared.lru.remove(at);
+        }
+        shared.lru.push_back(entry);
         evict_to_cap(&mut shared);
     }
     drop(shared);

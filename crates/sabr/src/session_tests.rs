@@ -916,6 +916,55 @@ async fn unknown_part_types_are_observed_not_fatal() {
     ));
 }
 
+/// Segment times are the server's varints: a start near `i64::MAX` plus a
+/// duration must not overflow (it panicked the driver task in debug).
+#[tokio::test]
+async fn hostile_segment_times_do_not_overflow() {
+    let mut response = segment_parts(0, 137, b"A", i64::MAX, 1000);
+    response.extend_from_slice(&segment_parts(1, 137, b"B", 0, 1000));
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![response])]);
+    let items = drain(&mut session).await;
+    assert_eq!(
+        segments(&items).len(),
+        2,
+        "both segments are delivered; the driver survived the first"
+    );
+}
+
+/// Protection statuses are kept as evidence, but a server repeating the
+/// part cannot grow the record without bound.
+#[tokio::test]
+async fn recorded_protection_statuses_are_bounded() {
+    let mut response = Vec::new();
+    for _ in 0..(MAX_RECORDED_PROTECTION_STATUSES + 10) {
+        response.extend_from_slice(&protection_part(1, 0));
+    }
+    response.extend_from_slice(&segment_parts(0, 137, b"D", 0, 1000));
+    let (mut session, _log) = start(vec![ScriptResponse::ump(vec![response])]);
+    let items = drain(&mut session).await;
+    assert_eq!(segments(&items).len(), 1, "status 1 lets media through");
+    assert_eq!(
+        session.protection_status_values().len(),
+        MAX_RECORDED_PROTECTION_STATUSES,
+        "the record stops at its cap"
+    );
+}
+
+/// Part-type counts are diagnostics: a server inventing a new part type
+/// per part cannot grow the table without bound.
+#[test]
+fn observed_part_types_are_bounded() {
+    let distinct = u32::try_from(MAX_OBSERVED_PART_TYPES).expect("small") + 10;
+    let mut observed = std::collections::BTreeMap::new();
+    for part_type in 1000..1000 + distinct {
+        count_part_type(&mut observed, part_type);
+    }
+    assert_eq!(observed.len(), MAX_OBSERVED_PART_TYPES);
+    // A type already counted keeps counting past the cap.
+    count_part_type(&mut observed, 1000);
+    assert_eq!(observed.get(&1000), Some(&2));
+}
+
 // ── Request shape: PREPARATION vs playback (yt-sabr-3d) ──────────────
 
 /// The nested messages of one top-level request field, in order.
