@@ -130,3 +130,20 @@ fn channel_links_never_open_the_json_api() {
         );
     }
 }
+
+#[test]
+fn youtube_paths_that_name_another_host_stay_external() {
+    for url in [
+        "https://www.youtube.com//evil.example/login",
+        r"https://www.youtube.com/\evil.example/login",
+        "https://youtube.com?next=x",
+    ] {
+        let html = render(&format!(r#"<a href="{url}">x</a>"#));
+        assert_eq!(
+            html,
+            format!(r#"<a href="{url}" target="_blank" rel="noopener noreferrer nofollow">x</a>"#)
+        );
+    }
+    let page = render(r#"<a href="https://www.youtube.com/@SomeChannel/videos">x</a>"#);
+    assert_eq!(page, r#"<a href="/@SomeChannel/videos">x</a>"#);
+}
