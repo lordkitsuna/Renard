@@ -536,10 +536,9 @@ fn twitch_channels(rows: &[db::XFeedItem]) -> Vec<String> {
     ids
 }
 
-/// The stored feed payload as the item value, falling back to the raw payload
-/// when it no longer parses as a StreamItem.
 /// A stored feed payload as the stream item JSON, its thumbnail and
-/// uploader avatar routed through the proxy like the Piped feed's.
+/// uploader avatar routed through the proxy like the Piped feed's; the raw
+/// payload when it no longer parses as a StreamItem.
 fn stored_item_value(
     payload: &serde_json::Value,
     proxy_base: &str,

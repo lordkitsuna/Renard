@@ -68,7 +68,8 @@ where
 /// stream (youtube-chat-2), shaped like the Twitch route. Emoji image URLs
 /// are rewritten to proxy URLs (signed like every other proxied URL), and
 /// dropped when the proxy would not serve them, so the browser never
-/// loads a YouTube host. Chat replay of finished streams is not served.
+/// loads a YouTube host. A finished stream's replay is
+/// `/x/chat/youtube/replay/{videoId}` (`crate::youtube_replay`).
 pub(crate) async fn youtube_chat_sse<E>(
     State(state): State<ApiState<E>>,
     Path(video_id): Path<String>,

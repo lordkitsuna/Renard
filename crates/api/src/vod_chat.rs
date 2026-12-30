@@ -156,11 +156,6 @@ pub struct VodChatQuery {
     pub cursor: Option<String>,
 }
 
-/// A VOD id must be all digits (the same rule the VOD playback routes use).
-fn valid_vod_id(vod_id: &str) -> bool {
-    !vod_id.is_empty() && vod_id.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 /// Resolves `offset`/`cursor` to the anchor the page is requested at.
 fn resolve_anchor(query: &VodChatQuery) -> Result<i64, ApiError> {
     let anchor = match &query.cursor {
@@ -206,7 +201,8 @@ pub(crate) async fn twitch_vod_chat<E>(
 where
     E: extractor::Extractor + Send + Sync + 'static,
 {
-    if !valid_vod_id(&vod_id) {
+    // The same rule the VOD playback routes use.
+    if !crate::twitch_vod::valid_vod_id(&vod_id) {
         return Err(ApiError::invalid_request("invalid vod id"));
     }
     if query.offset.is_some() && query.cursor.is_some() {

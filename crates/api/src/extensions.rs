@@ -17,7 +17,8 @@ pub const CHAT: &str = "chat";
 /// Twitch chat as the signed-in viewer (only with a configured token key).
 pub const CHAT_SEND: &str = "chatSend";
 /// `/x/chat/youtube/{videoId}`: a live YouTube video's chat as Server-Sent
-/// Events, read-only (web UI only; no chat replay).
+/// Events, read-only (web UI only); a finished stream's replay is
+/// `/x/chat/youtube/replay/{videoId}`.
 pub const YOUTUBE_CHAT: &str = "youtube-chat";
 /// `/x/download/{videoId}/audio`: one audio stream of a video as a file
 /// download (no muxing).
@@ -61,7 +62,8 @@ pub const PLAYLIST_PREFS: &str = "playlist-prefs";
 pub const RYD: &str = "ryd";
 /// `/sponsors/{videoId}`: the SponsorBlock relay.
 pub const SPONSORBLOCK_RELAY: &str = "sponsorblock-relay";
-/// `/x/streams/{service}/{id}`: stream metadata with feed fields (youtube only).
+/// `/x/streams/{service}/{id}`: stream metadata with feed fields (YouTube
+/// videos and live Twitch channels).
 pub const STREAMS_DETAIL: &str = "streamsDetail";
 /// `/x/subscriptions`: the user's subscriptions with availability flags (needs a database).
 pub const SUBSCRIPTIONS: &str = "subscriptions";
@@ -69,8 +71,6 @@ pub const SUBSCRIPTIONS: &str = "subscriptions";
 pub const SUBSCRIPTIONS_IO: &str = "subscriptions-io";
 /// The web UI under `/ui`.
 pub const WEB_UI: &str = "web-ui";
-/// YouTube-style site URLs (`/watch`, `/shorts`, `/live`, `/embed`, `/v`,
-/// `/playlist`, `/results`, `/@handle`) that redirect to the web UI pages.
 /// `/x/streams/twitch/vod/{id}`, `/x/hls/twitch/vod/…` and
 /// `/x/channels/twitch/{login}/videos`: Twitch VOD playback and listings.
 pub const TWITCH_VODS: &str = "twitchVods";

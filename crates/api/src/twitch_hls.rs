@@ -73,17 +73,19 @@ where
     )))
 }
 
-/// The GET /x/hls/twitch/{login}/{name}.m3u8 handler: one variant playlist
-/// of the channel with every media URL rewritten to the media proxy. The
-/// `u` query carries the upstream variant URL the master playlist referred
-/// to; it is validated against the Twitch suffixes before anything is
-/// fetched.
+/// The query of the variant route: the upstream variant URL and its
+/// signature.
 #[derive(Deserialize)]
 pub(crate) struct VariantQuery {
     u: String,
     qhash: Option<String>,
 }
 
+/// The GET /x/hls/twitch/{login}/{name}.m3u8 handler: one variant playlist
+/// of the channel with every media URL rewritten to the media proxy. The
+/// `u` query carries the upstream variant URL the master playlist referred
+/// to; it is validated against the Twitch suffixes before anything is
+/// fetched.
 pub async fn twitch_variant<E>(
     State(state): State<ApiState<E>>,
     Path((login, name)): Path<(String, String)>,

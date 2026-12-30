@@ -1,8 +1,8 @@
 //! Twitch chat sending as plain operations for the web UI (twitch-send-2):
 //! start and advance a device-code link, read or drop the link, send one
 //! message. Same seam, link store, limits and validation as the JSON routes
-//! in [`crate::x_chat_twitch`], which call [`twitch_link_start`] and
-//! [`twitch_send_chat`] too.
+//! in [`crate::x_chat_twitch`], which call [`twitch_link_start`] too (their
+//! poll and send keep their own copies, for their own status mapping).
 
 use std::time::{Duration, Instant};
 

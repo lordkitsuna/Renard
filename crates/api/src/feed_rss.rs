@@ -8,6 +8,7 @@ use model::search::ContentItem;
 use model::streams::StreamItem;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc2822;
+use time::format_description::well_known::Rfc3339;
 
 /// One Atom feed document for the given title and entries, with the
 /// `application/atom+xml` content type.
@@ -105,9 +106,20 @@ fn atom_entry(item: &StreamItem, base: &str) -> String {
         escape_xml(item.title.as_deref().unwrap_or_default()),
         escape_xml(&url),
         escape_xml(&url),
-        escape_xml(item.uploaded_date.as_deref().unwrap_or_default()),
+        escape_xml(&atom_updated(item)),
         escape_xml(item.short_description.as_deref().unwrap_or_default())
     )
+}
+
+/// The `<updated>` of an entry: the upload time as RFC 3339, the date form
+/// Atom requires, when it is known; else the item's display date.
+fn atom_updated(item: &StreamItem) -> String {
+    let nanos = i128::from(item.uploaded) * 1_000_000;
+    let formatted = OffsetDateTime::from_unix_timestamp_nanos(nanos)
+        .ok()
+        .filter(|_| item.uploaded > 0)
+        .and_then(|at| at.format(&Rfc3339).ok());
+    formatted.unwrap_or_else(|| item.uploaded_date.clone().unwrap_or_default())
 }
 
 /// The XML-escaped form of `text` (`&`, `<`, `>`, `"` and `'`).

@@ -60,7 +60,6 @@ mod vod_chat;
 mod watch_reports;
 mod x_sabr_hold;
 mod x_watch_reports;
-// The routes using this module land in 4d-3b.
 mod admin;
 mod audio_download;
 mod group_ops;
@@ -103,8 +102,6 @@ pub use crate::preferences::{
     update_prefs,
 };
 pub use crate::x_live::notify_live_changed;
-// The asset types cross the crate boundary in `AssetBundle` and the
-// provider trait, so they are part of the api surface.
 pub use crate::admin::{AdminOverview, admin_overview, mark_started, user_is_admin};
 pub use crate::chat_hub::{
     ChatConnect, ChatConnector, ChatError, ChatHub, ChatStream, Subscription,
@@ -186,6 +183,8 @@ pub use model::video_id::VideoId;
 pub use sources::TwitchOAuthClient;
 pub use sources::TwitchSource;
 pub use sources::{ChannelMetaSource, Source, VodInfoSource, VodItem, VodListSource};
+// The asset types cross the crate boundary in `AssetBundle` and the
+// provider trait, so they are part of the api surface.
 pub use sources::{EmoteAsset, EmoteMap, EmoteProvider};
 pub use sources::{SESSION_REJECTED, SourceError};
 pub use sources::{TwitchChannelHit, TwitchSearch, TwitchStreamHit};
