@@ -3,6 +3,7 @@
 use std::cmp::Eq;
 use std::future::Future;
 use std::hash::Hash;
+use std::sync::Arc;
 
 use moka::future::Cache;
 
@@ -12,9 +13,12 @@ use crate::extract_error::ExtractError;
 /// `stale` cache; when the fetch fails with a throttle or upstream error,
 /// the last good value is returned instead of failing. Any other error is
 /// returned unchanged and never replaced by a stale value.
+///
+/// Both caches hold the value behind one shared [`Arc`]: a fetched value
+/// is stored once for both, and moka's per-read clone is a pointer copy.
 pub(super) async fn fetch_or_stale<K, V, F>(
-    fresh: &Cache<K, V>,
-    stale: &Cache<K, V>,
+    fresh: &Cache<K, Arc<V>>,
+    stale: &Cache<K, Arc<V>>,
     key: K,
     fetch: F,
 ) -> Result<V, ExtractError>
@@ -27,19 +31,20 @@ where
     // the stale TTL on every hit, so a value could outlive it by up to a
     // fresh TTL (fix-stream-age). Only a fetched value is "last good".
     if let Some(value) = fresh.get(&key).await {
-        return Ok(value);
+        return Ok(V::clone(&value));
     }
+    let fetch = async move { fetch.await.map(Arc::new) };
     match fresh.try_get_with(key.clone(), fetch).await {
         Ok(value) => {
-            stale.insert(key, value.clone()).await;
-            Ok(value)
+            stale.insert(key, Arc::clone(&value)).await;
+            Ok(V::clone(&value))
         }
         Err(error) => {
             let error = (*error).clone();
             if is_stale_eligible(&error)
                 && let Some(value) = stale.get(&key).await
             {
-                return Ok(value);
+                return Ok(V::clone(&value));
             }
             Err(error)
         }

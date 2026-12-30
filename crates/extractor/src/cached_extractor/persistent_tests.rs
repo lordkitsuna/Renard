@@ -292,9 +292,14 @@ impl Extractor for StubInner {
         self.result(Channel::default())
     }
 
-    async fn channel_by_name(&self, _name: &str) -> Result<Channel, ExtractError> {
+    /// A `@handle` name answers the channel with that id (the other names
+    /// an empty channel without one).
+    async fn channel_by_name(&self, name: &str) -> Result<Channel, ExtractError> {
         self.channel_by_name_calls.fetch_add(1, Ordering::SeqCst);
-        self.result(Channel::default())
+        self.result(Channel {
+            id: name.strip_prefix('@').map(str::to_owned),
+            ..Channel::default()
+        })
     }
 
     async fn channel_next(&self, _id: &str, _nextpage: &str) -> Result<StreamsPage, ExtractError> {
@@ -671,4 +676,17 @@ async fn the_error_fallback_never_serves_dead_links() {
     handles.set(Outcome::Upstream);
     let streams = cached.streams(&video_id()).await.expect("links still play");
     assert_eq!(streams, alive);
+}
+
+/// A channel fetched by its handle is kept under its id too: the
+/// `/channel/{id}` page a handle redirects to is answered from memory.
+#[tokio::test]
+async fn a_channel_by_name_also_fills_the_channel_cache() {
+    let (cached, handles) = bare(CacheConfig::default());
+    let by_name = cached.channel_by_name("@UCabc").await.expect("ok");
+    assert_eq!(by_name.id.as_deref(), Some("UCabc"), "the stub's channel id");
+    let by_id = cached.channel("UCabc").await.expect("cached");
+    assert_eq!(by_id, by_name, "the same channel under its id");
+    assert_eq!(handles.channel_by_name_calls(), 1, "one upstream fetch");
+    assert_eq!(handles.channel_calls(), 0, "the id came from the cache");
 }

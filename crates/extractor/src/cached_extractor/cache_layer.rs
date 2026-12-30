@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::sync::Arc;
 
 use model::channel::{Channel, ChannelTabPage, StreamsPage};
 use model::comments::CommentsPage;
@@ -64,8 +65,9 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
                 stale.invalidate(&key).await;
                 result = upstream().await;
                 if let Ok(streams) = &result {
-                    fresh.insert(key.clone(), streams.clone()).await;
-                    stale.insert(key.clone(), streams.clone()).await;
+                    let shared = Arc::new(streams.clone());
+                    fresh.insert(key.clone(), Arc::clone(&shared)).await;
+                    stale.insert(key.clone(), shared).await;
                     if let Some(persistent) = persistent_ref {
                         super::persistent::persist(
                             persistent,
@@ -290,6 +292,8 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
     ) -> impl Future<Output = Result<Channel, ExtractError>> + Send {
         let fresh = &self.channel_by_name;
         let stale = &self.channel_by_name_stale;
+        let by_id = &self.channel;
+        let by_id_stale = &self.channel_stale;
         let inner = &self.inner;
         let config = &self.config;
         let persistent = self.persistent.clone();
@@ -298,13 +302,27 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
             let key2 = key.clone();
             let l2_key = name;
             let persistent_ref = persistent.as_ref();
+            let upstream = async move {
+                let result = inner.channel_by_name(&key2).await;
+                // The upstream answer is the channel's own page: keep it
+                // under its id too, so the `/channel/{id}` a handle
+                // redirects to is not fetched from YouTube a second time.
+                if let Ok(channel) = &result
+                    && let Some(id) = &channel.id
+                {
+                    let shared = Arc::new(channel.clone());
+                    by_id.insert(id.clone(), Arc::clone(&shared)).await;
+                    by_id_stale.insert(id.clone(), shared).await;
+                }
+                result
+            };
             let fetch = async move {
                 super::persistent::fetch_with_persistent(
                     persistent_ref,
                     super::persistent::KIND_CHANNEL_BY_NAME,
                     l2_key,
                     config.channel_by_name_ttl,
-                    async move { inner.channel_by_name(&key2).await },
+                    upstream,
                 )
                 .await
             };
