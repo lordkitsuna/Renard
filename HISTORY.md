@@ -2807,3 +2807,54 @@ decisions-g (12-30, owner decision 49: one request to 7TV approved):
   user document's `emote_set` (inferred, not seen yet). Chat asset
   failures other than 404 are logged now; `net_7tv_chat_assets` fails
   instead of skipping when the global fetch fails. twitch-chat.md.
+
+decisions-def (12-30, the rest of the owner's decision list, all as
+recommended; seven agents in worktrees, merged and checked by me):
+- d1 (4, 5, 6, 7, 40): one download per client address (429), a download
+  whose reader takes nothing for 60 s is dropped (`download_pump`); the
+  no-account feed/subscriptions routes share a burst of 6, then one per
+  20 s (429); at most 4 chat streams per user or guest address (429);
+  guests hold at most 4 of the 16 SABR slots (`max_guest_streams`); the
+  extractor's breaker is checked again after a queued call's wait.
+- d2 (16, 17, 38, 47): 200 playlists per user (`DbError::LimitReached`,
+  400 in Piped shape) and paced import fetches (4 at once, one start per
+  50 ms); new usernames trimmed, ASCII letters, digits and `_-.` only
+  (old names still sign in); one session lookup per request
+  (`session_memo`, `ResolvedWebSession`), `last_used_at` written at most
+  once a minute; account database failures are logged and answered 503
+  (credential checks, login gate, web session, preferences) instead of
+  signed-out or default answers.
+- d3 (22, 46): `StreamLimits::max_assembling_bytes` (64 MiB of
+  half-received segments per stream, reasoning in sabr-wire.md), mint
+  timeout 20 s; eviction no longer breaks the byte-anchor walk (real bug:
+  segments after a backward seek were cached under YouTube's numbers;
+  `stream_len` kept past eviction, anchors kept in offset order).
+- e1 (11, 30, 32, 33, 37, 39): Twitch clients follow redirects only to
+  https Twitch hosts (and https on the same host, for the emote APIs on the
+  same client); the stored feed is one `LIMIT 500` over all channels; the
+  no-account feed uses fresh stored rows; a Twitch VOD opens with metadata
+  only (`vod_details`, token + master at playback via `vod_master`); RYD
+  cached 1 h; the comment token of a guest `/streams` answer is kept 10 min.
+- e2 (1, 43, 52): a read-only feed token (`feed_tokens` table, migration
+  20261230000002, `/x/feed-token`, `rft_…` in `/feed/rss?authToken=`;
+  session tokens still work there; an "RSS feed" section in settings shows
+  the link once); Back restores the watch/Twitch page's player and chat
+  (`htmx:historyRestore` and bfcache `pageshow` re-run the guarded boot;
+  smoke step `back_restore`); openapi.json covers the admin, import/export
+  and HLS variant routes, every `/x/` path names its `/config` extension
+  (seven new extension names), checked by `openapi_tests.rs`.
+- f1 (8, 9, 23, 24, 34): Chromium over `--remote-debugging-pipe` (no TCP
+  DevTools port; `cdp.rs`, descriptors placed in `pre_exec`); Xvfb with
+  `-auth` and an Xauthority file written directly (0600, in the 0700
+  profile); 30 s per DevTools call, a timed-out keeper browser is killed and
+  started fresh on the next call; the attestor refreshes only while a guest
+  used SABR in the last hour (`Extractor::note_guest_sabr`); item flags were
+  already recorded from guest fetches only (test added).
+- f2 (28, 29): the watch page's signed-in player answer is handed to the
+  same viewer's `/x/dash` for 60 s (`player_handoff`, taken once); SABR
+  manifest URLs signed with a prepared query hash and written into one
+  buffer (byte-identical: golden MPD and the old recipe in tests; 30,000
+  URLs 160 → ~70 ms in debug), manifests of 2,000+ URLs built in
+  `spawn_blocking`.
+- Merge fixes: `/x/dash` guest-SABR note uses `as_viewer`; the login gate
+  combines the feed-token check with the 503 on database failures.

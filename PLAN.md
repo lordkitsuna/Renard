@@ -103,6 +103,11 @@ done, collapse it to one line here and move its notes to `HISTORY.md`.
   "Wide player" mode on the watch page.
 - Install guide (install-1, 12-20): step-by-step Debian/Ubuntu guide, README,
   container setup (Containerfile + Compose with PostgreSQL).
+- Audit rounds and the owner's decision list (12-29/30): correctness,
+  performance and security audits (audit-1, audit-perf, audit-sec), then
+  the 59 decisions (decisions-b1 … decisions-g): per-client limits,
+  read-only RSS feed token, DevTools pipe + Xauthority, player hand-off,
+  cheaper manifest signing, nginx compression. Details: HISTORY.md.
 
 ## Now (owner-approved 12-24: signed-in SABR, see docs/DECISIONS.md)
 Findings: HISTORY.md sabr-web-2. In order:
@@ -218,6 +223,13 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   lib-2; vendor tests are outside the checks).
 
 ## Known gaps
+- decisions-def (12-30) to confirm on live traffic: the 64 MiB SABR
+  assembly cap against real 4K segments (no 4K fixture exists); whether a
+  comment token kept from a guest `/streams` answer is accepted for other
+  visitors (the code falls back when not); a 5,000-video playlist import
+  now takes about 4+ minutes (paced), possibly past nginx's proxy timeout;
+  the first guest after an idle hour gets plain links while the attestor
+  starts.
 - YouTube live: the playlist of a stream that has run for hours is large (about 900 KB
   measured, uncompressed) and is loaded again every few seconds: in audio only far
   more than the sound itself.
@@ -227,7 +239,7 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   `Retry-After`, which counts seconds. The body's `interval` is right; the app uses it.
 - Security audit 12-14, decided 12-19 (docs/DECISIONS.md): `?authToken=` in nginx
   logs is the operator's to configure (INSTALL.md); `hash_secret` is required
-  (secret-required-1); `qhash` stays 32 bits.
+  (secret-required-1); `qhash` is 128 bits (32 hex characters; DECISIONS.md).
 - Age-restricted videos cannot play, even signed in (12-08): the cookies unlock them
   (desktop WEB client only), but YouTube answers their SABR session with protection
   status 2 → 3 for tokens from automated environments; a headless browser fails the same
