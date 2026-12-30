@@ -142,7 +142,8 @@ pub fn build_sabr_mpd(
         for (mime, mut set) in by_mime {
             set.sort_by_key(|representation| representation.bandwidth);
             xml.push_str(&format!(
-                "<AdaptationSet contentType=\"{content_type}\" mimeType=\"{mime}\">\n"
+                "<AdaptationSet contentType=\"{content_type}\" mimeType=\"{}\">\n",
+                xml_escape(&mime)
             ));
             for representation in &set {
                 xml.push_str(&representation_xml(

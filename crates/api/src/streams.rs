@@ -40,7 +40,16 @@ where
     } else {
         None
     };
-    let viewer = crate::viewer_streams::viewer_streams(&state, &headers, &video_id).await?;
+    let viewer = match crate::viewer_streams::viewer_streams(&state, &headers, &video_id).await {
+        Ok(viewer) => viewer,
+        Err(error) => {
+            // fix-ryd-abort: a dropped handle would let the fetch run on.
+            if let Some(handle) = &ryd_handle {
+                handle.abort();
+            }
+            return Err(error.into());
+        }
+    };
     let mut streams = viewer.streams;
     // rustypipe never fills `category`, and LibreTube reads it without a null
     // check; hand out an empty string rather than null.

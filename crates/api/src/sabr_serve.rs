@@ -522,7 +522,7 @@ impl SabrServe {
                 // botguard re-mints it when YouTube refuses it mid-stream
                 // (the signed-in token is bound to the login, not the
                 // video, so that path keeps the old behaviour).
-                if identity == identity_client && input.po_token.is_some() {
+                if !signed_in && input.po_token.is_some() {
                     input.po_token_source = Some(Arc::new(
                         crate::sabr_token_source::ExtractorTokenSource::new(
                             Arc::clone(&extractor),
@@ -755,12 +755,6 @@ fn requested_streams(streams: &[PipedStream], cap: usize) -> Vec<&PipedStream> {
         .collect()
 }
 
-/// The SABR start input a fresh player response implies, or `None` when
-/// the response carries no SABR URL or no adaptive format at all. Only
-/// adaptive formats qualify (progressive ones cannot be SABR-streamed),
-/// highest bitrate first, video-only ahead of muxed, and capped — the
-/// session is fed the ladder down to the lowest bitrate, because
-/// YouTube's initialization pushes go to the formats it picks itself.
 /// The audio formats a SABR session may ask for: only the original
 /// track when the video also has dubbed ones (the capped request list
 /// would otherwise fill up with other languages, and the player could
@@ -804,6 +798,12 @@ fn original_track_id(streams: &[PipedStream]) -> String {
         .unwrap_or_default()
 }
 
+/// The SABR start input a fresh player response implies, or `None` when
+/// the response carries no SABR URL or no adaptive format at all. Only
+/// adaptive formats qualify (progressive ones cannot be SABR-streamed),
+/// highest bitrate first, video-only ahead of muxed, and capped — the
+/// session is fed the ladder down to the lowest bitrate, because
+/// YouTube's initialization pushes go to the formats it picks itself.
 pub fn sabr_input_from_streams(
     streams: &Streams,
     client: extractor::SabrPlayerClient,
@@ -946,6 +946,9 @@ fn init_fallbacks(streams: &Streams) -> InitFallbacks {
         .po_token
         .as_ref()
         .map(|token| format!("pot={}", url_encode_component(token.expose())));
+    // The same audio pool the session asks for (dubbed tracks share the
+    // original's itags, so the whole list would overwrite its entries).
+    let audio_pool = original_audio(&streams.audio_streams);
     let mut fallbacks = InitFallbacks::new();
     let mut record = |stream: &PipedStream| {
         // An empty URL is a SABR-only format: no fallback.
@@ -969,7 +972,7 @@ fn init_fallbacks(streams: &Streams) -> InitFallbacks {
     for stream in requested_streams(&streams.video_streams, SABR_MAX_REQUESTED_VIDEO_FORMATS) {
         record(stream);
     }
-    for stream in requested_streams(&streams.audio_streams, SABR_MAX_REQUESTED_AUDIO_FORMATS) {
+    for stream in requested_streams(&audio_pool, SABR_MAX_REQUESTED_AUDIO_FORMATS) {
         record(stream);
     }
     fallbacks

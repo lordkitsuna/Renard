@@ -254,6 +254,19 @@ impl CookieOpError {
     }
 }
 
+/// [`CookieOpError::Storage`] for `error`, logged: the user only sees
+/// "try again", so the journal keeps why. Database errors carry no
+/// cookie value.
+fn storage_failed(error: db::DbError) -> CookieOpError {
+    eprintln!(
+        "{} WARN youtube cookies: the database failed: {error}",
+        OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default()
+    );
+    CookieOpError::Storage
+}
+
 fn database_and_key<E>(state: &ApiState<E>) -> Result<(db::Db, Arc<db::TokenKey>), CookieOpError> {
     let Some(key) = state.youtube_cookies.key.clone() else {
         return Err(CookieOpError::Disabled);
@@ -276,7 +289,7 @@ pub async fn youtube_cookie_status<E>(
     database
         .youtube_account(user)
         .await
-        .map_err(|_| CookieOpError::Storage)
+        .map_err(storage_failed)
 }
 
 /// The viewer's own stored cookies as request credentials, for a signed-in
@@ -291,7 +304,12 @@ where
     if account_paused(state, user) {
         return None;
     }
-    let cookie = database.youtube_cookie(&key, user).await.ok()??;
+    // A failed lookup serves the viewer as a guest; the journal says why.
+    let cookie = database
+        .youtube_cookie(&key, user)
+        .await
+        .map_err(storage_failed)
+        .ok()??;
     Credentials::from_cookie_header(cookie.expose())
 }
 
@@ -397,7 +415,7 @@ pub async fn store_youtube_cookie<E>(
     let account = database
         .upsert_youtube_cookie(&key, user, &cookie)
         .await
-        .map_err(|_| CookieOpError::Storage)?;
+        .map_err(storage_failed)?;
     crate::youtube_session_keep::keep_saved_cookie(state, user, &cookie);
     Ok(account)
 }
@@ -414,7 +432,7 @@ pub async fn remove_youtube_cookie<E>(
     database
         .delete_youtube_account(user)
         .await
-        .map_err(|_| CookieOpError::Storage)?;
+        .map_err(storage_failed)?;
     crate::youtube_session_keep::forget_removed_cookie(state, user);
     Ok(())
 }
@@ -439,7 +457,7 @@ where
         Err(db::DbError::SecretSeal) => {
             return record(&database, user, db::YouTubeCookieTest::Invalid).await;
         }
-        Err(_) => return Err(CookieOpError::Storage),
+        Err(error) => return Err(storage_failed(error)),
     };
     state
         .youtube_cookies
@@ -469,7 +487,7 @@ async fn record(
     database
         .record_youtube_cookie_test(user, result)
         .await
-        .map_err(|_| CookieOpError::Storage)?;
+        .map_err(storage_failed)?;
     Ok(result)
 }
 

@@ -62,10 +62,6 @@ struct Representation {
     index_range: (i32, i32),
 }
 
-/// Whether the DASH route tries SABR (web-4): always for a SABR-only
-/// video (nothing else can play it); otherwise only with `prefer_sabr`
-/// and when SABR is not `declined` (the player asked for the plain links
-/// with `?plain=1`, or the attestor holds no fresh trusted visitor).
 /// Whether a plain manifest could be built: a separate video or audio
 /// format with a link. A muxed format alone (itag 18, which signed-in web
 /// answers carry next to their SABR formats) is not one, so such a video
@@ -79,6 +75,10 @@ pub(crate) fn has_plain_dash_links(streams: &Streams) -> bool {
         || streams.audio_streams.iter().any(PipedStream::has_url)
 }
 
+/// Whether the DASH route tries SABR (web-4): always for a SABR-only
+/// video (nothing else can play it); otherwise only with `prefer_sabr`
+/// and when SABR is not `declined` (the player asked for the plain links
+/// with `?plain=1`, or the attestor holds no fresh trusted visitor).
 fn sabr_wanted(sabr_only: bool, prefer_sabr: bool, declined: bool) -> bool {
     sabr_only || (prefer_sabr && !declined)
 }
@@ -333,10 +333,8 @@ where
         sabr_fallback_warning(video_id, &reason);
         return None;
     }
-    let now_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    // The same clock the segment routes verify `expire` against.
+    let now_secs = crate::sabr_proxy::wall_now_secs();
     match build_sabr_mpd(
         &formats,
         streams,
