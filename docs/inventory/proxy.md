@@ -48,3 +48,10 @@ POST (2.5): piped-proxy: client POST → 405 (main.rs:281-287); upstream POST on
   allowlist redirect policy stops at it, and `Location` is not passed on)
   is 502 on every route; `/twitchvod` refusing redirects is 502 too (was
   400).
+- Bulk signing (decisions-f2): `PrefixedQueryHash` gives `query_hash` for
+  many paths with the same pairs and path start; the SABR manifest's
+  `SabrUrlSigner` writes each URL straight into the manifest buffer. A
+  `/range/` marker in the prefix, or one that reaches into a tail, takes the
+  general path, so the hash stays byte-identical. Debug build, 30,000 URLs
+  with qhash: old recipe 155-190 ms, signer 60-70 ms (the rest is BLAKE3
+  itself, unoptimized in debug); without qhash 57-76 ms to 13-15 ms.

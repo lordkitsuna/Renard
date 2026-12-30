@@ -853,3 +853,21 @@ headers are not attributes and are not counted).
   links are fetched again, never served from a row or the error fallback.
 - `server/tests/web_youtube_cookie_routes.rs`: with the guest cutoff open, a
   viewer with stored cookies still gets `/streams` and the watch page.
+
+## decisions-f2 (12-30)
+- `api/src/player_handoff_tests.rs`: the watch page's answer is taken once
+  by the same viewer, never by another viewer or for another video,
+  expires after 60 s, stays bounded, and is dropped on `forget`.
+- `server/tests/web_youtube_cookie_routes.rs`
+  `the_watch_page_hands_its_answer_to_the_same_viewers_manifest`: the
+  stub's signed-in fetch count shows alice's manifest asks no second time,
+  while a guest gets the refusal and bob is fetched as himself.
+- `api/src/sabr_manifest_output_tests.rs`: the SABR MPD equals the golden
+  `api/tests/fixtures/sabr_manifest_golden.mpd` (made by the builder before
+  the signer); every URL of a 30,000-URL manifest equals the old per-URL
+  recipe (kept in the test), with and without qhash; the build-placement
+  estimate; a printed timing (`timing_of_a_full_size_manifest`).
+- `api/src/sabr_url_signer_tests.rs`: the signer against the old recipe
+  over odd bases, sids (one with `/range/`), media, itags and secrets.
+- `proxy/src/query_hash.rs`: `PrefixedQueryHash` equals `query_hash` for
+  `/range/` markers in the tail, across the split and in the prefix.

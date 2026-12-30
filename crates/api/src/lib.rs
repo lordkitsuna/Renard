@@ -40,6 +40,7 @@ mod login_limit;
 mod ltsync;
 pub mod openapi;
 mod piped_compat;
+mod player_handoff;
 mod playlist;
 mod playlist_prefs;
 mod playlist_rss;
@@ -52,6 +53,7 @@ mod sabr_manifest;
 mod sabr_proxy;
 mod sabr_serve;
 mod sabr_token_source;
+mod sabr_url_signer;
 mod search;
 mod send_limit;
 mod sponsors;
@@ -150,7 +152,9 @@ pub use crate::twitch_sessions::{
     TwitchSessionError, TwitchSessions, normalize_twitch_token, remove_twitch_session,
     store_twitch_session, twitch_session_status,
 };
-pub use crate::viewer_streams::{SignedInAttempt, ViewerStreams, viewer_streams};
+pub use crate::viewer_streams::{
+    SignedInAttempt, ViewerStreams, viewer_streams, watch_page_streams,
+};
 pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSource};
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{

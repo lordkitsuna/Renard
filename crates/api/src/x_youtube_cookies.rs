@@ -60,6 +60,9 @@ pub struct YouTubeCookies {
     refusals: Arc<crate::account_refusal::AccountRefusals>,
     /// Signed-in viewers' playback reports (yt-watch-reports).
     pub(crate) watch_reports: Arc<crate::watch_reports::WatchReports>,
+    /// The watch page's signed-in player answers, waiting for the
+    /// manifest request of the same viewer (decisions-f2).
+    pub(crate) player_handoff: Arc<crate::player_handoff::PlayerHandoff>,
 }
 
 impl YouTubeCookies {
@@ -74,6 +77,7 @@ impl YouTubeCookies {
             renewed: Arc::default(),
             refusals: Arc::default(),
             watch_reports: Arc::default(),
+            player_handoff: Arc::default(),
         }
     }
 
@@ -384,8 +388,17 @@ pub async fn kept_viewer_credentials<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let keeper = state.youtube_cookies.keeper()?;
+    state.youtube_cookies.keeper()?;
     let user = crate::sabr_proxy::viewer_id(state, headers).await?;
+    kept_user_credentials(state, user).await
+}
+
+/// [`kept_viewer_credentials`] for a viewer already known as `user`.
+pub(crate) async fn kept_user_credentials<E>(state: &ApiState<E>, user: Uuid) -> Option<Credentials>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let keeper = state.youtube_cookies.keeper()?;
     if account_paused(state, user) {
         return None;
     }
@@ -393,6 +406,23 @@ where
         Ok(Some(extractor::KeptSession::Cookie(cookie))) => Credentials::from_cookie_header(cookie),
         _ => None,
     }
+}
+
+/// The watch page's signed-in answer for `user` and `video_id`, when it
+/// left one under a minute ago ([`crate::player_handoff`]); never while
+/// their signed-in requests are paused.
+pub(crate) fn take_player_handoff<E>(
+    state: &ApiState<E>,
+    user: Uuid,
+    video_id: &VideoId,
+) -> Option<Streams> {
+    if account_paused(state, user) {
+        return None;
+    }
+    state
+        .youtube_cookies
+        .player_handoff
+        .take(user, video_id.as_str(), Instant::now())
 }
 
 /// Validates and stores the user's pasted cookies (a cookies.txt export or

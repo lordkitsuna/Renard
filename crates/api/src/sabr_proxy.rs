@@ -65,13 +65,28 @@ const SABR_REL_PREFIX: &str = "/sabr/";
 const PUBLIC_PROXY_PREFIX: &str = "/proxy";
 
 /// The proxy-relative path of one SABR segment: `init` or the decimal
-/// sequence number as the last segment.
+/// sequence number as the last segment. The URLs themselves are written
+/// by [`crate::sabr_url_signer::SabrUrlSigner`]; the tests spell the
+/// shape with this.
+#[cfg(test)]
 pub fn sabr_media_path(sid: &str, itag: i32, last_modified: u64, media: &str) -> String {
     format!("{SABR_REL_PREFIX}{sid}/{itag}_{last_modified}/{media}")
 }
 
+/// The proxy-relative path every segment of stream `sid` starts with
+/// (a segment path up to its format).
+pub(crate) fn sabr_stream_path(sid: &str) -> String {
+    format!("{SABR_REL_PREFIX}{sid}/")
+}
+
+/// The public counterpart of [`sabr_stream_path`].
+pub(crate) fn sabr_public_stream_path(sid: &str) -> String {
+    format!("{PUBLIC_PROXY_PREFIX}{SABR_REL_PREFIX}{sid}/")
+}
+
 /// The full public path of one SABR segment URL (what the signature and
-/// the handler see).
+/// the handler see); for the tests, like [`sabr_media_path`].
+#[cfg(test)]
 pub fn sabr_public_path(sid: &str, itag: i32, last_modified: u64, media: &str) -> String {
     format!(
         "{PUBLIC_PROXY_PREFIX}{}",
@@ -91,18 +106,14 @@ pub fn signed_sabr_url(
     hash_secret: Option<&str>,
     now_secs: u64,
 ) -> String {
-    let rel_path = sabr_media_path(sid, itag, last_modified, media);
-    let public_path = sabr_public_path(sid, itag, last_modified, media);
-    let expire = now_secs + SABR_URL_TTL_SECS;
-    let query = match hash_secret {
-        Some(secret) => {
-            let pairs = vec![("expire".to_string(), expire.to_string())];
-            let qhash = proxy::query_hash(&pairs, &public_path, secret);
-            format!("expire={expire}&qhash={qhash}")
-        }
-        None => format!("expire={expire}"),
-    };
-    format!("{proxy_base}{rel_path}?{query}")
+    let mut url = String::new();
+    crate::sabr_url_signer::SabrUrlSigner::new(proxy_base, sid, hash_secret, now_secs).push_url(
+        itag,
+        last_modified,
+        media,
+        &mut url,
+    );
+    url
 }
 
 /// GET and HEAD `/proxy/sabr/{sid}/{format}/init`.

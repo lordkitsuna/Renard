@@ -17,8 +17,8 @@ use tower::ServiceExt;
 
 use common::accounts::{post, register};
 use common::{
-    AGE_WALLED_VIDEO, BOT_WALLED_TITLE, BOT_WALLED_VIDEO, GUEST_CUT_OFF_VIDEO,
-    SIGNED_IN_FETCHES_OF_WALLED, StubExtractor,
+    AGE_WALLED_VIDEO, BOT_WALLED_TITLE, BOT_WALLED_VIDEO, GUEST_CUT_OFF_VIDEO, HANDOFF_VIDEO,
+    SIGNED_IN_FETCHES_OF_HANDOFF, SIGNED_IN_FETCHES_OF_WALLED, StubExtractor,
 };
 
 const CORRECT_LOGIN: &str = "username=alice&password=correct+horse+battery";
@@ -559,6 +559,79 @@ async fn a_walled_manifest_falls_back_to_the_signed_in_plain_links() {
         body.contains("/proxy/videoplayback"),
         "of proxied links: {body}"
     );
+    test_db.drop_schema().await;
+}
+
+/// Signs `username` (registered with the shared password) in through the
+/// web form and saves good YouTube cookies for them; the session cookie.
+async fn signed_in_with_cookies(router: &Router, username: &str) -> String {
+    register(router.clone(), username).await;
+    let login = format!("username={username}&password=correct+horse+battery");
+    let (status, headers, _) = send(
+        router,
+        "POST",
+        "/ui/login",
+        Some("http://localhost"),
+        None,
+        &login,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{username} signs in");
+    let token = set_cookie_token(&headers);
+    let cookie = format!("rp_session={token}");
+    let form = format!(
+        "cookies={}&csrf={}",
+        encode("SAPISID=good; SID=s"),
+        csrf_of(&token)
+    );
+    send(
+        router,
+        "POST",
+        "/ui/settings/youtube-cookies",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    cookie
+}
+
+/// decisions-f2: the watch page's signed-in answer is handed to the same
+/// viewer's manifest request, which then asks YouTube no second time; a
+/// guest or another viewer never gets it, and it is used once.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_watch_page_hands_its_answer_to_the_same_viewers_manifest() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let alice = signed_in_with_cookies(&router, "alice").await;
+    let bob = signed_in_with_cookies(&router, "bob").await;
+    let fetches = || SIGNED_IN_FETCHES_OF_HANDOFF.load(std::sync::atomic::Ordering::SeqCst);
+    let before = fetches();
+    let watch = format!("/ui/watch?v={HANDOFF_VIDEO}");
+    let dash = format!("/x/dash/{HANDOFF_VIDEO}.mpd");
+
+    let (status, _, body) = send(&router, "GET", &watch, None, Some(&alice), "").await;
+    assert_eq!(status, StatusCode::OK, "the watch page: {body}");
+    assert_eq!(fetches(), before + 1, "the page fetched signed in");
+
+    let (status, _, _) = send(&router, "GET", &dash, None, None, "").await;
+    assert_ne!(status, StatusCode::OK, "a guest gets the refusal");
+    assert_eq!(fetches(), before + 1, "and nothing signed in");
+
+    let (status, _, body) = send(&router, "GET", &dash, None, Some(&bob), "").await;
+    assert_eq!(status, StatusCode::OK, "bob's manifest: {body}");
+    assert_eq!(fetches(), before + 2, "bob is fetched as himself");
+
+    let (status, _, body) = send(&router, "GET", &dash, None, Some(&alice), "").await;
+    assert_eq!(status, StatusCode::OK, "alice's manifest: {body}");
+    assert!(body.contains("<MPD"), "a manifest: {body}");
+    assert_eq!(fetches(), before + 2, "alice's came from her watch page");
+
+    let (status, _, _) = send(&router, "GET", &dash, None, Some(&alice), "").await;
+    assert_eq!(status, StatusCode::OK, "alice asks again");
+    assert_eq!(fetches(), before + 3, "a handed answer is used once");
+
     test_db.drop_schema().await;
 }
 

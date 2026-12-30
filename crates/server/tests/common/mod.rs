@@ -53,6 +53,13 @@ pub const BOT_WALLED_TITLE: &str = "A bot-walled stub video";
 /// inputs (fix-guest-cutoff, fix-wall-plain tests).
 pub const GUEST_CUT_OFF_VIDEO: &str = "guestCutOff";
 
+/// Like [`GUEST_CUT_OFF_VIDEO`], for the player hand-off test alone
+/// (decisions-f2), which counts its signed-in fetches.
+pub const HANDOFF_VIDEO: &str = "handOff0001";
+
+/// How often the stub was asked for [`HANDOFF_VIDEO`] signed in.
+pub static SIGNED_IN_FETCHES_OF_HANDOFF: AtomicUsize = AtomicUsize::new(0);
+
 /// A video the stub refuses as members-only (lib-1 error reasons).
 pub const MEMBERS_ONLY_VIDEO: &str = "membersOnl1";
 
@@ -93,7 +100,7 @@ impl Extractor for StubExtractor {
                 "Sign in to confirm you're not a bot".to_owned(),
             ));
         }
-        if video_id.as_str() == GUEST_CUT_OFF_VIDEO {
+        if video_id.as_str() == GUEST_CUT_OFF_VIDEO || video_id.as_str() == HANDOFF_VIDEO {
             return Err(ExtractError::Throttled);
         }
         if video_id.as_str() == WATCHABLE_VIDEO {
@@ -145,7 +152,11 @@ impl Extractor for StubExtractor {
             SIGNED_IN_FETCHES_OF_WALLED.fetch_add(1, Ordering::SeqCst);
         }
         let cookie = credentials.expose_cookie();
-        if cookie.contains("SAPISID=good") && video_id.as_str() == GUEST_CUT_OFF_VIDEO {
+        let cut_off = [GUEST_CUT_OFF_VIDEO, HANDOFF_VIDEO].contains(&video_id.as_str());
+        if cookie.contains("SAPISID=good") && video_id.as_str() == HANDOFF_VIDEO {
+            SIGNED_IN_FETCHES_OF_HANDOFF.fetch_add(1, Ordering::SeqCst);
+        }
+        if cookie.contains("SAPISID=good") && cut_off {
             Ok(Streams {
                 title: Some(BOT_WALLED_TITLE.to_owned()),
                 audio_streams: vec![model::streams::PipedStream {

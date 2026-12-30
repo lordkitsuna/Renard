@@ -32,6 +32,82 @@ pub fn query_hash(pairs: &[(String, String)], path: &str, secret: &str) -> Strin
     hash.as_str()[..QHASH_LEN].to_string()
 }
 
+/// [`query_hash`] for many paths that share their query pairs and the
+/// start of their path (decisions-f2: a long video's SABR manifest signs
+/// some 30,000 segment URLs at once). The pairs are decoded, sorted and
+/// joined with the path prefix once; each URL then hashes those bytes,
+/// its own path tail and the secret, with no allocation. (Cloning a
+/// hasher fed with them instead copies its whole state, about 1.9 KB,
+/// to save hashing some 50 bytes: no faster in a debug build, 2026-12-30.)
+/// The result is byte-identical to [`query_hash`] over the same pairs and
+/// the whole path. Holds the secret: never log it.
+pub struct PrefixedQueryHash {
+    /// The hash input before the path tail: the pairs, then the prefix.
+    shared_input: Vec<u8>,
+    /// The inputs, for the rare path that [`hash_path`] would truncate.
+    pairs: Vec<(String, String)>,
+    path_prefix: String,
+    secret: String,
+    /// The prefix itself holds a `/range/` marker: the hash ignores
+    /// every tail, so it is one value.
+    constant: Option<String>,
+}
+
+impl PrefixedQueryHash {
+    /// The hashes for `pairs` and paths starting with `path_prefix`.
+    #[must_use]
+    pub fn new(pairs: &[(String, String)], path_prefix: &str, secret: &str) -> Self {
+        let constant = path_prefix
+            .contains(RANGE_MARKER)
+            .then(|| query_hash(pairs, path_prefix, secret));
+        let mut shared_input = Vec::new();
+        for (key, value) in &decoded_pairs(pairs) {
+            shared_input.extend_from_slice(key.as_bytes());
+            shared_input.extend_from_slice(value.as_bytes());
+        }
+        shared_input.extend_from_slice(path_prefix.as_bytes());
+        Self {
+            shared_input,
+            pairs: pairs.to_vec(),
+            path_prefix: path_prefix.to_owned(),
+            secret: secret.to_owned(),
+            constant,
+        }
+    }
+
+    /// Appends the `qhash` of the path `path_prefix` + `tail` to `out`
+    /// ([`QHASH_LEN`] hex chars), the same as [`query_hash`] gives.
+    pub fn push_hash(&self, tail: &str, out: &mut String) {
+        if let Some(constant) = &self.constant {
+            out.push_str(constant);
+            return;
+        }
+        if marker_reaches_into(&self.path_prefix, tail) {
+            let path = format!("{}{tail}", self.path_prefix);
+            out.push_str(&query_hash(&self.pairs, &path, &self.secret));
+            return;
+        }
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&self.shared_input);
+        hasher.update(tail.as_bytes());
+        hasher.update(self.secret.as_bytes());
+        out.push_str(&hasher.finalize().to_hex().as_str()[..QHASH_LEN]);
+    }
+}
+
+/// Whether `prefix` + `tail` holds a `/range/` marker that `prefix` alone
+/// does not: one inside `tail`, or one starting in `prefix` and ending in
+/// `tail`.
+fn marker_reaches_into(prefix: &str, tail: &str) -> bool {
+    if tail.contains(RANGE_MARKER) {
+        return true;
+    }
+    (1..RANGE_MARKER.len()).any(|split| {
+        let (head, rest) = RANGE_MARKER.split_at(split);
+        prefix.ends_with(head) && tail.starts_with(rest)
+    })
+}
+
 /// Whether the `qhash` a client sent equals the expected one. The bytes
 /// are compared in constant time, so response timing does not reveal how
 /// many leading characters of a guess were right.
@@ -73,12 +149,14 @@ fn decoded_pairs(pairs: &[(String, String)]) -> BTreeSet<(String, String)> {
 /// The path bytes fed to the hash: everything up to and including a `/range/`
 /// marker if present, otherwise the whole path (piped-proxy main.rs:330-343).
 fn hash_path(path: &str) -> &str {
-    const MARKER: &str = "/range/";
-    match path.find(MARKER) {
-        Some(position) => &path[..position + MARKER.len()],
+    match path.find(RANGE_MARKER) {
+        Some(position) => &path[..position + RANGE_MARKER.len()],
         None => path,
     }
 }
+
+/// The path marker [`hash_path`] truncates after.
+const RANGE_MARKER: &str = "/range/";
 
 #[cfg(test)]
 mod tests {
@@ -223,6 +301,47 @@ mod tests {
             query_hash(&single, "/videoplayback", "secret"),
             query_hash(&doubled, "/videoplayback", "secret"),
             "duplicate pairs are hashed once"
+        );
+    }
+
+    fn prefixed(prefix: &str, tail: &str) -> String {
+        let mut out = String::new();
+        PrefixedQueryHash::new(&pairs(), prefix, "secret").push_hash(tail, &mut out);
+        out
+    }
+
+    #[test]
+    fn prefixed_hash_equals_the_whole_path_hash() {
+        for (prefix, tail) in [
+            ("/proxy/sabr/sid/", "137_1700/init"),
+            ("/proxy/sabr/sid/", "137_1700/42"),
+            ("", "/videoplayback"),
+            ("/videoplayback", ""),
+            // A marker inside the tail, across the split, in the prefix.
+            ("/proxy/", "a/range/0-9/file.ts"),
+            ("/proxy/a/ran", "ge/0-9/file.ts"),
+            ("/proxy/a/", "range/0-9/file.ts"),
+            ("/proxy/a", "/range/0-9"),
+            ("/proxy/a/range/", "512-1023/file.ts"),
+            ("/proxy/a/range/0", "-9/file.ts"),
+            ("/proxy/\u{e4}/", "r\u{e4}nge/1"),
+        ] {
+            assert_eq!(
+                prefixed(prefix, tail),
+                query_hash(&pairs(), &format!("{prefix}{tail}"), "secret"),
+                "prefix {prefix:?}, tail {tail:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn prefixed_hash_appends_to_what_is_there() {
+        let mut out = String::from("qhash=");
+        PrefixedQueryHash::new(&pairs(), "/video", "secret").push_hash("playback", &mut out);
+        assert_eq!(
+            out,
+            format!("qhash={}", query_hash(&pairs(), "/videoplayback", "secret")),
+            "appended after the existing text"
         );
     }
 

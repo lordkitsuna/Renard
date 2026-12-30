@@ -65,7 +65,12 @@ static `SegmentList` with per-segment signed proxy URLs; yt-auth-4: when
 YouTube refuses the guest fetch with a sign-in / bot / age wall and the
 viewer — bearer token or the web UI's session cookie — has stored YouTube
 cookies, the player response is fetched once more as that viewer and served
-through the viewer's own SABR stream; otherwise the original refusal),
+through the viewer's own SABR stream; otherwise the original refusal;
+decisions-f2: the web watch page's signed-in player answer waits 60 s in
+memory for the same viewer's manifest request (keyed by user id and video,
+taken once, at most 64 kept, dropped when the viewer's cookies change),
+so a signed-in watch asks YouTube for the player once; a manifest of 2,000
+URLs or more is built on the blocking pool),
 `sabr-segments`
 (`GET|HEAD /proxy/sabr/{sid}/{itag}-{lastModified}/init|{sequence}` —
 signed, sid-bound SABR init/media segments, Range-aware, `no-store`), `feed`

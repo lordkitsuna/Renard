@@ -25,14 +25,16 @@
 //! manifest that ends early.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 use sabr::FormatDescription;
 
 use model::streams::PipedStream;
 use model::streams::Streams;
 
-use crate::dash_manifest::xml_escape;
-use crate::sabr_proxy::{INIT_SEGMENT_URL, signed_sabr_url};
+use crate::dash_manifest::push_xml_escaped;
+use crate::sabr_proxy::INIT_SEGMENT_URL;
+use crate::sabr_url_signer::SabrUrlSigner;
 
 /// Per-Representation cap on emitted segment URLs (at the common 5 s
 /// segment length this covers about two hours; longer videos get a
@@ -121,13 +123,26 @@ pub fn build_sabr_mpd(
     if video.is_empty() && audio.is_empty() {
         return None;
     }
-    let duration_attr = format!(" mediaPresentationDuration=\"PT{}S\"", streams.duration);
-    let mut xml = format!(
+    let mut signer = SabrUrlSigner::new(proxy_base, sid, hash_secret, now_secs);
+    // decisions-f2: one buffer sized for every URL up front (a two-hour
+    // ladder is some 30,000 of them, 4-5 MB).
+    let urls: usize = video
+        .iter()
+        .chain(&audio)
+        .map(|representation| representation.segments.len() + 1)
+        .sum();
+    let per_url = signer.xml_url_len() + SEGMENT_URL_MARKUP.len();
+    let mut xml = String::with_capacity(urls * per_url + 4096);
+    // Writing into a String cannot fail.
+    let _ = write!(
+        xml,
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" \
          profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\" \
-         type=\"static\" minBufferTime=\"PT1.5S\"{duration_attr}>\n\
-         <Period>\n"
+         type=\"static\" minBufferTime=\"PT1.5S\" \
+         mediaPresentationDuration=\"PT{}S\">\n\
+         <Period>\n",
+        streams.duration
     );
     for (reps, content_type) in [(video, "video"), (audio, "audio")] {
         // One AdaptationSet per container (mime), like YouTube's own DASH:
@@ -141,19 +156,14 @@ pub fn build_sabr_mpd(
         }
         for (mime, mut set) in by_mime {
             set.sort_by_key(|representation| representation.bandwidth);
-            xml.push_str(&format!(
-                "<AdaptationSet contentType=\"{content_type}\" mimeType=\"{}\">\n",
-                xml_escape(&mime)
-            ));
+            let _ = write!(
+                xml,
+                "<AdaptationSet contentType=\"{content_type}\" mimeType=\""
+            );
+            push_xml_escaped(&mut xml, &mime);
+            xml.push_str("\">\n");
             for representation in &set {
-                xml.push_str(&representation_xml(
-                    representation,
-                    content_type,
-                    sid,
-                    proxy_base,
-                    hash_secret,
-                    now_secs,
-                ));
+                push_representation(&mut xml, representation, content_type, &mut signer);
                 xml.push('\n');
             }
             xml.push_str("</AdaptationSet>\n");
@@ -161,6 +171,28 @@ pub fn build_sabr_mpd(
     }
     xml.push_str("</Period>\n</MPD>\n");
     Some(xml)
+}
+
+/// About how many URLs [`build_sabr_mpd`] signs for `formats`: per
+/// format, the video's length over its shortest measured segment (one
+/// second when none is measured yet), capped like the manifest, plus its
+/// init URL. An estimate for choosing where to build, not a count.
+#[must_use]
+pub fn estimated_urls(formats: &[FormatDescription], streams: &Streams) -> usize {
+    let total_ms = streams.duration.saturating_mul(1_000).max(0);
+    let mut urls = 0;
+    for format in formats {
+        let shortest = format
+            .timeline
+            .iter()
+            .map(|entry| entry.duration_ms)
+            .filter(|duration| *duration > 0)
+            .min()
+            .unwrap_or(1_000);
+        let segments = usize::try_from(total_ms / shortest).unwrap_or(usize::MAX);
+        urls += segments.min(SABR_MAX_MANIFEST_SEGMENTS) + 1;
+    }
+    urls
 }
 
 /// Below this height a SABR-only video ladder counts as a fallback case
@@ -348,10 +380,13 @@ fn representation(
     })
 }
 
-/// The `<SegmentTimeline>` of `segments` (contiguous from 0; runs of one
-/// duration folded into `r`).
-fn segment_timeline(segments: &[ManifestSegment]) -> String {
-    let mut xml = String::from("    <SegmentTimeline>\n");
+/// The markup around one segment URL.
+const SEGMENT_URL_MARKUP: &str = "    <SegmentURL media=\"\"/>\n";
+
+/// Appends the `<SegmentTimeline>` of `segments` (contiguous from 0; runs
+/// of one duration folded into `r`) to `xml`.
+fn push_segment_timeline(xml: &mut String, segments: &[ManifestSegment]) {
+    xml.push_str("    <SegmentTimeline>\n");
     let mut index = 0;
     while index < segments.len() {
         let duration = segments[index].duration_ms;
@@ -360,53 +395,41 @@ fn segment_timeline(segments: &[ManifestSegment]) -> String {
             .take_while(|segment| segment.duration_ms == duration)
             .count();
         let start = if index == 0 { " t=\"0\"" } else { "" };
-        let repeat = if run > 1 {
-            format!(" r=\"{}\"", run - 1)
-        } else {
-            String::new()
-        };
-        xml.push_str(&format!("      <S{start} d=\"{duration}\"{repeat}/>\n"));
+        let _ = write!(xml, "      <S{start} d=\"{duration}\"");
+        if run > 1 {
+            let _ = write!(xml, " r=\"{}\"", run - 1);
+        }
+        xml.push_str("/>\n");
         index += run;
     }
     xml.push_str("    </SegmentTimeline>\n");
-    xml
 }
 
-/// One `<Representation>` with its signed init URL and one signed
-/// `<SegmentURL>` per segment.
-fn representation_xml(
+/// Appends one `<Representation>` with its signed init URL and one
+/// signed `<SegmentURL>` per segment to `xml`.
+fn push_representation(
+    xml: &mut String,
     representation: &SabrRepresentation,
     content_type: &str,
-    sid: &str,
-    proxy_base: &str,
-    hash_secret: Option<&str>,
-    now_secs: u64,
-) -> String {
-    let mut attrs = format!(
-        " id=\"{}\" codecs=\"{}\" bandwidth=\"{}\"",
-        representation.itag,
-        xml_escape(&representation.codecs),
-        representation.bandwidth
+    signer: &mut SabrUrlSigner,
+) {
+    let _ = write!(
+        xml,
+        "<Representation id=\"{}\" codecs=\"",
+        representation.itag
     );
+    push_xml_escaped(xml, &representation.codecs);
+    let _ = write!(xml, "\" bandwidth=\"{}\"", representation.bandwidth);
     if let Some(width) = representation.width {
-        attrs.push_str(&format!(" width=\"{width}\""));
+        let _ = write!(xml, " width=\"{width}\"");
     }
     if let Some(height) = representation.height {
-        attrs.push_str(&format!(" height=\"{height}\""));
+        let _ = write!(xml, " height=\"{height}\"");
     }
     if let Some(frame_rate) = representation.frame_rate {
-        attrs.push_str(&format!(" frameRate=\"{frame_rate}\""));
+        let _ = write!(xml, " frameRate=\"{frame_rate}\"");
     }
-    let init_url = signed_sabr_url(
-        proxy_base,
-        sid,
-        representation.itag,
-        representation.last_modified,
-        INIT_SEGMENT_URL,
-        hash_secret,
-        now_secs,
-    );
-    let mut xml = format!("<Representation{attrs}>\n");
+    xml.push_str(">\n");
     if content_type == "audio" {
         // The model carries no channel count; DASH defaults to stereo
         // (the same assumption the non-SABR manifest makes).
@@ -417,30 +440,32 @@ fn representation_xml(
         );
     }
     xml.push_str("  <SegmentList timescale=\"1000\">\n");
-    xml.push_str(&format!(
-        "    <Initialization sourceURL=\"{}\"/>\n",
-        xml_escape(&init_url)
-    ));
-    xml.push_str(&segment_timeline(&representation.segments));
+    xml.push_str("    <Initialization sourceURL=\"");
+    signer.push_url_xml(
+        representation.itag,
+        representation.last_modified,
+        INIT_SEGMENT_URL,
+        xml,
+    );
+    xml.push_str("\"/>\n");
+    push_segment_timeline(xml, &representation.segments);
     for segment in &representation.segments {
-        let url = signed_sabr_url(
-            proxy_base,
-            sid,
+        xml.push_str("    <SegmentURL media=\"");
+        signer.push_url_xml(
             representation.itag,
             representation.last_modified,
-            &segment.sequence.to_string(),
-            hash_secret,
-            now_secs,
+            segment.sequence,
+            xml,
         );
-        xml.push_str(&format!(
-            "    <SegmentURL media=\"{}\"/>\n",
-            xml_escape(&url)
-        ));
+        xml.push_str("\"/>\n");
     }
     xml.push_str("  </SegmentList>\n</Representation>");
-    xml
 }
 
 #[cfg(test)]
 #[path = "sabr_manifest_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sabr_manifest_output_tests.rs"]
+mod output_tests;

@@ -584,7 +584,9 @@ fn age_restricted_page(video_id: &str, session: Option<&SessionView>) -> Respons
 /// anyway) is retried once as the viewer with their stored YouTube cookies,
 /// so the page renders and the player reaches `/x/dash`, which takes the
 /// same signed-in path for the media (yt-auth-4). Any failure of the retry
-/// answers the original refusal.
+/// answers the original refusal. A signed-in answer is handed to the same
+/// viewer's `/x/dash` request, which then needs no fetch of its own
+/// (decisions-f2).
 async fn watch_streams<E>(
     state: &ApiState<E>,
     headers: &HeaderMap,
@@ -593,7 +595,7 @@ async fn watch_streams<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    api::viewer_streams(state, headers, video_id).await
+    api::watch_page_streams(state, headers, video_id).await
 }
 
 /// Where the user stopped watching the video on any device (web-resume);
