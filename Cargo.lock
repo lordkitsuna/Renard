@@ -849,7 +849,6 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
- "tokio-tungstenite",
 ]
 
 [[package]]
