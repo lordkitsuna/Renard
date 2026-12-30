@@ -255,6 +255,61 @@ async fn feed_items_latest_orders_and_limits_per_channel() {
 
 #[tokio::test]
 #[ignore = "requires test database"]
+async fn feed_items_newest_applies_one_limit_across_channels() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let ch_a: Vec<FeedItemRow> = (10..=30)
+        .step_by(10)
+        .map(|n| item(&format!("a-{n}"), n as i64))
+        .collect();
+    let ch_b: Vec<FeedItemRow> = vec![item("b-25", 25), item("b-5", 5)];
+    db.upsert_feed_items("ch-a", &ch_a)
+        .await
+        .expect("ch-a succeeds");
+    db.upsert_feed_items("ch-b", &ch_b)
+        .await
+        .expect("ch-b succeeds");
+    db.upsert_feed_items("ch-other", &[item("o-99", 99)])
+        .await
+        .expect("ch-other succeeds");
+
+    let ids = vec!["ch-a".to_string(), "ch-b".to_string()];
+    let newest = db
+        .newest_feed_items(&ids, 3)
+        .await
+        .expect("newest succeeds");
+    assert_eq!(
+        newest
+            .iter()
+            .map(|row| (row.video_id.as_str(), row.uploaded_ms))
+            .collect::<Vec<_>>(),
+        vec![("a-30", 30), ("b-25", 25), ("a-20", 20)],
+        "the three newest rows of the asked channels, newest first"
+    );
+    let all = db
+        .newest_feed_items(&ids, 1000)
+        .await
+        .expect("newest succeeds");
+    assert_eq!(all.len(), 5, "every row of the asked channels fits");
+    assert!(
+        db.newest_feed_items(&[], 10)
+            .await
+            .expect("an empty id list succeeds")
+            .is_empty(),
+        "no ids read nothing"
+    );
+    let too_many: Vec<String> = (0..501).map(|n| format!("ch-{n}")).collect();
+    assert!(
+        matches!(
+            db.newest_feed_items(&too_many, 10).await,
+            Err(DbError::InvalidInput(_))
+        ),
+        "over 500 ids is rejected"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
 async fn feed_items_latest_empty_and_over_500_ids() {
     let test_db = TestDb::new().await;
     let db = test_db.db();

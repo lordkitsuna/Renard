@@ -4,8 +4,8 @@
 //! chars of the SHA-256 of a video id are ever sent to those servers, and
 //! their results are kept in moka future caches (TTL 1 h by default);
 //! concurrent misses for one key share a single upstream request, and
-//! errors are never cached. RYD has no prefix lookup and is not cached
-//! here (see [`RydClient`]).
+//! errors are never cached. RYD has no prefix lookup (the full id is
+//! sent); its ratings are cached the same way (see [`RydClient`]).
 
 mod alea;
 mod config;

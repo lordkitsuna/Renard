@@ -265,9 +265,10 @@ where
 }
 
 /// `GET /ui/tw/v/{id}`: the Twitch VOD page. The metadata comes from the
-/// same VOD playback call as `/x/streams/twitch/vod/{id}`; the page itself
-/// links only to our own endpoints, and the player island loads the
-/// rewritten master playlist. Unknown or deleted VODs get a friendly 404
+/// same metadata-only call as `/x/streams/twitch/vod/{id}` (no playback
+/// token: that is fetched when the player island loads the rewritten
+/// master playlist); the page itself links only to our own endpoints.
+/// Unknown or deleted VODs get a friendly 404
 /// page, and a throttling upstream a friendly retry page.
 async fn twitch_vod_page<E>(
     state: State<ApiState<E>>,
@@ -284,7 +285,7 @@ where
             crate::twitch::render_vod_not_found(view.as_ref()),
         );
     }
-    let page = match state.twitch.vod_playback(&id).await {
+    let page = match state.twitch.vod_details(&id).await {
         Ok(playback) => {
             let vod = crate::twitch::TwitchVodView {
                 id: id.clone(),

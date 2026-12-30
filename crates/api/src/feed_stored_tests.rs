@@ -4,6 +4,7 @@
 use db::StoredFeedItem;
 use model::streams::StreamItem;
 
+use crate::feed_stored::cut_off_channels;
 use crate::feed_stored::group_stored_items;
 
 const CHANNEL_A: &str = "UC01234567890123456789AB";
@@ -110,4 +111,22 @@ fn stored_empty_input_serves_nothing() {
     let feed = group_stored_items(Vec::new(), &[]);
     assert!(feed.groups.is_empty());
     assert!(feed.unserved.is_empty());
+}
+
+#[test]
+fn channels_missing_from_a_full_read_are_cut_off() {
+    let rows = vec![
+        row(CHANNEL_A, "v1", 300, payload("a-2", 300)),
+        row(CHANNEL_A, "v2", 200, payload("a-1", 200)),
+    ];
+    let chunk = vec![CHANNEL_A.to_owned(), CHANNEL_B.to_owned()];
+    assert_eq!(
+        cut_off_channels(&chunk, &rows, 2),
+        vec![CHANNEL_B.to_owned()],
+        "a read that hit its limit cut the missing channel off"
+    );
+    assert!(
+        cut_off_channels(&chunk, &rows, 3).is_empty(),
+        "a read under its limit means the missing channel has no rows"
+    );
 }

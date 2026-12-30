@@ -752,6 +752,33 @@ async fn feed_unauthenticated_ignores_stored_items() {
 
 #[tokio::test]
 #[ignore = "requires test database"]
+async fn feed_unauthenticated_with_a_database_serves_fresh_stored_channels() {
+    let test_db = TestDb::new().await;
+    store_channel_feed(&test_db, CHANNEL_A, &[item("a-stored", 300)]).await;
+    // CHANNEL_B has no state row, so it is fetched live.
+
+    let (extractor, channel_calls) = feed_extractor_counting(&[
+        (CHANNEL_A, vec![item("a-live", 300)]),
+        (CHANNEL_B, vec![item("b-live", 200)]),
+    ]);
+    let path = format!("/feed/unauthenticated?channels={CHANNEL_A},{CHANNEL_B}");
+    let (status, body) = common::accounts::get_json(db_app(&test_db, extractor), &path, None).await;
+    assert_eq!(status, StatusCode::OK, "the feed succeeds");
+    assert_eq!(
+        titles(&body),
+        vec!["a-stored", "b-live"],
+        "the fresh channel comes from the store, the other one live"
+    );
+    assert_eq!(
+        channel_calls.load(Ordering::SeqCst),
+        1,
+        "only the channel without a fresh stored feed is fetched live"
+    );
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
 async fn stored_channel_items_chunks_over_500_subscriptions() {
     let test_db = TestDb::new().await;
     let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;

@@ -3,22 +3,32 @@
 //! GET {server}/votes?videoId={videoId} — the full video id is sent (RYD
 //! has no privacy-prefix lookup). The rating is only consumed by `/streams`
 //! when the extractor has no dislike count; every error, timeout, missing
-//! or unparsable field is `None` and never fails the route.
+//! or unparsable field is `None` and never fails the route. Ratings are
+//! cached per video id like SponsorBlock answers (TTL and capacity from
+//! the config); a `None` is never cached.
+
+use moka::future::Cache;
 
 use crate::config::RelayConfig;
 
-/// Return YouTube Dislike relay client.
+/// Return YouTube Dislike relay client with a moka cache (key: video id).
 pub struct RydClient {
     config: RelayConfig,
     http: reqwest::Client,
+    cache: Cache<String, f64>,
 }
 
 impl RydClient {
-    /// Builds a client from `config`.
+    /// Builds a client from `config`; the cache TTL and capacity come from it.
     pub fn new(config: RelayConfig) -> Self {
+        let cache = Cache::builder()
+            .max_capacity(config.max_entries)
+            .time_to_live(config.cache_ttl)
+            .build();
         Self {
             config,
             http: super::http::base_client(),
+            cache,
         }
     }
 
@@ -28,8 +38,16 @@ impl RydClient {
     }
 
     /// The rating of `video_id` (1-5), or `None` on any error, timeout,
-    /// or missing/unparsable `rating` field.
+    /// or missing/unparsable `rating` field. Concurrent misses for one id
+    /// share a single upstream request.
     pub async fn rating(&self, video_id: &str) -> Option<f64> {
+        self.cache
+            .optionally_get_with(video_id.to_owned(), self.fetch(video_id))
+            .await
+    }
+
+    /// One upstream lookup of `video_id`'s rating.
+    async fn fetch(&self, video_id: &str) -> Option<f64> {
         let url = format!("{}/votes", self.config.ryd_url.trim_end_matches('/'));
         let request = self.http.get(&url).query(&[("videoId", video_id)]);
         let request = if self.config.ryd_timeout.is_zero() {
