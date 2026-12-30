@@ -259,3 +259,56 @@ fn forgive_gives_back_one_attempt_of_its_own_window_only() {
     limiter.forgive("name:nobody", later);
     assert!(limiter.check("addr:x", 1, later).is_ok());
 }
+
+/// sec-accounts: an IPv6 client counts as its /64, so rotating through the
+/// addresses of one network does not mint fresh buckets; IPv4 addresses
+/// (also IPv4-mapped ones) stay single addresses.
+#[test]
+fn addr_key_groups_ipv6_by_slash_64() {
+    let parse = |text: &str| text.parse::<IpAddr>().expect("an address");
+    assert_eq!(
+        addr_key(Some(parse("2001:db8:1234:5678::1"))),
+        addr_key(Some(parse("2001:db8:1234:5678:dead:beef::2"))),
+        "one /64 shares one bucket"
+    );
+    assert_ne!(
+        addr_key(Some(parse("2001:db8:1234:5678::1"))),
+        addr_key(Some(parse("2001:db8:1234:5679::1"))),
+        "another /64 is another bucket"
+    );
+    assert_eq!(
+        addr_key(Some(parse("2001:db8:1234:5678::1"))),
+        "addr:2001:db8:1234:5678::/64",
+        "the bucket names the network"
+    );
+    assert_eq!(
+        addr_key(Some(parse("::ffff:8.8.8.8"))),
+        "addr:8.8.8.8",
+        "an IPv4-mapped address counts as its IPv4 address"
+    );
+    assert_ne!(
+        addr_key(Some(parse("8.8.8.8"))),
+        addr_key(Some(parse("8.8.8.9"))),
+        "IPv4 addresses are not grouped"
+    );
+}
+
+/// sec-accounts: a flood of one-off keys evicts those, not the entry of a
+/// name that is blocked, so it cannot reset the name's counter.
+#[test]
+fn limiter_eviction_keeps_blocked_names() {
+    let limiter = LoginLimiter::new();
+    let mut now = Instant::now();
+    for _ in 0..NAME_LIMIT {
+        limiter.record_failure("name:victim", now);
+    }
+    for i in 0..(MAX_KEYS + 50) {
+        now += Duration::from_millis(1);
+        limiter.record_failure(&format!("name:junk{i}"), now);
+    }
+    assert!(limiter.len() <= MAX_KEYS, "the map stays bounded");
+    assert!(
+        limiter.check("name:victim", NAME_LIMIT, now).is_err(),
+        "the blocked name survives the flood"
+    );
+}

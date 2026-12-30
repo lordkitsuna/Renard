@@ -372,6 +372,57 @@ async fn delete_user_rejects_wrong_password() {
     test_db.drop_schema().await;
 }
 
+/// sec-accounts: a stolen session cannot guess the account password
+/// through /user/delete without end; the guesses count against the name's
+/// login limit, and a limited request deletes nothing.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn delete_user_password_guesses_are_limited() {
+    let test_db = TestDb::new().await;
+    let body = json!({"username": "alice", "password": "correct horse battery"}).to_string();
+    let (status, value) = post(registration_app(&test_db), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "the account exists");
+    let token = value["token"].as_str().expect("a token is returned");
+    let router = app(&ServerConfig::default(), Some(test_db.db().clone()));
+    for attempt in 1..=10 {
+        let (status, _value) = post(
+            router.clone(),
+            "/user/delete",
+            r#"{"password": "wrong horse battery"}"#,
+            Some(token),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "wrong guess {attempt} is a 401"
+        );
+    }
+    let (status, value) = post(
+        router,
+        "/user/delete",
+        r#"{"password": "correct horse battery"}"#,
+        Some(token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the eleventh try is limited, even with the right password"
+    );
+    assert_eq!(
+        value["message"], LIMITED_MESSAGE,
+        "the limit text is returned"
+    );
+    let user = test_db
+        .db()
+        .user_by_username("alice")
+        .await
+        .expect("the lookup succeeds");
+    assert!(user.is_some(), "the account still exists");
+    test_db.drop_schema().await;
+}
+
 const LIMITED_MESSAGE: &str = "Too many login attempts. Try again later.";
 
 /// The body of a wrong login for the given username.
