@@ -30,6 +30,47 @@ async fn subscribe_is_idempotent() {
 
 #[tokio::test]
 #[ignore = "requires test database"]
+async fn one_subscription_is_read_by_channel() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    let bob = db
+        .create_user("bob", "hash", false)
+        .await
+        .expect("create succeeds");
+    let channel = "UC01234567890123456789AB";
+    db.subscribe(alice.id, "youtube", channel)
+        .await
+        .expect("subscribe succeeds");
+    db.set_subscription_meta(alice.id, "youtube", channel, "Name", Some("a.png"), true)
+        .await
+        .expect("meta stored");
+
+    let found = db
+        .subscription(alice.id, "youtube", channel)
+        .await
+        .expect("lookup succeeds")
+        .expect("alice is subscribed");
+    assert_eq!(found.channel_id, channel, "the channel's row");
+    assert_eq!(found.name.as_deref(), Some("Name"), "with its stored name");
+    assert_eq!(found.avatar_url.as_deref(), Some("a.png"), "and avatar");
+    assert!(found.verified, "and verified flag");
+    for (user, service) in [(bob.id, "youtube"), (alice.id, "twitch")] {
+        let missing = db
+            .subscription(user, service, channel)
+            .await
+            .expect("lookup succeeds");
+        assert!(missing.is_none(), "no row for {service} of {user}");
+    }
+
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
 async fn unsubscribe_reports_whether_removed() {
     let test_db = TestDb::new().await;
     let db = test_db.db();

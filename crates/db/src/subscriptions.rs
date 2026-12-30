@@ -97,6 +97,25 @@ impl Db {
         Ok(row.0)
     }
 
+    /// The user's subscription to one channel, if subscribed.
+    pub async fn subscription(
+        &self,
+        user_id: Uuid,
+        service: &str,
+        channel_id: &str,
+    ) -> Result<Option<Subscription>, DbError> {
+        let row = sqlx::query_as::<_, Subscription>(
+            "SELECT channel_id, name, avatar_url, verified, handle FROM subscriptions \
+             WHERE user_id = $1 AND service = $2 AND channel_id = $3",
+        )
+        .bind(user_id)
+        .bind(service)
+        .bind(channel_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
     /// The user's subscriptions, in storage order.
     pub async fn list_subscriptions(
         &self,

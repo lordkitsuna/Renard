@@ -103,16 +103,27 @@ impl Db {
 
     /// The user whose session token hash is `token_hash`, or `None` when the
     /// token is unknown or the session has expired. Also refreshes the
-    /// session's `last_used_at` and, for a device session, its expiry.
+    /// session's `last_used_at` and, for a device session, its expiry. One
+    /// statement: the returned session carries the values from before the
+    /// refresh (a data-modifying `WITH` sees the statement's snapshot).
     pub async fn session_user(
         &self,
         token_hash: &[u8],
     ) -> Result<Option<(User, Session)>, DbError> {
-        let query = "SELECT u.id AS user_id, u.username, u.password_hash, u.is_admin, \
-                           u.history_enabled, u.created_at, s.id, s.expires_at, \
-                           s.created_at AS session_created_at, s.last_used_at, s.device_name \
-                     FROM sessions s JOIN users u ON u.id = s.user_id \
-                     WHERE s.token_hash = $1 AND s.expires_at > now()";
+        let query = "WITH found AS ( \
+                         SELECT u.id AS user_id, u.username, u.password_hash, u.is_admin, \
+                                u.history_enabled, u.created_at, s.id, s.expires_at, \
+                                s.created_at AS session_created_at, s.last_used_at, \
+                                s.device_name \
+                         FROM sessions s JOIN users u ON u.id = s.user_id \
+                         WHERE s.token_hash = $1 AND s.expires_at > now()), \
+                     touched AS ( \
+                         UPDATE sessions SET last_used_at = now(), \
+                             expires_at = CASE WHEN renew_secs IS NULL THEN expires_at \
+                                 ELSE now() + make_interval(secs => renew_secs::double precision) \
+                             END \
+                         WHERE id IN (SELECT found.id FROM found)) \
+                     SELECT * FROM found";
         let Some(row) = sqlx::query_as::<_, SessionUserRow>(query)
             .bind(token_hash)
             .fetch_optional(&self.pool)
@@ -136,15 +147,6 @@ impl Db {
             last_used_at: row.last_used_at,
             device_name: row.device_name,
         };
-        sqlx::query(
-            "UPDATE sessions SET last_used_at = now(), \
-                 expires_at = CASE WHEN renew_secs IS NULL THEN expires_at \
-                     ELSE now() + make_interval(secs => renew_secs::double precision) END \
-             WHERE id = $1",
-        )
-        .bind(session.id)
-        .execute(&self.pool)
-        .await?;
         Ok(Some((user, session)))
     }
 
