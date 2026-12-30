@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use api::{ApiState, PeerAddr, TwitchSession, WebSession, WebSessionRejection, parse_form};
 
-use crate::api_keys::{form_checks, render};
+use crate::api_keys::form_checks;
 use crate::youtube_cookies::Notice;
 
 /// The warning shown above the token form (wording confirmed by the owner
@@ -115,20 +115,11 @@ async fn settings_with<E>(
     user: Uuid,
     notice: Notice,
 ) -> Response {
-    let keys = match &state.db {
-        Some(db) => db.list_api_keys(user).await.unwrap_or_default(),
-        None => Vec::new(),
-    };
     let notices = crate::api_keys::SectionNotices {
         adfree: Some(notice),
         ..crate::api_keys::SectionNotices::default()
     };
-    let sections = crate::api_keys::settings_sections(state, user, &session.csrf, notices).await;
-    render(
-        session,
-        "Settings",
-        crate::api_keys::settings_page_body(&keys, &session.csrf, None, &sections),
-    )
+    crate::api_keys::settings_after_post(state, session, user, notices).await
 }
 
 /// `POST /ui/settings/twitch-session`: check the pasted token with Twitch

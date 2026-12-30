@@ -1,5 +1,5 @@
-//! The routes of the web UI: the home page, the sign-in page, and the
-//! embedded stylesheet.
+//! The routes of the web UI: the router of every `/ui` page, form post and
+//! static asset, and the pages that live here (home, sign-in, Twitch).
 
 use std::collections::HashMap;
 
@@ -19,8 +19,9 @@ use api::{
 use crate::layout::{SessionView, layout};
 use crate::twitch_public::PublicChannel;
 
-/// The router of the web UI: `GET /ui/`, `GET /ui/login`, and the embedded
-/// stylesheet, with the same security headers as the session routes.
+/// The router of the web UI: every `/ui` page, form post and static asset,
+/// with the same security headers as the session routes, plus the
+/// YouTube-style redirects (which set their own headers).
 pub fn router<E>(state: ApiState<E>) -> Router
 where
     E: Extractor + Send + Sync + 'static,
@@ -203,8 +204,9 @@ where
 }
 
 /// `GET /ui/tw/{login}`: the minimal Twitch watch page. Logins that cannot
-/// be routed (not `[A-Za-z0-9_]{1,30}`) get a not-found page; logins the
-/// live-status table does not know get a short "not live" page. Only the
+/// be routed (not `[A-Za-z0-9_]{1,30}`) get a not-found page; a login the
+/// user's live-status table does not list is asked from Twitch (ux-2), and
+/// a channel that is not live gets a short "not live" page. Only the
 /// login is echoed back, escaped by the markup builder. Below the player
 /// or the notice both variants show the channel's past broadcasts; a list
 /// that cannot be loaded leaves the page without the section.
@@ -217,13 +219,16 @@ async fn twitch_page<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    if !is_twitch_login(&login) {
-        return html_page(StatusCode::NOT_FOUND, crate::twitch::render_not_found(None));
-    }
     let signed_in = session.as_ref().ok();
+    let view = signed_in.map(SessionView::from_session);
+    if !is_twitch_login(&login) {
+        return html_page(
+            StatusCode::NOT_FOUND,
+            crate::twitch::render_not_found(view.as_ref()),
+        );
+    }
     let live = live_twitch_channel(&state, signed_in, &login).await;
     let vods = past_broadcasts(&state, &login, query.get("cursor").map(String::as_str)).await;
-    let view = signed_in.map(SessionView::from_session);
     // Emote images are proxied client-side from this base; the proxy
     // serves exactly that emote URL shape unsigned (owner 12-19).
     let emote_base = Some(state.public_url_proxy_base.as_str());

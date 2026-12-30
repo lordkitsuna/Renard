@@ -173,8 +173,12 @@
     video.autoplay = true;
     video.muted = true;
     slot.insertBefore(video, slot.firstChild);
+    const media = video;
     loadShaka(
       function () {
+        if (video !== media || !slot) {
+          return; // the page was left while Shaka loaded
+        }
         if (!window.shaka.Player.isBrowserSupported()) {
           setStatus("This browser does not support HLS playback.");
           return;
@@ -194,7 +198,9 @@
         });
       },
       function () {
-        video.src = playlist;
+        if (video === media) {
+          video.src = playlist;
+        }
       }
     );
   }
@@ -204,8 +210,14 @@
     if (!url) {
       return;
     }
+    /* A slow answer for a page the user already left must not start
+       playback (or write its status) in the next page's slot. */
+    const mine = slot;
     fetch(url, { credentials: "same-origin" })
       .then(function (response) {
+        if (slot !== mine) {
+          return null;
+        }
         if (response.status === 503) {
           setStatus("This channel is offline.");
           return null;
@@ -217,12 +229,14 @@
         return response.json();
       })
       .then(function (info) {
-        if (info && info.playlistUrl && slot) {
+        if (info && info.playlistUrl && slot && slot === mine) {
           startPlayback(info);
         }
       })
       .catch(function () {
-        setStatus("The stream info request failed.");
+        if (slot === mine) {
+          setStatus("The stream info request failed.");
+        }
       });
   }
 
@@ -350,8 +364,12 @@
     video.autoplay = true;
     video.muted = true;
     slot.insertBefore(video, slot.firstChild);
+    const media = video;
     loadShaka(
       function () {
+        if (video !== media || !slot) {
+          return; // the page was left while Shaka loaded
+        }
         if (!window.shaka.Player.isBrowserSupported()) {
           setStatus("This browser does not support HLS playback.");
           return;
@@ -385,7 +403,9 @@
         document.addEventListener("keydown", onKeyDown);
       },
       function () {
-        video.src = playlist;
+        if (video === media) {
+          video.src = playlist;
+        }
       }
     );
   }
@@ -395,8 +415,12 @@
     if (!url) {
       return;
     }
+    const mine = slot;
     fetch(url, { credentials: "same-origin" })
       .then(function (response) {
+        if (slot !== mine) {
+          return null;
+        }
         if (response.status === 404) {
           setStatus("This video is not available. It may have been deleted.");
           return null;
@@ -412,12 +436,14 @@
         return response.json();
       })
       .then(function (info) {
-        if (info && info.hls && slot) {
+        if (info && info.hls && slot && slot === mine) {
           startVodPlayback(info);
         }
       })
       .catch(function () {
-        setStatus("The video info request failed.");
+        if (slot === mine) {
+          setStatus("The video info request failed.");
+        }
       });
   }
 

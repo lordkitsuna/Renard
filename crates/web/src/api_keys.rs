@@ -118,6 +118,30 @@ pub(crate) async fn settings_sections<E>(
     }
 }
 
+/// The whole settings page answering one section's form post, with
+/// `notices` in their sections. A key list that cannot be read says so
+/// instead of reading as "no keys".
+pub(crate) async fn settings_after_post<E>(
+    state: &ApiState<E>,
+    session: &WebSession,
+    user: Uuid,
+    notices: SectionNotices,
+) -> Response {
+    let (keys, error) = match &state.db {
+        Some(db) => match db.list_api_keys(user).await {
+            Ok(keys) => (keys, None),
+            Err(_) => (Vec::new(), Some(SETTINGS_UNAVAILABLE)),
+        },
+        None => (Vec::new(), None),
+    };
+    let sections = settings_sections(state, user, &session.csrf, notices).await;
+    render(
+        session,
+        "Settings",
+        settings_page_body(&keys, &session.csrf, error, &sections),
+    )
+}
+
 /// `POST /ui/settings/api-keys`: create a key and show it once on the
 /// result page. Over the cap or without a usable name, the settings page
 /// again with the reason.
@@ -190,16 +214,19 @@ where
     E: Extractor + Send + Sync + 'static,
 {
     let fields = parse_form(&String::from_utf8_lossy(&body));
-    let (_session, user) = match form_checks(&state, session, peer, &headers, &body, &fields).await
-    {
+    let (session, user) = match form_checks(&state, session, peer, &headers, &body, &fields).await {
         Ok(verified) => verified,
         Err(response) => return *response,
     };
     let Some(db) = &state.db else {
         return crate::pages::not_enabled_page();
     };
-    if let Some(id) = fields.get("key_id").and_then(|id| id.parse::<i64>().ok()) {
-        let _ = db.delete_api_key(user, id).await;
+    // A key that is still valid must not read as revoked: a failed
+    // delete says so instead of returning to the list.
+    if let Some(id) = fields.get("key_id").and_then(|id| id.parse::<i64>().ok())
+        && db.delete_api_key(user, id).await.is_err()
+    {
+        return settings_message(&session, SETTINGS_UNAVAILABLE);
     }
     crate::pages::redirect("/ui/settings")
 }

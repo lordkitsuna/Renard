@@ -17,7 +17,7 @@ use api::{
     YouTubeAccount, YouTubeCookieTest, parse_form,
 };
 
-use crate::api_keys::{date_text, form_checks_up_to, render};
+use crate::api_keys::{date_text, form_checks_up_to};
 
 /// The largest form post: a full paste, percent-encoded, plus the CSRF field.
 const MAX_STORE_FORM_BODY: usize = MAX_COOKIE_INPUT_BYTES * 3 + 4096;
@@ -152,20 +152,11 @@ async fn settings_with<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let keys = match &state.db {
-        Some(db) => db.list_api_keys(user).await.unwrap_or_default(),
-        None => Vec::new(),
-    };
     let notices = crate::api_keys::SectionNotices {
         youtube: Some(notice),
         ..crate::api_keys::SectionNotices::default()
     };
-    let sections = crate::api_keys::settings_sections(state, user, &session.csrf, notices).await;
-    render(
-        session,
-        "Settings",
-        crate::api_keys::settings_page_body(&keys, &session.csrf, None, &sections),
-    )
+    crate::api_keys::settings_after_post(state, session, user, notices).await
 }
 
 fn failure(error: &CookieOpError) -> Notice {

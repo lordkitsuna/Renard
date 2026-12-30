@@ -28,9 +28,11 @@ pub fn url_encode(value: &str) -> String {
 
 /// Decodes a percent-encoded query value; `+` is kept as a literal plus
 /// (the value was produced by [`url_encode`], which escapes spaces). An
-/// invalid escape is kept literally.
+/// invalid escape is kept literally. The decoded bytes are read as UTF-8
+/// (escaped multibyte characters come back whole); bytes that are not
+/// UTF-8 become U+FFFD.
 pub fn url_decode(value: &str) -> String {
-    let mut out = String::new();
+    let mut out: Vec<u8> = Vec::with_capacity(value.len());
     let bytes = value.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
@@ -40,20 +42,12 @@ pub fn url_decode(value: &str) -> String {
         {
             let byte = u8::from_str_radix(&value[index + 1..index + 3], 16)
                 .expect("hex digits checked above");
-            out.push(byte as char);
+            out.push(byte);
             index += 3;
-        } else if bytes[index] == b'%' {
-            out.push('%');
-            index += 1;
         } else {
-            // Push the next character (multibyte-safe).
-            let char = value[index..]
-                .chars()
-                .next()
-                .expect("the index is inside the string");
-            out.push(char);
-            index += char.len_utf8();
+            out.push(bytes[index]);
+            index += 1;
         }
     }
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }

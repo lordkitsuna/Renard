@@ -50,9 +50,9 @@ enum Reporting {
 /// with the video ID and poster exposed as data attributes, an optional
 /// start offset in seconds, the signed-in user's stored position
 /// (`data-resume`, web-resume), the hashed player script URLs (`data-shaka-src`,
-/// `data-player-src`, `data-player-sb-src`, `data-player-mini-src`) the ui.js
-/// loader fetches on demand, and the poster image shown until the player
-/// lands.
+/// `data-player-src`, `data-player-sb-src`, `data-player-mini-src`,
+/// `data-player-history-src`) the ui.js loader fetches on demand, and the
+/// poster image shown until the player lands.
 fn player_slot(
     id: &str,
     thumbnail: Option<&str>,
