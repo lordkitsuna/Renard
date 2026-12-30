@@ -288,8 +288,6 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
     Ok(())
 }
 
-/// Opens and migrates the account database when a URL is configured. The
-/// error messages are fixed and never include the connection URL.
 /// Added to a failed test token: the usual cause.
 const BOTGUARD_TOKEN_HINT: &str = "botguard ran but could not make a token; under systemd, \
      MemoryDenyWriteExecute=true causes this (docs/INSTALL.md, Botguard)";
@@ -360,6 +358,9 @@ async fn build_extractor(
                 "botguard configured but unusable: {error}; \
                  SABR stays on the no-token path"
             ));
+            if config.youtube.attestor.chromium.is_some() {
+                logging::warn("attestor needs a usable botguard; it stays off");
+            }
             RustyPipeExtractor::new(storage_dir).map_err(|source| ServerError::Extractor { source })
         }
     }
@@ -385,6 +386,8 @@ fn attestor_report() -> impl Fn(&Result<(), extractor::AttestError>) + Send + 's
     }
 }
 
+/// Opens and migrates the account database when a URL is configured. The
+/// error messages are fixed and never include the connection URL.
 async fn connect_db(config: &DbConfig) -> Result<Option<db::Db>, String> {
     let Some(url) = config.database_url.as_deref() else {
         return Ok(None);
@@ -431,6 +434,10 @@ async fn shutdown_signal() {
         ctrl_c = tokio::signal::ctrl_c() => {
             if let Err(err) = ctrl_c {
                 eprintln!("renard: failed to wait for Ctrl-C: {err}");
+                // Returning here would shut the server down at once; only
+                // SIGTERM can stop it now.
+                terminate.recv().await;
+                logging::info("renard shutting down (SIGTERM)");
             } else {
                 logging::info("renard shutting down (SIGINT)");
             }

@@ -193,7 +193,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
                 admin: sub.get_one::<bool>("admin").copied().unwrap_or(false),
             })
         }
-        Some(_) => unreachable!("only the create-user subcommand exists"),
+        Some(_) => unreachable!("only the check-config and create-user subcommands exist"),
     }
 }
 

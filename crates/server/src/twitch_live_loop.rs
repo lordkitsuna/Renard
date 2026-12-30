@@ -49,8 +49,12 @@ fn usable_vod_template(url: &str) -> bool {
 /// still processing, or a failed lookup, is tried again next round, up to
 /// [`VOD_MAX_TRIES`] times. Returns how many items were finished.
 pub async fn resolve_vods_once<S: api::VodInfoSource + Sync>(db: &Db, twitch: &S) -> usize {
-    let Ok(pending) = db.twitch_pending_vods(VOD_MAX_TRIES, VOD_LIMIT).await else {
-        return 0;
+    let pending = match db.twitch_pending_vods(VOD_MAX_TRIES, VOD_LIMIT).await {
+        Ok(pending) => pending,
+        Err(error) => {
+            logging::warn(&format!("twitch vod lookup: queue lookup failed: {error}"));
+            return 0;
+        }
     };
     let mut finished = 0;
     for item in pending {
@@ -234,8 +238,9 @@ pub async fn refresh_meta_once<S: api::ChannelMetaSource + Sync>(db: &Db, twitch
             banner_url: meta.banner_url,
             description: meta.description,
         };
-        if db.upsert_channel_meta(&row).await.is_ok() {
-            stored += 1;
+        match db.upsert_channel_meta(&row).await {
+            Ok(()) => stored += 1,
+            Err(error) => logging::warn(&format!("twitch meta: storing failed: {error}")),
         }
     }
     stored
