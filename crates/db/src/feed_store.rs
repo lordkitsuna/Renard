@@ -152,9 +152,11 @@ impl Db {
     }
 
     /// Finish one refresh round for a channel: advance the interval by
-    /// the same rule as [`next_interval_secs`], stamp the refresh (and,
-    /// when a new video was found, that time), clear the gone state, and
-    /// schedule the next refresh with up to 20% positive jitter.
+    /// the rule of [`next_interval_secs`], except that a halved interval
+    /// is only floored (a channel back from the gone interval steps down
+    /// from it), stamp the refresh (and, when a new video was found, that
+    /// time), clear the gone state, and schedule the next refresh with up
+    /// to 20% positive jitter.
     /// Returns whether a row was updated.
     pub async fn finish_channel_refresh(
         &self,

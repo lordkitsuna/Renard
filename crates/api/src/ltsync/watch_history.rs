@@ -139,7 +139,7 @@ fn watch_to_entry(watch: &db::WatchV1) -> LtWatchEntry {
     }
 }
 
-/// Upserts one entry and echoes it; a stored history switch leaves the rows
+/// Upserts one entry and echoes it; a switched-off history leaves the rows
 /// untouched but still answers 200 with the body.
 pub(crate) async fn ltsync_put_watch_history<E>(
     State(state): State<ApiState<E>>,

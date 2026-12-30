@@ -39,6 +39,23 @@ fn limiter_blocks_at_limit_with_retry_after() {
 }
 
 #[test]
+fn retry_after_rounds_a_part_second_up() {
+    let limiter = LoginLimiter::new();
+    let start = Instant::now();
+    for _ in 0..NAME_LIMIT {
+        limiter.record_failure("name:alice", start);
+    }
+    let later = start + Duration::from_millis(500);
+    match limiter.check("name:alice", NAME_LIMIT, later) {
+        Err(retry_after) => assert_eq!(
+            retry_after, WINDOW_SECS,
+            "899.5 seconds left is a wait of {WINDOW_SECS}, not {retry_after}"
+        ),
+        Ok(()) => panic!("inside the window the name is blocked"),
+    }
+}
+
+#[test]
 fn limiter_window_expiry_resets_counter() {
     let limiter = LoginLimiter::new();
     let start = Instant::now();

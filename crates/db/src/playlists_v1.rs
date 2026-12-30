@@ -45,7 +45,7 @@ pub struct V1Video {
 }
 
 impl Db {
-    /// The user's playlists, newest first; the thumbnail falls back to the
+    /// The user's playlists, oldest first; the thumbnail falls back to the
     /// first video's thumbnail.
     pub async fn list_playlists_v1(&self, user_id: Uuid) -> Result<Vec<V1Playlist>, DbError> {
         let rows = sqlx::query_as::<_, V1Playlist>(
@@ -118,7 +118,7 @@ impl Db {
         description: &str,
         thumbnail_url: Option<&str>,
     ) -> Result<bool, DbError> {
-        let deleted = sqlx::query(
+        let updated = sqlx::query(
             "UPDATE playlists SET name = $3, description = $4, thumbnail_url = $5, \
              updated_at = now() WHERE id = $2 AND user_id = $1",
         )

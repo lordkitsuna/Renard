@@ -146,7 +146,9 @@ where
         .await
         .map_err(storage_error)?;
     // Enforce the per-user session cap; a failure must not break signing in.
-    let _ = database.delete_user_sessions_beyond_cap(user.id).await;
+    if let Err(error) = database.delete_user_sessions_beyond_cap(user.id).await {
+        accounts::storage_warning("enforcing the session cap", &error);
+    }
     let current = session.id;
     let answer = SignedIn {
         token: token.token,

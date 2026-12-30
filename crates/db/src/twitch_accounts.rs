@@ -123,9 +123,9 @@ impl Db {
     /// refreshing.
     ///
     /// # Errors
-    /// [`DbError::Io`] when an envelope cannot be decrypted (wrong key or
-    /// tampered row): the caller treats that like a missing link and asks
-    /// the user to relink.
+    /// [`DbError::SecretSeal`] when the access-token envelope cannot be
+    /// decrypted (wrong key or tampered row): the caller treats that like a
+    /// missing link and asks the user to relink.
     pub async fn twitch_credential(
         &self,
         key: &TokenKey,

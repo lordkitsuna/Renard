@@ -271,7 +271,9 @@ pub(crate) async fn ltsync_add_playlist_videos<E>(
     let owned = owned_playlist(db, user.id, &playlist_id).await?;
     let videos: Vec<LtCreateVideo> =
         serde_json::from_slice(&body).map_err(|_| LtError::bad_request(INVALID_REQUEST))?;
-    if videos.len() as i64 > MAX_PLAYLIST_VIDEOS {
+    // The cap holds for the playlist, as on the Piped add route: what it
+    // holds already counts.
+    if owned.video_count + videos.len() as i64 > MAX_PLAYLIST_VIDEOS {
         return Err(LtError::bad_request(INVALID_REQUEST));
     }
     let ids: Vec<String> = videos.iter().map(|video| video.id.clone()).collect();

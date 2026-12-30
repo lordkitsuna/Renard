@@ -78,8 +78,6 @@ impl Db {
         Ok(())
     }
 
-    /// Delete the account with this id; its sessions are removed by cascade.
-    /// `true` when a row was deleted.
     /// The moment the user last opened the web feed page, if ever.
     pub async fn feed_seen_at(&self, user_id: Uuid) -> Result<Option<OffsetDateTime>, DbError> {
         let seen = sqlx::query_scalar::<_, Option<OffsetDateTime>>(
@@ -100,6 +98,8 @@ impl Db {
         Ok(())
     }
 
+    /// Delete the account with this id; its sessions are removed by cascade.
+    /// `true` when a row was deleted.
     pub async fn delete_user(&self, user_id: Uuid) -> Result<bool, DbError> {
         let result = sqlx::query("DELETE FROM users WHERE id = $1")
             .bind(user_id)

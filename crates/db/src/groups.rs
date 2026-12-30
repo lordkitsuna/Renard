@@ -13,7 +13,7 @@ pub struct SubscriptionGroup {
     pub id: Uuid,
     /// The group's title.
     pub title: String,
-    /// The ids of the member channels, in storage order.
+    /// The ids of the member channels, in no set order.
     pub channel_ids: Vec<String>,
 }
 

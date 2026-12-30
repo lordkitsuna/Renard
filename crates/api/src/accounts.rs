@@ -180,7 +180,10 @@ pub(crate) async fn authenticate<E>(
             .map_err(|_| ApiError::unavailable("key lookup failed").user_facing())?
             .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
         state.limits.note_valid_key(key);
-        let _ = db.touch_api_key(found.1.id).await;
+        // A failed stamp must not refuse a valid key, but it is said.
+        if let Err(error) = db.touch_api_key(found.1.id).await {
+            storage_warning("stamping an API key as used", &error);
+        }
         return Ok((found.0, AuthSource::Key));
     }
     let Some(token) = token_from_headers(headers) else {
@@ -233,8 +236,21 @@ pub(crate) async fn start_session(
         .await
         .map_err(|_| ApiError::unavailable("session storage failed").user_facing())?;
     // Enforce the per-user session cap; a failure here must not break login.
-    let _ = db.delete_user_sessions_beyond_cap(user.id).await;
+    if let Err(error) = db.delete_user_sessions_beyond_cap(user.id).await {
+        storage_warning("enforcing the session cap", &error);
+    }
     Ok(token.token)
+}
+
+/// Logs a database failure that the request goes on without (`what` names
+/// the step). The error text is the database's, never a token.
+pub(crate) fn storage_warning(what: &str, error: &db::DbError) {
+    eprintln!(
+        "{} WARN accounts: {what} failed: {error}",
+        time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default()
+    );
 }
 
 /// The failure of creating an account row: the username is already taken,
