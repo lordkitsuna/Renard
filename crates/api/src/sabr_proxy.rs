@@ -92,9 +92,7 @@ pub fn signed_sabr_url(
     now_secs: u64,
 ) -> String {
     let rel_path = sabr_media_path(sid, itag, last_modified, media);
-    // The same text `sabr_public_path` builds, without formatting the
-    // relative path twice (a manifest signs thousands of these).
-    let public_path = format!("{PUBLIC_PROXY_PREFIX}{rel_path}");
+    let public_path = sabr_public_path(sid, itag, last_modified, media);
     let expire = now_secs + SABR_URL_TTL_SECS;
     let query = match hash_secret {
         Some(secret) => {

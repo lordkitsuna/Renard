@@ -101,7 +101,9 @@ async fn concurrent_dearrow_misses_send_one_request() {
 
     assert_eq!(first, second, "both callers see the same answer");
     assert!(
-        first.get("dQw4w9WgXcQ").is_some_and(|value| !value.is_null()),
+        first
+            .get("dQw4w9WgXcQ")
+            .is_some_and(|value| !value.is_null()),
         "the id is answered: {first:?}"
     );
     assert_eq!(

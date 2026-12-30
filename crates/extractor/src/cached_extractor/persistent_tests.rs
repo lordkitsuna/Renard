@@ -684,7 +684,11 @@ async fn the_error_fallback_never_serves_dead_links() {
 async fn a_channel_by_name_also_fills_the_channel_cache() {
     let (cached, handles) = bare(CacheConfig::default());
     let by_name = cached.channel_by_name("@UCabc").await.expect("ok");
-    assert_eq!(by_name.id.as_deref(), Some("UCabc"), "the stub's channel id");
+    assert_eq!(
+        by_name.id.as_deref(),
+        Some("UCabc"),
+        "the stub's channel id"
+    );
     let by_id = cached.channel("UCabc").await.expect("cached");
     assert_eq!(by_id, by_name, "the same channel under its id");
     assert_eq!(handles.channel_by_name_calls(), 1, "one upstream fetch");

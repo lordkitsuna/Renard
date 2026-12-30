@@ -60,9 +60,13 @@ pub fn group_stored_items(rows: Vec<StoredFeedItem>, channel_ids: &[String]) -> 
             });
         }
     }
+    let served: HashSet<&str> = groups
+        .iter()
+        .map(|group| group.channel_id.as_str())
+        .collect();
     let unserved: Vec<String> = channel_ids
         .iter()
-        .filter(|channel_id| !group_index.contains_key(channel_id.as_str()))
+        .filter(|channel_id| !served.contains(channel_id.as_str()))
         .cloned()
         .collect();
     StoredFeed { groups, unserved }

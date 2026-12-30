@@ -7,4 +7,4 @@
 - Alea (Alea.java): Alea PRNG, first next() value; Java semantics — mash runs over UTF-16 code units, n is i64 from 0xefc8249d, `n = h as i64` truncates toward zero, c is i32 from 1. References: alea("dQw4w9WgXcQ") = 0.5678500605281442, alea("jNQXAC9IVRw") = 0.8537647312041372.
 - LibreTube Piped-mode DeArrowContent needs keys: thumbnails, titles, randomTime, videoDuration.
 - Config (code defaults only; wiring in 3.7d): `RelayConfig { sponsorblock_servers: ["https://sponsor.ajay.app", "https://sponsorblock.kavin.rocks"], cache_ttl: 1h, max_entries: 10_000, max_dearrow_ids: 50 }`.
-- Caching: moka future caches (sponsors: key video id + categories + action types; dearrow: per id), TTL 1h; errors never cached.
+- Caching: moka future caches (sponsors: key video id + categories + action types; dearrow: per id), TTL 1h; errors never cached. Concurrent misses for one key share one upstream request (audit-perf).

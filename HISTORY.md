@@ -2682,3 +2682,33 @@ audit-1 (12-29, owner: correctness audit by section, fixed in branches, merged a
   skip the signed-in retry; owner to decide).
 - Reported findings that need the owner: `.agent-tmp/AUDIT.md` summary,
   listed to the owner.
+
+audit-perf (12-29, owner: performance audit by section, fixed in branches, merged and checked here):
+- Same 8 sections as audit-1, commits `perf-*`. Fixes keep behaviour.
+- SABR: UMP parts are `Bytes` slices (media copied twice instead of four
+  times); segment buffers reserve the announced length (a cached segment
+  no longer holds up to twice its size against the 64 MiB cap); each
+  segment answer reads one cached mime type instead of copying every
+  format's timeline under the stream lock; seed and init range fetches
+  share one upstream client.
+- Extractor: fresh and stale caches share one `Arc` per value; a real
+  `channel_by_name` answer also fills the `channel` cache (the `/@handle`
+  redirect no longer fetches the channel twice); a VISIONOS player failure
+  refetches the player only, not the details.
+- Relays: concurrent SponsorBlock and DeArrow misses for one key share one
+  upstream request (test `relay/tests/coalescing.rs`). Twitch IRC tags are
+  borrowed; the YouTube chat fallback moves the page instead of copying it.
+- Database: `session_user` is one statement (read and refresh); an API key
+  stamped within 30 s skips the stamp; group lists are two queries, not
+  one per group; playlist appends are one INSERT per batch; LibreTube sync
+  reads one subscription instead of all.
+- Feeds: stored items grouped by a channel index (was a scan per row);
+  Twitch global and channel emotes fetched together; payloads read
+  without a deep copy.
+- Server: the access log copies only the path (not the query).
+- Web: Twitch pages load the versioned (cached) Shaka URL; Back/forward
+  releases players and chat the restore detached; the chat reply-name map
+  is capped at 2000; replay batches scroll once; normalize disconnects the
+  previous video's audio graph.
+- Network tests and the browser smoke deferred to the batch run before the
+  next deploy. Reported findings: `.agent-tmp/AUDIT-PERF.md`.
