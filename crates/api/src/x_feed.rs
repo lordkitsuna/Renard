@@ -544,7 +544,8 @@ fn stored_item_value(
     proxy_base: &str,
     hash_secret: Option<&str>,
 ) -> serde_json::Value {
-    serde_json::from_value::<model::streams::StreamItem>(payload.clone())
+    // Deserialized from the borrowed payload: no deep copy of every item.
+    model::streams::StreamItem::deserialize(payload)
         .ok()
         .map(|mut item| {
             item.thumbnail = proxy_image(item.thumbnail, proxy_base, hash_secret);

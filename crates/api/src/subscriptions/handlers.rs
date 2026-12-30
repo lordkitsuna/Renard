@@ -189,7 +189,7 @@ where
             (name, item)
         })
         .collect();
-    items.sort_by_key(|(left, _)| left.to_lowercase());
+    items.sort_by_cached_key(|(left, _)| left.to_lowercase());
     Ok(Json(items.into_iter().map(|(_, item)| item).collect()))
 }
 
