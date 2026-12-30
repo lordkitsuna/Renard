@@ -87,6 +87,33 @@ async fn atom_feed_renders_entries_with_escaping() {
 }
 
 #[tokio::test]
+async fn atom_entries_are_updated_at_their_upload_time_in_rfc_3339() {
+    let entry = StreamItem {
+        title: Some("Episode 1".to_owned()),
+        uploaded: 1_700_000_000_000,
+        uploaded_date: Some("1 year ago".to_owned()),
+        ..Default::default()
+    };
+    let response = atom_feed("Renard feed".to_owned(), vec![entry], "https://example.org");
+    let body = feed_body(response).await;
+    assert!(
+        body.contains("<updated>2023-11-14T22:13:20Z</updated>"),
+        "the upload time is an Atom date: {body}"
+    );
+    let unknown = StreamItem {
+        uploaded: -1,
+        uploaded_date: Some("1 year ago".to_owned()),
+        ..Default::default()
+    };
+    let response = atom_feed("Renard feed".to_owned(), vec![unknown], "https://example.org");
+    let body = feed_body(response).await;
+    assert!(
+        body.contains("<updated>1 year ago</updated>"),
+        "an unknown upload time keeps the display date: {body}"
+    );
+}
+
+#[tokio::test]
 async fn atom_feed_with_no_entries_is_a_valid_feed() {
     let response = atom_feed("Renard feed".to_owned(), Vec::new(), "https://example.org");
     let body = feed_body(response).await;

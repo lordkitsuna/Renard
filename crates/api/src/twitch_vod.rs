@@ -131,17 +131,19 @@ where
     Ok(playlist_response(rewritten))
 }
 
-/// The GET /x/hls/twitch/vod/{id}/{name}.m3u8 handler: one VOD variant
-/// playlist with every media URL rewritten to the VOD media proxy. The `u`
-/// query carries the upstream variant URL the master referred to; it is
-/// validated (https, CloudFront host, `.m3u8` path) before anything is
-/// fetched.
+/// The query of the VOD variant route: the upstream variant URL and its
+/// signature.
 #[derive(Deserialize)]
 pub(crate) struct VodVariantQuery {
     u: String,
     qhash: Option<String>,
 }
 
+/// The GET /x/hls/twitch/vod/{id}/{name}.m3u8 handler: one VOD variant
+/// playlist with every media URL rewritten to the VOD media proxy. The `u`
+/// query carries the upstream variant URL the master referred to; it is
+/// validated (https, CloudFront host, `.m3u8` path) before anything is
+/// fetched.
 pub async fn twitch_vod_variant<E>(
     State(state): State<ApiState<E>>,
     Path((vod_id, name)): Path<(String, String)>,
@@ -189,14 +191,15 @@ where
     Ok(playlist_response(rewritten))
 }
 
-/// The GET /x/channels/twitch/{login}/videos?cursor= handler: one page of
-/// the channel's VODs, newest first, with the opaque cursor for the next
-/// page. Unknown logins give 404.
+/// The query of the VOD list route: the opaque cursor of the next page.
 #[derive(Deserialize)]
 pub(crate) struct VodListQuery {
     cursor: Option<String>,
 }
 
+/// The GET /x/channels/twitch/{login}/videos?cursor= handler: one page of
+/// the channel's VODs, newest first, with the opaque cursor for the next
+/// page. Unknown logins give 404.
 pub async fn twitch_vod_list<E>(
     State(state): State<ApiState<E>>,
     Path(login): Path<String>,

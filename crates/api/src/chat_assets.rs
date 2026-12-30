@@ -169,10 +169,16 @@ impl ChatAssetsCache {
     pub async fn twitch_assets(&self, login: &str) -> AssetBundle {
         let globals = self.global_assets().await;
         let channel = self.channel_assets(login).await;
-        // The channel part is inserted first so channel-specific codes win
-        // and always fit under the cap.
+        // The channel part is inserted first and a global never replaces
+        // one of its codes, so channel-specific codes win and always fit
+        // under the cap.
         let mut merged = channel;
-        merge_emotes(&mut merged.emotes, globals.emotes);
+        for (code, asset) in globals.emotes {
+            if merged.emotes.len() >= ASSETS_MAX_EMOTES {
+                break;
+            }
+            merged.emotes.entry(code).or_insert(asset);
+        }
         for (key, url) in globals.badges {
             merged.badges.entry(key).or_insert(url);
         }
@@ -294,6 +300,36 @@ mod tests {
         assert_eq!(calls(&provider), (1, 1), "the cached bundle is reused");
         cache.twitch_assets("forsen").await;
         assert_eq!(calls(&provider), (1, 2), "only the new channel is fetched");
+    }
+
+    /// Global and channel sets that both carry the code `gG`.
+    struct ClashProvider;
+
+    impl ChatAssetsProvider for ClashProvider {
+        fn global(&self) -> AssetsFetch {
+            let mut bundle = AssetBundle::default();
+            bundle.emotes.insert("gG".to_string(), emote("global").1);
+            Box::pin(async move { bundle })
+        }
+
+        fn channel(&self, _login: String) -> AssetsFetch {
+            let mut bundle = AssetBundle::default();
+            bundle.emotes.insert("gG".to_string(), emote("channel").1);
+            Box::pin(async move { bundle })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_channel_emote_wins_over_a_global_one_of_the_same_code() {
+        let cache = ChatAssetsCache::new(Arc::new(ClashProvider));
+        let assets = cache.twitch_assets("pajlada").await;
+        let expected = emote("channel").1.url;
+        assert_eq!(
+            assets.emotes.get("gG").map(|asset| asset.url.as_str()),
+            Some(expected.as_str()),
+            "the channel's own emote is kept: {:?}",
+            assets.emotes
+        );
     }
 
     #[tokio::test]

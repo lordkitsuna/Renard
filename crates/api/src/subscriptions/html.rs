@@ -26,8 +26,9 @@ pub struct SubscriptionRow {
     pub live: bool,
 }
 
-/// The account's subscriptions: YouTube rows with their lazily resolved
-/// metadata, and Twitch follows (no metadata refresh for those).
+/// The account's subscriptions: YouTube rows with their stored metadata
+/// (nothing is fetched here; the `/subscriptions` route resolves and stores
+/// missing names), and Twitch follows.
 pub async fn list_user_subscriptions(
     db: &db::Db,
     user_id: Uuid,

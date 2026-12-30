@@ -135,8 +135,12 @@ impl TwitchChatSend for TwitchChatSender {
         let login = login.to_string();
         let text = text.to_string();
         Box::pin(async move {
-            let Ok(Some(credential)) = db.twitch_credential(&key, user_id).await else {
-                return SendOutcome::RelinkRequired;
+            // No link, or one this key cannot open, needs a new link; a
+            // database failure is no reason to tell the viewer to relink.
+            let credential = match db.twitch_credential(&key, user_id).await {
+                Ok(Some(credential)) => credential,
+                Ok(None) | Err(db::DbError::SecretSeal) => return SendOutcome::RelinkRequired,
+                Err(_) => return SendOutcome::Upstream,
             };
             // Resolve the channel id first: the lookup is anonymous and
             // cheap, and an unknown channel must not be answered with a
@@ -238,8 +242,8 @@ fn map_send_error(error: sources::TwitchOAuthError) -> SendOutcome {
     }
 }
 
-/// `SystemTime` to `OffsetDateTime`; a clock the other way is floored at
-/// "now", which simply makes the token count as immediately expiring.
+/// `SystemTime` to `OffsetDateTime`; a time before the epoch is floored at
+/// the epoch, which simply makes the token count as already expired.
 fn offset_of(at: &SystemTime) -> OffsetDateTime {
     let unix = at
         .duration_since(SystemTime::UNIX_EPOCH)

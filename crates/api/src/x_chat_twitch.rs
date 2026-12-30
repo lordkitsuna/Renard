@@ -456,9 +456,11 @@ where
                 login: None,
             };
             let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(view)).into_response();
+            // Retry-After counts whole seconds; round up so the next poll
+            // is never early.
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,
-                HeaderValue::from(retry_after_ms),
+                HeaderValue::from(retry_after_ms.div_ceil(1000).max(1)),
             );
             Ok(response)
         }

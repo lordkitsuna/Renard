@@ -3,7 +3,8 @@
 //!
 //! Uploads are fetched through the extractor and kept per channel in an
 //! in-memory moka cache (`ChannelFeedCache`, 15 minute TTL); a channel whose
-//! fetch fails or times out is skipped for that request only.
+//! fetch fails or times out is skipped, and stays skipped until its cached
+//! empty entry expires.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

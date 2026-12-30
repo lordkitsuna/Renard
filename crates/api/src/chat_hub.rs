@@ -28,7 +28,7 @@ pub(crate) const CHAT_MAX_CHANNELS: usize = 50;
 /// Viewers per channel; over the cap new viewers are refused (503).
 pub(crate) const CHAT_MAX_SUBSCRIBERS: usize = 200;
 /// Broadcast buffer per channel: a viewer that falls further behind skips
-/// events (and learns about it) instead of blocking anyone.
+/// the missed events silently instead of blocking anyone.
 const CHAT_BROADCAST_BUFFER: usize = 512;
 /// How long a channel keeps its upstream after the last viewer left; a
 /// reload inside the window must not reconnect.
