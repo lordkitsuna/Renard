@@ -29,3 +29,19 @@ fn storing_a_token_drops_expired_ones() {
     assert!(!cache.contains_key("expired"), "the expired token stays");
     assert!(cache.contains_key("fresh"), "the fresh token is gone");
 }
+
+/// A `valid_until` at the earliest date the binary can name is stale,
+/// not a panic (the refresh margin used to be subtracted unchecked).
+#[test]
+fn an_earliest_valid_until_is_stale_not_a_panic() {
+    let client = BotguardClient::new(BotguardConfig {
+        bin: "unused-botguard".into(),
+        snapshot_file: "unused-snapshot".into(),
+    });
+    let earliest = OffsetDateTime::new_utc(time::Date::MIN, time::Time::MIDNIGHT);
+    client.store("ancient", PoToken::new("a"), earliest);
+    assert!(
+        client.cached("ancient").is_none(),
+        "a token valid until the earliest date must not be served"
+    );
+}

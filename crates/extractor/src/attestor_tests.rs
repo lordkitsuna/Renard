@@ -145,3 +145,21 @@ fn a_bot_check_pauses_the_refresh_once() {
     let wait = attestor.paused_for().expect("paused");
     assert!(wait > BLOCKED_INTERVAL - Duration::from_secs(5) && wait <= BLOCKED_INTERVAL);
 }
+
+#[tokio::test]
+async fn browser_profiles_are_private_to_the_service_user() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let work = std::env::temp_dir().join(format!("renard-attestor-mode-{}", std::process::id()));
+    let profile = work.join("profile");
+    create_private_dir(&profile).await.expect("creates");
+    let mode = std::fs::metadata(&profile)
+        .expect("exists")
+        .permissions()
+        .mode();
+    let _ = std::fs::remove_dir_all(&work);
+    assert_eq!(
+        mode & 0o777,
+        0o700,
+        "the profile must be closed to other users: {mode:o}"
+    );
+}
