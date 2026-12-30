@@ -32,6 +32,7 @@ use model::streams::Streams;
 use model::video_id::VideoId;
 use sabr::FormatDescription;
 use sabr::FormatId;
+use sabr::FormatKey;
 use sabr::HttpSabrTransport;
 use sabr::SabrClientIdentity;
 use sabr::SabrFormat;
@@ -79,6 +80,14 @@ pub trait SabrSegmentSource: Send + Sync + 'static {
     ) -> Pin<Box<dyn Future<Output = Result<Bytes, StreamError>> + Send + '_>>;
     /// The formats this source can serve.
     fn formats(&self) -> Vec<FormatDescription>;
+    /// The mime type the stream reported for one format, if it named one
+    /// (what each segment answer's `Content-Type` says).
+    fn mime_type(&self, key: &FormatKey) -> Option<String> {
+        self.formats()
+            .into_iter()
+            .find(|description| description.key == *key)
+            .and_then(|description| description.mime_type)
+    }
     /// Whether no request has touched this source for `idle_timeout`.
     fn is_idle(&self, idle_timeout: Duration, now: Instant) -> bool;
     /// How far the upstream session got; the manifest waits for an answer
@@ -999,7 +1008,7 @@ fn url_encode_component(value: &str) -> String {
 /// signed upstream address: it is never logged, and failures answer with
 /// the same caller-safe error as a missing fallback.
 async fn fetch_init_range(fallback: &InitFallback) -> Result<Bytes, StreamError> {
-    let response = proxy::client(&[])
+    let response = crate::sabr_index_seed::upstream_client()
         .get(&fallback.url)
         .header(reqwest::header::RANGE, format!("bytes={}", fallback.range))
         .timeout(SABR_INIT_FETCH_TIMEOUT)
@@ -1026,6 +1035,11 @@ struct StreamSource {
     fallbacks: Arc<Mutex<InitFallbacks>>,
     /// Fetched init bytes, so each fallback init is fetched once.
     fetched: Mutex<HashMap<i32, Bytes>>,
+    /// The mime types the stream named, by format: every segment answer
+    /// needs its format's, and asking the stream copies every format's
+    /// whole timeline (one format's file has one mime type, so a named
+    /// one is kept; an unnamed one is asked again).
+    mime_types: Mutex<HashMap<FormatKey, String>>,
     /// The video, for the one line that says why the stream ended.
     video_id: String,
     /// Set once that line is written: every later request gets the same
@@ -1039,6 +1053,7 @@ impl StreamSource {
             stream,
             fallbacks,
             fetched: Mutex::new(HashMap::new()),
+            mime_types: Mutex::new(HashMap::new()),
             video_id: video_id.to_owned(),
             end_logged: AtomicBool::new(false),
         }
@@ -1134,6 +1149,27 @@ impl SabrSegmentSource for StreamSource {
                 format
             })
             .collect()
+    }
+
+    fn mime_type(&self, key: &FormatKey) -> Option<String> {
+        if let Some(mime) = self
+            .mime_types
+            .lock()
+            .ok()
+            .and_then(|known| known.get(key).cloned())
+        {
+            return Some(mime);
+        }
+        let mime = self
+            .stream
+            .formats()
+            .into_iter()
+            .find(|description| description.key == *key)
+            .and_then(|description| description.mime_type)?;
+        if let Ok(mut known) = self.mime_types.lock() {
+            known.insert(key.clone(), mime.clone());
+        }
+        Some(mime)
     }
 
     fn is_idle(&self, idle_timeout: Duration, now: Instant) -> bool {
