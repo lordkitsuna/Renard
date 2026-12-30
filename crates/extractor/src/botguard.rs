@@ -226,7 +226,10 @@ impl BotguardClient {
         let entry = cache.get(video_id)?;
         let margin = time::Duration::seconds(BOTGUARD_TOKEN_REFRESH_MARGIN.as_secs() as i64);
         let now = OffsetDateTime::now_utc();
-        (now < entry.valid_until - margin).then(|| entry.token.clone())
+        // Checked: `valid_until` comes from the binary's output, and a
+        // value near the earliest representable date would overflow.
+        let fresh_until = entry.valid_until.checked_sub(margin)?;
+        (now < fresh_until).then(|| entry.token.clone())
     }
 
     /// Caches `token` for `video_id`, first dropping the tokens that have

@@ -354,6 +354,12 @@ impl Browser {
             Some(xvfb) => Some(start_xvfb(xvfb).await?),
             None => None,
         };
+        // The profile holds Chromium's `DevToolsActivePort` file and its
+        // crash dumps (which may hold a session's cookies): only the
+        // service user may read it.
+        create_private_dir(profile)
+            .await
+            .map_err(AttestError::Spawn)?;
         let mut command = Command::new(chromium);
         match &display {
             Some((_, name)) => {
@@ -437,6 +443,14 @@ impl Browser {
             let _ = xvfb.kill().await;
         }
     }
+}
+
+/// Creates `path` (and missing parents) readable by the service user
+/// only (mode 0700); an existing directory is left as it is.
+pub(crate) async fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    let mut builder = tokio::fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder.create(path).await
 }
 
 /// Chromium's own user agent with the headless marker removed: YouTube

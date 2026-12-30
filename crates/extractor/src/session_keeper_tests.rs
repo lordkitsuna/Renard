@@ -59,3 +59,15 @@ fn a_jar_without_its_sign_in_cookies_is_signed_out() {
     ];
     assert_eq!(session_from_jar(&emptied), KeptSession::SignedOut);
 }
+
+#[test]
+fn a_kept_session_never_prints_its_cookie() {
+    let session = KeptSession::Cookie("SAPISID=fake-secret".to_owned());
+    let printed = format!("{session:?}");
+    assert!(
+        !printed.contains("fake-secret"),
+        "Debug must not show the cookie: {printed}"
+    );
+    assert_eq!(printed, "Cookie { cookie_len: 19 }");
+    assert_eq!(format!("{:?}", KeptSession::SignedOut), "SignedOut");
+}

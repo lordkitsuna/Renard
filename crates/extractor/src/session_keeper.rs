@@ -38,13 +38,26 @@ const KEEP_FLAGS: [&str; 3] = [
     "--disable-backgrounding-occluded-windows",
 ];
 
-/// What the keeper holds for one owner.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the keeper holds for one owner. `Debug` prints only the cookie
+/// header's length: the value is the owner's YouTube login.
+#[derive(Clone, PartialEq, Eq)]
 pub enum KeptSession {
     /// The session's current cookies, as a `Cookie` header value.
     Cookie(String),
     /// The session's jar lost its sign-in cookies: YouTube signed it out.
     SignedOut,
+}
+
+impl std::fmt::Debug for KeptSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cookie(cookie) => f
+                .debug_struct("Cookie")
+                .field("cookie_len", &cookie.len())
+                .finish(),
+            Self::SignedOut => f.write_str("SignedOut"),
+        }
+    }
 }
 
 /// The long-lived browser that keeps owners' YouTube sessions renewed.
@@ -192,7 +205,7 @@ impl SessionKeeper {
         }
         let profile = self.inner.work_dir.join("profile");
         let _ = tokio::fs::remove_dir_all(&profile).await;
-        tokio::fs::create_dir_all(&profile)
+        crate::attestor::create_private_dir(&profile)
             .await
             .map_err(AttestError::Spawn)?;
         let browser = Browser::launch(
