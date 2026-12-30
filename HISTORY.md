@@ -2798,3 +2798,12 @@ decisions-c (12-30, owner's decision list; deploy/ and the migration approved):
 - nginx example: `ssl_min_version TLSv1.2;` (no such nginx directive;
   `nginx -t` refused the file) is now `ssl_protocols TLSv1.2 TLSv1.3;`
   (owner approved 12-30).
+
+decisions-g (12-30, owner decision 49: one request to 7TV approved):
+- 7TV emotes never loaded: the client asked `7tv.app/v3/cosmetics/...`.
+  One request to `7tv.io/v3/emote-sets/global` confirmed the real
+  endpoint and shape; `parse_7tv_emote_set` reads it (2x WEBP > PNG >
+  GIF, zero-width from `flags` bit 0, file names without paths) and the
+  user document's `emote_set` (inferred, not seen yet). Chat asset
+  failures other than 404 are logged now; `net_7tv_chat_assets` fails
+  instead of skipping when the global fetch fails. twitch-chat.md.

@@ -84,7 +84,8 @@ impl ChatAssetsProvider for TwitchChatAssets {
                 twitch.ffz_global_emotes(),
                 twitch.seven_tv_global_emotes(),
             );
-            for emotes in [fetches.0, fetches.1, fetches.2].into_iter().flatten() {
+            let named = [("BTTV", fetches.0), ("FFZ", fetches.1), ("7TV", fetches.2)];
+            for emotes in kept_emotes("global", named) {
                 merge_emotes(&mut bundle.emotes, emotes);
             }
             bundle
@@ -123,12 +124,37 @@ impl ChatAssetsProvider for TwitchChatAssets {
                     }
                 },
             );
-            for emotes in [fetches.0, fetches.1, fetches.2].into_iter().flatten() {
+            let named = [("FFZ", fetches.0), ("BTTV", fetches.1), ("7TV", fetches.2)];
+            for emotes in kept_emotes(&login, named) {
                 merge_emotes(&mut bundle.emotes, emotes);
             }
             bundle
         })
     }
+}
+
+/// The emote maps that arrived; every failure but "not found" (a channel
+/// without that provider) is logged once per fetch, naming the provider
+/// and the scope (`global` or the channel login), so a provider that
+/// moved or broke shows up in the journal instead of as missing emotes.
+fn kept_emotes<const N: usize>(
+    scope: &str,
+    fetches: [(&str, Result<EmoteMap, sources::SourceError>); N],
+) -> Vec<EmoteMap> {
+    let mut kept = Vec::with_capacity(N);
+    for (provider, fetch) in fetches {
+        match fetch {
+            Ok(emotes) => kept.push(emotes),
+            Err(sources::SourceError::NotFound) => {}
+            Err(error) => {
+                let timestamp = time::OffsetDateTime::now_utc()
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap_or_default();
+                eprintln!("{timestamp} WARN chat assets: {provider} {scope} failed: {error}");
+            }
+        }
+    }
+    kept
 }
 
 /// The cache: global sets once per [`ASSETS_GLOBAL_TTL`], each channel for

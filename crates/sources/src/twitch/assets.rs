@@ -59,8 +59,13 @@ const ASSET_HOSTS: [&str; 4] = [
 const BTTV_IMAGE_SIZE: &str = "2x";
 /// FFZ image sizes in preference order (key of the `images` object).
 const FFZ_IMAGE_KEYS: [&str; 3] = ["2", "1", "4"];
-/// 7TV image formats in preference order.
-const SEVEN_TV_PREFERRED_FORMATS: [&str; 2] = ["PNG", "WEBP"];
+/// 7TV image formats in preference order (WEBP keeps animated emotes
+/// animated in every browser Renard supports).
+const SEVEN_TV_PREFERRED_FORMATS: [&str; 3] = ["WEBP", "PNG", "GIF"];
+/// The 7TV image size fetched (file names start with it: `2x.webp`).
+const SEVEN_TV_IMAGE_SIZE: &str = "2x";
+/// Bit of a 7TV set entry's `flags` that marks a zero-width emote.
+const SEVEN_TV_ZERO_WIDTH_FLAG: i64 = 1;
 
 /// Keeps only `https` URLs whose host is a provider CDN, so a malicious or
 /// corrupted provider payload can only ever point at the known CDNs.
@@ -212,49 +217,48 @@ pub fn parse_ffz_sets(value: &Value) -> EmoteMap {
     emotes
 }
 
-/// Picks the file of a 7TV cosmetic: preferred format at the largest size,
-/// else any file on the CDN.
-fn seven_tv_file_url(files: &[Value]) -> Option<String> {
-    let mut fallback: Option<String> = None;
-    for format in SEVEN_TV_PREFERRED_FORMATS {
-        let mut best: Option<(i64, String)> = None;
-        for file in files {
-            if file.get("format").and_then(Value::as_str) != Some(format) {
-                continue;
-            }
-            let Some(url) = file
-                .get("url")
-                .and_then(Value::as_str)
-                .and_then(checked_asset_url)
-            else {
-                continue;
-            };
-            let size = file.get("size").and_then(Value::as_i64).unwrap_or(0);
-            if best.as_ref().is_none_or(|(known, _)| size > *known) {
-                best = Some((size, url));
-            }
+/// Picks the file of a 7TV emote's `host`: the preferred format at
+/// [`SEVEN_TV_IMAGE_SIZE`], else that format at any size, else any file.
+/// `host.url` is protocol-relative (`//cdn.7tv.app/emote/<id>`) and each
+/// file only names itself (`2x.webp`); the result must still pass the CDN
+/// check.
+fn seven_tv_file_url(host: &Value) -> Option<String> {
+    let base = host.get("url").and_then(Value::as_str)?;
+    let files = host.get("files").and_then(Value::as_array)?;
+    let url_of = |file: &Value| {
+        let name = file.get("name").and_then(Value::as_str)?;
+        if name.is_empty() || name.contains('/') {
+            return None;
         }
-        if let Some((_, url)) = best {
+        checked_asset_url(&format!("https:{base}/{name}"))
+    };
+    for format in SEVEN_TV_PREFERRED_FORMATS {
+        let of_format = || {
+            files
+                .iter()
+                .filter(|file| file.get("format").and_then(Value::as_str) == Some(format))
+        };
+        let sized = of_format().find(|file| {
+            file.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.starts_with(SEVEN_TV_IMAGE_SIZE))
+        });
+        if let Some(url) = sized.into_iter().chain(of_format()).find_map(url_of) {
             return Some(url);
         }
     }
-    for file in files {
-        if let Some(url) = file
-            .get("url")
-            .and_then(Value::as_str)
-            .and_then(checked_asset_url)
-        {
-            fallback = Some(url);
-        }
-    }
-    fallback
+    files.iter().find_map(url_of)
 }
 
-/// Parses a 7TV v3 cosmetics document (global or one user): an array of
-/// `{name, files: [{url, size, format}]}`.
-pub fn parse_7tv_cosmetics(value: &Value) -> EmoteMap {
+/// Parses a 7TV v3 emote set (`GET /v3/emote-sets/global`:
+/// `{emotes: [{name, flags, data: {host: {url, files}}}]}`) or a user
+/// document holding one (`GET /v3/users/twitch/<id>`:
+/// `{emote_set: {emotes: [...]}}`). Bit 0 of an entry's `flags` marks a
+/// zero-width emote.
+pub fn parse_7tv_emote_set(value: &Value) -> EmoteMap {
     let mut emotes = EmoteMap::new();
-    let Some(list) = value.as_array() else {
+    let set = value.get("emote_set").unwrap_or(value);
+    let Some(list) = set.get("emotes").and_then(Value::as_array) else {
         return emotes;
     };
     for entry in list {
@@ -262,19 +266,21 @@ pub fn parse_7tv_cosmetics(value: &Value) -> EmoteMap {
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let Some(files) = entry.get("files").and_then(Value::as_array) else {
+        let Some(url) = entry
+            .get("data")
+            .and_then(|data| data.get("host"))
+            .and_then(seven_tv_file_url)
+        else {
             continue;
         };
-        let Some(url) = seven_tv_file_url(files) else {
-            continue;
-        };
+        let flags = entry.get("flags").and_then(Value::as_i64).unwrap_or(0);
         insert_emote(
             &mut emotes,
             code,
             EmoteAsset {
                 url,
                 provider: EmoteProvider::SevenTv,
-                zero_width: false,
+                zero_width: flags & SEVEN_TV_ZERO_WIDTH_FLAG != 0,
             },
         );
     }
@@ -366,23 +372,24 @@ impl super::TwitchSource {
         Ok(parse_ffz_sets(&value))
     }
 
-    /// 7TV's global cosmetics (v3 REST).
+    /// 7TV's global emote set (v3 REST on 7tv.io).
     pub async fn seven_tv_global_emotes(&self) -> Result<EmoteMap, SourceError> {
-        let value = get_json(&self.http, "https://7tv.app/v3/cosmetics/global").await?;
-        Ok(parse_7tv_cosmetics(&value))
+        let value = get_json(&self.http, "https://7tv.io/v3/emote-sets/global").await?;
+        Ok(parse_7tv_emote_set(&value))
     }
 
-    /// 7TV's cosmetics for one channel by numeric Twitch user id (v3 REST).
+    /// 7TV's emote set for one channel by numeric Twitch user id (v3 REST
+    /// on 7tv.io; 404 when the channel has no 7TV account).
     pub async fn seven_tv_channel_emotes(&self, user_id: &str) -> Result<EmoteMap, SourceError> {
         if !valid_user_id(user_id) {
             return Err(SourceError::NotFound);
         }
         let value = get_json(
             &self.http,
-            &format!("https://7tv.app/v3/cosmetics/users/{user_id}"),
+            &format!("https://7tv.io/v3/users/twitch/{user_id}"),
         )
         .await?;
-        Ok(parse_7tv_cosmetics(&value))
+        Ok(parse_7tv_emote_set(&value))
     }
 }
 
@@ -421,15 +428,32 @@ mod tests {
         }
     }"#;
 
-    const SEVEN_TV_FIXTURE: &str = r#"[
-        {"id":"1","name":"pepeL","visibility":0,"style":0,
-         "files":[{"url":"https://cdn.7tv.app/emote/1/1x.avif","format":"AVIF","size":1},
-                  {"url":"https://cdn.7tv.app/emote/1/2x.webp","format":"WEBP","size":2},
-                  {"url":"https://cdn.7tv.app/emote/1/4x.webp","format":"WEBP","size":4}]},
-        {"id":"2","name":"evil","files":[{"url":"https://evil.example/x","format":"PNG","size":2}]},
-        {"id":"3","name":"noFiles"},
-        {"id":"4","name":"avifOnly","files":[{"url":"https://cdn.7tv.app/emote/4/2x.avif","format":"AVIF","size":2}]}
-    ]"#;
+    /// The shape of `GET https://7tv.io/v3/emote-sets/global` (checked
+    /// 12-30 against one live answer; names and ids made up, unused
+    /// fields left out).
+    const SEVEN_TV_FIXTURE: &str = r#"{
+        "id":"set","name":"Global Emotes","emotes":[
+            {"id":"1","name":"pepeL","flags":0,"data":{"host":{
+                "url":"//cdn.7tv.app/emote/1",
+                "files":[{"name":"1x.avif","format":"AVIF"},
+                         {"name":"1x.webp","format":"WEBP"},
+                         {"name":"2x.webp","format":"WEBP"},
+                         {"name":"4x.webp","format":"WEBP"}]}}},
+            {"id":"2","name":"overlay","flags":1,"data":{"host":{
+                "url":"//cdn.7tv.app/emote/2",
+                "files":[{"name":"4x.png","format":"PNG"}]}}},
+            {"id":"3","name":"evil","flags":0,"data":{"host":{
+                "url":"//evil.example/emote/3",
+                "files":[{"name":"2x.webp","format":"WEBP"}]}}},
+            {"id":"4","name":"noFiles","flags":0,"data":{"host":{"url":"//cdn.7tv.app/emote/4"}}},
+            {"id":"5","name":"avifOnly","flags":0,"data":{"host":{
+                "url":"//cdn.7tv.app/emote/5",
+                "files":[{"name":"2x.avif","format":"AVIF"}]}}},
+            {"id":"6","name":"sneaky","flags":0,"data":{"host":{
+                "url":"//cdn.7tv.app/emote/6",
+                "files":[{"name":"../../x/2x.webp","format":"WEBP"}]}}}
+        ]
+    }"#;
 
     #[test]
     fn bttv_user_fixtures() {
@@ -499,12 +523,16 @@ mod tests {
 
     #[test]
     fn seven_tv_fixtures() {
-        let emotes = parse_7tv_cosmetics(&json(SEVEN_TV_FIXTURE));
+        let emotes = parse_7tv_emote_set(&json(SEVEN_TV_FIXTURE));
         let pepe = emotes
             .get("pepeL")
             .expect("the emote is parsed with a preferred-format file");
-        assert_eq!(pepe.url, "https://cdn.7tv.app/emote/1/4x.webp");
+        assert_eq!(pepe.url, "https://cdn.7tv.app/emote/1/2x.webp");
         assert_eq!(pepe.provider, EmoteProvider::SevenTv);
+        assert!(!pepe.zero_width);
+        let overlay = emotes.get("overlay").expect("a PNG-only emote is kept");
+        assert_eq!(overlay.url, "https://cdn.7tv.app/emote/2/4x.png");
+        assert!(overlay.zero_width, "flags bit 0 marks zero-width");
         assert!(
             !emotes.contains_key("evil"),
             "a non-CDN file host is dropped"
@@ -514,8 +542,23 @@ mod tests {
             "any CDN file is a usable fallback"
         );
         assert!(!emotes.contains_key("noFiles"));
-        assert_eq!(parse_7tv_cosmetics(&json("{}")), EmoteMap::new());
-        assert_eq!(parse_7tv_cosmetics(&json("[]")), EmoteMap::new());
+        assert!(
+            !emotes.contains_key("sneaky"),
+            "a file name with a path is dropped"
+        );
+        assert_eq!(parse_7tv_emote_set(&json("{}")), EmoteMap::new());
+        assert_eq!(parse_7tv_emote_set(&json("[]")), EmoteMap::new());
+    }
+
+    #[test]
+    fn seven_tv_user_documents_hold_their_set() {
+        let set = json(SEVEN_TV_FIXTURE);
+        let user = serde_json::json!({ "id": "u", "emote_set": set });
+        assert_eq!(parse_7tv_emote_set(&user), parse_7tv_emote_set(&set));
+        assert_eq!(
+            parse_7tv_emote_set(&serde_json::json!({ "emote_set": null })),
+            EmoteMap::new()
+        );
     }
 
     #[test]

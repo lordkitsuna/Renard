@@ -80,22 +80,24 @@ async fn net_ffz_chat_assets() {
     }
 }
 
-/// 7TV (v3 REST): the global cosmetics are non-empty; the forsen part may
-/// fail.
+/// 7TV (v3 REST on 7tv.io): the global emote set is non-empty and has a
+/// zero-width emote; the forsen part may fail. A failing global fetch
+/// fails the test: skipping it hid that the old endpoint was wrong.
 #[tokio::test]
-#[ignore = "net_7tv_chat_assets: hits the public 7tv.app v3 endpoints"]
+#[ignore = "net_7tv_chat_assets: hits the public 7tv.io v3 endpoints"]
 async fn net_7tv_chat_assets() {
     let source = TwitchSource::web();
-    let global = match source.seven_tv_global_emotes().await {
-        Ok(global) => global,
-        Err(error) => {
-            eprintln!("7tv.app unreachable ({error}), skipping");
-            return;
-        }
-    };
+    let global = source
+        .seven_tv_global_emotes()
+        .await
+        .expect("the 7TV global emote set loads");
     assert!(
         !global.is_empty(),
-        "the 7TV global cosmetics are never empty: {global:?}"
+        "the 7TV global emote set is never empty: {global:?}"
+    );
+    assert!(
+        global.values().any(|emote| emote.zero_width),
+        "the 7TV global set has zero-width emotes"
     );
     assert_asset_urls(&global, "7tv global");
     let Some(id) = forsen_id(&source).await else {

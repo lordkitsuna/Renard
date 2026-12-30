@@ -182,11 +182,21 @@ never byte indices. PING is returned to the client layer (not as an event).
 - Providers (sources/src/twitch/assets.rs): BTTV
   `api.betterttv.net/3/cached/emotes/global` + `/3/cached/users/twitch/{id}`;
   FFZ `api.frankerfacez.com/v1/set/global` + `/v1/room/{login}`; 7TV
-  `7tv.app/api/v3/cosmetics/global` + `/v3/cosmetics/users/{id}`. Channel
+  `7tv.io/v3/emote-sets/global` + `7tv.io/v3/users/twitch/{id}` (the old
+  `7tv.app/v3/cosmetics/...` paths were wrong: emotes never loaded). The
+  global set's shape was checked against one live answer 12-30:
+  `{emotes: [{name, flags, data: {host: {url: "//cdn.7tv.app/emote/<id>",
+  files: [{name: "2x.webp", format: "WEBP", ...}]}}}]}`, formats WEBP, AVIF,
+  PNG, GIF at 1x-4x; the user document wrapping it as `emote_set` is
+  inferred, not yet seen. Channel
   user-ids come from `resolve_logins` (GQL). FFZ `modifier: true` →
   zeroWidth (`sets.<id>.emoticons[]` with `urls`, as of the 2026 API shape;
-  legacy `images`/protocol-relative URLs still parse); BTTV/7TV never zero-width. Image picks: BTTV "2x", FFZ 2>1>4,
-  7TV largest PNG then WEBP. Every image URL passes `checked_asset_url`
+  legacy `images`/protocol-relative URLs still parse); 7TV entry `flags`
+  bit 0 → zeroWidth (seen on the overlay emotes of the global set); BTTV
+  never zero-width. Image picks: BTTV "2x", FFZ 2>1>4,
+  7TV 2x in WEBP > PNG > GIF (any size of that format next, any CDN file
+  last). Provider failures other than 404 are logged
+  (`WARN chat assets: <provider> <scope> failed`). Every image URL passes `checked_asset_url`
   (https + exact host allow-list `ASSET_HOSTS`); anything else is dropped.
   A provider failing (or 404 channel, e.g. BTTV for some real logins) only
   omits that provider — the route never fails on it.
