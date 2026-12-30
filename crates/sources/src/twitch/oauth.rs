@@ -29,6 +29,14 @@ const IDENTITY_BASE: &str = "https://id.twitch.tv";
 /// The Helix API base (`api.twitch.tv`).
 const HELIX_BASE: &str = "https://api.twitch.tv";
 
+/// The device-flow codes the token endpoint answers while polling.
+const DEVICE_POLL_CODES: [&str; 4] = [
+    "authorization_pending",
+    "slow_down",
+    "expired_token",
+    "access_denied",
+];
+
 /// The only scope sending chat needs (no `chat:read`: our chat reads stay
 /// anonymous through the web GQL path).
 pub const CHAT_SEND_SCOPE: &str = "user:write:chat";
@@ -251,7 +259,14 @@ impl TwitchOAuthClient {
         if status == reqwest::StatusCode::OK {
             return Ok(DevicePoll::Authorized(parsed.into_token_set()?));
         }
-        match parsed.error.as_deref() {
+        // Twitch documents the code in `message`
+        // (`{"status":400,"message":"authorization_pending"}`); the OAuth
+        // standard puts it in `error`. Accept either.
+        let code = [parsed.error.as_deref(), parsed.message.as_deref()]
+            .into_iter()
+            .flatten()
+            .find(|code| DEVICE_POLL_CODES.contains(code));
+        match code {
             Some("authorization_pending") => Ok(DevicePoll::Pending {
                 interval: Duration::from_secs(parsed.interval.unwrap_or(5).max(1)),
             }),
@@ -313,9 +328,15 @@ impl TwitchOAuthClient {
             ("client_id", self.client_id.as_str()),
             ("token", refresh_token),
         ]);
-        self.post_form_json(&self.join("oauth2/revoke"), &body, None)
-            .await
-            .map(|_| ())
+        // A successful revoke answers 200 with an empty body.
+        let (status, _) = self
+            .post_form(&self.join("oauth2/revoke"), &body, None)
+            .await?;
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(upstream_status(status))
+        }
     }
 
     /// Sends one message to a channel as the linked user (Helix chat
@@ -398,9 +419,18 @@ impl TwitchOAuthClient {
         let (status, value) = self.post_form(url, body, None).await?;
         if status != reqwest::StatusCode::OK {
             let error = parsed_error(&value);
-            return Err(match error.as_str() {
-                "invalid_grant" | "invalid_refresh_token" => TwitchOAuthError::RelinkRequired,
-                _ => upstream_status(status),
+            // Twitch answers a dead refresh token with
+            // `{"error":"Bad Request","message":"Invalid refresh token"}`.
+            let message = value
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let rejected = matches!(error.as_str(), "invalid_grant" | "invalid_refresh_token")
+                || message.eq_ignore_ascii_case("invalid refresh token");
+            return Err(if rejected {
+                TwitchOAuthError::RelinkRequired
+            } else {
+                upstream_status(status)
             });
         }
         let parsed: TokenJson =
@@ -485,8 +515,13 @@ impl TwitchOAuthClient {
             .bytes()
             .await
             .map_err(|_| TwitchOAuthError::Transport)?;
-        let value: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|_| TwitchOAuthError::Transport)?;
+        // An empty body (the revoke endpoint's success) is `null`; the
+        // callers that need fields fail on it as on any other shape.
+        let value: serde_json::Value = if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&bytes).map_err(|_| TwitchOAuthError::Transport)?
+        };
         Ok((status, value))
     }
 
@@ -522,6 +557,9 @@ struct TokenJson {
     scope: Vec<String>,
     #[serde(default)]
     error: Option<String>,
+    /// Where Twitch itself puts the device-flow code (see `poll_device`).
+    #[serde(default)]
+    message: Option<String>,
     #[serde(default)]
     interval: Option<u64>,
 }

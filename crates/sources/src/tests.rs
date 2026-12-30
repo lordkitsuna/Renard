@@ -134,6 +134,7 @@ async fn resolve_channel_accepts_id_path_and_url() {
         "UC123",
         "/channel/UC123",
         "https://www.youtube.com/channel/UC123",
+        "https://www.youtube.com/channel/UC123/",
     ] {
         let channel = source.resolve_channel(input).await.unwrap();
         assert_eq!(channel.id, "UC123", "input {input}");

@@ -99,24 +99,23 @@ impl PollState {
     /// Keeps the event if it is not a repeat of an id we already delivered.
     /// Events without an id (Connected, notices, room state) always pass.
     fn accept(&mut self, event: &ChatEvent) -> bool {
+        // Removals get their own key space: a removal carries the id of the
+        // message it removes, which is already in the set.
         let key = match event {
-            ChatEvent::Message(message) => message.id.as_str(),
+            ChatEvent::Message(message) if !message.id.is_empty() => message.id.clone(),
             ChatEvent::ClearMsg(ChatClearance {
                 message_id: Some(id),
                 ..
-            }) => id.as_str(),
+            }) if !id.is_empty() => format!("removed:{id}"),
             ChatEvent::ClearChat(ChatClearance {
                 login: Some(login), ..
-            }) => return self.seen.insert(format!("author:{login}")),
+            }) => format!("author:{login}"),
             _ => return true,
         };
-        if key.is_empty() {
-            return true;
-        }
         if self.seen.len() >= MAX_SEEN_IDS {
             self.seen.clear();
         }
-        self.seen.insert(key.to_owned())
+        self.seen.insert(key)
     }
 }
 
@@ -331,6 +330,20 @@ mod tests {
             .filter(|event| matches!(event, ChatEvent::Message(_)))
             .count();
         assert_eq!(messages, 1, "the seed message survives exactly once");
+    }
+
+    #[test]
+    fn removal_of_a_delivered_message_is_delivered() {
+        let mut state = PollState::new();
+        let message = parse_actions(&delta(None, "m1")).0.remove(0);
+        assert!(state.accept(&message), "the message is new");
+        let removal = ChatEvent::ClearMsg(ChatClearance {
+            login: None,
+            message_id: Some("m1".to_owned()),
+            duration_secs: None,
+        });
+        assert!(state.accept(&removal), "its removal is not a repeat");
+        assert!(!state.accept(&removal), "a repeated removal is dropped");
     }
 
     #[tokio::test]
