@@ -12,6 +12,7 @@
 //! stall; once the receiver is dropped the reader stops and closes the
 //! socket.
 
+use std::borrow::Cow;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::SinkExt;
@@ -156,7 +157,7 @@ async fn read_loop(
                 let _ = events.send(ChatEvent::Disconnected { reason: owned }).await;
                 return;
             }
-            Ok(Some(Ok(Message::Text(text)))) => text.to_string(),
+            Ok(Some(Ok(Message::Text(text)))) => text,
             Ok(Some(Ok(Message::Binary(_)))) => continue,
             Ok(Some(Ok(Message::Ping(_)))) => {
                 if stream.send(Message::Pong(Vec::new().into())).await.is_err() {
@@ -282,12 +283,21 @@ fn parse_line(line: &str) -> Line {
     }
 }
 
+/// One IRCv3 tag: the key and its unescaped value, borrowed from the line
+/// unless the value had escapes.
+type Tag<'a> = (&'a str, Cow<'a, str>);
+
 /// IRCv3 tag map: `key=value;key=value`, values unescaped.
-fn parse_tags(raw: &str) -> Vec<(String, String)> {
+fn parse_tags(raw: &str) -> Vec<Tag<'_>> {
     let mut tags = Vec::new();
     for pair in raw.split(';') {
         if let Some((key, value)) = pair.split_once('=') {
-            tags.push((key.to_owned(), unescape_tag_value(value)));
+            let value = if value.contains('\\') {
+                Cow::Owned(unescape_tag_value(value))
+            } else {
+                Cow::Borrowed(value)
+            };
+            tags.push((key, value));
         }
     }
     tags
@@ -322,8 +332,8 @@ fn unescape_tag_value(value: &str) -> String {
     out
 }
 
-fn tag<'a>(tags: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    tags.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+fn tag<'a>(tags: &'a [Tag<'_>], key: &str) -> Option<&'a str> {
+    tags.iter().find(|(k, _)| *k == key).map(|(_, v)| &**v)
 }
 
 /// Splits IRC params into `(channel, middle, trailing)`.
@@ -357,7 +367,7 @@ fn split_params(params: &str) -> (Option<&str>, Option<&str>, Option<&str>) {
     )
 }
 
-fn parse_privmsg(tags: &[(String, String)], prefix: &str, params: &str) -> Line {
+fn parse_privmsg(tags: &[Tag<'_>], prefix: &str, params: &str) -> Line {
     let (_channel, _middle, trailing) = split_params(params);
     let raw = match trailing {
         Some(text) => text,
@@ -443,7 +453,7 @@ fn parse_emotes(spec: &str, text: &str) -> Vec<ChatEmote> {
     emotes
 }
 
-fn parse_usernotice(tags: &[(String, String)], params: &str) -> Line {
+fn parse_usernotice(tags: &[Tag<'_>], params: &str) -> Line {
     let (_channel, middle, trailing) = split_params(params);
     let kind = match tag(tags, "msg-id") {
         Some("sub") => ChatNoticeKind::Sub,
@@ -464,7 +474,7 @@ fn parse_usernotice(tags: &[(String, String)], params: &str) -> Line {
     event(ChatEvent::Notice(ChatNotice { kind, text, user }))
 }
 
-fn parse_clearchat(tags: &[(String, String)], params: &str) -> Line {
+fn parse_clearchat(tags: &[Tag<'_>], params: &str) -> Line {
     // The target of CLEARCHAT is the trailing param (`#chan :target`).
     let (_channel, middle, trailing) = split_params(params);
     let Some(target) = middle.or(trailing) else {
@@ -485,7 +495,7 @@ fn parse_clearchat(tags: &[(String, String)], params: &str) -> Line {
     }))
 }
 
-fn parse_clearmsg(tags: &[(String, String)], params: &str) -> Line {
+fn parse_clearmsg(tags: &[Tag<'_>], params: &str) -> Line {
     let (_channel, middle, trailing) = split_params(params);
     let target = tag(tags, "target-msg-id")
         .or(middle)
@@ -498,7 +508,7 @@ fn parse_clearmsg(tags: &[(String, String)], params: &str) -> Line {
     }))
 }
 
-fn parse_roomstate(tags: &[(String, String)]) -> ChatRoomState {
+fn parse_roomstate(tags: &[Tag<'_>]) -> ChatRoomState {
     ChatRoomState {
         slow_seconds: tag(tags, "slow").and_then(|slow| slow.parse().ok()),
         followers_only_minutes: tag(tags, "followers-only")
