@@ -3,6 +3,9 @@
 //! `STORE_MAX_AGE_SECS`; every channel not served from the store (and the
 //! whole feed on a database error) goes through the live path unchanged.
 
+use std::collections::HashMap;
+use std::collections::HashSet;
+
 use db::StoredFeedItem;
 use db::recently_refreshed_channel_ids;
 use model::streams::StreamItem;
@@ -37,16 +40,20 @@ pub struct StoredFeed {
 /// items all fail to read back (or has none) is not served.
 pub fn group_stored_items(rows: Vec<StoredFeedItem>, channel_ids: &[String]) -> StoredFeed {
     let mut groups: Vec<StoredChannel> = Vec::new();
+    // The rows interleave channels (they are sorted by upload time), so a
+    // channel's group is found by index, not by scanning every group.
+    let mut group_index: HashMap<String, usize> = HashMap::new();
     for row in rows {
         let Ok(item) = serde_json::from_value::<StreamItem>(row.payload) else {
             continue;
         };
-        if let Some(group) = groups
-            .iter_mut()
-            .find(|group| group.channel_id == row.channel_id)
+        if let Some(group) = group_index
+            .get(&row.channel_id)
+            .and_then(|&index| groups.get_mut(index))
         {
             group.items.push(item);
         } else {
+            group_index.insert(row.channel_id.clone(), groups.len());
             groups.push(StoredChannel {
                 channel_id: row.channel_id,
                 items: vec![item],
@@ -55,7 +62,7 @@ pub fn group_stored_items(rows: Vec<StoredFeedItem>, channel_ids: &[String]) -> 
     }
     let unserved: Vec<String> = channel_ids
         .iter()
-        .filter(|channel_id| !groups.iter().any(|group| &group.channel_id == *channel_id))
+        .filter(|channel_id| !group_index.contains_key(channel_id.as_str()))
         .cloned()
         .collect();
     StoredFeed { groups, unserved }
@@ -79,9 +86,10 @@ pub async fn stored_channel_items(
                 .ok()?,
         );
     }
+    let recent: HashSet<String> = recent.into_iter().collect();
     let recent: Vec<String> = channel_ids
         .iter()
-        .filter(|channel_id| recent.iter().any(|fresh| fresh == *channel_id))
+        .filter(|channel_id| recent.contains(channel_id.as_str()))
         .cloned()
         .collect();
     let mut rows: Vec<StoredFeedItem> = Vec::new();

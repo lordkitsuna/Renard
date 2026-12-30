@@ -97,6 +97,6 @@ pub(crate) fn build_subscription_items(
             (name, item)
         })
         .collect();
-    items.sort_by_key(|(left, _)| left.to_lowercase());
+    items.sort_by_cached_key(|(left, _)| left.to_lowercase());
     items.into_iter().map(|(_, item)| item).collect()
 }

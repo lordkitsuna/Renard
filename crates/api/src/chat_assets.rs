@@ -167,8 +167,9 @@ impl ChatAssetsCache {
 
     /// The merged assets for one (already validated, lowercase) channel.
     pub async fn twitch_assets(&self, login: &str) -> AssetBundle {
-        let globals = self.global_assets().await;
-        let channel = self.channel_assets(login).await;
+        // Independent caches: on a cold start both fetch at once instead
+        // of one upstream round trip after the other.
+        let (globals, channel) = tokio::join!(self.global_assets(), self.channel_assets(login));
         // The channel part is inserted first and a global never replaces
         // one of its codes, so channel-specific codes win and always fit
         // under the cap.
