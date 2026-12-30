@@ -2795,3 +2795,6 @@ decisions-c (12-30, owner's decision list; deploy/ and the migration approved):
 - 35: migration `20261230000001_index_cleanup`: index for the
   subscription cascade into `subscription_group_channels`; the two
   indexes that repeated a primary key dropped. DB test; db.md.
+- nginx example: `ssl_min_version TLSv1.2;` (no such nginx directive;
+  `nginx -t` refused the file) is now `ssl_protocols TLSv1.2 TLSv1.3;`
+  (owner approved 12-30).
