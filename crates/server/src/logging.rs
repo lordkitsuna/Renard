@@ -104,9 +104,13 @@ pub fn log(level: Level, message: &str) {
     eprintln!("{timestamp} {} {message}", level.as_str());
 }
 
-/// Logs an access line at [`access_level`].
-pub fn access(uri: &str, line: &str, status: u16) {
-    log(access_level(uri, status), line);
+/// Logs the access line of one request at [`access_level`]; the line is
+/// only built when that level is emitted.
+pub fn access(method: &str, uri: &str, status: u16, latency_ms: u128) {
+    let level = access_level(uri, status);
+    if enabled(level) {
+        log(level, &request_line(method, uri, status, latency_ms));
+    }
 }
 
 /// The level of an access line: info normally, warning on a server-side

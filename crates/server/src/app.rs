@@ -106,14 +106,15 @@ async fn access_log(
     request: axum::extract::Request,
     next: middleware::Next,
 ) -> axum::response::Response {
-    let method = request.method().as_str().to_owned();
-    let uri = request.uri().to_string();
+    // Only the path is kept: the query string (often kilobytes on proxy
+    // URLs) is never logged, so it is not copied either.
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
     let started = std::time::Instant::now();
     let response = next.run(request).await;
     let status = response.status().as_u16();
     let latency_ms = started.elapsed().as_millis();
-    let line = crate::logging::request_line(&method, &uri, status, latency_ms);
-    crate::logging::access(&uri, &line, status);
+    crate::logging::access(method.as_str(), &path, status, latency_ms);
     response
 }
 
