@@ -182,7 +182,12 @@ fn target(url: &str, video: &str) -> Option<(String, Option<u64>, bool)> {
             Some("c" | "user") => return Some((url.to_owned(), None, true)),
             _ => {}
         }
-        // Every other YouTube page has a YouTube-style path here.
+        // Every other YouTube page has a YouTube-style path here; a path
+        // the browser would read as another host (`//evil.example`,
+        // `/\evil.example`) stays the external YouTube link it claims to be.
+        if crate::card::safe_href(path).is_none() || path.contains('\\') {
+            return Some((url.to_owned(), None, true));
+        }
         return Some((path.to_owned(), None, false));
     }
     Some((url.to_owned(), None, true))

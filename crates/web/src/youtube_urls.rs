@@ -43,6 +43,9 @@ where
         .route("/results", get(results_redirect))
         .route("/{handle}", get(handle_redirect))
         .route("/{handle}/{tab}", get(handle_tab_redirect))
+        // The HTML error pages are web-UI pages too: the same CSP and
+        // frame denial as every `/ui` page.
+        .layer(axum::middleware::from_fn(api::security_headers))
 }
 
 /// 303 to the given internal path, carrying the same security headers the
