@@ -324,6 +324,11 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   possible (MWEB is off the table). The player shows a countdown while
   YouTube holds the video, naming an ad break only when one is
   scheduled. Never tell YouTube an ad was shown when it was not.
+- Recommended for every install (owner 12-29): "it should be highly
+  recommended to use the all signed in path to avoid bot blocks". The
+  README, `docs/INSTALL.md` and the wiki present botguard, the session
+  keeper and each person's saved YouTube cookies as the recommended setup,
+  not as advanced extras; guest playback stays the fallback.
 - Fork rustypipe (owner 12-27, done 12-27): Renard's patches live in our own
   fork, <https://github.com/lordkitsuna/rustypipe>, where its tests run and
   new work happens. Renard depends on it by git URL, pinned to a commit.

@@ -2641,3 +2641,20 @@ feed-thumb-fallback (12-29, owner: "Yes" to the field): `/x/feed` items name a s
   `thumbnailFallback`: the proxied, signed `i.ytimg.com/vi/{id}/hqdefault.jpg`
   for a YouTube item with a valid id, null for Twitch. `thumbnail` is unchanged.
 - openapi.json documents the field.
+
+docs-signed-in (12-29, owner: update the README and docs, recommend the signed-in path, add wiki pages):
+- README: current features (signed-in playback, Android app, `/x/` API and
+  API keys) and a "Recommended setup: signed-in playback" section.
+- INSTALL.md: new "Recommended: signed-in playback" section (botguard,
+  session keeper, saved cookies, how to check it); botguard and the keeper
+  are no longer headed "optional"; the container note says the image lacks
+  botguard and Chromium; troubleshooting for "Sign in to confirm you're
+  not a bot"; API keys under the extras.
+- ARCHITECTURE.md: the `sabr` crate, `sources` in use, signed-in fetch
+  order, current background tasks, the Android app.
+- openapi.json: `/x/dash/{videoId}.mpd` was missing; added, with the SABR
+  reading rules (one reader, 502 = ended, 120 s idle, mp4/webm sets).
+- DECISIONS.md: the recommendation. `config.example.toml` comments still
+  say "Optional" (config files left alone).
+- Wiki (github.com/lordkitsuna/Renard/wiki): Home, Signed-in playback,
+  Clients and API, Troubleshooting.

@@ -2868,6 +2868,60 @@
         }
       }
     },
+    "/x/dash/{videoId}.mpd": {
+      "get": {
+        "summary": "YouTube DASH manifest",
+        "description": "Credentials are optional. With a session token or API key the video is fetched as that user (their kept YouTube session first). The manifest is served from a SABR stream when one serves the video: each Representation has a SegmentList (Initialization, SegmentTimeline, one SegmentURL per segment under /proxy/sabr/...), and only the formats YouTube has started sending are listed, mp4 and webm in separate AdaptationSets. Otherwise it is built from the plain links. A SABR stream follows one play position: read it with one reader; a far seek moves the whole stream. A /proxy/sabr segment answering 502 means the stream ended, and one idle for 120 s answers 404: fetch this manifest again. Live videos answer 404.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "YouTube video id"
+          },
+          {
+            "name": "plain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Any value: the manifest from plain links, never SABR (unless the video has only SABR formats)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DASH manifest",
+            "content": {
+              "application/dash+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/x/hls/{videoId}.m3u8": {
       "get": {
         "summary": "YouTube HLS master playlist",

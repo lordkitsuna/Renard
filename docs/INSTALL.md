@@ -365,6 +365,53 @@ Note anything that is slow, confusing or broken, with the page address and
 what you did; `sudo journalctl -u renard --since "10 min ago"` shows the
 server's side.
 
+## Recommended: signed-in playback
+
+YouTube more and more often answers guest playback from server
+addresses with "Sign in to confirm you're not a bot", and then no video
+plays. A Renard that plays as real, signed-in YouTube accounts rarely
+meets that page: it fetches and streams each video the way YouTube's own
+page does for that account. Renard is meant as a personal player, not an
+anonymising proxy, so YouTube does see what each account watches, and the
+account's YouTube history fills. We strongly recommend this setup for
+every install. It takes three parts:
+
+1. **Botguard** ([Botguard for SABR](#botguard-for-sabr)). It mints the
+   tokens YouTube's web player sends; signed-in requests are only made
+   with it.
+2. **The session keeper** ([The session keeper](#the-session-keeper)). A
+   signed-in YouTube session renews its cookies about every 10 minutes
+   and YouTube refuses the old ones, so pasted cookies stop working quickly.
+   The keeper holds each saved session open in a real Chromium and keeps
+   it renewed. It needs Chromium, Xvfb and the database.
+3. **Each person saves their YouTube cookies** in Renard under Settings →
+   YouTube account (the keeper section says how to export them). Use a
+   private window, so no other browser keeps using the same session, and
+   preferably a spare YouTube account: YouTube may limit or block an
+   account used this way.
+
+Then check it:
+
+- `renard --config /etc/renard/config.toml check-config` runs one
+  botguard test token;
+- the log at start says `botguard enabled` and `session keeper enabled`,
+  and soon `keeping user …'s session` for each saved session;
+- under Settings → YouTube account, "Test my cookies" answers "Working:
+  YouTube played the test video as you";
+- a video opened while signed in to Renard plays. (The log may still
+  show `Sign in to confirm you're not a bot` for a guest fetch Renard
+  tried first; what matters is that the video plays.)
+
+People without saved cookies (and visitors, if you allow them) still
+watch as guests. When YouTube refuses a saved session for one video,
+Renard plays that video as a guest too. The attestor
+([visitor attestor](#optional-the-visitor-attestor-web-client-sabr-that-keeps-playing))
+helps guests only; signed-in playback does not need it.
+
+The same signed-in playback reaches every client: the web player, the
+Android app, and programs that use an API key (Settings → API keys): a
+key acts as the person who made it.
+
 ## Optional extras
 
 - **Twitch account:** in Settings, "Twitch chat" links a person's Twitch
@@ -372,11 +419,13 @@ server's side.
   streams without ads when their account has Turbo or subscribes to the
   channel.
 - **YouTube account:** in Settings, "YouTube account" lets a person paste
-  their YouTube cookies so requests are made as them. YouTube may limit or
-  block an account used this way; the page says so, and recommends a
-  spare account. Cookies are stored encrypted with `token_key`.
-- **Botguard for SABR** (advanced): see [Botguard for
-  SABR](#botguard-for-sabr-optional) below.
+  their YouTube cookies so requests are made as them. Cookies are stored
+  encrypted with `token_key`. Without the session keeper they stop working
+  within minutes: see [Recommended: signed-in
+  playback](#recommended-signed-in-playback).
+- **API keys:** under Settings, a person can make keys for other programs
+  (`Authorization: Key ...`). A key acts as that person, signed-in YouTube
+  playback included, but cannot manage keys, cookies or the account.
 
 ## Container
 
@@ -440,14 +489,19 @@ read -rs PW && printf '%s\n' "$PW" | docker compose exec -T renard \
 
 Backups: `docker compose exec -T db pg_dump -U renard renard | gzip >
 renard-$(date +%F).sql.gz`. Updates: `git pull`, then `docker compose up
--d --build`. Botguard is not included in the image.
+-d --build`. Botguard, Chromium and Xvfb are not included in the image,
+so the [recommended signed-in playback](#recommended-signed-in-playback)
+needs the step-by-step install on the host for now.
 
-## Botguard for SABR (optional)
+## Botguard for SABR
 
-SABR playback can carry a PO token minted by the external
-[`rustypipe-botguard`](https://codeberg.org/ThetaDev/rustypipe-botguard) sidecar.
-This is entirely opt-in: the server NEVER auto-detects the binary, and nothing
-about plain `/streams` playback changes when it is off.
+Part of the [recommended signed-in
+playback](#recommended-signed-in-playback). SABR playback can carry a PO
+token minted by the external
+[`rustypipe-botguard`](https://codeberg.org/ThetaDev/rustypipe-botguard) sidecar,
+and signed-in requests are only made with it.
+It is off unless configured: the server NEVER auto-detects the binary, and
+nothing about plain `/streams` playback changes when it is off.
 
 1. Obtain the binary yourself (the server never downloads or installs it) and make
    it executable by the service user. Tested release: v0.1.2,
@@ -551,7 +605,11 @@ signs in to nothing.
    tries again (more page loads only prolong such a block). Without a fresh
    attested visitor SABR falls back to plain links, as before.
 
-### Optional: the session keeper (saved YouTube cookies that keep working)
+### The session keeper
+
+Part of the [recommended signed-in
+playback](#recommended-signed-in-playback): saved YouTube cookies that
+keep working.
 
 A signed-in browser renews its YouTube cookies about every 10 minutes, and
 Google then refuses the old ones, so cookies pasted into Settings stop
@@ -676,6 +734,13 @@ service runs.
   `docker compose ps` and the `server 127.0.0.1:8080;` upstream line.
 - **certbot fails:** the domain must point at this machine and port 80
   must be reachable from the internet (router port forwarding, firewall).
+- **Videos don't play, and the log says "Sign in to confirm you're not a
+  bot":** YouTube refuses guest playback from this server's address. Set
+  up [signed-in playback](#recommended-signed-in-playback) and have each
+  person save their YouTube cookies. If videos still don't play for a
+  person who saved cookies, have them press "Test my cookies" under
+  Settings → YouTube account; if it says "Expired", they paste fresh
+  cookies.
 - **Videos stop loading after a while ("throttled"):** YouTube is slowing
   this server's address down. Renard backs off on its own (from
   `[rate_limit] backoff_initial_secs`, 30 s, up to `backoff_max_secs`,
