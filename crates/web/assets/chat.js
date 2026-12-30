@@ -11,9 +11,11 @@
      colors are brightened so they stay readable on the dark theme;
    - an emote id is used in a proxy URL only when it is `[A-Za-z0-9_-]+`.
 
-   The script is loaded by a plain `<script>` in the chat section, so a
-   boosted swap may evaluate it again; the window guard below makes that a
-   no-op, exactly like the player island's single-load rule. */
+   ui.js loads the script from the chat section's `data-island-src`
+   marker (htmx strips `<script>` from boosted swaps); should it ever be
+   evaluated again, the window guard below makes that a no-op, exactly
+   like the player island's single-load rule. The script mounts itself
+   on every settled page. */
 (function () {
   "use strict";
   if (window.rpChatLoaded) {
@@ -324,10 +326,15 @@
       return;
     }
     assetsLoading = true;
+    /* The maps of a panel the user already left are not this one's. */
+    const mine = section;
     window
       .fetch(url, { credentials: "same-origin" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
+        if (section !== mine) {
+          return;
+        }
         assetsLoading = false;
         if (!data || typeof data !== "object") {
           return;
@@ -339,7 +346,9 @@
         rerenderMessages();
       })
       .catch(() => {
-        assetsLoading = false;
+        if (section === mine) {
+          assetsLoading = false;
+        }
       });
   }
 
@@ -614,9 +623,11 @@
         /* one bad event must never kill the stream handler. */
       }
     });
-    source.addEventListener("error", () => {
-      /* EventSource reconnects by itself; say so. */
-      setStatus("reconnecting\u2026");
+    source.addEventListener("error", (event) => {
+      /* EventSource reconnects by itself; say so. A refused answer (an
+         error status, not an event stream) closes it for good instead. */
+      const closed = event.target && event.target.readyState === window.EventSource.CLOSED;
+      setStatus(closed ? "unavailable" : "reconnecting\u2026");
     });
     /* Assets ride in once the stream is actually open. */
     source.addEventListener("open", fetchAssets);
@@ -750,14 +761,17 @@
       return;
     }
     replay.busy = true;
+    /* A page answered after the panel was left (or remounted on another
+       VOD) belongs to no replay any more: drop it. */
+    const mine = replay;
     window
       .fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        replay.busy = false;
-        if (!replay) {
+        if (replay !== mine) {
           return;
         }
+        replay.busy = false;
         if (!data || !Array.isArray(data.messages)) {
           replay.done = true;
           setStatus("unavailable");
@@ -800,10 +814,11 @@
         replayFlush(replay.now);
       })
       .catch(() => {
-        if (replay) {
-          replay.busy = false;
-          replay.done = true;
+        if (replay !== mine) {
+          return;
         }
+        replay.busy = false;
+        replay.done = true;
         setStatus("unavailable");
       });
   }

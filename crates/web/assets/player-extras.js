@@ -351,11 +351,17 @@
       goTo(url, box);
     }, 1000);
   }
-  /* The player reads the preferences when it starts, after the row. */
+  /* The player reads the preferences when it starts, after the row. A
+     new player is a new <video>: normalisation that is on routes it
+     through the gain node now (the row mounted before it existed). */
   document.addEventListener("rp:player-ready", function () {
     var button = document.querySelector("[data-player-extras] [data-autoplay]");
     if (button) {
       showAutoplay(button);
+    }
+    const normalize = document.querySelector("[data-player-extras] [data-normalize]");
+    if (normalize && normalize.getAttribute("aria-pressed") === "true") {
+      applyNormalize(true);
     }
   });
   /* "ended" does not bubble: listen in the capture phase. Playing again

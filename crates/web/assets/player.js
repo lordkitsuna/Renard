@@ -153,9 +153,20 @@
     }
   }
   function savePrefs() {
+    /* A mute the autoplay policy forced (beginPlayback) is not the
+       user's choice: keep the stored one until they unmute. */
+    let muted = video.muted;
+    if (video.rpAutoMuted) {
+      if (muted) {
+        const stored = savedPrefs();
+        muted = stored !== null && stored.muted === true;
+      } else {
+        video.rpAutoMuted = false;
+      }
+    }
     storageSet(prefsKey, JSON.stringify({
       volume: video.volume,
-      muted: video.muted,
+      muted: muted,
       rate: video.playbackRate,
     }));
   }
@@ -759,6 +770,7 @@
       if (promise && typeof promise.catch === "function") {
         promise.catch(function (err) {
           if (!muted && err && err.name === "NotAllowedError") {
+            media.rpAutoMuted = true;
             media.muted = true;
             showUnmute();
             attempt(true);

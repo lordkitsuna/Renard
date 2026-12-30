@@ -110,6 +110,9 @@
     }
     var url = "/sponsors/" + videoId + "?category=" +
       encodeURIComponent(JSON.stringify(enabled));
+    /* The segments of a video the player already left must not land on
+       the next one (a quick boosted navigation). */
+    const mine = video;
     fetch(url, { credentials: "same-origin" })
       .then(function (response) {
         if (!response.ok) {
@@ -118,6 +121,9 @@
         return response.json();
       })
       .then(function (data) {
+        if (video !== mine) {
+          return;
+        }
         var segments = [];
         var list = data && data.segments;
         if (Array.isArray(list)) {
@@ -145,6 +151,9 @@
         rebuildSegbar();
       })
       .catch(function () {
+        if (video !== mine) {
+          return;
+        }
         sbSegments = [];
         sbManual = null;
         sbHideControls();
