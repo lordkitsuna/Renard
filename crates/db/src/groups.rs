@@ -1,6 +1,8 @@
 //! The subscription-group queries: named groups of the user's channel
 //! subscriptions, plus the membership rows that link a group to channels.
 
+use std::collections::HashMap;
+
 use uuid::Uuid;
 
 use crate::Db;
@@ -66,9 +68,23 @@ impl Db {
         .bind(user_id)
         .fetch_all(&self.pool)
         .await?;
+        // Every group's members in one query, not one query per group.
+        let members = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT channels.group_id, channels.channel_id \
+             FROM subscription_group_channels AS channels \
+             JOIN subscription_groups AS groups ON groups.id = channels.group_id \
+             WHERE channels.user_id = $1 AND groups.user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut by_group: HashMap<Uuid, Vec<String>> = HashMap::new();
+        for (group_id, channel_id) in members {
+            by_group.entry(group_id).or_default().push(channel_id);
+        }
         let mut result = Vec::with_capacity(groups.len());
         for (id, title) in groups {
-            let channel_ids = self.group_channels(user_id, id).await?;
+            let channel_ids = by_group.remove(&id).unwrap_or_default();
             result.push(SubscriptionGroup {
                 id,
                 title,

@@ -123,3 +123,64 @@ async fn playlist_remove_renumbers_rows_stored_in_any_order() {
 
     test_db.drop_schema().await;
 }
+
+/// A batch lands after the current last position, in input order, and an
+/// empty batch adds nothing.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_batch_appends_after_the_last_position_in_order() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create user succeeds");
+    let playlist_id = db
+        .create_playlist(user.id, "Mix")
+        .await
+        .expect("create playlist succeeds");
+    let video = |id: &str| crate::PlaylistVideoInput {
+        video_id: id.to_string(),
+        title: Some(format!("title {id}")),
+        uploader_name: None,
+        uploader_url: None,
+        thumbnail_url: None,
+        duration: Some(1),
+    };
+
+    db.add_playlist_videos(playlist_id, &[video("first")])
+        .await
+        .expect("first add succeeds");
+    let batch = [video("second"), video("third"), video("second")];
+    let added = db
+        .add_playlist_videos(playlist_id, &batch)
+        .await
+        .expect("batch add succeeds");
+    assert_eq!(added, 3, "every video of the batch is inserted");
+    let none = db
+        .add_playlist_videos(playlist_id, &[])
+        .await
+        .expect("empty add succeeds");
+    assert_eq!(none, 0, "an empty batch inserts nothing");
+
+    let rows = db
+        .list_playlist_videos(playlist_id)
+        .await
+        .expect("list succeeds");
+    let stored: Vec<(i64, &str, Option<&str>)> = rows
+        .iter()
+        .map(|row| (row.position, row.video_id.as_str(), row.title.as_deref()))
+        .collect();
+    assert_eq!(
+        stored,
+        vec![
+            (0, "first", Some("title first")),
+            (1, "second", Some("title second")),
+            (2, "third", Some("title third")),
+            (3, "second", Some("title second")),
+        ],
+        "the batch follows the stored video, in input order"
+    );
+
+    test_db.drop_schema().await;
+}

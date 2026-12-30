@@ -173,30 +173,55 @@ impl Db {
                 .bind(playlist_id)
                 .fetch_one(&mut *transaction)
                 .await?;
-        let mut position = next.0.unwrap_or(-1);
+        // One insert for the whole batch, not one per video: row n
+        // (1-based) goes to the position n after the current maximum.
+        let mut ids = Vec::with_capacity(videos.len());
+        let mut titles = Vec::with_capacity(videos.len());
+        let mut thumbnails = Vec::with_capacity(videos.len());
+        let mut durations = Vec::with_capacity(videos.len());
+        let mut upload_dates = Vec::with_capacity(videos.len());
+        let mut channel_ids = Vec::with_capacity(videos.len());
+        let mut uploader_names = Vec::with_capacity(videos.len());
+        let mut avatars = Vec::with_capacity(videos.len());
+        let mut verified = Vec::with_capacity(videos.len());
         for video in videos {
-            position += 1;
-            sqlx::query(
-                "INSERT INTO playlist_videos \
-                 (playlist_id, position, video_id, title, thumbnail_url, duration, \
-                  upload_date, uploader_channel_id, uploader_name, uploader_avatar, \
-                  uploader_verified) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-            )
-            .bind(playlist_id)
-            .bind(position)
-            .bind(&video.video_id)
-            .bind(&video.title)
-            .bind(&video.thumbnail_url)
-            .bind(video.duration)
-            .bind(video.upload_date)
-            .bind(&video.uploader_channel_id)
-            .bind(&video.uploader_name)
-            .bind(&video.uploader_avatar)
-            .bind(video.uploader_verified)
-            .execute(&mut *transaction)
-            .await?;
+            ids.push(video.video_id.as_str());
+            titles.push(video.title.as_deref());
+            thumbnails.push(video.thumbnail_url.as_deref());
+            durations.push(video.duration);
+            upload_dates.push(video.upload_date);
+            channel_ids.push(video.uploader_channel_id.as_deref());
+            uploader_names.push(video.uploader_name.as_deref());
+            avatars.push(video.uploader_avatar.as_deref());
+            verified.push(video.uploader_verified);
         }
+        sqlx::query(
+            "INSERT INTO playlist_videos \
+             (playlist_id, position, video_id, title, thumbnail_url, duration, \
+              upload_date, uploader_channel_id, uploader_name, uploader_avatar, \
+              uploader_verified) \
+             SELECT $1, $2 + v.n, v.video_id, v.title, v.thumbnail_url, v.duration, \
+                    v.upload_date, v.uploader_channel_id, v.uploader_name, v.uploader_avatar, \
+                    v.uploader_verified \
+             FROM unnest($3::text[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], \
+                         $8::text[], $9::text[], $10::text[], $11::boolean[]) \
+                  WITH ORDINALITY AS v(video_id, title, thumbnail_url, duration, upload_date, \
+                                       uploader_channel_id, uploader_name, uploader_avatar, \
+                                       uploader_verified, n)",
+        )
+        .bind(playlist_id)
+        .bind(next.0.unwrap_or(-1))
+        .bind(ids)
+        .bind(titles)
+        .bind(thumbnails)
+        .bind(durations)
+        .bind(upload_dates)
+        .bind(channel_ids)
+        .bind(uploader_names)
+        .bind(avatars)
+        .bind(verified)
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
         Ok(())
     }

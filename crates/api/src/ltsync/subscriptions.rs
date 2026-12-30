@@ -210,11 +210,9 @@ async fn find_subscribed(
     user_id: uuid::Uuid,
     channel_id: &str,
 ) -> Result<Option<db::Subscription>, LtError> {
-    let rows = db
-        .list_subscriptions(user_id, SERVICE)
+    db.subscription(user_id, SERVICE, channel_id)
         .await
-        .map_err(|_| LtError::unavailable("subscription lookup failed"))?;
-    Ok(rows.into_iter().find(|row| row.channel_id == channel_id))
+        .map_err(|_| LtError::unavailable("subscription lookup failed"))
 }
 
 /// The stored name of the row, falling back to the channel id.

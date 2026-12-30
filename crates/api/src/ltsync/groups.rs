@@ -203,11 +203,9 @@ async fn find_group(
 
 /// Whether the user is subscribed to the channel.
 async fn subscribed(db: &db::Db, user_id: uuid::Uuid, channel_id: &str) -> Result<bool, LtError> {
-    let rows = db
-        .list_subscriptions(user_id, SERVICE)
+    db.is_subscribed(user_id, SERVICE, channel_id)
         .await
-        .map_err(|_| LtError::unavailable("subscription lookup failed"))?;
-    Ok(rows.iter().any(|row| row.channel_id == channel_id))
+        .map_err(|_| LtError::unavailable("subscription lookup failed"))
 }
 
 /// The user's subscription rows keyed by channel id.

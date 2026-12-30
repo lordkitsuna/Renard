@@ -30,6 +30,9 @@ pub(crate) const BAD_CREDENTIALS: &str = "The username or password you have ente
 pub(crate) const INVALID_SESSION: &str = "An invalid Session ID was provided.";
 const USERNAME_TAKEN: &str = "The username you have used is already taken.";
 const REGISTRATION_DISABLED: &str = "This instance has registrations disabled.";
+/// An API key stamped as used less than this many seconds ago is not
+/// stamped again (the database stamps at most once per 60 seconds).
+const KEY_STAMP_SKIP_SECS: i64 = 30;
 
 /// The JSON body of /register and /login.
 #[derive(Deserialize)]
@@ -180,8 +183,14 @@ pub(crate) async fn authenticate<E>(
             .map_err(|_| ApiError::unavailable("key lookup failed").user_facing())?
             .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
         state.limits.note_valid_key(key);
+        // The stamp moves at most once a minute (`touch_api_key`), so a key
+        // stamped well inside that minute skips the write that would change
+        // nothing (the margin covers clock skew between here and the database).
+        let stamped_recently = found.1.last_used_at.is_some_and(|at| {
+            (time::OffsetDateTime::now_utc() - at).whole_seconds() < KEY_STAMP_SKIP_SECS
+        });
         // A failed stamp must not refuse a valid key, but it is said.
-        if let Err(error) = db.touch_api_key(found.1.id).await {
+        if !stamped_recently && let Err(error) = db.touch_api_key(found.1.id).await {
             storage_warning("stamping an API key as used", &error);
         }
         return Ok((found.0, AuthSource::Key));

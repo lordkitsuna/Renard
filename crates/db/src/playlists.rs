@@ -173,22 +173,42 @@ impl Db {
                 .bind(playlist_id)
                 .fetch_one(&mut *transaction)
                 .await?;
-        let mut position = next.0.unwrap_or(-1);
-        for video in videos {
-            position += 1;
+        // One insert for the whole batch, not one per video: row n
+        // (1-based) goes to the position n after the current maximum.
+        if !videos.is_empty() {
+            let mut ids = Vec::with_capacity(videos.len());
+            let mut titles = Vec::with_capacity(videos.len());
+            let mut uploader_names = Vec::with_capacity(videos.len());
+            let mut uploader_urls = Vec::with_capacity(videos.len());
+            let mut thumbnails = Vec::with_capacity(videos.len());
+            let mut durations = Vec::with_capacity(videos.len());
+            for video in videos {
+                ids.push(video.video_id.as_str());
+                titles.push(video.title.as_deref());
+                uploader_names.push(video.uploader_name.as_deref());
+                uploader_urls.push(video.uploader_url.as_deref());
+                thumbnails.push(video.thumbnail_url.as_deref());
+                durations.push(video.duration);
+            }
             sqlx::query(
                 "INSERT INTO playlist_videos \
-                 (playlist_id, position, video_id, title, uploader_name, uploader_url, thumbnail_url, duration) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                 (playlist_id, position, video_id, title, uploader_name, uploader_url, \
+                  thumbnail_url, duration) \
+                 SELECT $1, $2 + v.n, v.video_id, v.title, v.uploader_name, v.uploader_url, \
+                        v.thumbnail_url, v.duration \
+                 FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[], \
+                             $8::bigint[]) \
+                      WITH ORDINALITY AS v(video_id, title, uploader_name, uploader_url, \
+                                           thumbnail_url, duration, n)",
             )
             .bind(playlist_id)
-            .bind(position)
-            .bind(&video.video_id)
-            .bind(&video.title)
-            .bind(&video.uploader_name)
-            .bind(&video.uploader_url)
-            .bind(&video.thumbnail_url)
-            .bind(video.duration)
+            .bind(next.0.unwrap_or(-1))
+            .bind(ids)
+            .bind(titles)
+            .bind(uploader_names)
+            .bind(uploader_urls)
+            .bind(thumbnails)
+            .bind(durations)
             .execute(&mut *transaction)
             .await?;
         }

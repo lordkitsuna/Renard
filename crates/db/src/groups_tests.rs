@@ -171,3 +171,76 @@ async fn group_ownership_isolation() {
 
     test_db.drop_schema().await;
 }
+
+/// Each listed group carries its own members, and only its owner's.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn listed_groups_carry_their_own_channels() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let owner = db
+        .create_user("owner", "hash", false)
+        .await
+        .expect("create owner succeeds");
+    let other = db
+        .create_user("other", "hash", false)
+        .await
+        .expect("create other succeeds");
+    let channels = [
+        "UCaaaaaaaaaaaaaaaaaaaaaa",
+        "UCbbbbbbbbbbbbbbbbbbbbbb",
+        "UCcccccccccccccccccccccc",
+    ];
+    for user in [owner.id, other.id] {
+        for channel in channels {
+            db.subscribe(user, "youtube", channel)
+                .await
+                .expect("subscribe succeeds");
+        }
+    }
+    let (news, music, empty, foreign) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    for (group, title) in [(news, "News"), (music, "Music"), (empty, "Empty")] {
+        db.create_group(owner.id, group, title)
+            .await
+            .expect("create group succeeds");
+    }
+    db.create_group(other.id, foreign, "Theirs")
+        .await
+        .expect("create group succeeds");
+    for (user, group, channel) in [
+        (owner.id, news, channels[0]),
+        (owner.id, news, channels[1]),
+        (owner.id, music, channels[2]),
+        (other.id, foreign, channels[0]),
+    ] {
+        db.add_group_channel(user, group, "youtube", channel)
+            .await
+            .expect("add channel succeeds");
+    }
+
+    let listed = db
+        .list_groups_with_channels(owner.id)
+        .await
+        .expect("list succeeds");
+    let mut found: Vec<(String, Vec<String>)> = listed
+        .into_iter()
+        .map(|group| {
+            let mut ids = group.channel_ids;
+            ids.sort();
+            (group.title, ids)
+        })
+        .collect();
+    found.sort();
+    let titles: Vec<&str> = found.iter().map(|(title, _)| title.as_str()).collect();
+    assert_eq!(titles, ["Empty", "Music", "News"], "the owner's groups");
+    assert!(found[0].1.is_empty(), "the empty group has no members");
+    assert_eq!(found[1].1, [channels[2]], "music has its one member");
+    assert_eq!(found[2].1, [channels[0], channels[1]], "news has its two");
+
+    test_db.drop_schema().await;
+}
