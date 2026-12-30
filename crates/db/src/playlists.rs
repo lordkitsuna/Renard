@@ -161,6 +161,13 @@ impl Db {
         videos: &[PlaylistVideoInput],
     ) -> Result<u64, DbError> {
         let mut transaction = self.pool.begin().await?;
+        // Lock the playlist row so a concurrent append re-reads the position
+        // after this transaction commits.
+        let _: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM playlists WHERE id = $1 FOR UPDATE")
+                .bind(playlist_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
         let next: (Option<i64>,) =
             sqlx::query_as("SELECT MAX(position) FROM playlist_videos WHERE playlist_id = $1")
                 .bind(playlist_id)
@@ -205,12 +212,23 @@ impl Db {
                 .await?
                 .rows_affected();
         if deleted > 0 {
+            // Two steps: the primary key (playlist_id, position) is checked
+            // row by row, so shifting in place fails whenever a row is moved
+            // onto a position whose old row has not moved yet. Positions are
+            // never negative, so the first step parks the rows clear of them.
             sqlx::query(
-                "UPDATE playlist_videos SET position = position - 1 \
+                "UPDATE playlist_videos SET position = -position \
                  WHERE playlist_id = $1 AND position > $2",
             )
             .bind(playlist_id)
             .bind(position)
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query(
+                "UPDATE playlist_videos SET position = -position - 1 \
+                 WHERE playlist_id = $1 AND position < 0",
+            )
+            .bind(playlist_id)
             .execute(&mut *transaction)
             .await?;
         }

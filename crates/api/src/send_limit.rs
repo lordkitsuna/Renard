@@ -57,7 +57,9 @@ impl SendLimiter {
             {
                 let window_end = entry.window_start + Duration::from_secs(SEND_WINDOW_SECS);
                 let left = window_end.checked_duration_since(now).unwrap_or_default();
-                Err(left.as_secs().div_ceil(SECONDS).max(SECONDS))
+                // Rounded up: `as_secs` alone drops the part second.
+                let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+                Err(secs.max(SECONDS))
             }
             _ => Ok(()),
         }

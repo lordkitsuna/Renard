@@ -74,3 +74,52 @@ async fn playlist_videos_round_trip() {
 
     test_db.drop_schema().await;
 }
+
+/// Removing a video renumbers the rest dense whatever order the rows are
+/// stored in: rows written last-position-first (as after edits and
+/// vacuums) used to make the in-place shift hit the primary key.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn playlist_remove_renumbers_rows_stored_in_any_order() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create user succeeds");
+    let playlist_id = db
+        .create_playlist(user.id, "Mix")
+        .await
+        .expect("create playlist succeeds");
+    for position in (0..5_i64).rev() {
+        sqlx::query(
+            "INSERT INTO playlist_videos (playlist_id, position, video_id) VALUES ($1, $2, $3)",
+        )
+        .bind(playlist_id)
+        .bind(position)
+        .bind(format!("video{position:04}"))
+        .execute(db.pool())
+        .await
+        .expect("the seed row is stored");
+    }
+
+    let removed = db
+        .remove_playlist_video_at(playlist_id, 1)
+        .await
+        .expect("remove succeeds");
+    assert!(removed, "the row was removed");
+    let rows = db
+        .list_playlist_videos(playlist_id)
+        .await
+        .expect("list succeeds");
+    let positions: Vec<i64> = rows.iter().map(|row| row.position).collect();
+    let ids: Vec<&str> = rows.iter().map(|row| row.video_id.as_str()).collect();
+    assert_eq!(positions, vec![0, 1, 2, 3], "the positions stay dense");
+    assert_eq!(
+        ids,
+        vec!["video0000", "video0002", "video0003", "video0004"],
+        "the order is kept: {ids:?}"
+    );
+
+    test_db.drop_schema().await;
+}

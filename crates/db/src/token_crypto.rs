@@ -79,9 +79,10 @@ impl std::fmt::Debug for TokenKey {
 }
 
 impl TokenKey {
-    /// Derives the Twitch token sub-key from the instance secret with a
-    /// fixed domain label (`SHA-256(label || "\n" || secret)`). The label
-    /// keeps this key distinct from every other use of the same secret.
+    /// Derives a sub-key (Twitch tokens, YouTube cookies, Twitch session)
+    /// from the instance secret with a fixed domain label
+    /// (`SHA-256(label || "\n" || secret)`). The label keeps this key
+    /// distinct from every other use of the same secret.
     #[must_use]
     pub fn derive(secret: &str, domain: &str) -> TokenKey {
         let mut hasher = Sha256::new();

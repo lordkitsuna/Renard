@@ -85,18 +85,20 @@ where
         .as_ref()
         .ok_or_else(|| ApiError::not_found(NOT_ENABLED).user_facing())?;
     let (name, raw_ids) = import_playlist_parts(&body.0)?;
-    let playlist_id = db
-        .create_playlist(user.id, &name)
-        .await
-        .map_err(|_| ApiError::unavailable("playlist storage failed").user_facing())?;
     let video_ids: Vec<VideoId> = raw_ids
         .iter()
         .filter_map(|raw| video_id_from_entry(raw))
         .collect();
+    // Checked before the playlist is created: a refused import must not
+    // leave an empty playlist behind.
+    if video_ids.len() as i64 > MAX_PLAYLIST_VIDEOS {
+        return Err(invalid_request());
+    }
+    let playlist_id = db
+        .create_playlist(user.id, &name)
+        .await
+        .map_err(|_| ApiError::unavailable("playlist storage failed").user_facing())?;
     if !video_ids.is_empty() {
-        if video_ids.len() as i64 > MAX_PLAYLIST_VIDEOS {
-            return Err(invalid_request());
-        }
         let snapshots = snapshot_videos(&state.extractor, &video_ids).await;
         db.add_playlist_videos(playlist_id, &snapshots)
             .await
