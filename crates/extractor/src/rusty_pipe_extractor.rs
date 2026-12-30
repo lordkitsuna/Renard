@@ -444,7 +444,10 @@ impl Extractor for RustyPipeExtractor {
     ) -> Result<CommentsPage, ExtractError> {
         let token = search_convert::decode_next(nextpage)?;
         let query = self.client.query();
-        let paginator = Box::pin(query.video_comments(&token.ctoken, None))
+        // The visitor the token was issued to, as every other continuation
+        // here passes (it used to be dropped for comment pages and replies).
+        let visitor_data = token.visitor_data.as_deref();
+        let paginator = Box::pin(query.video_comments(&token.ctoken, visitor_data))
             .await
             .map_err(map_error)?;
         Ok(comments_convert::comments_from(&paginator, -1))
@@ -456,7 +459,9 @@ impl Extractor for RustyPipeExtractor {
         filter: SearchFilter,
     ) -> Result<SearchResult, ExtractError> {
         if filter.is_music() {
-            // rustypipe has no music search in 0.11.4 (see PLAN.md 3.5.1).
+            // Music filters go through `music_search` (the `/search` route
+            // maps them to a `MusicSearchKind` first); this plain search
+            // has no music results to give.
             return Ok(SearchResult::default());
         }
         let item_type = match filter {
@@ -683,7 +688,7 @@ impl Extractor for RustyPipeExtractor {
         match botguard.fresh_content_po_token(video_id.as_str()).await {
             Ok(token) => Some(token),
             Err(err) => {
-                botguard.warn_once(&format!("botguard: PO token refresh failed: {err}"));
+                botguard.warn_once(&format!("PO token refresh failed: {err}"));
                 None
             }
         }

@@ -7,7 +7,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Response of `GET /streams/{videoId}`.
 /// Whether YouTube scheduled an ad for a playback (`adSlots` in the
 /// player response).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -20,6 +19,7 @@ pub enum AdBreak {
     Scheduled,
 }
 
+/// Response of `GET /streams/{videoId}`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Streams {

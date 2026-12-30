@@ -206,7 +206,6 @@ impl Attestor {
                     }
                     return Ok(());
                 }
-                // Chromium itself is missing or broken: no point retrying.
                 // Chromium itself is missing or broken, or the address is
                 // blocked: another run now cannot help.
                 Err(
