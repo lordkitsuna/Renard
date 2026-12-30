@@ -38,13 +38,19 @@ where
         match database.youtube_cookie_users().await {
             Ok(users) => {
                 for user in users {
-                    if let Ok(Some(cookie)) = database.youtube_cookie(&key, user).await {
-                        match keeper.hold(&user.to_string(), cookie.expose()).await {
-                            Ok(()) => info(&format!("keeping user {user}'s session")),
-                            Err(error) => warn(&format!(
-                                "could not take over user {user}'s session: {error}"
-                            )),
+                    let cookie = match database.youtube_cookie(&key, user).await {
+                        Ok(Some(cookie)) => cookie,
+                        Ok(None) => continue,
+                        Err(error) => {
+                            warn(&format!("could not read user {user}'s cookies: {error}"));
+                            continue;
                         }
+                    };
+                    match keeper.hold(&user.to_string(), cookie.expose()).await {
+                        Ok(()) => info(&format!("keeping user {user}'s session")),
+                        Err(error) => warn(&format!(
+                            "could not take over user {user}'s session: {error}"
+                        )),
                     }
                 }
             }
@@ -84,9 +90,14 @@ where
                         warn(&format!(
                             "YouTube signed user {user}'s session out; they need to save new cookies"
                         ));
-                        let _ = database
+                        if let Err(error) = database
                             .record_youtube_cookie_test(user, db::YouTubeCookieTest::Expired)
-                            .await;
+                            .await
+                        {
+                            warn(&format!(
+                                "could not record user {user}'s expired cookies: {error}"
+                            ));
+                        }
                         written.remove(&owner);
                         keeper.release(&owner).await;
                     }

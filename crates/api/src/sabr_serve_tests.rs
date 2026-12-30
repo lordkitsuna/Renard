@@ -383,6 +383,32 @@ fn sabr_audio_requests_only_the_original_track_when_dubs_exist() {
     );
 }
 
+/// A dubbed track shares the original's itag: the init fallback of that
+/// itag must point at the original's file, the one the session asks for.
+#[test]
+fn init_fallbacks_keep_the_original_audio_track() {
+    let track = |kind: &str, url: &str| PipedStream {
+        itag: 251,
+        url: Some(url.to_owned()),
+        bitrate: 128_000,
+        audio_track_type: Some(kind.to_owned()),
+        ..PipedStream::default()
+    };
+    let streams = Streams {
+        audio_streams: vec![
+            track("ORIGINAL", "https://video.invalid/original"),
+            track("DUBBED", "https://video.invalid/dub"),
+        ],
+        ..Streams::default()
+    };
+    let fallbacks = init_fallbacks(&streams);
+    assert_eq!(
+        fallbacks.get(&251).map(|fallback| fallback.url.as_str()),
+        Some("https://video.invalid/original"),
+        "the dub must not replace the original's fallback"
+    );
+}
+
 #[test]
 fn sabr_names_the_original_track_when_dubs_exist() {
     let track = |kind: Option<&str>, id: Option<&str>| PipedStream {

@@ -1,7 +1,8 @@
 //! Subscription import and export in the common third-party formats: a plain
 //! id list, Piped/NewPipe JSON, FreeTube (`.db` lines and JSON) and the
-//! Google Takeout `subscriptions.csv`. Pure functions only; the routes are a
-//! later step. All failures are values: the input is untrusted and size-capped.
+//! Google Takeout `subscriptions.csv`. Pure functions only; the routes are in
+//! `subscriptions_io`. All failures are values: the input is untrusted and
+//! size-capped.
 
 use std::collections::HashSet;
 
