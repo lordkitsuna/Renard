@@ -301,3 +301,33 @@ async fn listed_groups_carry_their_own_channels() {
 
     test_db.drop_schema().await;
 }
+
+/// decisions-c: the cascade from subscriptions has its index, and the two
+/// indexes that repeated a primary key are gone.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn the_index_cleanup_migration_ran() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname::text FROM pg_indexes WHERE schemaname = current_schema()",
+    )
+    .fetch_all(db.pool())
+    .await
+    .expect("index names read");
+    assert!(
+        names
+            .iter()
+            .any(|name| name == "subscription_group_channels_subscription_idx"),
+        "the cascade index exists: {names:?}"
+    );
+    for dropped in [
+        "subscriptions_user_service_idx",
+        "playlist_videos_playlist_id_idx",
+    ] {
+        assert!(
+            !names.iter().any(|name| name == dropped),
+            "{dropped} is dropped"
+        );
+    }
+}

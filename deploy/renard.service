@@ -24,8 +24,12 @@ Wants=network-online.target
 User=renard
 ExecStart=/usr/local/bin/renard --config /etc/renard/config.toml
 StateDirectory=renard
-# data_dir in the config points here; it holds only rustypipe cache
-# (persistent cache and feeds live in the database).
+# data_dir in the config points here: the rustypipe cache and, with the
+# session keeper or attestor, Chromium profiles that hold YouTube session
+# material (persistent cache and feeds live in the database). Only the
+# service user may read it, and every file Renard writes is private.
+StateDirectoryMode=0700
+UMask=0077
 WorkingDirectory=/var/lib/renard
 Restart=on-failure
 RestartSec=3

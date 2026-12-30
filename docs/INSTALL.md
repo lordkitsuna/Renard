@@ -260,6 +260,20 @@ warning about `types_hash` is harmless). A restart
 Open `https://renard.example.com` in a browser: you should see Renard's
 home page with a search box.
 
+The example config compresses Renard's text answers (scripts, styles,
+JSON, video manifests, playlists, feeds) with gzip. Brotli compresses
+better for the browsers that support it; it needs nginx's brotli module
+(`libnginx-mod-http-brotli-filter` on Debian/Ubuntu, which loads itself;
+`nginx-mod-brotli` on Arch, which also needs
+`load_module /usr/lib/nginx/modules/ngx_http_brotli_filter_module.so;` at
+the top of `/etc/nginx/nginx.conf`; `pacman -Ql nginx-mod-brotli` shows
+the file). With the module loaded, uncomment the
+`brotli` lines in
+`/etc/nginx/sites-available/renard`, then `sudo nginx -t && sudo systemctl
+reload nginx`. Leave video, images and `text/event-stream` (live chat)
+out of both lists: they are already compressed, or must reach the browser
+at once.
+
 Optional, recommended: keep sign-in tokens out of nginx's access log. Some
 apps (LibreTube and other Piped apps) put the token in the address
 (`?authToken=…`), and nginx logs full addresses by default. To log

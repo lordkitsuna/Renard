@@ -100,3 +100,14 @@ sub-key (`rustpiped:twitch-session:v1` from `token_key`,
 db API: `create_device_session`, `list_sessions`, `delete_user_session`
 (`crates/db/src/sessions.rs`). The per-user cap removes the least recently
 used sessions.
+
+## Index cleanup (decisions-c, migration 20261230000001)
+
+- `subscription_group_channels_subscription_idx` on
+  `(user_id, service, channel_id)`: serves the `ON DELETE CASCADE` from
+  `subscriptions` (unsubscribe, import with replace, user delete), which
+  scanned the whole table before.
+- Dropped `subscriptions_user_service_idx` and
+  `playlist_videos_playlist_id_idx`: the primary keys
+  `(user_id, service, channel_id)` and `(playlist_id, position)` start
+  with the same columns.

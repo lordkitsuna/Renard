@@ -2782,3 +2782,16 @@ decisions-b2 (12-30, owner's decision list, as recommended):
 - 56: SABR index seeds take metadata and plain URLs from the original
   audio track only (a dub shares the itag, not the byte ranges), and
   match the plain answer's file by `xtags` too.
+
+decisions-c (12-30, owner's decision list; deploy/ and the migration approved):
+- 10: `deploy/renard.service`: `StateDirectoryMode=0700`, `UMask=0077`
+  (the data dir holds Chromium profiles with YouTube session material).
+- 36: `deploy/nginx.example.conf` compresses Renard's text answers with
+  gzip (scripts as `text/javascript`, DASH manifests, HLS playlists,
+  feeds, captions, JSON), with a brotli block for the ngx_brotli module
+  (owner: brotli too, for clients that support it); media, images, SABR
+  segments and `text/event-stream` left out. INSTALL.md says how to load
+  the module. Not checked with `nginx -t` here (no nginx on the dev box).
+- 35: migration `20261230000001_index_cleanup`: index for the
+  subscription cascade into `subscription_group_channels`; the two
+  indexes that repeated a primary key dropped. DB test; db.md.
