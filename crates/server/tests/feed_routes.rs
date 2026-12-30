@@ -455,8 +455,8 @@ async fn feed_with_subscriptions_returns_items() {
     );
     assert_eq!(
         cache_control(&headers),
-        Some("private".to_string()),
-        "the authenticated feed is private"
+        Some("private, no-store".to_string()),
+        "the authenticated feed is private and never stored"
     );
     test_db.drop_schema().await;
 }
@@ -507,6 +507,11 @@ async fn feed_rss_authenticated_contains_entries() {
         .expect("the request builds");
     let response = router.oneshot(request).await.expect("the request succeeds");
     assert_eq!(response.status(), StatusCode::OK, "the rss feed succeeds");
+    assert_eq!(
+        cache_control(response.headers()),
+        Some("private, no-store".to_string()),
+        "the authenticated rss feed is private and never stored"
+    );
     let bytes = to_bytes(response.into_body(), 4096)
         .await
         .expect("the body reads");

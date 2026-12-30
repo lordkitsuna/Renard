@@ -125,11 +125,12 @@ pub async fn channel<E>(
 where
     E: Extractor + Send + Sync + 'static,
 {
-    if wants_html(&headers) {
-        return html_redirect(&format!("/ui/channel/{id}"));
-    }
+    // Checked before the redirect too: the decoded id lands in `Location`.
     if !valid_channel_id(&id) {
         return invalid_channel_id().into_response();
+    }
+    if wants_html(&headers) {
+        return html_redirect(&format!("/ui/channel/{id}"));
     }
     match state.extractor.channel(&id).await {
         Ok(channel) => Json(crate::proxy_images::proxy_channel(

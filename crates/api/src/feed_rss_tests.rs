@@ -87,6 +87,25 @@ async fn atom_feed_renders_entries_with_escaping() {
 }
 
 #[tokio::test]
+async fn atom_content_is_plain_text_never_html() {
+    // A description is an uploader's text: as `type="html"` a feed reader
+    // would render the markup it carries after unescaping it.
+    let entry = StreamItem {
+        title: Some("Episode".to_owned()),
+        url: Some("/watch?v=abc".to_owned()),
+        short_description: Some("<img src=x onerror=alert(1)>".to_owned()),
+        ..Default::default()
+    };
+    let response = atom_feed("Renard feed".to_owned(), vec![entry], "https://example.org");
+    let body = feed_body(response).await;
+    assert!(
+        body.contains("<content type=\"text\">&lt;img src=x onerror=alert(1)&gt;</content>"),
+        "the description is escaped text: {body}"
+    );
+    assert!(!body.contains("type=\"html\""), "no entry is HTML: {body}");
+}
+
+#[tokio::test]
 async fn atom_entries_are_updated_at_their_upload_time_in_rfc_3339() {
     let entry = StreamItem {
         title: Some("Episode 1".to_owned()),

@@ -303,9 +303,10 @@ where
     let ids = subscription_ids(db, &user).await?;
     let items = authenticated_feed_items(&state, db, ids).await;
     let mut response = Json(items).into_response();
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private"));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
     Ok(response)
 }
 
@@ -335,9 +336,10 @@ where
     }
     let title = format!("Renard feed for {}", user.username);
     let mut response = atom_feed(title, entries, &state.public_url).into_response();
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private"));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
     Ok(response)
 }
 

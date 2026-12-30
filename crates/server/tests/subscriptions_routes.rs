@@ -7,7 +7,10 @@
 mod common;
 
 use axum::Router;
+use axum::body::Body;
+use axum::http::Request;
 use axum::http::StatusCode;
+use axum::http::header;
 use common::accounts::{
     INVALID_REQUEST, INVALID_SESSION, NOT_ENABLED, app, get_json, post, register, registration_app,
 };
@@ -375,6 +378,42 @@ async fn subscriptions_empty_is_empty_array() {
     let (status, value) = subscriptions(registration_app(&test_db), &token).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(value, json!([]), "an empty array is returned");
+
+    test_db.drop_schema().await;
+}
+
+/// The `Cache-Control` of a signed-in GET to `path`, which must succeed.
+async fn cache_control_of(router: Router, path: &str, token: &str) -> Option<String> {
+    use tower::ServiceExt;
+    let request = Request::builder()
+        .method("GET")
+        .uri(path)
+        .header(header::AUTHORIZATION, token)
+        .body(Body::empty())
+        .expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    assert_eq!(response.status(), StatusCode::OK, "{path} succeeds");
+    response
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .map(|value| value.to_str().expect("cache-control is ASCII").to_owned())
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn subscription_answers_are_never_stored() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    for path in [
+        "/subscriptions".to_owned(),
+        format!("/subscribed?channelId={CHANNEL_A}"),
+    ] {
+        assert_eq!(
+            cache_control_of(registration_app(&test_db), &path, &token).await,
+            Some("private, no-store".to_owned()),
+            "{path} is the caller's own answer"
+        );
+    }
 
     test_db.drop_schema().await;
 }

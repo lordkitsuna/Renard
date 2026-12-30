@@ -108,12 +108,19 @@ impl TwitchChatSend for TwitchChatSender {
             Arc::clone(&self.key),
         );
         Box::pin(async move {
-            let Ok(Some(credential)) = db.twitch_credential(&key, user_id).await else {
-                return false;
+            // A row this key cannot open (a changed key, a tampered row)
+            // is still the user's link: it is deleted without a revoke.
+            let credential = match db.twitch_credential(&key, user_id).await {
+                Ok(Some(credential)) => Some(credential),
+                Ok(None) => return false,
+                Err(_) => None,
             };
             // Best-effort revoke: an already-revoked or dead token is no
             // reason to keep the row or refuse the unlink.
-            if let Some(refresh) = credential.refresh_token.as_deref() {
+            if let Some(refresh) = credential
+                .as_ref()
+                .and_then(|credential| credential.refresh_token.as_deref())
+            {
                 let _ = oauth.revoke(refresh).await;
             }
             db.delete_twitch_account(user_id).await.is_ok()
