@@ -138,7 +138,8 @@ impl TwitchSource {
                 items.push(vod_item(node));
             }
         }
-        let next_cursor = if (offset + items.len() as i64) < edges.len() as i64 {
+        // Null nodes are skipped above, so compare positions, not item counts.
+        let next_cursor = if offset + PAGE_SIZE < edges.len() as i64 {
             Some(format_cursor(offset + PAGE_SIZE))
         } else {
             None
@@ -301,7 +302,8 @@ pub(crate) fn parse_cursor(cursor: Option<&str>) -> Option<i64> {
         None => Some(0),
         Some(rest) => rest
             .strip_prefix('o')
-            .and_then(|digits| digits.parse::<i64>().ok()),
+            .and_then(|digits| digits.parse::<i64>().ok())
+            .filter(|offset| *offset >= 0),
     }
 }
 
@@ -380,6 +382,36 @@ mod tests {
         assert_eq!(page.items.len(), 1, "two items are skipped");
         assert_eq!(page.items[0].id, "102");
         assert!(page.next_cursor.is_none(), "the tail has no cursor");
+    }
+
+    #[tokio::test]
+    async fn list_vods_cursor_follows_positions_not_item_counts() {
+        let stub = Stub::start().await;
+        // A full page of 30 positions, one of them a null node, and nothing
+        // beyond it: there is no next page.
+        let mut edges: Vec<serde_json::Value> = (0..29)
+            .map(|i| json!({ "node": vod_node(&(100 + i).to_string()) }))
+            .collect();
+        edges.insert(5, json!({ "node": null }));
+        let body = json!({ "data": { "user": { "id": "9", "videos": { "edges": edges } } } });
+        stub.push(200, &body.to_string());
+        let page = stub
+            .source()
+            .list_vods("caedrel", None)
+            .await
+            .expect("the list succeeds");
+        assert_eq!(page.items.len(), 29, "the null node is skipped");
+        assert!(
+            page.next_cursor.is_none(),
+            "no position beyond the page means no cursor, got {:?}",
+            page.next_cursor
+        );
+    }
+
+    #[test]
+    fn negative_cursors_are_malformed() {
+        assert_eq!(parse_cursor(Some("o-5")), None, "a negative offset is refused");
+        assert_eq!(parse_cursor(Some("o5")), Some(5), "a plain offset parses");
     }
 
     #[tokio::test]

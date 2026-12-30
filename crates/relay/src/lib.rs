@@ -1,8 +1,10 @@
-//! SponsorBlock and DeArrow relay clients.
+//! SponsorBlock, DeArrow and Return YouTube Dislike relay clients.
 //!
-//! Privacy-preserving: only the first 4 hex chars of the SHA-256 of a video
-//! id are ever sent to the servers. Results are kept in moka future caches
-//! (TTL 1 h); errors are never cached. HTTP routes arrive in 3.11b.
+//! SponsorBlock and DeArrow are privacy-preserving: only the first 4 hex
+//! chars of the SHA-256 of a video id are ever sent to those servers, and
+//! their results are kept in moka future caches (TTL 1 h by default);
+//! errors are never cached. RYD has no prefix lookup and is not cached
+//! here (see [`RydClient`]).
 
 mod alea;
 mod config;

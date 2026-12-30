@@ -3,8 +3,8 @@
 //! Every `Source` turns service-specific identifiers into the shared types in
 //! `model::source` (`Item`, `LiveStatus`, `Playback`), so feeds and the web
 //! UI can stay agnostic of whether the content is YouTube or Twitch.
-//! Phase 1 ships the trait and the YouTube implementation (wrapping a shared
-//! `Extractor`); nothing calls this crate yet.
+//! The crate also holds the Twitch side the API uses directly (GQL lookups,
+//! VODs, playback, chat, OAuth) and the YouTube live chat reader.
 
 mod error;
 mod source;

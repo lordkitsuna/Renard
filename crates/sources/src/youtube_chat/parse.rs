@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
+use url::Url;
 
 use model::chat::{
     ChatBadge, ChatClearance, ChatEmote, ChatEvent, ChatMessage, ChatNotice, ChatNoticeKind,
@@ -392,7 +393,9 @@ fn message_runs(runs: Option<&Vec<Value>>) -> (String, Vec<ChatEmote>) {
     (text, emotes)
 }
 
-/// The first thumbnail URL of an emoji whose host is allowlisted.
+/// The first thumbnail URL of an emoji whose host is allowlisted. The host
+/// is compared whole: a prefix match would let `i.ytimg.com.example` or
+/// `i.ytimg.com@example` through.
 fn emote_url(emoji: &Value) -> Option<String> {
     let mut thumbnails = emoji
         .pointer("/image/thumbnails")?
@@ -400,10 +403,12 @@ fn emote_url(emoji: &Value) -> Option<String> {
         .iter()
         .filter_map(|thumb| thumb.get("url").and_then(Value::as_str));
     thumbnails
-        .find(|url| {
-            ALLOWED_EMOTE_HOSTS.iter().any(|host| {
-                url.strip_prefix("https://")
-                    .is_some_and(|rest| rest.starts_with(host))
+        .find(|raw| {
+            Url::parse(raw).is_ok_and(|url| {
+                url.scheme() == "https"
+                    && url
+                        .host_str()
+                        .is_some_and(|host| ALLOWED_EMOTE_HOSTS.contains(&host))
             })
         })
         .map(str::to_owned)
@@ -495,7 +500,7 @@ fn str_field(item: &Value, key: &str) -> String {
         .to_owned()
 }
 
-/// A `{simpleText}` / `{runs}` / `{text}` JSON value as a string.
+/// A `{simpleText}` / `{runs}` JSON value as a string.
 fn simple_or_runs(value: Option<&Value>) -> String {
     let Some(value) = value else {
         return String::new();
@@ -592,6 +597,24 @@ mod tests {
         assert_eq!(continuation.token, "tok-next");
         assert_eq!(continuation.timeout_ms, 10_000);
         assert_eq!(continuation.kind, ContinuationKind::Live);
+    }
+
+    #[test]
+    fn emote_hosts_must_match_whole() {
+        let emoji = |url: &str| json!({ "image": { "thumbnails": [ { "url": url } ] } });
+        for bad in [
+            "https://i.ytimg.com.example.com/x.png",
+            "https://i.ytimg.com@example.com/x.png",
+            "http://i.ytimg.com/x.png",
+        ] {
+            assert_eq!(emote_url(&emoji(bad)), None, "{bad} is refused");
+        }
+        let good = "https://yt3.ggpht.com/emoji=w48";
+        assert_eq!(
+            emote_url(&emoji(good)).as_deref(),
+            Some(good),
+            "an allowlisted host passes"
+        );
     }
 
     #[test]

@@ -138,11 +138,8 @@ fn parse_channel(input: &str) -> Result<ChannelRef, SourceError> {
         .strip_prefix("/channel/")
         .or_else(|| input.strip_prefix("https://www.youtube.com/channel/"))
         .unwrap_or(input);
-    if !raw.bytes().all(is_channel_id_byte) {
-        return Err(SourceError::NotFound);
-    }
     let id = raw.trim_end_matches('/');
-    if id.is_empty() {
+    if id.is_empty() || !id.bytes().all(is_channel_id_byte) {
         return Err(SourceError::NotFound);
     }
     Ok(ChannelRef {

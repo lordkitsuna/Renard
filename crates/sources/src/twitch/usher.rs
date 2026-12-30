@@ -5,7 +5,6 @@ use url::Url;
 
 use model::source::LiveVariant;
 
-/// Builds the [`LiveStatus`] for one channel from its GQL user (and stream).
 /// The user agent the usher playlist fetches send: twitch serves the web
 /// variant lineup to browser agents.
 pub(super) const USHER_USER_AGENT: &str =

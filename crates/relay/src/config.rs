@@ -1,6 +1,7 @@
 //! Relay configuration.
 //!
-//! Code defaults only; TOML wiring arrives in 3.7d.
+//! These are the code defaults; the server's `[relay]` config section
+//! overrides them.
 
 use std::time::Duration;
 

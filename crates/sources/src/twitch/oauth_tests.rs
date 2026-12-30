@@ -280,6 +280,36 @@ async fn poll_walks_pending_slow_down_to_authorized() {
 }
 
 #[tokio::test]
+async fn poll_reads_the_code_from_twitchs_message_field() {
+    let stub = Stub::start().await;
+    stub.push(400, r#"{"status":400,"message":"authorization_pending"}"#);
+    stub.push(400, r#"{"error":"Bad Request","status":400,"message":"slow_down"}"#);
+    let client = stub.client("cid");
+    let pending = client.poll_device("dc").await.expect("pending ok");
+    assert!(
+        matches!(pending, DevicePoll::Pending { .. }),
+        "the documented Twitch shape is pending: {pending:?}"
+    );
+    let slow = client.poll_device("dc").await.expect("slow ok");
+    assert!(
+        matches!(slow, DevicePoll::SlowDown { .. }),
+        "a code in message wins over a generic error: {slow:?}"
+    );
+}
+
+#[tokio::test]
+async fn refresh_with_twitchs_invalid_refresh_token_answer_demands_a_relink() {
+    let stub = Stub::start().await;
+    stub.push(400, r#"{"error":"Bad Request","status":400,"message":"Invalid refresh token"}"#);
+    let error = stub
+        .client("cid")
+        .refresh("rt-dead")
+        .await
+        .expect_err("the refresh is refused");
+    assert!(matches!(error, TwitchOAuthError::RelinkRequired), "{error}");
+}
+
+#[tokio::test]
 async fn poll_reports_expired_and_denied() {
     let stub = Stub::start().await;
     stub.push(400, r#"{"error":"expired_token","status":400}"#);
@@ -392,6 +422,23 @@ async fn revoke_posts_the_refresh_token() {
     let seen = stub.seen();
     assert_eq!(seen[0].path, "/oauth2/revoke");
     assert!(seen[0].body.contains("token=rt-1"));
+}
+
+#[tokio::test]
+async fn revoke_accepts_an_empty_success_and_reports_a_refusal() {
+    let stub = Stub::start().await;
+    stub.push(200, "");
+    stub.push(400, r#"{"status":400,"message":"Invalid token"}"#);
+    let client = stub.client("cid");
+    client
+        .revoke("rt-1")
+        .await
+        .expect("an empty 200 is a successful revoke");
+    let error = client
+        .revoke("rt-2")
+        .await
+        .expect_err("a refused revoke is an error");
+    assert!(matches!(error, TwitchOAuthError::Transport), "{error}");
 }
 
 #[tokio::test]

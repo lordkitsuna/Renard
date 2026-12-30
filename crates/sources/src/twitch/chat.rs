@@ -236,11 +236,11 @@ fn event(value: ChatEvent) -> Line {
     Line::Event(Box::new(value))
 }
 
-/// Parses one Twitch IRC line into a [`ChatEvent`].
-///
 /// The reply to Twitch's IRC `PING :tmi.twitch.tv`.
 const PONG: &str = "PONG :tmi.twitch.tv\r\n";
 
+/// Parses one Twitch IRC line into a [`ChatEvent`].
+///
 /// Returns `None` for protocol lines (`PING`, `JOIN`, `CAP`, `NAMES`, ...)
 /// and for anything unparseable; never panics.
 pub fn parse_irc_line(line: &str) -> Option<ChatEvent> {
@@ -363,14 +363,18 @@ fn parse_privmsg(tags: &[(String, String)], prefix: &str, params: &str) -> Line 
         Some(text) => text,
         None => return Line::Ignored,
     };
+    // `/me` arrives as the CTCP wrapper `\x01ACTION <text>\x01`.
     let (text, is_action) = match raw.strip_prefix('\u{1}') {
-        Some(inner) => (inner.strip_suffix('\u{1}').unwrap_or(inner), true),
+        Some(inner) => {
+            let inner = inner.strip_suffix('\u{1}').unwrap_or(inner);
+            (inner.strip_prefix("ACTION ").unwrap_or(inner), true)
+        }
         None => (raw, false),
     };
     let login = prefix.split('!').next().unwrap_or(prefix);
     let display_name = tag(tags, "display-name").unwrap_or(login).to_owned();
     let emotes = match tag(tags, "emotes") {
-        Some(spec) => parse_emotes(spec, is_action, text),
+        Some(spec) => parse_emotes(spec, text),
         None => Vec::new(),
     };
     event(ChatEvent::Message(ChatMessage {
@@ -408,9 +412,9 @@ fn parse_badges(raw: Option<&str>) -> Vec<ChatBadge> {
 
 /// Parses an `emotes` tag (`id:start-end,start/id:...`) into code-point
 /// ranges into `text`. For ACTION messages the wire ranges index the text
-/// with the leading `\x01` still in place, so they shift down by one.
-/// Ranges that cannot address `text` are dropped.
-fn parse_emotes(spec: &str, is_action: bool, text: &str) -> Vec<ChatEmote> {
+/// inside the `\x01ACTION ` wrapper, which is `text` itself. Ranges that
+/// cannot address `text` are dropped.
+fn parse_emotes(spec: &str, text: &str) -> Vec<ChatEmote> {
     let char_count = text.chars().count() as u64;
     let mut emotes = Vec::new();
     for group in spec.split('/') {
@@ -425,9 +429,6 @@ fn parse_emotes(spec: &str, is_action: bool, text: &str) -> Vec<ChatEmote> {
             let (Ok(start), Ok(end)) = (start.parse::<u64>(), end.parse::<u64>()) else {
                 continue;
             };
-            let shift = if is_action { 1 } else { 0 };
-            let start = start.saturating_sub(shift);
-            let end = end.saturating_sub(shift);
             if start > end || end >= char_count {
                 continue;
             }
@@ -538,7 +539,7 @@ mod tests {
 
     #[test]
     fn parses_action_and_shifts_emotes() {
-        // Wire ranges index the text including the leading \x01.
+        // A bare `\x01` wrapper without the CTCP word still counts.
         let line = ":user!user@user.tmi.twitch.tv PRIVMSG #chan :\u{1}waves Kappa\u{1}";
         let event = parse_irc_line(line).expect("parses");
         let ChatEvent::Message(message) = event else {
@@ -549,15 +550,36 @@ mod tests {
     }
 
     #[test]
+    fn action_wrapper_word_is_stripped_and_emotes_index_the_text() {
+        let line = "@emotes=25:6-10 :user!user@user.tmi.twitch.tv PRIVMSG #chan \
+                    :\u{1}ACTION waves Kappa\u{1}";
+        let event = parse_irc_line(line).expect("parses");
+        let ChatEvent::Message(message) = event else {
+            panic!("expected Message, got {event:?}");
+        };
+        assert!(message.is_action, "/me is an action");
+        assert_eq!(message.text, "waves Kappa", "the ACTION word is stripped");
+        assert_eq!(message.emotes.len(), 1, "the emote is kept");
+        let emote = &message.emotes[0];
+        let covered: String = message
+            .text
+            .chars()
+            .skip(emote.start as usize)
+            .take((emote.end - emote.start + 1) as usize)
+            .collect();
+        assert_eq!(covered, "Kappa", "the range addresses the stripped text");
+    }
+
+    #[test]
     fn emote_ranges_are_code_points_with_emoji() {
         // "hi 👋 Kappa" — the emote starts at code point 5, byte 8.
         let text = "hi \u{1F44B} Kappa";
-        let emotes = parse_emotes("6692:5-9", false, text);
+        let emotes = parse_emotes("6692:5-9", text);
         assert_eq!(emotes.len(), 1, "one emote kept");
         let slice: String = text.chars().skip(5).take(5).collect();
         assert_eq!(slice, "Kappa", "range addresses chars, not bytes");
         // A byte-based parser would put the emote outside the text:
-        let dropped = parse_emotes("6692:8-12", false, text);
+        let dropped = parse_emotes("6692:8-12", text);
         assert!(
             dropped.is_empty(),
             "out-of-code-point range dropped, no panic"

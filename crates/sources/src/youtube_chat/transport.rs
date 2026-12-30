@@ -2,6 +2,8 @@
 //! loop calls, plus the real `reqwest` implementation. Everything else in
 //! this module is pure, so tests drive the loop with a fake transport.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use crate::youtube_chat::YoutubeChatError;
@@ -16,6 +18,12 @@ const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/201001
 /// RustyPipe client sends for `ClientType::Desktop`.
 const CLIENT_NAME: &str = "WEB";
 const CLIENT_VERSION: &str = "2.20241216.05.00";
+
+/// Timeout for establishing a connection.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Timeout between consecutive reads of a response.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How many bytes of a non-success upstream body to quote in an error.
 const UPSTREAM_DETAIL_BYTES: usize = 160;
@@ -62,8 +70,12 @@ pub(crate) struct HttpTransport {
 
 impl HttpTransport {
     pub(crate) fn new() -> Result<Self, YoutubeChatError> {
+        // Without timeouts a hung request would stall the poll loop
+        // forever, with no `Disconnected` for the consumer.
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
             .build()
             .map_err(|err| YoutubeChatError::Other(err.to_string()))?;
         Ok(Self { http })
