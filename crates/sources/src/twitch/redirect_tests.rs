@@ -78,3 +78,13 @@ async fn a_redirect_off_twitch_is_not_followed() {
     assert_eq!(response.status().as_u16(), 302, "the 3xx comes back");
     assert_eq!(count.load(Ordering::SeqCst), 1, "no request to the target");
 }
+
+#[test]
+fn https_redirects_on_the_same_host_are_followed() {
+    let url = |text: &str| Url::parse(text).expect("a valid url");
+    let from = url("https://api.betterttv.net/3/cached/emotes/global");
+    assert!(stays_on_host(&from, &url("https://api.betterttv.net/3/other")));
+    assert!(!stays_on_host(&from, &url("http://api.betterttv.net/3/other")));
+    assert!(!stays_on_host(&from, &url("https://evil.example/3/other")));
+    assert!(!stays_on_host(&from, &url("https://cdn.betterttv.net/x")));
+}

@@ -14,14 +14,21 @@ const TWITCH_HOSTS: [&str; 4] = ["ttvnw.net", "jtvnw.net", "twitch.tv", "cloudfr
 const MAX_REDIRECTS: usize = 10;
 
 /// The redirect policy for Twitch clients: follows up to
-/// [`MAX_REDIRECTS`] redirects to [`is_twitch_url`] targets and stops at
-/// any other (the caller then sees the 3xx answer).
+/// [`MAX_REDIRECTS`] redirects to [`is_twitch_url`] targets, or that
+/// [`stays_on_host`] (the same client fetches the BTTV, FFZ
+/// and 7TV emote APIs), and stops at any other (the caller then sees the
+/// 3xx answer).
 pub(crate) fn twitch_redirect_policy() -> Policy {
     Policy::custom(|attempt: Attempt<'_>| {
         // `previous` holds the original URL too.
         if attempt.previous().len() > MAX_REDIRECTS {
             attempt.error("too many redirects")
-        } else if is_twitch_url(attempt.url()) {
+        } else if is_twitch_url(attempt.url())
+            || attempt
+                .previous()
+                .last()
+                .is_some_and(|from| stays_on_host(from, attempt.url()))
+        {
             attempt.follow()
         } else {
             attempt.stop()
@@ -46,6 +53,12 @@ pub(crate) fn is_twitch_url(url: &Url) -> bool {
                 .strip_suffix(allowed)
                 .is_some_and(|prefix| prefix.len() > 1 && prefix.ends_with('.'))
     })
+}
+
+/// Whether a redirect from `from` to `to` is `https` on the same host:
+/// it reaches nobody the request was not already sent to.
+pub(crate) fn stays_on_host(from: &Url, to: &Url) -> bool {
+    to.scheme() == "https" && to.host().is_some() && to.host() == from.host()
 }
 
 #[cfg(test)]
