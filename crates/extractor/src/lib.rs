@@ -5,7 +5,9 @@
 
 mod attestor;
 mod botguard;
+mod browser;
 mod cached_extractor;
+mod cdp;
 mod channel_convert;
 mod client_versions;
 mod comment_tokens;

@@ -583,8 +583,16 @@ minute and then refuses it: it only trusts a visitor whose watch page ran
 YouTube's own check in a real browser. The attestor does exactly that: every
 15 minutes it starts Chromium, opens one short watch page ("Me at the zoo"), waits
 until that page's own playback is trusted, and hands the page's visitor ID to
-Renard's player requests. It is off unless configured, needs botguard, and
-signs in to nothing.
+Renard's player requests. It runs only while guests watch over SABR: after an
+hour without one it starts no browser, and the next guest wakes it (that
+first video plays from plain links while the attestor runs). It is off
+unless configured, needs botguard, and signs in to nothing.
+
+Chromium is driven over a pipe only Renard holds (no DevTools port), and
+its Xvfb screen admits only clients with a random cookie from an
+Xauthority file in the private profile directory, so other users on the
+server can neither connect to the browser nor look at or type into its
+screen. The `xauth` tool is not needed.
 
 1. Install Chromium and Xvfb (a virtual screen; headless Chromium is mostly
    refused by YouTube, a normal Chromium on Xvfb was trusted every time):
@@ -653,6 +661,8 @@ Settings says "expired" and they paste new cookies.
    copies then knock each other out.
 4. Restart and check the log for `session keeper enabled`. Its browser
    profile lives in `<data_dir>/session-keeper` and is cleared at every start.
+   A browser that does not answer within 30 seconds is killed and started
+   again with every saved session.
 
 With the keeper, a user whose session it holds watches every video as
 themselves in the web player (over SABR, which a signed-in session gets

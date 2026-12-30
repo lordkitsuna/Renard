@@ -51,8 +51,8 @@ to it over TCP or a unix socket.
 ## Background tasks (without a database too)
 - SABR stream sweep: drops streams idle for 120 s.
 - Inbound-limiter eviction.
-- Visitor attestor (`[youtube.attestor]`): every 15 minutes, one short watch page in
-  Chromium for a trusted guest visitor.
+- Visitor attestor (`[youtube.attestor]`): every 15 minutes while a guest used SABR in the
+  last hour, one short watch page in Chromium for a trusted guest visitor.
 
 ## Web UI
 - Server-rendered with htmx boosted navigation. `ui.js` loads the player scripts in order

@@ -202,6 +202,12 @@ where
     let plain_asked = query.plain.is_some();
     // web-4: without a fresh attested visitor a web-client SABR session
     // is refused after about a minute: plain links play the whole video.
+    // decisions-f: a guest who would get SABR keeps the attestor
+    // refreshing, and wakes it after an idle spell, even when this answer
+    // falls back to plain links for want of a trusted visitor.
+    if kept.is_none() && sabr_wanted(sabr_only, state.sabr.prefer_sabr(), plain_asked) {
+        state.extractor.note_guest_sabr();
+    }
     let untrusted = state.extractor.sabr_untrusted();
     if kept.is_none() && untrusted && !sabr_only && state.sabr.prefer_sabr() && !plain_asked {
         sabr_fallback_warning(

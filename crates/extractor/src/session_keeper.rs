@@ -17,13 +17,19 @@
 //! sessions themselves live in the contexts, and the caller keeps the
 //! latest cookies (Renard writes them back to the database), so a restart
 //! seeds the contexts again. Nothing here logs a cookie.
+//!
+//! Every DevTools command gets 30 seconds ([`crate::cdp::CALL_TIMEOUT`]):
+//! a browser that does not answer in time is killed and the command
+//! fails, and the next call starts a fresh browser seeded with every
+//! session's last cookies, so a hung Chromium cannot stall cookie reads.
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::attestor::{AttestError, Browser};
+use crate::attestor::AttestError;
+use crate::browser::Browser;
 
 /// The page each owner's context keeps open.
 const KEEP_URL: &str = "https://www.youtube.com/";
@@ -157,6 +163,10 @@ impl SessionKeeper {
                 return Err(error);
             }
         };
+        let session = session_from_jar(&jar);
+        if let (KeptSession::Cookie(cookie), Some(held)) = (&session, state.held.get_mut(owner)) {
+            held.last_cookie.clone_from(cookie);
+        }
         if !state.profile_stated
             && let Some(browser) = state.browser.as_mut()
             && let Some(profile) =
@@ -165,10 +175,9 @@ impl SessionKeeper {
             rustypipe::client::set_browser_profile(profile);
             state.profile_stated = true;
         }
-        let session = session_from_jar(&jar);
-        if let (KeptSession::Cookie(cookie), Some(held)) = (&session, state.held.get_mut(owner)) {
-            held.last_cookie.clone_from(cookie);
-        }
+        // The profile read is optional, but a browser that hung on it is
+        // replaced all the same; the jar read above already succeeded.
+        drop_broken(&mut state).await;
         Ok(Some(session))
     }
 
@@ -205,7 +214,7 @@ impl SessionKeeper {
         }
         let profile = self.inner.work_dir.join("profile");
         let _ = tokio::fs::remove_dir_all(&profile).await;
-        crate::attestor::create_private_dir(&profile)
+        crate::browser::create_private_dir(&profile)
             .await
             .map_err(AttestError::Spawn)?;
         let browser = Browser::launch(
@@ -232,7 +241,9 @@ impl SessionKeeper {
     }
 }
 
-/// One DevTools command on the running browser.
+/// One DevTools command on the running browser. A browser that did not
+/// answer within the call timeout is killed (the next call starts a
+/// fresh one) and the command fails.
 async fn call(state: &mut State, method: &str, params: Value) -> Result<Value, AttestError> {
     let browser = state
         .browser
@@ -240,7 +251,21 @@ async fn call(state: &mut State, method: &str, params: Value) -> Result<Value, A
         .ok_or_else(|| AttestError::Devtools("the keeper's browser is not running".to_owned()))?;
     let result = browser.cdp.call(None, method, params).await;
     browser.cdp.drop_events();
+    drop_broken(state).await;
     result
+}
+
+/// Kills the browser when its connection broke (a command timed out, or
+/// the pipe closed), so the next call starts a fresh one.
+async fn drop_broken(state: &mut State) {
+    if state
+        .browser
+        .as_ref()
+        .is_some_and(|browser| browser.cdp.is_broken())
+        && let Some(browser) = state.browser.take()
+    {
+        browser.close().await;
+    }
 }
 
 /// A new browser context seeded with `cookie`, with YouTube open in it.

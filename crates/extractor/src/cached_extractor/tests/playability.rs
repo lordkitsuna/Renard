@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 
+use model::credentials::Credentials;
+
 use crate::extract_error::UnavailableKind;
 use crate::{Playability, PlayabilityRecorder};
 
@@ -37,6 +39,15 @@ impl Extractor for PlayabilityStub {
 
     async fn comments(&self, _id: &VideoId) -> Result<CommentsPage, ExtractError> {
         Err(ExtractError::NotFound)
+    }
+
+    /// A member's signed-in fetch plays what guests may not.
+    async fn streams_with_credentials(
+        &self,
+        _id: &VideoId,
+        _credentials: &Credentials,
+    ) -> Result<Streams, ExtractError> {
+        Ok(Streams::default())
     }
 
     async fn comments_next(
@@ -149,6 +160,23 @@ async fn upstream_answers_are_recorded_once() {
         .count();
     assert_eq!(played, 1, "a cached answer is not recorded again");
     assert!(calls.load(Ordering::SeqCst) >= 5, "the stub answered");
+}
+
+/// decisions-f (item 23): the flags are shown to every member, so only
+/// guest answers teach them; a signed-in answer (a member plays a
+/// members-only video) is never recorded.
+#[tokio::test]
+async fn signed_in_answers_are_not_recorded() {
+    let recorder = Arc::new(Collect::default());
+    let extractor = CachedExtractor::new(PlayabilityStub::default(), CacheConfig::default())
+        .with_playability_recorder(recorder.clone());
+    let credentials = Credentials::from_cookie_header("SAPISID=fake").expect("a cookie");
+    let played = extractor
+        .streams_with_credentials(&id("ccccccccccc"), &credentials)
+        .await;
+    assert!(played.is_ok(), "the member's fetch plays");
+    let records = recorder.0.lock().expect("the lock is not poisoned").clone();
+    assert!(records.is_empty(), "nothing recorded: {records:?}");
 }
 
 #[test]
