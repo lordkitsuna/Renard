@@ -75,9 +75,9 @@ pub(crate) async fn ltsync_register<E>(
     }
     register_attempt(&state, &peer, &headers).map_err(LtError::limited)?;
     let (name, password) = name_password(&body)?;
-    auth::validate_username(&name).map_err(LtError::bad_request)?;
+    let name = auth::validate_username(&name).map_err(LtError::bad_request)?;
     auth::validate_password(&password).map_err(LtError::bad_request)?;
-    let user = match create_account(db, &name, &password).await {
+    let user = match create_account(db, name, &password).await {
         Ok(user) => user,
         Err(CreateAccountError::UsernameTaken) => {
             return Err(LtError::conflict(USERNAME_TAKEN));
@@ -144,5 +144,6 @@ pub(crate) async fn ltsync_delete<E>(
     db.delete_user(user.id)
         .await
         .map_err(|_| LtError::unavailable("user deletion failed"))?;
+    crate::session_memo::forget();
     Ok(())
 }

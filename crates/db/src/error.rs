@@ -14,6 +14,10 @@ pub enum DbError {
     /// key or secret material.
     #[error("stored secret could not be decrypted; relink required")]
     SecretSeal,
+    /// The user already has as many rows of this kind as one user may
+    /// keep (e.g. [`crate::MAX_USER_PLAYLISTS`]); nothing was stored.
+    #[error("limit reached: {0}")]
+    LimitReached(&'static str),
     /// A query or pool operation failed.
     #[error(transparent)]
     Sqlx(#[from] sqlx::Error),

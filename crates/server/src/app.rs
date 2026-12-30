@@ -95,6 +95,9 @@ where
         None => router,
     };
     router
+        // Outside the gate: the gate's session lookup is the one the
+        // handler and the cookie re-scoping reuse (decisions-d).
+        .layer(middleware::from_fn(api::session_memo::with_session_memo))
         .layer(middleware::from_fn(preflight))
         .layer(middleware::from_fn(access_log))
 }

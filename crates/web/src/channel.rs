@@ -245,10 +245,7 @@ where
         return crate::subscriptions::channel_actions(true, None, id, None);
     };
     let view = SessionView::from_session(session);
-    let Some((user, _)) = db.session_user(&session.token_hash).await.ok().flatten() else {
-        return html! {};
-    };
-    let subscribed = is_subscribed(db, user.id, id).await.ok();
+    let subscribed = is_subscribed(db, session.user_id, id).await.ok();
     crate::subscriptions::channel_actions(true, Some(&view), id, subscribed)
 }
 

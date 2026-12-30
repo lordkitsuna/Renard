@@ -276,17 +276,29 @@ fn is_language_tag(text: &str) -> bool {
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// The user's preferences: the defaults when none are stored or storage
-/// cannot be read (a page never fails over its preferences).
-pub async fn load_prefs<E>(state: &ApiState<E>, user: Uuid) -> UiPrefs {
+/// The user's preferences: the defaults when none are stored (or without
+/// an account database).
+///
+/// # Errors
+/// A 503 when the stored preferences cannot be read (logged; decisions-d:
+/// the defaults would silently replace the user's choices).
+pub async fn load_prefs<E>(state: &ApiState<E>, user: Uuid) -> Result<UiPrefs, ApiError> {
     let Some(db) = &state.db else {
-        return UiPrefs::default();
+        return Ok(UiPrefs::default());
     };
     match db.user_preferences(user).await {
-        Ok(Some(stored)) => UiPrefs::from_stored(&stored),
-        Ok(None) | Err(_) => UiPrefs::default(),
+        Ok(Some(stored)) => Ok(UiPrefs::from_stored(&stored)),
+        Ok(None) => Ok(UiPrefs::default()),
+        Err(error) => {
+            crate::accounts::storage_warning("loading preferences", &error);
+            Err(ApiError::service_unavailable(PREFS_UNAVAILABLE).user_facing())
+        }
     }
 }
+
+/// The 503 text when the stored preferences cannot be read.
+const PREFS_UNAVAILABLE: &str =
+    "Preferences are temporarily unavailable. Please try again in a minute.";
 
 /// Applies `patch` to the user's stored preferences and saves the result.
 pub async fn update_prefs<E>(
@@ -297,15 +309,7 @@ pub async fn update_prefs<E>(
     let Some(db) = &state.db else {
         return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
-    let mut prefs = match db.user_preferences(user).await {
-        Ok(stored) => stored
-            .as_ref()
-            .map(UiPrefs::from_stored)
-            .unwrap_or_default(),
-        Err(_) => {
-            return Err(ApiError::unavailable("preferences storage failed").user_facing());
-        }
-    };
+    let mut prefs = load_prefs(state, user).await?;
     prefs
         .apply(patch)
         .map_err(|error| ApiError::invalid_request(error.message()).user_facing())?;
@@ -328,7 +332,7 @@ where
         return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     }
     let user = session_user(&state, None, &headers).await?;
-    Ok(Json(load_prefs(&state, user.id).await))
+    Ok(Json(load_prefs(&state, user.id).await?))
 }
 
 /// `PATCH /x/preferences`: change some preferences (a JSON object of

@@ -92,3 +92,27 @@ fn video_id_from_entry_extracts_bare_and_urls() {
     assert!(video_id_from_entry("not a video").is_none());
     assert!(video_id_from_entry("https://youtu.be/").is_none());
 }
+
+#[test]
+fn the_playlist_limit_is_a_bad_request_naming_the_limit() {
+    use crate::playlists::base::{PLAYLIST_LIMIT, create_failure};
+
+    assert!(
+        PLAYLIST_LIMIT.contains(&db::MAX_USER_PLAYLISTS.to_string()),
+        "the message names the limit: {PLAYLIST_LIMIT}"
+    );
+    let limit = create_failure(&db::DbError::LimitReached("playlists per user"));
+    assert_eq!(limit.status(), axum::http::StatusCode::BAD_REQUEST);
+    assert_eq!(limit.message(), PLAYLIST_LIMIT);
+    let other = create_failure(&db::DbError::InvalidInput("x"));
+    assert_eq!(
+        other.status(),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        "other failures stay storage failures"
+    );
+    assert_eq!(
+        crate::PlaylistOpError::TooMany.message(),
+        PLAYLIST_LIMIT,
+        "the web UI shows the same text"
+    );
+}

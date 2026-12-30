@@ -30,6 +30,9 @@ pub(crate) const BAD_CREDENTIALS: &str = "The username or password you have ente
 pub(crate) const INVALID_SESSION: &str = "An invalid Session ID was provided.";
 const USERNAME_TAKEN: &str = "The username you have used is already taken.";
 const REGISTRATION_DISABLED: &str = "This instance has registrations disabled.";
+/// The 503 text when the account database does not answer.
+pub(crate) const ACCOUNTS_UNAVAILABLE: &str =
+    "Accounts are temporarily unavailable. Please try again in a minute.";
 /// An API key stamped as used less than this many seconds ago is not
 /// stamped again (the database stamps at most once per 60 seconds).
 const KEY_STAMP_SKIP_SECS: i64 = 30;
@@ -184,7 +187,7 @@ pub(crate) async fn authenticate<E>(
         let found = db
             .api_key_user_by_hash(&hash)
             .await
-            .map_err(|_| ApiError::unavailable("key lookup failed").user_facing())?
+            .map_err(|error| lookup_failure("looking up an API key", &error))?
             .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
         state.limits.note_valid_key(key);
         // The stamp moves at most once a minute (`touch_api_key`), so a key
@@ -203,10 +206,9 @@ pub(crate) async fn authenticate<E>(
         return Err(ApiError::unauthorized(INVALID_SESSION).user_facing());
     };
     let hash = auth::hash_token(&token);
-    let session = db
-        .session_user(&hash)
+    let session = crate::session_memo::session_user(db, &hash)
         .await
-        .map_err(|_| ApiError::unavailable("session lookup failed").user_facing())?
+        .map_err(|error| lookup_failure("looking up a session", &error))?
         .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
     Ok((session.0, AuthSource::Session))
 }
@@ -229,12 +231,18 @@ pub(crate) async fn authenticate_session<E>(
         return Err(ApiError::unauthorized(INVALID_SESSION).user_facing());
     };
     let hash = auth::hash_token(&token);
-    let session = db
-        .session_user(&hash)
+    let session = crate::session_memo::session_user(db, &hash)
         .await
-        .map_err(|_| ApiError::unavailable("session lookup failed").user_facing())?
+        .map_err(|error| lookup_failure("looking up a session", &error))?
         .ok_or_else(|| ApiError::unauthorized(INVALID_SESSION).user_facing())?;
     Ok(session)
+}
+
+/// The answer to a credential lookup the database failed (decisions-d):
+/// logged, and a 503, never the 401 of a signed-out caller.
+pub(crate) fn lookup_failure(what: &str, error: &db::DbError) -> ApiError {
+    storage_warning(what, error);
+    ApiError::service_unavailable(ACCOUNTS_UNAVAILABLE).user_facing()
 }
 
 /// Start a session for the user and return its bearer token.
@@ -346,17 +354,20 @@ pub(crate) async fn register<E>(
         Ok(credentials) => credentials,
         Err(error) => return error.into_response(),
     };
-    if let Err(error) =
-        auth::validate_username(&username).map_err(|e| ApiError::invalid_request(e).user_facing())
-    {
-        return error.into_response();
-    }
+    let username = match auth::validate_username(&username) {
+        Ok(username) => username,
+        Err(message) => {
+            return ApiError::invalid_request(message)
+                .user_facing()
+                .into_response();
+        }
+    };
     if let Err(error) =
         auth::validate_password(&password).map_err(|e| ApiError::invalid_request(e).user_facing())
     {
         return error.into_response();
     }
-    let user = match create_account(db, &username, &password).await {
+    let user = match create_account(db, username, &password).await {
         Ok(user) => user,
         Err(CreateAccountError::UsernameTaken) => {
             return ApiError::invalid_request(USERNAME_TAKEN)
@@ -536,6 +547,7 @@ pub(crate) async fn logout<E>(
     db.delete_session(&hash)
         .await
         .map_err(|_| ApiError::unavailable("session deletion failed").user_facing())?;
+    crate::session_memo::forget();
     Ok(Json(MessageResponse {
         message: "ok".to_string(),
     }))
@@ -565,6 +577,7 @@ pub(crate) async fn delete_user<E>(
     db.delete_user(user.id)
         .await
         .map_err(|_| ApiError::unavailable("user deletion failed").user_facing())?;
+    crate::session_memo::forget();
     Ok(Json(UsernameResponse {
         username: user.username,
     })

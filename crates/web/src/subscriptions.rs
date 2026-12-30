@@ -53,6 +53,7 @@ where
     let imported = crate::subscriptions_io::import_notice(&query);
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             return crate::pages::redirect("/ui/login?next=/ui/subscriptions");
@@ -61,9 +62,7 @@ where
     let Some(db) = &state.db else {
         return crate::pages::not_enabled_page();
     };
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect("/ui/login?next=/ui/subscriptions");
-    };
+    let user = &session.user;
     let view = SessionView::from_session(&session);
     match list_user_subscriptions(db, user.id).await {
         Ok(rows) => {
@@ -253,6 +252,7 @@ where
     let fields = parse_form(&String::from_utf8_lossy(&body));
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             let next = sanitize_next(
@@ -290,9 +290,7 @@ where
             .into_response();
     }
     let db = state.db.as_ref().expect("the database was checked above");
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect("/ui/login");
-    };
+    let user = &session.user;
     let result = if is_twitch {
         db.unsubscribe(user.id, "twitch", channel_id)
             .await

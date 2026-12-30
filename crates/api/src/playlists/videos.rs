@@ -1,25 +1,18 @@
 //! The rename, delete, description and video-mutation routes.
 
-use std::sync::Arc;
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
-use db::PlaylistVideoInput;
 use extractor::Extractor;
 use model::video_id::VideoId;
-use tokio::sync::Semaphore;
 
+use super::snapshots::snapshot_videos;
 use crate::accounts::{MessageResponse, NOT_ENABLED, authenticate};
 use crate::api_error::ApiError;
 use crate::config::ApiState;
 use crate::playlists::base::{
     MAX_PLAYLIST_VIDEOS, invalid_request, owned_playlist_id, playlist_description, playlist_name,
 };
-
-const SNAPSHOT_CONCURRENCY: usize = 6;
-const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(4);
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,58 +142,6 @@ pub(crate) fn valid_video_ids(raw: &[String]) -> Result<Vec<VideoId>, ApiError> 
         ids.push(VideoId::try_new(id).map_err(|_| invalid_request())?);
     }
     Ok(ids)
-}
-
-pub(crate) async fn snapshot_videos<E>(
-    extractor: &Arc<E>,
-    video_ids: &[VideoId],
-) -> Vec<PlaylistVideoInput>
-where
-    E: Extractor + Send + Sync + 'static,
-{
-    let semaphore = Arc::new(Semaphore::new(SNAPSHOT_CONCURRENCY));
-    let mut handles = Vec::with_capacity(video_ids.len());
-    for video in video_ids {
-        let extractor = Arc::clone(extractor);
-        let semaphore = Arc::clone(&semaphore);
-        let video = video.clone();
-        handles.push(tokio::spawn(async move {
-            let permit = match semaphore.acquire_owned().await {
-                Ok(permit) => permit,
-                Err(_) => return snapshot_fallback(&video),
-            };
-            let result = tokio::time::timeout(SNAPSHOT_TIMEOUT, extractor.streams(&video)).await;
-            drop(permit);
-            match result {
-                Ok(Ok(streams)) => PlaylistVideoInput {
-                    video_id: video.as_str().to_owned(),
-                    title: streams.title,
-                    uploader_name: streams.uploader,
-                    uploader_url: streams.uploader_url,
-                    thumbnail_url: streams.thumbnail_url,
-                    duration: Some(streams.duration),
-                },
-                _ => snapshot_fallback(&video),
-            }
-        }));
-    }
-    let mut inputs = Vec::with_capacity(handles.len());
-    for (video, handle) in video_ids.iter().zip(handles) {
-        let snapshot = handle.await.unwrap_or_else(|_| snapshot_fallback(video));
-        inputs.push(snapshot);
-    }
-    inputs
-}
-
-fn snapshot_fallback(video: &VideoId) -> PlaylistVideoInput {
-    PlaylistVideoInput {
-        video_id: video.as_str().to_owned(),
-        title: None,
-        uploader_name: None,
-        uploader_url: None,
-        thumbnail_url: None,
-        duration: None,
-    }
 }
 
 pub(crate) async fn add_videos<E>(

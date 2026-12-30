@@ -4,16 +4,17 @@
 use std::collections::HashMap;
 
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{StatusCode, header};
-use axum::middleware::from_fn;
+use axum::middleware::{Next, from_fn};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use extractor::Extractor;
 use maud::{Markup, html};
 
 use api::{
-    ApiState, SourceError, WebSession, WebSessionRejection, sanitize_next, security_headers,
+    ApiState, ResolvedWebSession, SourceError, WebSession, WebSessionRejection, sanitize_next,
+    security_headers,
 };
 
 use crate::layout::{SessionView, layout};
@@ -196,11 +197,41 @@ where
         ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
+            resolve_session::<E>,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
             api::rescope_session_cookie::<E>,
         ))
         .layer(from_fn(security_headers))
         .merge(crate::youtube_urls::routes())
         .with_state(state)
+}
+
+/// Looks the request's web session up once, before the page (decisions-d):
+/// the page's [`WebSession`] extractor reuses the answer, and a database
+/// that does not answer gets the 503 page here, so no page renders as
+/// signed out (or with default preferences) because of it. The static
+/// assets need no session.
+async fn resolve_session<E>(
+    State(state): State<ApiState<E>>,
+    mut request: Request,
+    next: Next,
+) -> Response
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    if request.uri().path().starts_with("/ui/static/") {
+        return next.run(request).await;
+    }
+    let resolved = WebSession::resolve(&state, request.headers()).await;
+    if matches!(resolved, Err(WebSessionRejection::Unavailable)) {
+        return unavailable_page();
+    }
+    request
+        .extensions_mut()
+        .insert(ResolvedWebSession(resolved));
+    next.run(request).await
 }
 
 /// `GET /ui/tw/{login}`: the minimal Twitch watch page. Logins that cannot
@@ -391,9 +422,7 @@ where
 {
     let session = session?;
     let db = state.db.as_ref()?;
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return None;
-    };
+    let user = &session.user;
     let rows = api::twitch_live_for_user(db.pool(), user.id).await.ok()?;
     rows.iter()
         .find(|row| row.login.eq_ignore_ascii_case(login))
@@ -446,6 +475,31 @@ pub fn not_enabled_page() -> Response {
         .into_response()
 }
 
+/// The body text of the 503 page.
+pub const UNAVAILABLE: &str = "Accounts are temporarily unavailable. Please try again in a minute.";
+
+/// The 503 page of an /ui route whose account database did not answer
+/// (decisions-d): the session may be valid, so it is not treated as
+/// signed out. The layout shell without a session, like the 404 page.
+pub fn unavailable_page() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Html(
+            layout(
+                "Temporarily unavailable",
+                None,
+                "",
+                html! {
+                    h1 { "Temporarily unavailable" }
+                    p { (UNAVAILABLE) }
+                },
+            )
+            .into_string(),
+        ),
+    )
+        .into_response()
+}
+
 /// The page of a signed-in user in the layout shell.
 fn signed_page(body: Markup, session: WebSession, title: &str) -> Response {
     let view = SessionView::from_session(&session);
@@ -464,6 +518,7 @@ async fn home(session: Result<WebSession, WebSessionRejection>) -> Response {
             session,
             crate::brand::NAME,
         ),
+        Err(WebSessionRejection::Unavailable) => unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => redirect("/ui/login"),
     }

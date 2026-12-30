@@ -5,7 +5,7 @@ use crate::validate_username;
 
 #[test]
 fn username_accepts_valid_names() {
-    for name in ["alice", "a", "üñíçødé", "user-123"] {
+    for name in ["alice", "a", "user-123", "Bob_Smith.2"] {
         assert!(
             validate_username(name).is_ok(),
             "valid username {name:?} accepted"
@@ -20,7 +20,21 @@ fn username_accepts_valid_names() {
 
 #[test]
 fn username_rejects_invalid_names() {
-    for name in ["", "   ", "\t\n", "abc\x00def"] {
+    // decisions-d (owner, item 17): a new name is plain ASCII, so accented
+    // letters (once accepted here), lookalikes, inner spaces and invisible
+    // characters are refused.
+    for name in [
+        "",
+        "   ",
+        "\t\n",
+        "abc\x00def",
+        "üñíçødé",
+        "alice bob",
+        "al\u{200b}ice",
+        "\u{0430}lice",
+        "ali\u{00a0}ce",
+        "alice@home",
+    ] {
         assert!(
             validate_username(name).is_err(),
             "invalid username {name:?} rejected"
@@ -30,6 +44,21 @@ fn username_rejects_invalid_names() {
     assert!(
         validate_username(&too_long).is_err(),
         "a 65-char username is rejected"
+    );
+}
+
+#[test]
+fn username_is_returned_trimmed() {
+    assert_eq!(validate_username("  alice \t"), Ok("alice"));
+    assert_eq!(
+        validate_username(&format!(" {} ", "a".repeat(64))).map(str::len),
+        Ok(64),
+        "the surrounding spaces do not count against the limit"
+    );
+    assert_eq!(
+        validate_username("é"),
+        Err(crate::USERNAME_CHARACTERS),
+        "the refusal names the allowed characters"
     );
 }
 

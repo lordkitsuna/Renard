@@ -101,6 +101,26 @@ db API: `create_device_session`, `list_sessions`, `delete_user_session`
 (`crates/db/src/sessions.rs`). The per-user cap removes the least recently
 used sessions.
 
+Since decisions-d `session_user` writes at most once a minute per session:
+only when `last_used_at` is over a minute old, or a device session's
+`expires_at` is more than a minute short of `now() + renew_secs`. So
+`last_used_at` (and the least-recently-used order of the cap) has minute
+resolution; a test that expects a use to reorder sessions must backdate
+`last_used_at` first.
+
+### Account limits (decisions-d)
+
+- Playlists: at most `db::MAX_USER_PLAYLISTS` (200) per user, checked
+  inside the `INSERT ... SELECT ... WHERE count < 200` of
+  `create_playlist` and `create_playlist_v1`; the 201st is
+  `DbError::LimitReached`, which the API answers as a 400 "You have
+  reached the limit of 200 playlists." (Piped body shape; `/v1/` plain
+  text). Creations racing at the limit may each pass.
+- Usernames: new accounts (`/register`, `/v1/account/register`, the
+  `create-user` CLI) are trimmed, then limited to ASCII letters, digits
+  and `_-.` (`auth::validate_username`, then lowercased). Login never
+  applies the rule, so older accounts with other characters still sign in.
+
 ## Index cleanup (decisions-c, migration 20261230000001)
 
 - `subscription_group_channels_subscription_idx` on

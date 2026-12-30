@@ -304,6 +304,58 @@ async fn a_device_session_renews_itself_on_use() {
     test_db.drop_schema().await;
 }
 
+/// decisions-d: a lookup writes `last_used_at` at most once a minute.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn last_used_is_refreshed_at_most_once_a_minute() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let user = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create succeeds");
+    db.create_session(user.id, b"web", 3600)
+        .await
+        .expect("session created");
+    let stamp = || async {
+        sqlx::query_scalar::<_, time::OffsetDateTime>(
+            "SELECT last_used_at FROM sessions WHERE token_hash = 'web'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("the stamp reads")
+    };
+
+    // Thirty seconds ago: a use within the minute writes nothing.
+    sqlx::query("UPDATE sessions SET last_used_at = now() - interval '30 seconds'")
+        .execute(db.pool())
+        .await
+        .expect("backdate succeeds");
+    let before = stamp().await;
+    db.session_user(b"web")
+        .await
+        .expect("lookup succeeds")
+        .expect("still valid");
+    assert_eq!(stamp().await, before, "a recent stamp is not rewritten");
+
+    // Two minutes ago: the use is stamped.
+    sqlx::query("UPDATE sessions SET last_used_at = now() - interval '2 minutes'")
+        .execute(db.pool())
+        .await
+        .expect("backdate succeeds");
+    let before = stamp().await;
+    db.session_user(b"web")
+        .await
+        .expect("lookup succeeds")
+        .expect("still valid");
+    let after = stamp().await;
+    assert!(
+        after - before >= time::Duration::seconds(110),
+        "an old stamp is refreshed: {before} -> {after}"
+    );
+    test_db.drop_schema().await;
+}
+
 #[tokio::test]
 #[ignore = "requires test database"]
 async fn sessions_are_listed_and_deleted_per_user() {
@@ -369,6 +421,13 @@ async fn the_session_cap_keeps_an_old_session_in_use() {
             .await
             .expect("session created");
     }
+    // decisions-d: a use refreshes `last_used_at` at most once a minute, so
+    // every session is made two minutes older first (keeping their order),
+    // as a phone used again later would be.
+    sqlx::query("UPDATE sessions SET last_used_at = last_used_at - interval '2 minutes'")
+        .execute(db.pool())
+        .await
+        .expect("backdate succeeds");
     // Using the phone makes it the most recent, though it is the oldest.
     db.session_user(b"phone")
         .await

@@ -139,6 +139,14 @@ fn csrf_token_is_stable_and_constant_time_compared() {
         csrf: csrf.clone(),
         token_hash: auth::hash_token(&token),
         user_id: uuid::Uuid::nil(),
+        user: db::User {
+            id: uuid::Uuid::nil(),
+            username: "alice".to_string(),
+            password_hash: String::new(),
+            is_admin: false,
+            history_enabled: true,
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
+        },
         prefs: crate::preferences::UiPrefs::default(),
     };
     assert!(verify_csrf(&session, &csrf));

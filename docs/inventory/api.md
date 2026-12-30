@@ -176,3 +176,29 @@ list in `crates/api/src/extensions.rs` (the single source of truth that the
   `?category=sponsor` is rejected (400).
 - `GET /clips/{clipId}` answers `{"videoId": "..."}` for a YouTube clip id
   (`youtube.com/clip/<id>`), cached `immutable`; unknown clips 404.
+
+## Accounts: lookups and database failures (decisions-d)
+
+- One session lookup per request: `api::session_memo::with_session_memo`
+  (installed in `server::app`, outside the login gate) gives each request a
+  task-local memo, and `session_memo::session_user` answers a token hash
+  already looked up in that request from it (the gate, `authenticate`, the
+  `WebSession` extractor, the cookie re-scoping, the SABR viewer check).
+  Deleting a session or user calls `session_memo::forget()`. The web UI
+  also resolves `WebSession` once in a middleware and keeps it as the
+  `ResolvedWebSession` request extension; `WebSession.user` carries the
+  account row, so pages no longer look the session up again.
+- A database failure while checking a credential is logged (`WARN
+  accounts: ... failed`) and answered 503 ("Accounts are temporarily
+  unavailable. Please try again in a minute."), never as signed out: the
+  bearer token / API key check of every route (was a 500), the login gate
+  (JSON 503, `code: unavailable` under `/x/`, a short HTML page for web
+  pages; was a 401 or the sign-in redirect), the web session
+  (`WebSessionRejection::Unavailable`, the UI's 503 page; was the sign-in
+  redirect or a signed-out page), and the stored preferences (`load_prefs`;
+  was the defaults with a 200). Answers with a working database are
+  unchanged.
+- Playlist video snapshots (adding videos, imports) fetch at most 4 videos
+  at once, starting one every 50 ms (`playlists/snapshots.rs`); a 5,000-video
+  import takes at least about four minutes. The fetches end with the
+  request.

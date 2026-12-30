@@ -87,6 +87,8 @@ impl Db {
     }
 
     /// Create a new empty playlist owned by the user; returns its id.
+    /// [`DbError::LimitReached`] when the user already has
+    /// [`crate::MAX_USER_PLAYLISTS`], as for [`Db::create_playlist`].
     pub async fn create_playlist_v1(
         &self,
         user_id: Uuid,
@@ -94,17 +96,20 @@ impl Db {
         description: &str,
         thumbnail_url: Option<&str>,
     ) -> Result<Uuid, DbError> {
-        let row: (Uuid,) = sqlx::query_as(
+        let row: Option<(Uuid,)> = sqlx::query_as(
             "INSERT INTO playlists (user_id, service, name, description, thumbnail_url) \
-             VALUES ($1, 'youtube', $2, $3, $4) RETURNING id",
+             SELECT $1, 'youtube', $2, $3, $4 \
+             WHERE (SELECT count(*) FROM playlists WHERE user_id = $1) < $5 \
+             RETURNING id",
         )
         .bind(user_id)
         .bind(name)
         .bind(description)
         .bind(thumbnail_url)
-        .fetch_one(&self.pool)
+        .bind(crate::MAX_USER_PLAYLISTS)
+        .fetch_optional(&self.pool)
         .await?;
-        Ok(row.0)
+        row.map(|row| row.0).ok_or(crate::playlists::PLAYLIST_LIMIT)
     }
 
     /// Update the playlist owned by the user, including the thumbnail

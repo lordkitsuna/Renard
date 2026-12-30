@@ -18,7 +18,7 @@ use extractor::Extractor;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::accounts::{LoginOutcome, perform_login};
+use crate::accounts::{ACCOUNTS_UNAVAILABLE, LoginOutcome, perform_login, storage_warning};
 use crate::api_error::ApiError;
 use crate::client_addr::PeerAddr;
 use crate::config::ApiState;
@@ -90,18 +90,26 @@ pub struct WebSession {
     pub token_hash: Vec<u8>,
     /// The signed-in user.
     pub user_id: uuid::Uuid,
+    /// The signed-in user's account row, as the session lookup found it
+    /// (decisions-d: handlers use it instead of looking the session up
+    /// again).
+    pub user: db::User,
     /// The user's web UI preferences (prefs-2: every page applies them).
     pub prefs: crate::preferences::UiPrefs,
 }
 
 /// The rejection of [`WebSession`]: the 404 of an instance without an
-/// account database, else the 401 of a request without a valid cookie.
-#[derive(Debug)]
+/// account database, the 401 of a request without a valid cookie, or the
+/// 503 of a database that did not answer.
+#[derive(Debug, Clone)]
 pub enum WebSessionRejection {
     /// The instance has no account database.
     NotEnabled,
     /// The request carries no valid `rp_session` cookie.
     Unauthorized,
+    /// The session or the user's preferences could not be read (logged).
+    /// Not a sign-out: the cookie may well be valid.
+    Unavailable,
 }
 
 impl IntoResponse for WebSessionRejection {
@@ -115,7 +123,57 @@ impl IntoResponse for WebSessionRejection {
                 Json(json!({"error": "unauthorized", "message": "Not signed in."})),
             )
                 .into_response(),
+            Self::Unavailable => ApiError::service_unavailable(ACCOUNTS_UNAVAILABLE)
+                .user_facing()
+                .into_response(),
         }
+    }
+}
+
+/// The outcome of a request's [`WebSession`] lookup, kept as a request
+/// extension so that a later extractor reuses it (the web UI resolves it
+/// once in a middleware, before the page handler runs).
+#[derive(Debug, Clone)]
+pub struct ResolvedWebSession(pub Result<WebSession, WebSessionRejection>);
+
+impl WebSession {
+    /// The web session of a request with these headers.
+    ///
+    /// # Errors
+    /// [`WebSessionRejection::NotEnabled`] without an account database,
+    /// `Unauthorized` without a valid `rp_session` cookie, `Unavailable`
+    /// (logged) when the session or the preferences cannot be read.
+    pub async fn resolve<E>(
+        state: &ApiState<E>,
+        headers: &HeaderMap,
+    ) -> Result<Self, WebSessionRejection> {
+        let Some(db) = &state.db else {
+            return Err(WebSessionRejection::NotEnabled);
+        };
+        let Some(token) = cookie_token(headers) else {
+            return Err(WebSessionRejection::Unauthorized);
+        };
+        let hash = auth::hash_token(&token);
+        let found = crate::session_memo::session_user(db, &hash)
+            .await
+            .map_err(|error| {
+                storage_warning("looking up a web session", &error);
+                WebSessionRejection::Unavailable
+            })?;
+        let Some((user, _session)) = found else {
+            return Err(WebSessionRejection::Unauthorized);
+        };
+        let prefs = crate::preferences::load_prefs(state, user.id)
+            .await
+            .map_err(|_| WebSessionRejection::Unavailable)?;
+        Ok(Self {
+            csrf: csrf_token(&token),
+            token_hash: hash,
+            user_id: user.id,
+            username: user.username.clone(),
+            user,
+            prefs,
+        })
     }
 }
 
@@ -129,26 +187,14 @@ where
         parts: &mut Parts,
         state: &ApiState<E>,
     ) -> Result<Self, Self::Rejection> {
-        let Some(db) = &state.db else {
-            return Err(WebSessionRejection::NotEnabled);
-        };
-        let Some(token) = cookie_token(&parts.headers) else {
-            return Err(WebSessionRejection::Unauthorized);
-        };
-        let hash = auth::hash_token(&token);
-        let (user, _session) = db
-            .session_user(&hash)
-            .await
-            .map_err(|_| WebSessionRejection::Unauthorized)?
-            .ok_or(WebSessionRejection::Unauthorized)?;
-        let prefs = crate::preferences::load_prefs(state, user.id).await;
-        Ok(Self {
-            csrf: csrf_token(&token),
-            token_hash: hash,
-            user_id: user.id,
-            username: user.username,
-            prefs,
-        })
+        if let Some(ResolvedWebSession(resolved)) = parts.extensions.get::<ResolvedWebSession>() {
+            return resolved.clone();
+        }
+        let resolved = Self::resolve(state, &parts.headers).await;
+        parts
+            .extensions
+            .insert(ResolvedWebSession(resolved.clone()));
+        resolved
     }
 }
 
@@ -265,6 +311,7 @@ where
                 .into_response();
         }
         Err(WebSessionRejection::Unauthorized) => return redirect("/ui/login"),
+        Err(rejection @ WebSessionRejection::Unavailable) => return rejection.into_response(),
     };
     let fields = parse_form(&String::from_utf8_lossy(&body));
     let Some(csrf) = fields.get("csrf") else {
@@ -283,6 +330,7 @@ where
             .user_facing()
             .into_response();
     }
+    crate::session_memo::forget();
     (
         StatusCode::SEE_OTHER,
         [(header::LOCATION, "/ui/login")],

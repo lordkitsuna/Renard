@@ -198,15 +198,14 @@ where
     let login = format!("/ui/login?next={PAGE}");
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => return crate::pages::redirect(&login),
     };
     let Some(db) = state.db.as_ref() else {
         return crate::pages::not_enabled_page();
     };
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect(&login);
-    };
+    let user = &session.user;
     let before = query
         .get("before")
         .and_then(|v| v.parse::<i128>().ok())

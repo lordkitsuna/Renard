@@ -183,15 +183,14 @@ where
 {
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => return crate::pages::redirect(LOGIN_TARGET),
     };
     let Some(db) = &state.db else {
         return crate::pages::not_enabled_page();
     };
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect(LOGIN_TARGET);
-    };
+    let user = &session.user;
     let rows = match db.list_subscriptions(user.id, SERVICE).await {
         Ok(rows) => rows,
         Err(_) => {
@@ -254,6 +253,7 @@ where
     }
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => return crate::pages::redirect(LOGIN_TARGET),
     };
@@ -313,9 +313,7 @@ where
         }
     };
     let db = state.db.as_ref().expect("the database was checked above");
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect(LOGIN_TARGET);
-    };
+    let user = &session.user;
     let ids: Vec<String> = parsed
         .channels
         .iter()
@@ -362,6 +360,7 @@ where
     }
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => return crate::pages::redirect(LOGIN_TARGET),
     };
@@ -386,9 +385,7 @@ where
         return text(StatusCode::BAD_REQUEST, TOO_MANY_LOGINS);
     }
     let db = state.db.as_ref().expect("the database was checked above");
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect(LOGIN_TARGET);
-    };
+    let user = &session.user;
     let result = match api::import_twitch_follows(&state, db, user.id, &logins).await {
         Ok(result) => result,
         Err(error) => return error.into_response(),

@@ -287,16 +287,13 @@ where
     // The remember-positions form under the header: only for a signed-in
     // user with an account database, hidden when the lookup fails.
     let prefs: Option<Markup> = match (session.as_ref().ok(), state.db.as_ref()) {
-        (Some(session), Some(db)) => match db.session_user(&session.token_hash).await {
-            Ok(Some((user, _))) => match playlist_remember(db, &user, &id).await {
-                Ok(remember) => Some(crate::playlist_prefs::prefs_form(
-                    &session.csrf,
-                    &id,
-                    remember,
-                )),
-                Err(_) => None,
-            },
-            _ => None,
+        (Some(session), Some(db)) => match playlist_remember(db, &session.user, &id).await {
+            Ok(remember) => Some(crate::playlist_prefs::prefs_form(
+                &session.csrf,
+                &id,
+                remember,
+            )),
+            Err(_) => None,
         },
         _ => None,
     };

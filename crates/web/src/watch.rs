@@ -653,12 +653,9 @@ where
     let list_id = query.get("list").map(String::as_str).unwrap_or("");
     let no_history = match (state.db.as_ref(), session.as_ref().ok()) {
         (Some(db), Some(session)) if crate::playlist::valid_playlist_id(list_id) => {
-            match db.session_user(&session.token_hash).await {
-                Ok(Some((user, _))) => match playlist_remember(db, &user, list_id).await {
-                    Ok(remember) => !remember,
-                    Err(_) => false,
-                },
-                _ => false,
+            match playlist_remember(db, &session.user, list_id).await {
+                Ok(remember) => !remember,
+                Err(_) => false,
             }
         }
         _ => false,

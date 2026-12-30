@@ -12,7 +12,7 @@ mod tokens;
 
 pub use rescope::rescope_session_cookie;
 pub(crate) use session::ui_router;
-pub use session::{WebSession, WebSessionRejection, security_headers};
+pub use session::{ResolvedWebSession, WebSession, WebSessionRejection, security_headers};
 pub use tokens::{
     cookie_token, parse_form, parse_form_values, request_origin_ok, sanitize_next, verify_csrf,
 };

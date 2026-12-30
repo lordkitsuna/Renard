@@ -79,6 +79,7 @@ where
     let fields = parse_form(&String::from_utf8_lossy(&body));
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             let next = sanitize_next(
@@ -107,10 +108,8 @@ where
         }
     };
     let db = state.db.as_ref().expect("the database was checked above");
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect("/ui/login");
-    };
-    if let Err(error) = set_playlist_remember(db, &user, &playlist_id, remember).await {
+    let user = &session.user;
+    if let Err(error) = set_playlist_remember(db, user, &playlist_id, remember).await {
         return error.into_response();
     }
     let default_next = format!("/ui/playlist/{playlist_id}");

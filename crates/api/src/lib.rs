@@ -54,6 +54,7 @@ mod sabr_serve;
 mod sabr_token_source;
 mod search;
 mod send_limit;
+pub mod session_memo;
 mod sponsors;
 mod stream_urls;
 mod streams;
@@ -154,8 +155,9 @@ pub use crate::viewer_streams::{SignedInAttempt, ViewerStreams, viewer_streams};
 pub use crate::vod_chat::{TwitchVodChat, VodChatCache, VodChatFetch, VodChatSource};
 pub use crate::web_feed::{feed_seen_at, touch_feed_seen, watched_video_ids};
 pub use crate::web_session::{
-    WebSession, WebSessionRejection, cookie_token, parse_form, parse_form_values,
-    request_origin_ok, rescope_session_cookie, sanitize_next, security_headers, verify_csrf,
+    ResolvedWebSession, WebSession, WebSessionRejection, cookie_token, parse_form,
+    parse_form_values, request_origin_ok, rescope_session_cookie, sanitize_next, security_headers,
+    verify_csrf,
 };
 pub use crate::x_chat_twitch::{
     ChatSendFuture, DeviceStart, LinkStartError, LinkStatus, SendOutcome, TwitchAccountView,
