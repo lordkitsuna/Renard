@@ -103,7 +103,7 @@ impl Db {
         let rows = sqlx::query_scalar::<_, String>(
             "SELECT channels.channel_id FROM subscription_group_channels AS channels \
              JOIN subscription_groups AS groups ON groups.id = channels.group_id \
-             WHERE channels.user_id = $1 AND channels.group_id = $2",
+             WHERE channels.user_id = $1 AND groups.user_id = $1 AND channels.group_id = $2",
         )
         .bind(user_id)
         .bind(group_id)
@@ -133,7 +133,9 @@ impl Db {
         Ok(())
     }
 
-    /// Link a channel to a group owned by the user; a second call is a no-op.
+    /// Link a channel to a group owned by the user; a second call is a no-op,
+    /// and so is a group of another user (sec-accounts: the statement itself
+    /// checks the owner, not only its callers).
     pub async fn add_group_channel(
         &self,
         user_id: Uuid,
@@ -143,7 +145,8 @@ impl Db {
     ) -> Result<(), DbError> {
         sqlx::query(
             "INSERT INTO subscription_group_channels (group_id, user_id, service, channel_id) \
-             VALUES ($1, $2, $3, $4) \
+             SELECT groups.id, groups.user_id, $3, $4 FROM subscription_groups AS groups \
+             WHERE groups.id = $1 AND groups.user_id = $2 \
              ON CONFLICT (group_id, channel_id) DO NOTHING",
         )
         .bind(group_id)

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::accounts::{
-    CreateAccountError, LoginRefusal, NOT_ENABLED, check_login, check_password, create_account,
+    CreateAccountError, LoginRefusal, NOT_ENABLED, check_login, confirm_password, create_account,
     register_attempt, start_session,
 };
 use crate::client_addr::PeerAddr;
@@ -136,8 +136,10 @@ pub(crate) async fn ltsync_delete<E>(
         .password
         .filter(|password| !password.trim().is_empty())
         .ok_or_else(|| LtError::bad_request(INVALID_REQUEST))?;
-    if !check_password(&password, &user.password_hash).await {
-        return Err(LtError::unauthorized(INVALID_PASSWORD));
+    match confirm_password(&state, &user, &password).await {
+        Ok(true) => {}
+        Ok(false) => return Err(LtError::unauthorized(INVALID_PASSWORD)),
+        Err(retry_after) => return Err(LtError::limited(retry_after)),
     }
     db.delete_user(user.id)
         .await

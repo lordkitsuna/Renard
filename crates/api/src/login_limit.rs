@@ -82,8 +82,9 @@ impl LoginLimiter {
     /// Counts one failed attempt for the key, starting a new window when
     /// the key is absent or its window has expired. When the map already
     /// holds `MAX_KEYS` keys and the key is new, expired entries are
-    /// dropped first; if it is still full, the entry with the oldest
-    /// window start is evicted, so the map never exceeds `MAX_KEYS`.
+    /// dropped first; if it is still full, the entry with the fewest
+    /// failures (the oldest window start among those) is evicted, so the
+    /// map never exceeds `MAX_KEYS`.
     pub fn record_failure(&self, key: &str, now: Instant) {
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         count(&mut entries, key, now);
@@ -134,9 +135,12 @@ fn count(entries: &mut HashMap<String, Entry>, key: &str, now: Instant) {
             elapsed_since(entry.window_start, now) < Duration::from_secs(WINDOW_SECS)
         });
         if entries.len() >= MAX_KEYS {
+            // The fewest failures go first, then the oldest window
+            // (sec-accounts): a flood of one-off keys must not push out
+            // the entry of a name that is being guessed and is blocked.
             let oldest = entries
                 .iter()
-                .min_by_key(|(_, entry)| entry.window_start)
+                .min_by_key(|(_, entry)| (entry.failures, entry.window_start))
                 .map(|(name, _)| name.clone());
             if let Some(name) = oldest {
                 entries.remove(&name);
@@ -162,11 +166,33 @@ pub fn name_key(name: &str) -> String {
     format!("name:{name}")
 }
 
-/// The key of a resolved client address: `addr:<address>`; requests whose
+/// The key of a resolved client address: `addr:<address>` (an IPv6
+/// client counts as its /64, see [`address_bucket`]); requests whose
 /// client address cannot be resolved at all share the single "unknown"
 /// bucket.
 pub fn addr_key(client: Option<IpAddr>) -> String {
-    client.map_or_else(|| "unknown".to_string(), |ip| format!("addr:{ip}"))
+    client.map_or_else(
+        || "unknown".to_string(),
+        |ip| format!("addr:{}", address_bucket(ip)),
+    )
+}
+
+/// The address a limit counts a client as: an IPv4 address (or an
+/// IPv4-mapped IPv6 one) as itself, any other IPv6 address as its /64
+/// network (sec-accounts). One subscriber usually holds a whole /64, so
+/// counting single IPv6 addresses would hand a client an unlimited supply
+/// of fresh buckets.
+pub fn address_bucket(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let segments = v6.segments();
+            format!(
+                "{:x}:{:x}:{:x}:{:x}::/64",
+                segments[0], segments[1], segments[2], segments[3]
+            )
+        }
+    }
 }
 
 #[cfg(test)]

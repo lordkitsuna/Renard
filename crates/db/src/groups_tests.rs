@@ -172,6 +172,59 @@ async fn group_ownership_isolation() {
     test_db.drop_schema().await;
 }
 
+/// sec-accounts: a channel cannot be linked into another user's group, even
+/// by a caller that skipped the ownership check.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn add_group_channel_ignores_foreign_group() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let owner = db
+        .create_user("owner", "hash", false)
+        .await
+        .expect("create owner succeeds");
+    let other = db
+        .create_user("other", "hash", false)
+        .await
+        .expect("create other succeeds");
+    let channel = "UC01234567890123456789AB";
+    db.subscribe(other.id, "youtube", channel)
+        .await
+        .expect("subscribe succeeds");
+    let group_id = Uuid::new_v4();
+    db.create_group(owner.id, group_id, "Mine")
+        .await
+        .expect("create group succeeds");
+
+    db.add_group_channel(other.id, group_id, "youtube", channel)
+        .await
+        .expect("a foreign group is a no-op, not an error");
+
+    for user in [owner.id, other.id] {
+        let channels = db
+            .group_channels(user, group_id)
+            .await
+            .expect("list channels succeeds");
+        assert!(
+            channels.is_empty(),
+            "nothing was linked into another user's group: {channels:?}"
+        );
+    }
+    db.subscribe(owner.id, "youtube", channel)
+        .await
+        .expect("subscribe succeeds");
+    db.add_group_channel(owner.id, group_id, "youtube", channel)
+        .await
+        .expect("add channel succeeds");
+    let channels = db
+        .group_channels(owner.id, group_id)
+        .await
+        .expect("list channels succeeds");
+    assert_eq!(channels, [channel], "the owner can still link the same channel");
+
+    test_db.drop_schema().await;
+}
+
 /// Each listed group carries its own members, and only its owner's.
 #[tokio::test]
 #[ignore = "requires test database"]

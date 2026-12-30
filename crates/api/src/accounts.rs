@@ -22,7 +22,7 @@ use serde_json::json;
 use crate::api_error::ApiError;
 use crate::client_addr::{self, PeerAddr};
 use crate::config::ApiState;
-use crate::login_limit::{ADDR_LIMIT, NAME_LIMIT, REGISTER_ADDR_LIMIT, addr_key, name_key};
+use crate::login_limit::{self, ADDR_LIMIT, NAME_LIMIT, REGISTER_ADDR_LIMIT, addr_key, name_key};
 
 pub(crate) const NOT_ENABLED: &str = "Accounts are not enabled on this instance.";
 const INVALID_REQUEST: &str = "Invalid request sent.";
@@ -132,11 +132,15 @@ pub(crate) fn login_limited(retry_after: u64) -> Response {
 }
 
 /// The key of a register attempt from the resolved client address:
-/// `reg:<address>`, the shared `reg:unknown` bucket when the address
-/// cannot be resolved at all (apart from the login bucket of such
-/// clients, so failed logins never block registering and back).
+/// `reg:<address>` (an IPv6 client as its /64), the shared `reg:unknown`
+/// bucket when the address cannot be resolved at all (apart from the login
+/// bucket of such clients, so failed logins never block registering and
+/// back).
 fn register_key(client: Option<IpAddr>) -> String {
-    client.map_or_else(|| "reg:unknown".to_string(), |ip| format!("reg:{ip}"))
+    client.map_or_else(
+        || "reg:unknown".to_string(),
+        |ip| format!("reg:{}", login_limit::address_bucket(ip)),
+    )
 }
 
 /// Counts one register attempt of the request's client (every attempt
@@ -296,6 +300,26 @@ pub(crate) async fn check_password(password: &str, stored: &str) -> bool {
     tokio::task::spawn_blocking(move || auth::verify_password(&password, &stored))
         .await
         .expect("verify worker joined")
+}
+
+/// Whether `password` is the signed-in user's own, for a route that asks
+/// for it again (account deletion). sec-accounts: the guess counts against
+/// the account name's login limit, so a stolen session cannot try
+/// passwords without end; `Err(retry_after_secs)` once the name is blocked.
+/// A right password clears the name's counter.
+pub(crate) async fn confirm_password<E>(
+    state: &ApiState<E>,
+    user: &db::User,
+    password: &str,
+) -> Result<bool, u64> {
+    let key = name_key(&user.username);
+    let limiter = &state.login_limiter;
+    limiter.attempt(&key, NAME_LIMIT, Instant::now())?;
+    let right = check_password(password, &user.password_hash).await;
+    if right {
+        limiter.clear(&key);
+    }
+    Ok(right)
 }
 
 /// Register a new account and start its session.
@@ -522,7 +546,7 @@ pub(crate) async fn delete_user<E>(
     State(state): State<ApiState<E>>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<UsernameResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let Some(db) = &state.db else {
         return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
@@ -533,15 +557,18 @@ pub(crate) async fn delete_user<E>(
         .password
         .filter(|password| !password.trim().is_empty())
         .ok_or_else(|| ApiError::invalid_request(INVALID_REQUEST).user_facing())?;
-    if !check_password(&password, &user.password_hash).await {
-        return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing());
+    match confirm_password(&state, &user, &password).await {
+        Ok(true) => {}
+        Ok(false) => return Err(ApiError::unauthorized(BAD_CREDENTIALS).user_facing()),
+        Err(retry_after) => return Ok(login_limited(retry_after)),
     }
     db.delete_user(user.id)
         .await
         .map_err(|_| ApiError::unavailable("user deletion failed").user_facing())?;
     Ok(Json(UsernameResponse {
         username: user.username,
-    }))
+    })
+    .into_response())
 }
 
 #[cfg(test)]
