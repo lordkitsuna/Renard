@@ -524,6 +524,46 @@ async fn playback_unknown_channel_is_not_found() {
 }
 
 #[tokio::test]
+async fn playback_rejects_a_login_that_is_not_plain_without_a_request() {
+    let stub = Stub::start().await;
+    for bad in ["//evil.example/x", "../vod/1", "chan?x=1", "Chan", ""] {
+        assert!(
+            matches!(
+                stub.playback_source().playback(bad).await,
+                Err(SourceError::NotFound)
+            ),
+            "{bad:?} must be refused"
+        );
+    }
+    assert_eq!(stub.request_count(), 0, "nothing is fetched for a bad login");
+}
+
+#[tokio::test]
+async fn playback_ignores_a_hostile_login_in_the_answer() {
+    let stub = Stub::start().await;
+    let mut user = playback_user(live_stream_with_game());
+    user["login"] = json!("//evil.example/steal");
+    stub.push(200, &playback_body(user, Some(playback_token())));
+    stub.push_ct(200, USHER_MASTER, "application/vnd.apple.mpegurl");
+    let playback = stub
+        .playback_source()
+        .playback("coolchan")
+        .await
+        .expect("live playback");
+    let master = Url::parse(&playback.master_url).expect("the master url parses");
+    assert_eq!(
+        master.host_str(),
+        Some("127.0.0.1"),
+        "the token stays on the usher host: {master}"
+    );
+    assert!(
+        master.path().ends_with("/coolchan.m3u8"),
+        "the requested login names the playlist: {master}"
+    );
+    assert_eq!(playback.login, "coolchan", "the hostile login is dropped");
+}
+
+#[tokio::test]
 async fn playback_live_without_token_is_unavailable() {
     let stub = Stub::start().await;
     stub.push(

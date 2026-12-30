@@ -41,7 +41,7 @@ impl RydClient {
         if !response.status().is_success() {
             return None;
         }
-        let value: serde_json::Value = response.json().await.ok()?;
+        let value = super::http::json_body(response).await?;
         value.get("rating").and_then(serde_json::Value::as_f64)
     }
 }

@@ -242,6 +242,12 @@ impl TwitchSource {
         login: &str,
         auth: Option<&str>,
     ) -> Result<LivePlayback, SourceError> {
+        // The login becomes a path segment of the usher URL that carries the
+        // (possibly account-bound) playback token: anything but a plain
+        // login could point that URL at another host or path.
+        if !is_login(login) {
+            return Err(SourceError::NotFound);
+        }
         let parsed = self
             .gql_as(
                 "PlaybackAccessToken",
@@ -256,7 +262,11 @@ impl TwitchSource {
         let Some(user) = data.user else {
             return Err(SourceError::NotFound);
         };
-        let login = user.login.clone().unwrap_or_else(|| login.to_owned());
+        let login = user
+            .login
+            .clone()
+            .filter(|returned| is_login(returned))
+            .unwrap_or_else(|| login.to_owned());
         let Some(stream) = user.stream.as_ref() else {
             return Err(SourceError::Unavailable {
                 reason: "channel is offline".to_owned(),
@@ -530,6 +540,15 @@ impl Source for TwitchSource {
             reason: "not implemented yet".to_owned(),
         })
     }
+}
+
+/// Whether `login` is a plain Twitch login (`[a-z0-9_]{1,25}`), the only
+/// text the usher URL takes as its path segment.
+fn is_login(login: &str) -> bool {
+    (1..=25).contains(&login.len())
+        && login
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
 /// Extracts a Twitch login from a bare login, an `@handle` or a
