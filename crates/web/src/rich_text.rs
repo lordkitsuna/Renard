@@ -108,9 +108,10 @@ fn pieces(html: &str) -> Vec<Piece> {
     out
 }
 
-/// Where a link goes on this site: `(href, seek)` — `seek` set when it is
-/// a timestamp of `video` (the page's own video). `None`: not a link we
-/// keep (no http(s)).
+/// Where a link goes on this site: `(href, seek, external)` — `seek` set
+/// when it is a timestamp of `video` (the page's own video), `external`
+/// when it leaves the site (a new tab). `None`: not a link we keep (no
+/// http(s)).
 fn target(url: &str, video: &str) -> Option<(String, Option<u64>, bool)> {
     let rest = url
         .strip_prefix("https://")

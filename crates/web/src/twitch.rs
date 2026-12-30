@@ -1,12 +1,12 @@
 //! The Twitch watch pages (`/ui/tw/{login}` and `/ui/tw/v/{id}`).
 //!
-//! The live page renders what the database already knows about the channel
-//! (the poller's live row): LIVE badge, title, viewers, game, start time,
-//! and a player slot carrying the login. It fetches no stream data itself:
-//! the player script (`/ui/static/twitch.js`) calls
+//! The live page renders the channel's live row (the poller's, or Twitch's
+//! own answer for a channel the user does not follow): LIVE badge, title,
+//! viewers, start time, and a player slot carrying the login. It fetches
+//! no stream data itself: the player script (`/ui/static/twitch.js`) calls
 //! `/x/streams/twitch/{login}` and starts Shaka with the proxied master
-//! playlist. A channel the poller has never seen as live gets a short "not
-//! live" page instead of a player, and an unusable login renders a plain
+//! playlist. A channel that is not live gets a short "not live" page
+//! instead of a player, and an unusable login renders a plain
 //! not-found page. Below the player or the offline notice both variants of
 //! the page list the channel's past broadcasts (from the VOD source), each
 //! linking to the VOD page.

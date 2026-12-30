@@ -57,3 +57,12 @@ fn url_decode_keeps_invalid_escapes_literally() {
     assert_eq!(url_decode("50%"), "50%");
     assert_eq!(url_decode("plus+sign"), "plus+sign");
 }
+
+#[test]
+fn url_decode_restores_multibyte_characters() {
+    assert_eq!(url_decode("h%C3%A9llo"), "h\u{00e9}llo");
+    let text = "caf\u{00e9} \u{1f98a}";
+    assert_eq!(url_decode(&url_encode(text)), text);
+    // Raw (unescaped) multibyte characters pass through unchanged.
+    assert_eq!(url_decode("h\u{00e9}llo"), "h\u{00e9}llo");
+}

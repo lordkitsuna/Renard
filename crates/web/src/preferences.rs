@@ -19,7 +19,7 @@ use api::{
     WebSessionRejection, parse_form,
 };
 
-use crate::api_keys::{form_checks, render};
+use crate::api_keys::form_checks;
 use crate::youtube_cookies::Notice;
 
 /// The keys of the settings form's checkboxes (absent means off).
@@ -263,20 +263,11 @@ where
             text: error.message().to_owned(),
         },
     };
-    let keys = match &state.db {
-        Some(db) => db.list_api_keys(user).await.unwrap_or_default(),
-        None => Vec::new(),
-    };
     let notices = crate::api_keys::SectionNotices {
         prefs: Some(notice),
         ..crate::api_keys::SectionNotices::default()
     };
-    let sections = crate::api_keys::settings_sections(&state, user, &session.csrf, notices).await;
-    render(
-        &session,
-        "Settings",
-        crate::api_keys::settings_page_body(&keys, &session.csrf, None, &sections),
-    )
+    crate::api_keys::settings_after_post(&state, &session, user, notices).await
 }
 
 /// `POST /ui/prefs`: a change made in the player that should stick (only
