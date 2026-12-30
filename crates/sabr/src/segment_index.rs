@@ -81,7 +81,12 @@ pub fn parse_mp4_sidx(data: &[u8]) -> Option<SegmentIndex> {
         } else if size_word == 0 {
             size = (data.len() - offset) as u64;
         }
-        if size < 8 || offset as u64 + size > data.len() as u64 {
+        // A hostile 64-bit `largesize` must not overflow the end check.
+        if size < 8
+            || (offset as u64)
+                .checked_add(size)
+                .is_none_or(|end| end > data.len() as u64)
+        {
             return None;
         }
         if kind == b"sidx" {

@@ -302,10 +302,15 @@ impl<'a> Reader<'a> {
 
     fn read_field(&mut self) -> Result<(u32, Value<'a>), ProtoError> {
         let tag = self.read_raw_varint()?;
-        let field_number = (tag >> 3) as u32;
-        if field_number == 0 || field_number >= 1 << 29 {
-            return Err(ProtoError::InvalidFieldNumber(field_number));
+        // Checked on the full 64-bit tag: a cast first would wrap a huge
+        // field number into the valid range.
+        let wide_field_number = tag >> 3;
+        if wide_field_number == 0 || wide_field_number >= 1 << 29 {
+            return Err(ProtoError::InvalidFieldNumber(
+                u32::try_from(wide_field_number).unwrap_or(u32::MAX),
+            ));
         }
+        let field_number = wide_field_number as u32;
         let wire = WireType::from_tag_bits((tag & 0b111) as u8)?;
         let value = match wire {
             WireType::Varint => Value::Varint(self.read_raw_varint()?),

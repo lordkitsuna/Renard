@@ -118,6 +118,13 @@ fn malformed_input_is_rejected_with_typed_errors() {
             vec![0x80, 0x80, 0x80, 0x80, 0x10],
             ProtoError::InvalidFieldNumber(1 << 29),
         ),
+        (
+            // Field number (1 << 32) + 1: a u32 cast would wrap it to the
+            // valid field 1.
+            "field number past u32",
+            vec![0x88, 0x80, 0x80, 0x80, 0x80, 0x01],
+            ProtoError::InvalidFieldNumber(u32::MAX),
+        ),
     ];
     for (name, bytes, expected) in cases {
         let mut reader = Reader::new(&bytes);

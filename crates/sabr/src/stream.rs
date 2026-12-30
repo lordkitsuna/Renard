@@ -23,14 +23,14 @@
 //! # Init segments and the timeline
 //!
 //! Init segments arrive in-band as UMP media marked `isInitializationSegment`
-//! in the media header (see `docs/inventory/sabr-wire.md`); the driver
-//! delivers each format's init at most once per session and re-delivers it
-//! after a seek. The timeline is built the same way: from media headers
-//! **as they arrive**. We deliberately do NOT parse an MP4 `sidx` box: a
-//! SABR-only session has no byte-range-addressable media file to take an
-//! index from, the media headers already carry exact per-segment
-//! `startMs`/`durationMs`, and every estimate we need (see the seek
-//! policy) is derived from segments we have already seen. If a server
+//! in the media header (see `docs/inventory/sabr-wire.md`). A SABR init
+//! push carries `init ‖ index`: the container index (MP4 `sidx` or WebM
+//! `Cues`, [`crate::segment_index`]) seeds the whole timeline at init
+//! time, and media headers fill in rows **as they arrive**; pushed media
+//! is matched to its seeded row by stream offset (`anchor_sequence`),
+//! since YouTube's own segment numbers live in a different space. A
+//! format YouTube never pushes can be seeded from a plain range GET of
+//! its `init ‖ index` ([`SabrStream::seed_init_and_index`]). If a server
 //! streams media for a format but never sends its init segment, there is
 //! nothing this layer can do — the format can only be served by a plain
 //! range GET against its init URL (the yt-sabr-3b proxy path) — so
@@ -1066,7 +1066,16 @@ async fn run_pump(
                 }
             }
             item = session.next_item() => match item {
-                None => break, // queue closed: the driver is gone
+                // Queue closed: the driver is gone. Its EndOfStream item
+                // is lost when the queue was full as it ended, so keep the
+                // cause it recorded instead of reporting a clean end.
+                None => {
+                    let reason = session.terminal_error();
+                    finish(&shared, &notify, reason);
+                    session.request_close();
+                    drop(session); // stops the driver task
+                    return;
+                }
                 Some(SabrItem::Segment(segment)) => {
                     if !deliver(&shared, &notify, segment) {
                         break; // oversized segment: stream ended

@@ -338,13 +338,14 @@ impl SabrTransport for HttpSabrTransport {
 const BROWSER_ORIGIN: &str = "https://www.youtube.com";
 const BROWSER_REFERER: &str = "https://www.youtube.com/";
 
-/// The two content types this transport can ask for or receive.
+/// The request body's content type (non-browser sessions; the browser's
+/// `fetch` sends none).
 pub const REQUEST_CONTENT_TYPE: &str = "application/octet-stream";
-/// Media parts inside a UMP response use this content type; the response
-/// stream itself is `application/vnd.yt-ump` (what we send in `Accept` and
-/// what YouTube returns). Both describe the same protocol and are accepted.
+/// The UMP response content type: what we send in `Accept` and what
+/// YouTube returns.
 pub const ACCEPT_CONTENT_TYPE: &str = "application/vnd.yt-ump";
-/// Alternate media content type observed in upstream implementations.
+/// Alternate response content type observed in upstream implementations;
+/// accepted like [`ACCEPT_CONTENT_TYPE`].
 pub const USTREAMER_CONTENT_TYPE: &str = "application/vnd.youtube.yt-ustreamer";
 
 /// Wrap a byte stream so that a gap of longer than [`READ_IDLE_TIMEOUT_SECS`]

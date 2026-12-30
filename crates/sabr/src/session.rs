@@ -922,9 +922,6 @@ impl DriverVars {
         current
     }
 
-    /// Bandwidth estimate for the playback ABR state (f23): measured
-    /// throughput once a meaningful window of media has arrived, else the
-    /// estimate from the active bitrates.
     /// Adopt the consumer's pinned formats as the active tracks (yt-sabr-4d).
     fn apply_pins(&mut self) {
         let pins = self.pins.snapshot();
@@ -976,6 +973,10 @@ impl DriverVars {
         }
     }
 
+    /// Bandwidth estimate for the playback ABR state (f23): the pinned
+    /// bitrates while a pin is in effect, else measured throughput once a
+    /// meaningful window of media has arrived, else the estimate from the
+    /// active bitrates.
     fn bandwidth_estimate(&self) -> i64 {
         if self.pinned_video || self.pinned_audio {
             return self.estimated_bandwidth_bytes_per_sec;
@@ -1011,8 +1012,6 @@ enum PartAction {
     End(SabrError),
 }
 
-/// Build the next request body: our ABR state plus the selected formats,
-/// the config, and the streamer context with identity, cookie and token.
 /// Preferred format ids (fields 16/17): the pinned track alone once the
 /// consumer pinned one (reference clients send only their chosen format;
 /// the full ladder lets YouTube's ABR push any rung), else every format.
@@ -1023,6 +1022,8 @@ fn preferred(pinned: bool, active: &Option<FormatId>, all: &[FormatId]) -> Vec<F
     }
 }
 
+/// Build the next request body: our ABR state plus the selected formats,
+/// the config, and the streamer context with identity, cookie and token.
 fn build_request(vars: &mut DriverVars) -> Vec<u8> {
     vars.apply_pins();
     if let Some(target_ms) = vars.drive_target_ms.take() {
@@ -1279,7 +1280,9 @@ fn finish(
             }
         }
     }
-    // The consumer may already be gone; nothing to do about that.
+    // The consumer may already be gone, or its queue full: then the item
+    // is lost, and the consumer sees `None` once the queue drains, with
+    // the cause still in `terminal_error`.
     let _ = tx.try_send(SabrItem::EndOfStream);
 }
 
@@ -1476,7 +1479,6 @@ async fn stream_one_response<T: SabrTransport + ?Sized>(
             }
         }
     }
-    let _ = redirect_seen;
     Ok(())
 }
 
@@ -1719,8 +1721,8 @@ async fn handle_part(
             // Handled by the caller before reaching here.
             Ok(PartAction::Continue)
         }
-        // Live metadata, context updates and anything unknown: observed
-        // and ignored; the count already happened in the caller.
+        // Live metadata and anything unknown: observed and ignored; the
+        // count already happened in the caller.
         DecodedPart::Unknown { .. } => Ok(PartAction::Continue),
     }
 }

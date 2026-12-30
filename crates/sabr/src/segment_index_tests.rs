@@ -189,6 +189,12 @@ fn hostile_vint_bytes_are_rejected_without_panic() {
         &[0x1C, 0x53, 0xBB, 0x6B, 0x8F, 0x01], // Cues id, 127-byte size, 1 byte
         &[0x00, 0x00, 0x00, 0xFF, b's', b'i', b'd', b'x'], // sidx oversize
         &[0x00, 0x00, 0x00, 0x01, b's', b'i', b'd', b'x', 0x00], // 64-bit size truncated
+        // An 8-byte box, then a 64-bit size of u64::MAX: offset + size
+        // must not overflow.
+        &[
+            0x00, 0x00, 0x00, 0x08, b'f', b'r', b'e', b'e', 0x00, 0x00, 0x00, 0x01, b's', b'i',
+            b'd', b'x', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        ],
     ];
     for bytes in hostile {
         assert!(

@@ -144,7 +144,6 @@ mod field {
     pub const FIM_END_TIME_TIMESCALE: u32 = 10;
 }
 
-/// Writes one nested `FormatId` field.
 /// Length-prefix widths of the browser's encoder (capture 2026-12-24,
 /// every request alike): request-level and context messages take 3 bytes,
 /// a format's xtags 2; strings, opaque bytes and the small state blocks
@@ -152,7 +151,8 @@ mod field {
 pub(crate) const BROWSER_MESSAGE_WIDTH: usize = 3;
 const BROWSER_XTAGS_WIDTH: usize = 2;
 
-/// A format id field, in the browser's encoding when `browser` is set.
+/// Writes one nested `FormatId` field, in the browser's encoding when
+/// `browser` is set.
 fn put_format_styled(writer: &mut proto::Writer, number: u32, format: &FormatId, browser: bool) {
     let mut child = proto::Writer::new();
     if browser {
