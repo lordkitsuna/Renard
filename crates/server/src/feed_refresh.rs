@@ -196,7 +196,7 @@ where
         .duration_since(std::time::UNIX_EPOCH)
         .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or_default();
-    let Ok(channels) = db
+    let channels = match db
         .youtube_live_watch_list(
             now_ms,
             LIVE_WATCH_BEFORE_MS,
@@ -204,8 +204,12 @@ where
             LIVE_WATCH_LIMIT,
         )
         .await
-    else {
-        return 0;
+    {
+        Ok(channels) => channels,
+        Err(err) => {
+            crate::logging::warn(&format!("youtube live check: watch list failed: {err:?}"));
+            return 0;
+        }
     };
     let mut read = 0;
     for channel_id in channels {
@@ -230,11 +234,15 @@ pub async fn backfill_channel_meta<E>(db: &Db, extractor: &E, limit: i64) -> usi
 where
     E: Extractor + Send + Sync,
 {
-    let Ok(stale) = db
+    let stale = match db
         .stale_channel_meta("youtube", META_MAX_AGE_HOURS, limit)
         .await
-    else {
-        return 0;
+    {
+        Ok(stale) => stale,
+        Err(err) => {
+            crate::logging::warn(&format!("youtube meta: queue lookup failed: {err:?}"));
+            return 0;
+        }
     };
     let mut stored = 0;
     for (channel_id, _handle) in stale {
@@ -253,8 +261,12 @@ where
             continue;
         };
         let known_ids: HashSet<&str> = known.iter().map(String::as_str).collect();
-        let _new =
-            store_extractor_items(db, &channel_id, &items_from_channel(channel), &known_ids).await;
+        let items = items_from_channel(channel);
+        if let Err(err) = store_extractor_items(db, &channel_id, &items, &known_ids).await {
+            crate::logging::warn(&format!(
+                "youtube meta of {channel_id}: storing its uploads failed: {err:?}"
+            ));
+        }
     }
     stored
 }

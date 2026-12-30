@@ -49,8 +49,12 @@ pub async fn check_once<E: Extractor>(
 ) -> Vec<String> {
     attempted.retain(|_, at| at.elapsed() < RETRY_AFTER);
     let limit = i64::try_from(budget + attempted.len()).unwrap_or(i64::MAX);
-    let Ok(queue) = db.unchecked_recent_videos(MAX_AGE_HOURS, limit).await else {
-        return Vec::new();
+    let queue = match db.unchecked_recent_videos(MAX_AGE_HOURS, limit).await {
+        Ok(queue) => queue,
+        Err(err) => {
+            crate::logging::warn(&format!("feed flag check: queue lookup failed: {err:?}"));
+            return Vec::new();
+        }
     };
     let mut checked = Vec::new();
     for id in queue {

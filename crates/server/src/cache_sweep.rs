@@ -39,9 +39,11 @@ pub fn spawn_cache_sweep(db: db::Db) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(SWEEP_PERIOD);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // The first tick completes at once: that is the startup sweep (with
+        // the sweep before the tick, startup swept twice in a row).
         loop {
-            sweep_once(&db, SWEEP_MAX_AGE_SECS).await;
             interval.tick().await;
+            sweep_once(&db, SWEEP_MAX_AGE_SECS).await;
         }
     });
 }

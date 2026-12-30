@@ -41,11 +41,17 @@ impl FromStr for ByteRange {
 impl ByteRange {
     /// The range as a `range` query value: `START-END`, or `START-(clen-1)`
     /// when the range is open-ended and `content_length` is known; `None`
-    /// when an open-ended range has no known content length.
+    /// when an open-ended range has no known (non-zero) content length.
     pub fn to_query_value(self, content_length: Option<u64>) -> Option<String> {
         let end = match self.end {
             Some(end) => end,
-            None => return content_length.map(|clen| format!("{}-{}", self.start, clen - 1)),
+            // `clen=0` comes from the client's query: without the check the
+            // subtraction overflowed (a panic in debug builds).
+            None => {
+                return content_length
+                    .and_then(|clen| clen.checked_sub(1))
+                    .map(|last| format!("{}-{last}", self.start));
+            }
         };
         Some(format!("{}-{end}", self.start))
     }
@@ -87,6 +93,16 @@ mod tests {
             Some("100-999".to_string())
         );
         assert_eq!(range.to_query_value(None), None);
+    }
+
+    #[test]
+    fn open_ended_range_with_zero_content_length_has_no_query_value() {
+        let range = parse("bytes=0-");
+        assert_eq!(
+            range.to_query_value(Some(0)),
+            None,
+            "clen=0 has no last byte; the Range header is forwarded instead"
+        );
     }
 
     #[test]

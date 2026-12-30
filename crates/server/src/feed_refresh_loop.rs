@@ -36,14 +36,18 @@ pub const RETENTION_MAX_AGE_SECS: i64 = 2_592_000;
 /// delete stored feed items older than the retention period. A failed step
 /// never stops the remaining steps.
 pub async fn maintain_once(db: &Db) {
-    let subscribed = db.list_subscribed_channel_ids(5000).await;
-    if let Ok(ids) = subscribed
-        && !ids.is_empty()
-        && let Err(err) = db.ensure_channel_feed_state(&ids).await
-    {
-        crate::logging::warn(&format!(
-            "feed maintenance: feed-state setup failed: {err:?}"
-        ));
+    match db.list_subscribed_channel_ids(5000).await {
+        Ok(ids) if !ids.is_empty() => {
+            if let Err(err) = db.ensure_channel_feed_state(&ids).await {
+                crate::logging::warn(&format!(
+                    "feed maintenance: feed-state setup failed: {err:?}"
+                ));
+            }
+        }
+        Ok(_) => {}
+        Err(err) => crate::logging::warn(&format!(
+            "feed maintenance: subscription lookup failed: {err:?}"
+        )),
     }
     if let Err(err) = db.delete_unsubscribed_feed_state().await {
         crate::logging::warn(&format!("feed maintenance: pruning failed: {err:?}"));
@@ -75,7 +79,10 @@ where
 {
     let claimed = match db.claim_due_channels(CLAIM_LIMIT).await {
         Ok(claimed) => claimed,
-        Err(_) => return 0,
+        Err(err) => {
+            crate::logging::warn(&format!("feed refresh: claiming channels failed: {err:?}"));
+            return 0;
+        }
     };
     let claimed_count = claimed.len();
     // Refresh in uniform batches of [`CONCURRENCY`] with a single 4-way
@@ -137,29 +144,40 @@ async fn refresh_due_channel<E>(
     )
     .await
     .ok();
-    match result {
+    let found_new = match result {
         Some(Err(RefreshError::NotFound)) => {
-            let _ = db.record_gone_channel(&channel.channel_id).await;
+            if let Err(err) = db.record_gone_channel(&channel.channel_id).await {
+                crate::logging::warn(&format!(
+                    "feed refresh of {}: recording the gone channel failed: {err:?}",
+                    channel.channel_id
+                ));
+            }
+            return;
         }
-        Some(Ok(found_new)) => {
-            let _ = db
-                .finish_channel_refresh(&channel.channel_id, found_new)
-                .await;
-        }
+        Some(Ok(found_new)) => found_new,
         Some(Err(err)) => {
             crate::logging::warn(&format!(
                 "feed refresh of {} failed: {err:?}",
                 channel.channel_id
             ));
-            let _ = db.finish_channel_refresh(&channel.channel_id, false).await;
+            false
         }
         None => {
             crate::logging::warn(&format!(
                 "feed refresh of {} timed out after {CHANNEL_TIMEOUT_SECS}s",
                 channel.channel_id
             ));
-            let _ = db.finish_channel_refresh(&channel.channel_id, false).await;
+            false
         }
+    };
+    if let Err(err) = db
+        .finish_channel_refresh(&channel.channel_id, found_new)
+        .await
+    {
+        crate::logging::warn(&format!(
+            "feed refresh of {}: finishing the refresh failed: {err:?}",
+            channel.channel_id
+        ));
     }
 }
 
