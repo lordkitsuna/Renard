@@ -145,12 +145,13 @@ fn vod_chat_page(parsed: GqlResponse, anchor: i64) -> VodChatPage {
         .as_ref()
         .is_some_and(|info| info.has_next_page);
     let next_cursor = if has_more {
+        // Saturating: the offsets come from the answer and may be anything.
         let next = if comments.is_empty() {
-            anchor + EMPTY_PAGE_JUMP_SECONDS
+            anchor.saturating_add(EMPTY_PAGE_JUMP_SECONDS)
         } else {
-            max_offset + 1
+            max_offset.saturating_add(1)
         };
-        Some(format_cursor(next.max(anchor + 1)))
+        Some(format_cursor(next.max(anchor.saturating_add(1))))
     } else {
         None
     };
@@ -400,6 +401,33 @@ mod tests {
             .expect("a null video deserializes");
         let page = vod_chat_page(missing, 0);
         assert!(page.comments.is_empty() && page.next_cursor.is_none());
+    }
+
+    #[test]
+    fn extreme_offsets_saturate_instead_of_overflowing() {
+        let parsed: GqlResponse = serde_json::from_value(json!({ "data": { "video": {
+            "id": "100", "comments": { "edges": [
+                { "node": { "id": "m1", "contentOffsetSeconds": i64::MAX,
+                    "message": { "fragments": [ { "text": "late" } ] } } }
+            ], "pageInfo": { "hasNextPage": true } }
+        } } }))
+        .expect("the canned response deserializes");
+        let page = vod_chat_page(parsed, 0);
+        assert_eq!(
+            page.next_cursor,
+            Some(format_cursor(i64::MAX)),
+            "a hostile maximum offset saturates"
+        );
+        let empty: GqlResponse = serde_json::from_value(json!({ "data": { "video": {
+            "id": "100", "comments": { "edges": [], "pageInfo": { "hasNextPage": true } }
+        } } }))
+        .expect("the canned response deserializes");
+        let page = vod_chat_page(empty, i64::MAX);
+        assert_eq!(
+            page.next_cursor,
+            Some(format_cursor(i64::MAX)),
+            "an extreme anchor saturates"
+        );
     }
 
     #[test]

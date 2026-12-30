@@ -41,8 +41,9 @@ const DEVICE_POLL_CODES: [&str; 4] = [
 /// anonymous through the web GQL path).
 pub const CHAT_SEND_SCOPE: &str = "user:write:chat";
 
-/// The device flow the user must confirm at `verification_uri`.
-#[derive(Debug, Clone)]
+/// The device flow the user must confirm at `verification_uri`. Its
+/// `Debug` hides the device code.
+#[derive(Clone)]
 pub struct DeviceFlow {
     /// The code the user types at the verification URI. Not a secret.
     pub user_code: String,
@@ -56,8 +57,8 @@ pub struct DeviceFlow {
     pub device_code: String,
 }
 
-/// The tokens of a linked account.
-#[derive(Debug, Clone)]
+/// The tokens of a linked account. Its `Debug` hides both tokens.
+#[derive(Clone)]
 pub struct TokenSet {
     /// The access token (short-lived; refresh before use).
     pub access_token: String,
@@ -68,6 +69,35 @@ pub struct TokenSet {
     pub expires_at: SystemTime,
     /// The granted scopes, space-split.
     pub scopes: Vec<String>,
+}
+
+/// What `Debug` prints in place of a secret.
+const REDACTED: &str = "<redacted>";
+
+impl std::fmt::Debug for DeviceFlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceFlow")
+            .field("user_code", &self.user_code)
+            .field("verification_uri", &self.verification_uri)
+            .field("expires_in", &self.expires_in)
+            .field("interval", &self.interval)
+            .field("device_code", &REDACTED)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for TokenSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenSet")
+            .field("access_token", &REDACTED)
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| REDACTED),
+            )
+            .field("expires_at", &self.expires_at)
+            .field("scopes", &self.scopes)
+            .finish()
+    }
 }
 
 /// The answer of [`TwitchOAuthClient::poll_device`].

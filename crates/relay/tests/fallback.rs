@@ -100,6 +100,35 @@ async fn falls_through_to_second_server_when_first_fails() {
 }
 
 #[tokio::test]
+async fn an_oversized_answer_is_refused() {
+    // A valid JSON list padded past the relay's body cap (8 MiB).
+    let padding = "x".repeat(9 * 1024 * 1024);
+    let body = format!(r#"[{{"videoID":"dQw4w9WgXcQ","pad":"{padding}"}}]"#);
+    let huge = serve(Router::new().route(
+        "/api/skipSegments/{*_path}",
+        get(move |_: Path<String>| {
+            let body = body.clone();
+            async move { body }
+        }),
+    ))
+    .await;
+    let client = SponsorBlockClient::new(RelayConfig {
+        sponsorblock_servers: vec![huge],
+        ..RelayConfig::default()
+    });
+
+    let error = client
+        .sponsors("dQw4w9WgXcQ", &categories(), None)
+        .await
+        .expect_err("the body is over the cap");
+
+    assert!(
+        matches!(error, RelayError::InvalidJson),
+        "an oversized answer is not parsed, got {error:?}"
+    );
+}
+
+#[tokio::test]
 async fn all_servers_down_gives_all_servers_down() {
     let failing = serve(failing_server()).await;
     let client = SponsorBlockClient::new(RelayConfig {

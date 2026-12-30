@@ -583,3 +583,38 @@ fn client_id_override_replaces_the_default_shape() {
         "the app id constant is set"
     );
 }
+
+#[test]
+fn debug_output_hides_tokens_and_device_codes() {
+    let tokens = TokenSet {
+        access_token: "fake-access-value".to_owned(),
+        refresh_token: Some("fake-refresh-value".to_owned()),
+        expires_at: SystemTime::UNIX_EPOCH,
+        scopes: vec![CHAT_SEND_SCOPE.to_owned()],
+    };
+    let printed = format!("{:?}", DevicePoll::Authorized(tokens));
+    assert!(
+        !printed.contains("fake-access-value") && !printed.contains("fake-refresh-value"),
+        "no token in Debug: {printed}"
+    );
+    assert!(
+        printed.contains(CHAT_SEND_SCOPE),
+        "scopes still show: {printed}"
+    );
+    let flow = DeviceFlow {
+        user_code: "ABCD-EFGH".to_owned(),
+        verification_uri: "https://example.invalid/activate".to_owned(),
+        expires_in: Duration::from_secs(1800),
+        interval: Duration::from_secs(5),
+        device_code: "fake-device-value".to_owned(),
+    };
+    let printed = format!("{flow:?}");
+    assert!(
+        !printed.contains("fake-device-value"),
+        "no device code in Debug: {printed}"
+    );
+    assert!(
+        printed.contains("ABCD-EFGH"),
+        "the user code shows: {printed}"
+    );
+}

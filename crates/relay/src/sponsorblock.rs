@@ -84,7 +84,7 @@ impl SponsorBlockClient {
             if !response.status().is_success() {
                 continue;
             }
-            let Ok(body) = response.json::<Value>().await else {
+            let Some(body) = super::http::json_body(response).await else {
                 return Err(RelayError::InvalidJson);
             };
             let Some(segments) = body.as_array() else {

@@ -281,9 +281,14 @@ pub fn parse_7tv_cosmetics(value: &Value) -> EmoteMap {
     emotes
 }
 
-/// One GET returning a JSON body; 404 -> NotFound, 429 -> Throttled.
+/// The largest provider answer read, in bytes: far above any real emote
+/// document, low enough that a hostile provider cannot fill memory.
+const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+/// One GET returning a JSON body of at most [`MAX_BODY_BYTES`]; 404 ->
+/// NotFound, 429 -> Throttled.
 async fn get_json(http: &reqwest::Client, url: &str) -> Result<Value, SourceError> {
-    let response = http
+    let mut response = http
         .get(url)
         .send()
         .await
@@ -298,10 +303,25 @@ async fn get_json(http: &reqwest::Client, url: &str) -> Result<Value, SourceErro
     if !status.is_success() {
         return Err(SourceError::Other(format!("status {}", status.as_u16())));
     }
-    response
-        .json()
+    let too_large = || SourceError::Other("emote provider answer too large".to_owned());
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_BODY_BYTES as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| SourceError::Other(format!("{error}")))
+        .map_err(|error| SourceError::Other(format!("{error}")))?
+    {
+        if body.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).map_err(|error| SourceError::Other(format!("{error}")))
 }
 
 impl super::TwitchSource {
