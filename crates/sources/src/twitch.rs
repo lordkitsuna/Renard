@@ -32,6 +32,7 @@ pub mod assets;
 pub mod chat;
 mod gql;
 pub mod oauth;
+mod redirect;
 pub mod search;
 mod status;
 mod usher;
@@ -54,6 +55,7 @@ impl TwitchSource {
         let http = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(10))
             .read_timeout(std::time::Duration::from_secs(30))
+            .redirect(redirect::twitch_redirect_policy())
             .build()
             .expect("the client builder is valid");
         Self::new(

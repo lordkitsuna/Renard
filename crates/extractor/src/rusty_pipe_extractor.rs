@@ -40,6 +40,8 @@ pub struct RustyPipeExtractor {
     attestor: Option<crate::attestor::Attestor>,
     /// The live client versions from rustypipe's cache (sabr-web-3).
     client_versions: crate::client_versions::ClientVersions,
+    /// The first comments-page tokens of recently fetched video details.
+    comment_tokens: crate::comment_tokens::CommentTokens,
 }
 
 /// The player clients of the plain `/streams` path, in order: the same
@@ -167,6 +169,7 @@ impl RustyPipeExtractor {
             resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
             attestor: None,
             client_versions,
+            comment_tokens: crate::comment_tokens::CommentTokens::default(),
         })
     }
 
@@ -218,6 +221,7 @@ impl RustyPipeExtractor {
             resolved_cookies: crate::resolved_cookies::ResolvedCookies::new(),
             attestor: None,
             client_versions,
+            comment_tokens: crate::comment_tokens::CommentTokens::default(),
         })
     }
 
@@ -293,9 +297,26 @@ impl RustyPipeExtractor {
         })
         .await
         .map_err(map_error)?;
+        self.remember_comment_token(video_id, &details).await;
         let mut streams = convert::streams_from_player(&player);
         convert::apply_details(&mut streams, &details);
         Ok(streams)
+    }
+
+    /// Keeps the first comments-page token of an anonymous details answer
+    /// for [`Extractor::comments`].
+    async fn remember_comment_token(
+        &self,
+        video_id: &VideoId,
+        details: &rustypipe::model::VideoDetails,
+    ) {
+        self.comment_tokens
+            .remember(
+                video_id.as_str(),
+                details.top_comments.ctoken.as_deref(),
+                details.visitor_data.as_deref(),
+            )
+            .await;
     }
 }
 
@@ -312,6 +333,9 @@ impl Extractor for RustyPipeExtractor {
             )
         })
         .await;
+        if let Ok(details) = &details {
+            self.remember_comment_token(video_id, details).await;
+        }
         let error = match (player, details) {
             (Ok(player), Ok(details)) => {
                 let mut streams = convert::streams_from_player(&player);
@@ -445,6 +469,22 @@ impl Extractor for RustyPipeExtractor {
 
     async fn comments(&self, video_id: &VideoId) -> Result<CommentsPage, ExtractError> {
         let query = self.client.query();
+        // A recent `/streams` fetch kept the first page's token: no second
+        // details fetch for it. Should YouTube refuse the kept token, the
+        // full fetch below still runs (not when it throttles: that would
+        // only add a request).
+        if let Some(token) = self.comment_tokens.get(video_id.as_str()).await {
+            let kept =
+                Box::pin(query.video_comments(&token.ctoken, token.visitor_data.as_deref())).await;
+            match kept.map_err(map_error) {
+                Ok(paginator) => {
+                    let comment_count = paginator.count.map(|count| count as i64).unwrap_or(-1);
+                    return Ok(comments_convert::comments_from(&paginator, comment_count));
+                }
+                Err(ExtractError::Throttled) => return Err(ExtractError::Throttled),
+                Err(_) => {}
+            }
+        }
         let details = Box::pin(query.video_details(video_id.as_str()))
             .await
             .map_err(map_error)?;

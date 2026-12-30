@@ -68,6 +68,25 @@ pub struct MutedSegment {
     pub length_seconds: i64,
 }
 
+/// One VOD's page metadata, from [`TwitchSource::vod_details`]: one GQL
+/// request, no playback token.
+#[derive(Debug, Clone)]
+pub struct VodDetails {
+    /// Stream title, when Twitch provides one.
+    pub title: Option<String>,
+    /// Channel login that owns the VOD (empty when unknown).
+    pub channel_login: String,
+    /// Duration in seconds.
+    pub length_seconds: Option<i64>,
+    /// Publish time as epoch milliseconds.
+    pub created_at_ms: i64,
+    /// When the VOD stops being available; see [`VOD_RETENTION_MS`] for why
+    /// this is an assumption.
+    pub expires_at_ms: i64,
+    /// Muted spans; always empty (see [`VodPlayback::muted_segments`]).
+    pub muted_segments: Vec<MutedSegment>,
+}
+
 /// Everything the playback routes need for one VOD.
 #[derive(Debug, Clone)]
 pub struct VodPlayback {
@@ -147,18 +166,33 @@ impl TwitchSource {
         Ok(VodListPage { items, next_cursor })
     }
 
-    /// Playback data for one VOD: metadata, the web player's VOD access
-    /// token and the usher master playlist fetched with it. Unknown or
-    /// deleted VODs give [`SourceError::NotFound`]; 429 gives
-    /// [`SourceError::Throttled`].
+    /// Playback data for one VOD: [`Self::vod_details`] and then
+    /// [`Self::vod_master`] (three requests). Unknown or deleted VODs give
+    /// [`SourceError::NotFound`]; 429 gives [`SourceError::Throttled`].
     pub async fn vod_playback(&self, vod_id: &str) -> Result<VodPlayback, SourceError> {
-        if vod_id.is_empty() || !vod_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        let details = self.vod_details(vod_id).await?;
+        let master_text = self.vod_master(vod_id).await?;
+        Ok(VodPlayback {
+            master_text,
+            title: details.title,
+            channel_login: details.channel_login,
+            length_seconds: details.length_seconds,
+            created_at_ms: details.created_at_ms,
+            expires_at_ms: details.expires_at_ms,
+            muted_segments: details.muted_segments,
+        })
+    }
+
+    /// The metadata of one VOD for its page and info route, without the
+    /// playback token or playlist (one GQL request): a VOD the viewer may
+    /// not play (subscriber-only) only fails once playback asks for
+    /// [`Self::vod_master`]. Unknown or deleted VODs give
+    /// [`SourceError::NotFound`]; 429 gives [`SourceError::Throttled`].
+    pub async fn vod_details(&self, vod_id: &str) -> Result<VodDetails, SourceError> {
+        if !is_vod_id(vod_id) {
             return Err(SourceError::NotFound);
         }
         let video = self.vod_meta(vod_id).await?;
-        let token = self.vod_token(vod_id).await?;
-        let master_url = self.vod_usher_master_url(vod_id, &token)?;
-        let master_text = self.fetch_manifest(&master_url).await?;
         // A VOD without a publish time should not happen; without one the
         // expiry we promise is meaningless, so refuse instead of guessing.
         let created_at_ms = video
@@ -168,8 +202,7 @@ impl TwitchSource {
             .ok_or_else(|| SourceError::Unavailable {
                 reason: "vod has no publish time".to_owned(),
             })?;
-        Ok(VodPlayback {
-            master_text,
+        Ok(VodDetails {
             title: video.title.clone(),
             channel_login: video
                 .owner
@@ -183,12 +216,25 @@ impl TwitchSource {
         })
     }
 
+    /// The usher master playlist of one VOD, verbatim: the web player's VOD
+    /// access token, then the playlist fetched with it (two requests).
+    /// Unknown, deleted or unplayable VODs give [`SourceError::NotFound`];
+    /// 429 gives [`SourceError::Throttled`].
+    pub async fn vod_master(&self, vod_id: &str) -> Result<String, SourceError> {
+        if !is_vod_id(vod_id) {
+            return Err(SourceError::NotFound);
+        }
+        let token = self.vod_token(vod_id).await?;
+        let master_url = self.vod_usher_master_url(vod_id, &token)?;
+        self.fetch_manifest(&master_url).await
+    }
+
     /// One VOD's listing data (lib-5: the artwork and length of a finished
     /// broadcast). Its `thumbnail` is Twitch's `{width}x{height}` template,
     /// or a placeholder outside the Twitch CDN while the VOD is processing.
     /// Unknown or deleted VODs give [`SourceError::NotFound`].
     pub async fn vod_info(&self, vod_id: &str) -> Result<VodItem, SourceError> {
-        if vod_id.is_empty() || !vod_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        if !is_vod_id(vod_id) {
             return Err(SourceError::NotFound);
         }
         let video = self.vod_meta(vod_id).await?;
@@ -266,6 +312,12 @@ impl TwitchSource {
             .append_pair("token", &token.value);
         Ok(url.to_string())
     }
+}
+
+/// Whether `vod_id` is a VOD id: a non-empty run of digits (the id is
+/// inlined into the metadata query and the usher path).
+fn is_vod_id(vod_id: &str) -> bool {
+    !vod_id.is_empty() && vod_id.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Pulls `data.user.videos` out of a list response, mapping a `null` user
@@ -535,6 +587,50 @@ mod tests {
             matches!(error, SourceError::NotFound),
             "expected NotFound, got {error}"
         );
+    }
+
+    #[tokio::test]
+    async fn vod_details_makes_one_request_and_vod_master_two() {
+        let stub = Stub::start().await;
+        stub.push(200, &meta_body());
+        let details = stub
+            .playback_source()
+            .vod_details("100")
+            .await
+            .expect("details succeed");
+        assert_eq!(details.title.as_deref(), Some("Stream 100"));
+        assert_eq!(details.channel_login, "caedrel");
+        assert_eq!(details.created_at_ms, 1_794_650_632_000);
+        assert_eq!(stub.request_count(), 1, "the metadata only");
+
+        stub.push(200, &token_body());
+        stub.push_ct(200, MASTER, "application/vnd.apple.mpegurl");
+        let master = stub
+            .playback_source()
+            .vod_master("100")
+            .await
+            .expect("the master succeeds");
+        assert_eq!(master, MASTER);
+        assert_eq!(stub.request_count(), 3, "token and master on top");
+    }
+
+    #[tokio::test]
+    async fn vod_master_of_an_unplayable_vod_is_not_found() {
+        let stub = Stub::start().await;
+        stub.push(
+            200,
+            &json!({ "data": { "videoPlaybackAccessToken": null } }).to_string(),
+        );
+        let error = stub
+            .playback_source()
+            .vod_master("100")
+            .await
+            .expect_err("no token, no master");
+        assert!(
+            matches!(error, SourceError::NotFound),
+            "expected NotFound, got {error}"
+        );
+        assert_eq!(stub.request_count(), 1, "no usher request without a token");
     }
 
     #[tokio::test]

@@ -176,3 +176,14 @@ list in `crates/api/src/extensions.rs` (the single source of truth that the
   `?category=sponsor` is rejected (400).
 - `GET /clips/{clipId}` answers `{"videoId": "..."}` for a YouTube clip id
   (`youtube.com/clip/<id>`), cached `immutable`; unknown clips 404.
+- Feed read path (`api::feed_stored`): the signed-in `/feed` and `/feed/rss`
+  and, with a database, the no-account `/feed/unauthenticated` (GET, POST
+  and `/rss`) serve the stored rows of every channel refreshed within
+  `STORE_MAX_AGE_SECS` (24 h) and fetch only the rest from YouTube. The
+  store read is one `LIMIT 500` over all those channels per read of up to
+  500 ids (`Db::newest_feed_items`), not 500 per channel; items tied on
+  upload time at the cut-off may differ from an all-live feed. A fresh
+  channel with no row in a read that hit the limit counts as served (its
+  items are all older than the cut); with fewer rows than the limit, a
+  channel without rows goes live as before. Without a database the
+  no-account feed is all live.

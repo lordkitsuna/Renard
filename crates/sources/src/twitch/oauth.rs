@@ -217,11 +217,16 @@ impl TwitchOAuthClient {
     /// application client id.
     ///
     /// # Panics
-    /// Panics if the hardcoded endpoint URLs are not valid `Url`s.
+    /// Panics if the hardcoded endpoint URLs are not valid `Url`s or the
+    /// HTTP client cannot be built (no TLS backend).
     #[must_use]
     pub fn web() -> Self {
+        let http = reqwest::Client::builder()
+            .redirect(crate::twitch::redirect::twitch_redirect_policy())
+            .build()
+            .expect("the client builder is valid");
         Self::new(
-            reqwest::Client::new(),
+            http,
             TWITCH_APP_CLIENT_ID,
             Url::parse(IDENTITY_BASE).expect("a valid url"),
             Url::parse(HELIX_BASE).expect("a valid url"),

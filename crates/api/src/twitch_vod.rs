@@ -62,8 +62,11 @@ pub(crate) fn valid_vod_id(id: &str) -> bool {
 }
 
 /// The GET /x/streams/twitch/vod/{id} handler: the VOD's metadata and the
-/// URL of our rewritten master playlist. Unknown or deleted VODs give 404,
-/// Twitch throttling gives 429, like the live routes.
+/// URL of our rewritten master playlist. Only the metadata is fetched here
+/// (one Twitch request); the playback token and usher playlist wait for the
+/// master route, so a VOD the viewer may not play (subscriber-only) fails
+/// only when playback starts. Unknown or deleted VODs give 404, Twitch
+/// throttling gives 429, like the live routes.
 pub async fn twitch_vod_info<E>(
     State(state): State<ApiState<E>>,
     Path(vod_id): Path<String>,
@@ -74,12 +77,12 @@ where
     if !valid_vod_id(&vod_id) {
         return Err(ApiError::not_found("vod not found"));
     }
-    let playback = state
+    let details = state
         .twitch
-        .vod_playback(&vod_id)
+        .vod_details(&vod_id)
         .await
         .map_err(upstream_error)?;
-    let muted: Vec<Value> = playback
+    let muted: Vec<Value> = details
         .muted_segments
         .iter()
         .map(|segment| {
@@ -92,11 +95,11 @@ where
     Ok(Json(json!({
         "service": "twitch",
         "id": vod_id,
-        "title": playback.title,
-        "channel": playback.channel_login,
-        "lengthSeconds": playback.length_seconds,
-        "createdAt": playback.created_at_ms,
-        "expiresAt": playback.expires_at_ms,
+        "title": details.title,
+        "channel": details.channel_login,
+        "lengthSeconds": details.length_seconds,
+        "createdAt": details.created_at_ms,
+        "expiresAt": details.expires_at_ms,
         "mutedSegments": muted,
         "hls": format!("{}/x/hls/twitch/vod/{vod_id}.m3u8", state.public_url),
     })))
@@ -117,13 +120,13 @@ where
     if !valid_vod_id(vod_id) {
         return Err(ApiError::invalid_request("invalid vod id"));
     }
-    let playback = state
+    let master_text = state
         .twitch
-        .vod_playback(vod_id)
+        .vod_master(vod_id)
         .await
         .map_err(upstream_error)?;
     let rewritten = rewrite_vod_master(
-        &playback.master_text,
+        &master_text,
         &state.public_url,
         vod_id,
         state.hash_secret.as_deref(),

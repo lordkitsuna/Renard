@@ -73,13 +73,15 @@ pub fn group_stored_items(rows: Vec<StoredFeedItem>, channel_ids: &[String]) -> 
 }
 
 /// The stored items of the channels in `channel_ids` that were refreshed
-/// within `STORE_MAX_AGE_SECS` (at most `per_channel` items per channel),
-/// or `None` when any database query fails so the caller takes the
-/// complete live path.
+/// within `STORE_MAX_AGE_SECS`: the newest `limit` stored rows of each
+/// read of up to 500 channels (one limit for all of them, not one per
+/// channel), or `None` when any database query fails so the caller takes
+/// the complete live path. A fresh channel whose rows all fall past the
+/// limit counts as served with no items: none of them would make the cut.
 pub async fn stored_channel_items(
     db: &db::Db,
     channel_ids: &[String],
-    per_channel: i64,
+    limit: i64,
 ) -> Option<StoredFeed> {
     let mut recent: Vec<String> = Vec::new();
     for chunk in channel_ids.chunks(MAX_IDS_PER_QUERY) {
@@ -97,11 +99,32 @@ pub async fn stored_channel_items(
         .cloned()
         .collect();
     let mut rows: Vec<StoredFeedItem> = Vec::new();
+    let mut cut_off: HashSet<String> = HashSet::new();
     for chunk in recent.chunks(MAX_IDS_PER_QUERY) {
-        let chunk: Vec<String> = chunk.to_vec();
-        rows.extend(db.latest_feed_items(&chunk, per_channel).await.ok()?);
+        let chunk_rows = db.newest_feed_items(chunk, limit).await.ok()?;
+        cut_off.extend(cut_off_channels(chunk, &chunk_rows, limit));
+        rows.extend(chunk_rows);
     }
-    Some(group_stored_items(rows, channel_ids))
+    let mut feed = group_stored_items(rows, channel_ids);
+    feed.unserved
+        .retain(|channel_id| !cut_off.contains(channel_id.as_str()));
+    Some(feed)
+}
+
+/// The channels of `chunk` with no row in `rows` when `rows` was cut at
+/// `limit`: their stored items are all older than the cut, so they need no
+/// live fetch. When `rows` is shorter than the limit, a missing channel
+/// has no stored rows at all and is not returned.
+pub fn cut_off_channels(chunk: &[String], rows: &[StoredFeedItem], limit: i64) -> Vec<String> {
+    if i64::try_from(rows.len()).unwrap_or(i64::MAX) < limit {
+        return Vec::new();
+    }
+    let present: HashSet<&str> = rows.iter().map(|row| row.channel_id.as_str()).collect();
+    chunk
+        .iter()
+        .filter(|channel_id| !present.contains(channel_id.as_str()))
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]

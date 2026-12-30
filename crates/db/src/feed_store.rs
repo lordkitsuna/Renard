@@ -351,6 +351,37 @@ impl Db {
         Ok(rows)
     }
 
+    /// The newest `limit` feed items (clamped into 1..=1000) across all
+    /// the given channels together, at most 500 ids per call; ordered by
+    /// uploaded_ms DESC, then channel_id, then video_id. An empty id list
+    /// reads nothing.
+    pub async fn newest_feed_items(
+        &self,
+        channel_ids: &[String],
+        limit: i64,
+    ) -> Result<Vec<StoredFeedItem>, DbError> {
+        if channel_ids.is_empty() {
+            return Ok(vec![]);
+        }
+        if channel_ids.len() > MAX_LATEST_CHANNELS {
+            return Err(DbError::InvalidInput("too many channel ids"));
+        }
+        let limit = limit.clamp(1, 1000);
+        let ids: Vec<&str> = channel_ids.iter().map(String::as_str).collect();
+        let rows: Vec<StoredFeedItem> = sqlx::query_as(
+            "SELECT channel_id, video_id, uploaded_ms, payload \
+             FROM feed_items \
+             WHERE service = 'youtube' AND channel_id = ANY($1) \
+             ORDER BY uploaded_ms DESC, channel_id ASC, video_id ASC \
+             LIMIT $2",
+        )
+        .bind(&ids)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
     /// Delete feed items fetched more than `max_age_secs` ago; the
     /// number of rows removed. A non-positive age removes nothing.
     pub async fn delete_feed_items_older_than(&self, max_age_secs: i64) -> Result<u64, DbError> {

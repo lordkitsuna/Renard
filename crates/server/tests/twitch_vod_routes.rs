@@ -143,9 +143,10 @@ fn vod_master_body() -> (u16, String, String) {
     )
 }
 
-/// The three stub answers one `vod_playback` call consumes.
-fn playback_queue() -> Vec<(u16, String, String)> {
-    vec![vod_meta_body(), vod_token_body(), vod_master_body()]
+/// The two stub answers the master route consumes: the playback token and
+/// the usher master (the metadata is the info route's).
+fn master_queue() -> Vec<(u16, String, String)> {
+    vec![vod_token_body(), vod_master_body()]
 }
 
 /// A VOD list GQL answer with `count` nodes.
@@ -251,7 +252,9 @@ async fn get(app: Router, path: &str) -> (StatusCode, Value, String, Vec<u8>) {
 
 #[tokio::test]
 async fn vod_info_json_carries_shape_and_expiry() {
-    let stub = StubTwitch::start(playback_queue()).await;
+    // Only the metadata answer is queued: a token or master request would
+    // draw the empty queue's 429 and fail the route.
+    let stub = StubTwitch::start(vec![vod_meta_body()]).await;
     let (status, json, _, _) = get(app_with_stub(&stub), "/x/streams/twitch/vod/100").await;
     stub.shutdown();
     assert_eq!(status, StatusCode::OK, "vod info: {json}");
@@ -271,6 +274,30 @@ async fn vod_info_json_carries_shape_and_expiry() {
     assert_eq!(
         json["hls"], "https://example.com/x/hls/twitch/vod/100.m3u8",
         "hls points at our master endpoint"
+    );
+}
+
+#[tokio::test]
+async fn vod_info_does_not_fetch_the_playback_token() {
+    // A token answer saying the VOD is not playable (subscriber-only): the
+    // info route never asks for it, so the metadata still answers.
+    let refused = json_body(
+        200,
+        &json!({ "data": { "videoPlaybackAccessToken": null } }),
+    );
+    let stub = StubTwitch::start(vec![vod_meta_body(), refused.clone()]).await;
+    let (status, json, _, _) = get(app_with_stub(&stub), "/x/streams/twitch/vod/100").await;
+    stub.shutdown();
+    assert_eq!(status, StatusCode::OK, "the info answers: {json}");
+    assert_eq!(json["title"], "Stream 100", "from the metadata");
+
+    let stub = StubTwitch::start(vec![refused]).await;
+    let (status, _, _, _) = get(app_with_stub(&stub), "/x/hls/twitch/vod/100.m3u8").await;
+    stub.shutdown();
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "the refusal shows when playback asks for the master"
     );
 }
 
@@ -305,7 +332,7 @@ async fn vod_info_rejects_non_numeric_ids_without_upstream() {
 
 #[tokio::test]
 async fn vod_master_endpoint_rewrites_variants_and_uses_no_store() {
-    let stub = StubTwitch::start(playback_queue()).await;
+    let stub = StubTwitch::start(master_queue()).await;
     let (status, _, headers, body) = get(app_with_stub(&stub), "/x/hls/twitch/vod/100.m3u8").await;
     stub.shutdown();
     assert_eq!(
@@ -344,7 +371,7 @@ async fn vod_master_endpoint_refuses_foreign_variant_hosts() {
         "application/vnd.apple.mpegurl".to_string(),
         "#EXTM3U\nhttps://evil.example/v/x.m3u8?quality=bad\n".to_string(),
     );
-    let stub = StubTwitch::start(vec![vod_meta_body(), vod_token_body(), foreign_master]).await;
+    let stub = StubTwitch::start(vec![vod_token_body(), foreign_master]).await;
     let (status, _, _, _) = get(app_with_stub(&stub), "/x/hls/twitch/vod/100.m3u8").await;
     stub.shutdown();
     assert_eq!(

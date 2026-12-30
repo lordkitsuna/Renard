@@ -17,3 +17,17 @@ live on 2026-12-25 with the public web client id and no integrity token.
 - The web search asks for 40 of each. "All" loads the Twitch row with a
   separate htmx request (`/ui/search/twitch`), so a slow or throttled
   Twitch never delays the YouTube results.
+
+## HTTP client and VOD requests
+
+- Redirects (decisions-e): the Twitch clients (`TwitchSource::web`,
+  `TwitchOAuthClient::web`) follow at most 10 redirects, and only to `https`
+  URLs on `ttvnw.net`, `jtvnw.net`, `twitch.tv` or `cloudfront.net` or a
+  subdomain (suffix match on a dot boundary; `twitch/redirect.rs`). Any
+  other target is not followed: the caller sees the 3xx and fails.
+- A VOD page (`/ui/tw/v/{id}`) and `/x/streams/twitch/vod/{id}` fetch only
+  the metadata (`vod_details`: one GQL `VodData` request). The playback
+  token and the usher master (`vod_master`: two requests) are fetched by
+  `/x/hls/twitch/vod/{id}.m3u8` when the player starts, so a VOD the viewer
+  may not play (subscriber-only: no `videoPlaybackAccessToken`) shows its
+  error then, as a 404 from the master route.

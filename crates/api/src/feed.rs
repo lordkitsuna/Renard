@@ -242,11 +242,17 @@ pub async fn subscription_ids(db: &db::Db, user: &db::User) -> Result<Vec<String
         .collect())
 }
 
-/// The items a feed request yields: the merged uploads of `ids`, proxy-rewritten.
+/// The items of a no-account feed request: with a database, the stored
+/// items of the channels refreshed within the store window plus the live
+/// items of the rest (like the signed-in feed); without one, every channel
+/// live. Proxy-rewritten either way.
 async fn feed_items<E>(state: &ApiState<E>, ids: Vec<String>) -> Vec<StreamItem>
 where
     E: Extractor + Send + Sync + 'static,
 {
+    if let Some(db) = &state.db {
+        return authenticated_feed_items(state, db, ids).await;
+    }
     let items = collect_feed(state, ids).await;
     proxy_stream_items(
         items,
@@ -258,7 +264,9 @@ where
 /// The items of the user's feed: the stored items of the channels refreshed
 /// within the store window plus the live items of every other channel, then
 /// the same merge, sort and limit as an all-live feed. Any database error
-/// keeps the complete live path.
+/// keeps the complete live path. The stored read takes the newest
+/// `MAX_FEED_ITEMS` rows of all stored channels together, not that many per
+/// channel; items tied at the cut-off may differ from an all-live feed.
 pub async fn authenticated_feed_items<E>(
     state: &ApiState<E>,
     db: &db::Db,

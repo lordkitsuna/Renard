@@ -24,7 +24,7 @@ pub use twitch::oauth::{
     TwitchOAuthClient, TwitchOAuthError,
 };
 pub use twitch::search::{TwitchChannelHit, TwitchSearch, TwitchStreamHit};
-pub use twitch::vod::{MutedSegment, VodItem, VodListPage, VodPlayback};
+pub use twitch::vod::{MutedSegment, VodDetails, VodItem, VodListPage, VodPlayback};
 pub use twitch::vod_chat::{VodChatComment, VodChatPage};
 pub use twitch::{SESSION_REJECTED, TwitchSource};
 pub use youtube::YouTubeSource;

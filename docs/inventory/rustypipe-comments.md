@@ -17,3 +17,4 @@ RustyPipe mapping (comments_convert):
 - Replies use the same comments_next route; repliesPage is another nextpage token.
 Cache: comments + comments_next fresh 10 min, stale 24h; first-page key = VideoId, next key = ChannelNextKey (id + nextpage, doc comment updated).
 cache_layer.rs (288 lines) exceeds 300 once comments land → split per "Split method" (per-method impl blocks by topic into sibling files) before adding comments.
+First-page token (decisions-e): every anonymous `/streams` fetch that reads `video_details` keeps `top_comments.ctoken` + `visitor_data` per video id (`extractor::comment_tokens`, moka, 10 min, at most 2000 ids; no token = nothing kept). `comments` uses a kept token directly (one request instead of two) and falls back to the details fetch when there is none or YouTube refuses it (a throttled answer is returned as is). Signed-in fetches (`get_watch`) keep nothing.

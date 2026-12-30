@@ -1,5 +1,8 @@
 //! RYD relay client tests against a local fake server.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::Router;
@@ -104,5 +107,61 @@ async fn rating_returns_none_when_the_server_is_too_slow() {
     assert_eq!(
         rating, None,
         "a response that exceeds the timeout gives None"
+    );
+}
+
+/// A RYD server that counts its requests and answers `status`, with
+/// `{"rating": 4.0}` as the body.
+fn counting_ryd_server(hits: &Arc<AtomicUsize>, status: StatusCode) -> Router {
+    let hits = Arc::clone(hits);
+    Router::new().route(
+        "/votes",
+        get(move |_: ()| {
+            let hits = Arc::clone(&hits);
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                (status, Json(json!({"rating": 4.0})))
+            }
+        }),
+    )
+}
+
+#[tokio::test]
+async fn rating_is_cached_per_video_id() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let url = serve(counting_ryd_server(&hits, StatusCode::OK)).await;
+    let client = RydClient::new(ryd_config(&url));
+
+    let (first, second) = tokio::join!(client.rating("dQw4w9WgXcQ"), client.rating("dQw4w9WgXcQ"));
+    let third = client.rating("dQw4w9WgXcQ").await;
+
+    assert_eq!(first, Some(4.0), "the first caller gets the rating");
+    assert_eq!(second, first, "the concurrent caller shares it");
+    assert_eq!(third, first, "a later caller reads the cache");
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "one upstream request");
+    client.rating("jNQXAC9IVRw").await;
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        2,
+        "another video id is its own entry"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_rating_is_not_cached() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let url = serve(counting_ryd_server(
+        &hits,
+        StatusCode::INTERNAL_SERVER_ERROR,
+    ))
+    .await;
+    let client = RydClient::new(ryd_config(&url));
+
+    assert_eq!(client.rating("dQw4w9WgXcQ").await, None, "a 500 gives None");
+    assert_eq!(client.rating("dQw4w9WgXcQ").await, None, "so does a retry");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        2,
+        "each call after a failure asks upstream again"
     );
 }
