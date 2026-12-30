@@ -950,6 +950,113 @@ async fn recorded_protection_statuses_are_bounded() {
     );
 }
 
+// ── Assembly cap (decisions-d3, item 22) ─────────────────────────────
+
+/// Many segments opened at once, each half-received, end the session
+/// once their bytes together pass the assembly cap; nothing half-received
+/// is delivered.
+#[tokio::test]
+async fn half_received_segments_past_the_assembly_cap_end_the_session() {
+    let mut response = Vec::new();
+    for header_id in 0..10u8 {
+        response.extend_from_slice(&media_header_part(
+            u64::from(header_id),
+            137,
+            false,
+            i32::from(header_id),
+            i64::from(header_id) * 1000,
+            1000,
+        ));
+        response.extend_from_slice(&media_part(header_id, &[0xAB; 20]));
+    }
+    let transport = ScriptedTransport::new(vec![ScriptResponse::ump(vec![response])]);
+    let mut session =
+        SabrSession::start_with_assembly_cap(fake_input(), transport, 100).expect("starts");
+    let items = drain(&mut session).await;
+    assert!(segments(&items).is_empty(), "no segment was completed");
+    assert!(
+        matches!(session.terminal_error(), Some(SabrError::SegmentTooLarge)),
+        "200 open bytes past a 100-byte cap end the session, got {:?}",
+        session.terminal_error()
+    );
+}
+
+/// The cap counts only open segments: completed ones leave it, so a long
+/// run of segments, each under the cap, streams through.
+#[tokio::test]
+async fn completed_segments_do_not_count_against_the_assembly_cap() {
+    let mut response = Vec::new();
+    for sequence in 0..10 {
+        response.extend_from_slice(&segment_parts(
+            sequence,
+            137,
+            &[0xCD; 60],
+            i64::from(sequence) * 1000,
+            1000,
+        ));
+    }
+    let transport = ScriptedTransport::new(vec![ScriptResponse::ump(vec![response])]);
+    let mut session =
+        SabrSession::start_with_assembly_cap(fake_input(), transport, 100).expect("starts");
+    let items = drain(&mut session).await;
+    assert_eq!(segments(&items).len(), 10, "every segment fits on its own");
+    assert!(
+        !matches!(session.terminal_error(), Some(SabrError::SegmentTooLarge)),
+        "the cap never fired"
+    );
+}
+
+/// A zero cap is nonsense and is rejected before anything starts.
+#[tokio::test]
+async fn a_zero_assembly_cap_is_rejected() {
+    let started =
+        SabrSession::start_with_assembly_cap(fake_input(), ScriptedTransport::new(Vec::new()), 0);
+    assert!(
+        matches!(started, Err(SabrError::InvalidInput(_))),
+        "a zero cap must not start a session"
+    );
+}
+
+/// Headers that claim huge sizes reserve no more than the cap between
+/// them: the size hint is only a hint, and memory is spent on bytes
+/// that arrive.
+#[tokio::test]
+async fn size_hints_reserve_at_most_the_assembly_cap() {
+    const CAP: usize = 1024 * 1024;
+    let input = fake_input();
+    let mut vars = DriverVars::new(
+        &input,
+        Vec::new(),
+        DriverSetup {
+            cells: SharedCells {
+                protection_statuses: Arc::default(),
+                server_wait: Arc::default(),
+            },
+            pins: SabrPinHandle::new(&input),
+            max_assembling_bytes: CAP,
+        },
+    );
+    let (tx, _rx) = mpsc::channel(MAX_QUEUED_ITEMS);
+    for header_id in 0..=u64::from(u8::MAX) {
+        let header = crate::messages::SabrMediaHeader {
+            header_id,
+            itag: 137,
+            sequence_number: i32::try_from(header_id).expect("small"),
+            segment_length_bytes: Some(i64::MAX),
+            ..crate::messages::SabrMediaHeader::default()
+        };
+        handle_part(DecodedPart::MediaHeader(header), &mut vars, &tx)
+            .await
+            .expect("a header is accepted");
+    }
+    assert_eq!(vars.assembling.len(), 256, "every header is open");
+    let reserved = reserved_bytes(&vars);
+    assert!(
+        reserved <= CAP,
+        "256 headers claiming i64::MAX reserved {reserved} bytes, cap {CAP}"
+    );
+}
+
 /// Part-type counts are diagnostics: a server inventing a new part type
 /// per part cannot grow the table without bound.
 #[test]

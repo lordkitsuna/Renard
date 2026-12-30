@@ -80,8 +80,8 @@ use tokio::sync::{Notify, watch};
 use crate::messages::{ByteRange, FormatId};
 use crate::segment_index::{parse_container_index, ticks_to_ms};
 use crate::session::{
-    SabrError as SabrSessionError, SabrItem, SabrPinHandle, SabrSegment, SabrSession,
-    SabrStartInput,
+    DEFAULT_MAX_ASSEMBLING_BYTES, SabrError as SabrSessionError, SabrItem, SabrPinHandle,
+    SabrSegment, SabrSession, SabrStartInput,
 };
 
 #[cfg(test)]
@@ -127,6 +127,11 @@ pub struct StreamLimits {
     pub max_cached_bytes: usize,
     /// Largest single segment this stream will cache.
     pub max_segment_bytes: usize,
+    /// Cap on the bytes of all half-received segments together (the
+    /// session's assembly buffers); passing it ends the stream as
+    /// `SessionFailed(SegmentTooLarge)`. Must be at least
+    /// `max_segment_bytes`.
+    pub max_assembling_bytes: usize,
     /// How long one `get_init` / `get_segment` call waits before giving
     /// up with [`StreamError::Timeout`].
     pub request_wait: Duration,
@@ -143,6 +148,7 @@ impl Default for StreamLimits {
         Self {
             max_cached_bytes: DEFAULT_MAX_CACHED_BYTES,
             max_segment_bytes: DEFAULT_MAX_SEGMENT_BYTES,
+            max_assembling_bytes: DEFAULT_MAX_ASSEMBLING_BYTES,
             request_wait: DEFAULT_REQUEST_WAIT,
             forward_drive_limit: DEFAULT_FORWARD_DRIVE_LIMIT,
             min_seek_distance: DEFAULT_MIN_SEEK_DISTANCE,
@@ -161,6 +167,12 @@ impl StreamLimits {
         {
             return Err(SabrSessionError::InvalidInput(
                 "max_segment_bytes must be positive and smaller than max_cached_bytes".to_string(),
+            ));
+        }
+        if self.max_assembling_bytes < self.max_segment_bytes {
+            // A segment the cache accepts could never be assembled.
+            return Err(SabrSessionError::InvalidInput(
+                "max_assembling_bytes must not be smaller than max_segment_bytes".to_string(),
             ));
         }
         if self.request_wait.is_zero() || self.forward_drive_limit.is_zero() {
@@ -326,7 +338,12 @@ struct CachedSegment {
 struct TimelineRow {
     start_ms: i64,
     duration_ms: i64,
+    /// The size callers see: `None` once the segment is evicted.
     byte_len: Option<usize>,
+    /// The segment's size in the format's byte stream (from the index or
+    /// the delivered bytes). Never cleared by eviction: the anchor walk
+    /// needs it, and the size of an evicted segment does not change.
+    stream_len: Option<usize>,
 }
 
 /// Everything the pump maintains for one format.
@@ -548,7 +565,9 @@ impl SabrStream {
             formats.insert(key, FormatState::new(format.xtags.clone()));
         }
         let ad_break_scheduled = input.ad_break_scheduled;
-        let session = SabrSession::start(input, transport).map_err(StreamError::SessionFailed)?;
+        let session =
+            SabrSession::start_with_assembly_cap(input, transport, limits.max_assembling_bytes)
+                .map_err(StreamError::SessionFailed)?;
         let (close_tx, close_rx) = watch::channel(());
         let (seek_tx, seek_rx) = watch::channel::<i64>(0);
         let (drive_tx, drive_rx) = watch::channel(DriveSignal::default());
@@ -1148,13 +1167,22 @@ fn deliver(shared: &Arc<Mutex<Shared>>, notify: &Arc<Notify>, segment: SabrSegme
                 .insert(sequence, CachedSegment { data: segment.data });
             match state.timeline.entry(sequence) {
                 // An anchored row was pre-filled from the index and its
-                // byte length feeds later anchor walks: keep it.
-                btree_map::Entry::Occupied(_) => {}
+                // byte length feeds later anchor walks: keep it (a row the
+                // index left unsized learns it here). A segment cached
+                // again after an eviction is visible again.
+                btree_map::Entry::Occupied(mut slot) => {
+                    let row = slot.get_mut();
+                    let len = *row.stream_len.get_or_insert(byte_len);
+                    if row.byte_len.is_none() {
+                        row.byte_len = Some(len);
+                    }
+                }
                 btree_map::Entry::Vacant(slot) => {
                     slot.insert(TimelineRow {
                         start_ms: segment.start_ms,
                         duration_ms: segment.duration_ms,
                         byte_len: Some(byte_len),
+                        stream_len: Some(byte_len),
                     });
                 }
             }
@@ -1207,7 +1235,7 @@ fn anchor_sequence(state: &mut FormatState, offset: i64) -> Option<i64> {
             let mut sequence = anchor_seq;
             let mut cursor = anchor_offset;
             while cursor < offset {
-                let row_len = state.timeline.get(&sequence)?.byte_len?;
+                let row_len = state.timeline.get(&sequence)?.stream_len?;
                 cursor = cursor.saturating_add(i64::try_from(row_len).unwrap_or(i64::MAX));
                 sequence = sequence.checked_add(1)?;
             }
@@ -1219,7 +1247,7 @@ fn anchor_sequence(state: &mut FormatState, offset: i64) -> Option<i64> {
             let mut start = 0i64;
             let mut found: Option<i64> = None;
             for (&sequence, row) in &state.timeline {
-                let len = i64::try_from(row.byte_len?).unwrap_or(i64::MAX);
+                let len = i64::try_from(row.stream_len?).unwrap_or(i64::MAX);
                 if offset < start.saturating_add(len) {
                     found = Some(sequence);
                     break;
@@ -1229,7 +1257,14 @@ fn anchor_sequence(state: &mut FormatState, offset: i64) -> Option<i64> {
             found?
         }
     };
-    state.anchored_bytes.push((offset, sequence));
+    // Keep the list in offset order (a backward seek anchors below
+    // earlier anchors) and one entry per offset (a resent segment).
+    if let Err(at) = state
+        .anchored_bytes
+        .binary_search_by_key(&offset, |&(anchor_offset, _)| anchor_offset)
+    {
+        state.anchored_bytes.insert(at, (offset, sequence));
+    }
     Some(sequence)
 }
 
@@ -1268,14 +1303,16 @@ fn seed_timeline_from_index(state: &mut FormatState, push_bytes: &[u8]) {
         if state.segments.contains_key(&sequence) {
             continue; // measured rows win over seeded ones
         }
+        let size = entry
+            .size_bytes
+            .map(|size| usize::try_from(size).unwrap_or(usize::MAX));
         state.timeline.insert(
             sequence,
             TimelineRow {
                 start_ms,
                 duration_ms,
-                byte_len: entry
-                    .size_bytes
-                    .map(|size| usize::try_from(size).unwrap_or(usize::MAX)),
+                byte_len: size,
+                stream_len: size,
             },
         );
     }
@@ -1283,7 +1320,8 @@ fn seed_timeline_from_index(state: &mut FormatState, push_bytes: &[u8]) {
 
 /// Evict least-recently-served media segments until the cache fits the
 /// cap. Timeline rows stay (they are metadata and the seek estimates
-/// need them); init segments are not in the LRU, so never evicted.
+/// need them), and so does each row's stream length (the anchor walk
+/// needs it); init segments are not in the LRU, so never evicted.
 fn evict_to_cap(shared: &mut Shared) {
     while shared.cached_bytes > shared.limits.max_cached_bytes {
         let Some((format, sequence)) = shared.lru.pop_front() else {
