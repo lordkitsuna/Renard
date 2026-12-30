@@ -220,7 +220,11 @@ async fn add_group_channel_ignores_foreign_group() {
         .group_channels(owner.id, group_id)
         .await
         .expect("list channels succeeds");
-    assert_eq!(channels, [channel], "the owner can still link the same channel");
+    assert_eq!(
+        channels,
+        [channel],
+        "the owner can still link the same channel"
+    );
 
     test_db.drop_schema().await;
 }

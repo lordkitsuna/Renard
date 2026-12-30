@@ -535,7 +535,11 @@ async fn playback_rejects_a_login_that_is_not_plain_without_a_request() {
             "{bad:?} must be refused"
         );
     }
-    assert_eq!(stub.request_count(), 0, "nothing is fetched for a bad login");
+    assert_eq!(
+        stub.request_count(),
+        0,
+        "nothing is fetched for a bad login"
+    );
 }
 
 #[tokio::test]

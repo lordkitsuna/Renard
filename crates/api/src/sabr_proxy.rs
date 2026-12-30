@@ -460,8 +460,9 @@ fn stream_error_kind(error: &StreamError) -> &'static str {
 /// The transport tags whose text after `tag: ` is Renard's own fixed words
 /// (a status code, a timeout), safe for a log line.
 const TRANSPORT_TAGS_WITH_OWN_TEXT: [&str; 3] = ["http-status", "read-timeout", "host"];
-/// The transport tags whose text comes from reqwest: that text names the
-/// request URL with YouTube's signed query, so only the tag is logged.
+/// The transport tags whose text comes from reqwest: the sabr crate strips
+/// the request URL from it (sec-sabr), and only the tag is logged anyway,
+/// so a future reqwest text change cannot leak YouTube's signed query.
 const TRANSPORT_TAGS_TAG_ONLY: [&str; 3] = ["client", "request", "body"];
 
 /// Why a stream ended, for its one log line (sabr-end-log): the kind

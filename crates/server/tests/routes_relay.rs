@@ -51,6 +51,33 @@ async fn sponsors_requires_a_category() {
 }
 
 #[tokio::test]
+async fn sponsors_rejects_an_oversized_category_list() {
+    let server = serve(relay_server()).await;
+    let names: Vec<String> = (0..33).map(|n| format!("c{n}")).collect();
+    let list = serde_json::to_string(&names).expect("a list serializes");
+    let path = format!("/sponsors/dQw4w9WgXcQ?category={}", urlencode(&list));
+    let (status, value) = get_json_with_relay(&path, relay_config(&server)).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "33 categories exceed the limit"
+    );
+    assert_eq!(
+        value["message"], "category is too long",
+        "the message names the list"
+    );
+}
+
+/// Percent-encodes the characters a JSON list puts in a query value.
+fn urlencode(raw: &str) -> String {
+    raw.replace('%', "%25")
+        .replace('[', "%5B")
+        .replace(']', "%5D")
+        .replace('"', "%22")
+        .replace(',', "%2C")
+}
+
+#[tokio::test]
 async fn sponsors_rejects_an_invalid_video_id() {
     let server = serve(relay_server()).await;
     let (status, value) = get_json_with_relay(

@@ -2712,3 +2712,30 @@ audit-perf (12-29, owner: performance audit by section, fixed in branches, merge
   previous video's audio graph.
 - Network tests and the browser smoke deferred to the batch run before the
   next deploy. Reported findings: `.agent-tmp/AUDIT-PERF.md`.
+
+audit-sec (12-30, owner: security audit by section, fixed in branches, merged and checked here):
+- Same 8 sections, commits `sec-*`. No high-severity finding.
+- SABR: reqwest errors lose their URL at the source; server times add
+  saturating; protection statuses, part types and LRU entries bounded.
+- Extractor: browser profile dirs created 0700; `KeptSession` Debug hides
+  the cookie; botguard expiry math cannot panic.
+- Sources/relay: the usher URL is built from a checked login only; Twitch
+  token Debug redacted; relay bodies capped at 8 MiB, emote lists at
+  16 MiB; VOD chat cursor math saturates.
+- Server: config parse errors give the line number, never the line.
+- Accounts: account-deletion password guesses count against the login
+  limit (429); IPv6 clients count as their /64 for login and register
+  limits; the limiter evicts the fewest-failure entry first; group-channel
+  queries check the owner in SQL.
+- Playback: a guest bucket never gets a signed-in SABR stream; seed and
+  init range GETs go to allowlisted https hosts only; the audio download
+  host is parsed, not split; a bad mime falls back to octet-stream; the
+  cookie paste refuses control characters, `;` and `=` in names.
+- Feeds: `/feed`, `/feed/rss`, `/subscriptions`, `/subscribed` send
+  `private, no-store`; Atom content is `type="text"`; `/channel/{id}`
+  checks the id before redirecting; unlink deletes an unreadable row.
+- Web: description links to `youtube.com//host` stay external; the
+  YouTube-path routes get the security headers.
+- Merge: `/sponsors` lists capped at 32 names of 40 chars (400).
+- Network tests and the browser smoke deferred to the batch run before the
+  next deploy. Reported findings: `.agent-tmp/AUDIT-SEC.md`.

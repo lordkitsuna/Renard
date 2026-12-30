@@ -106,7 +106,13 @@ where
 pub(crate) async fn subscriptions<E>(
     State(state): State<ApiState<E>>,
     headers: HeaderMap,
-) -> Result<([(HeaderName, &'static str); 1], Json<Vec<SubscriptionResponse>>), ApiError>
+) -> Result<
+    (
+        [(HeaderName, &'static str); 1],
+        Json<Vec<SubscriptionResponse>>,
+    ),
+    ApiError,
+>
 where
     E: Extractor + Send + Sync + 'static,
 {

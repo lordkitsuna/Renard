@@ -21,10 +21,23 @@ pub struct SponsorsParams {
     pub action_type: Option<String>,
 }
 
-/// Parses a `category` or `actionType` query value (a JSON array of strings).
+/// The most names one `category` or `actionType` list may carry
+/// (SponsorBlock knows about a dozen of each). sec-audit: every distinct
+/// list is its own relay cache entry and upstream request.
+const MAX_NAMES: usize = 32;
+/// The longest name accepted in such a list.
+const MAX_NAME_CHARS: usize = 40;
+
+/// Parses a `category` or `actionType` query value (a JSON array of
+/// strings, at most `MAX_NAMES` names of at most `MAX_NAME_CHARS` chars).
 fn parse_name_array(raw: &str, name: &str) -> Result<Vec<String>, ApiError> {
-    serde_json::from_str(raw)
-        .map_err(|_| ApiError::invalid_request(format!("{name} must be a JSON array of strings")))
+    let names: Vec<String> = serde_json::from_str(raw).map_err(|_| {
+        ApiError::invalid_request(format!("{name} must be a JSON array of strings"))
+    })?;
+    if names.len() > MAX_NAMES || names.iter().any(|one| one.chars().count() > MAX_NAME_CHARS) {
+        return Err(ApiError::invalid_request(format!("{name} is too long")));
+    }
+    Ok(names)
 }
 
 /// The GET /sponsors/{videoId} handler: returns the SponsorBlock segments for
