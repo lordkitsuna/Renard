@@ -1272,12 +1272,14 @@ async function main() {
       ]);
     }
   }
-  await page.evaluate((id) => localStorage.removeItem("rp:pos:" + id), VIDEO_ID).catch(() => {});
   /* Signed in too: the server serves a signed-in viewer as a guest when
      the guest fetch works (no kept session here), and that page does not
      report. */
   /* This browser's own saved position goes too (the guest run has no
-     server one): the player would resume there, past the check's seek. */
+     server one): the player would resume there, past the check's seek.
+     Cleared from a page without a player: a watch page still open writes
+     its position again on pagehide, after any earlier removal. */
+  await page.goto(args.base + "/", { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.evaluate((key) => {
     try {
       localStorage.removeItem(key);
@@ -1364,7 +1366,9 @@ async function main() {
   });
   const slowDash = async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 4000));
-    return route.continue();
+    /* The page may have moved on (the note was seen, the route undone,
+       the request cancelled) while this waited: nothing left to pass on. */
+    return route.continue().catch(() => {});
   };
   await page.route(HOLD_ROUTE, answerHold);
   await page.route(DASH_ROUTE, slowDash);
