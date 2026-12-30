@@ -6,7 +6,7 @@
 use rustypipe::client::BrowserProfile;
 use serde_json::{Value, json};
 
-use crate::attestor::Cdp;
+use crate::cdp::Cdp;
 
 /// What the page states about its browser. Client hints need a secure
 /// page (youtube.com); `null` before the page got there.

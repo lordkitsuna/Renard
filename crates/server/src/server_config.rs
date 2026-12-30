@@ -128,7 +128,8 @@ pub struct YoutubeKeeperSection {
 }
 
 /// The `[youtube.attestor]` section: the Chromium binary the attestor
-/// runs every 15 minutes (an external runtime component, like botguard).
+/// runs every 15 minutes while guests use SABR (an external runtime
+/// component, like botguard).
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct YoutubeAttestorSection {

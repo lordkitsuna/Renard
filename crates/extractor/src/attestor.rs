@@ -15,22 +15,22 @@
 //! (about 1 in 3 anonymous, 0 of 6 signed in), so Xvfb is the setup to
 //! use and headless only the fallback.
 //!
-//! The browser is driven over the DevTools protocol (a websocket on a
-//! random local port) with a throwaway profile that is deleted after each
-//! run. Nothing here logs the visitor data.
+//! The browser is driven over the DevTools protocol (a pipe only Renard
+//! holds, [`crate::cdp`]) with a throwaway profile that is deleted after
+//! each run. The refresh runs only while guests use SABR (decisions-f):
+//! with no guest SABR use in the last hour no browser is started. Nothing
+//! here logs the visitor data.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::net::TcpStream;
-use tokio::process::{Child, Command};
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tokio::sync::Notify;
+
+use crate::browser::Browser;
+use crate::cdp::Cdp;
 
 /// The watch page the attestor opens (Big Buck Bunny: stable, and long
 /// enough that the page keeps asking for media, so YouTube's trusted or
@@ -62,13 +62,21 @@ pub fn retry_wait(failures: u32) -> Duration {
         .min(BLOCKED_INTERVAL)
 }
 
+/// The refresh runs only while a guest used SABR within this time
+/// (decisions-f): an idle server starts no browser.
+pub const GUEST_IDLE: Duration = Duration::from_secs(60 * 60);
+
+/// Whether a guest SABR use at `last` is recent enough at `now` for the
+/// refresh to run.
+#[must_use]
+pub fn guest_sabr_recent(last: Option<Instant>, now: Instant) -> bool {
+    last.is_some_and(|at| now.saturating_duration_since(at) < GUEST_IDLE)
+}
+
 /// An attested visitor is not used after this age (trust was gone at 41
 /// minutes in the measurements; a missed refresh must not hand out a
 /// visitor that is already refused).
 pub const MAX_AGE: Duration = Duration::from_secs(25 * 60);
-
-/// How long Chromium gets to exit on its own after `Browser.close`.
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 /// One run, from start to visitor data, at most this long.
 const RUN_TIMEOUT: Duration = Duration::from_secs(90);
@@ -85,12 +93,16 @@ pub enum AttestError {
     /// Xvfb started but never reported its display number.
     #[error("Xvfb did not report a display")]
     NoDisplay,
-    /// Chromium exited or never printed its DevTools endpoint.
-    #[error("chromium did not report a DevTools endpoint")]
+    /// Chromium exited or never answered on its DevTools pipe.
+    #[error("chromium did not answer on its DevTools pipe")]
     NoDevtools,
     /// The DevTools connection or a command failed.
     #[error("DevTools: {0}")]
     Devtools(String),
+    /// A DevTools command got no answer within 30 seconds: the browser is
+    /// taken as hung.
+    #[error("DevTools: {0} got no answer within 30 s")]
+    DevtoolsTimeout(String),
     /// The page answered but holds no visitor data.
     #[error("the page has no visitor data")]
     NoVisitorData,
@@ -129,6 +141,10 @@ struct Inner {
     runs: AtomicU64,
     /// Set when the extractor met YouTube's bot check: no runs before.
     paused_until: Mutex<Option<Instant>>,
+    /// The last time a guest wanted web-client SABR.
+    last_guest_sabr: Mutex<Option<Instant>>,
+    /// Wakes an idle refresh when a guest wants SABR.
+    guest_sabr: Notify,
 }
 
 impl Attestor {
@@ -146,6 +162,8 @@ impl Attestor {
                 current: Mutex::new(None),
                 runs: AtomicU64::new(0),
                 paused_until: Mutex::new(None),
+                last_guest_sabr: Mutex::new(None),
+                guest_sabr: Notify::new(),
             }),
         }
     }
@@ -174,6 +192,27 @@ impl Attestor {
         }
         *paused = Some(now + BLOCKED_INTERVAL);
         true
+    }
+
+    /// Notes that a guest wants web-client SABR now (the API calls it for
+    /// every guest SABR manifest and open). The refresh runs while such a
+    /// use is younger than [`GUEST_IDLE`]; an idle refresh starts at once.
+    pub fn note_guest_sabr(&self) {
+        if let Ok(mut last) = self.inner.last_guest_sabr.lock() {
+            *last = Some(Instant::now());
+        }
+        self.inner.guest_sabr.notify_one();
+    }
+
+    /// Whether a guest used SABR within [`GUEST_IDLE`].
+    fn guests_active(&self) -> bool {
+        let last = self
+            .inner
+            .last_guest_sabr
+            .lock()
+            .ok()
+            .and_then(|last| *last);
+        guest_sabr_recent(last, Instant::now())
     }
 
     /// Whether a bot-check pause is running: this address is flagged.
@@ -222,11 +261,14 @@ impl Attestor {
         Err(last)
     }
 
-    /// Attests now and then every [`REFRESH_INTERVAL`] (after failures:
-    /// [`retry_wait`], growing with each one in a row; after a bot check:
-    /// [`BLOCKED_INTERVAL`]), for as long as the runtime lives, and holds
-    /// off while [`Attestor::note_bot_check`] paused it. `report` sees
-    /// every result (the server logs them; this crate has no logger).
+    /// Attests every [`REFRESH_INTERVAL`] (after failures: [`retry_wait`],
+    /// growing with each one in a row; after a bot check:
+    /// [`BLOCKED_INTERVAL`]) for as long as the runtime lives, but only
+    /// while a guest used SABR within [`GUEST_IDLE`]
+    /// ([`Attestor::note_guest_sabr`] wakes it; nothing runs before the
+    /// first such use), and holds off while [`Attestor::note_bot_check`]
+    /// paused it. `report` sees every result (the server logs them; this
+    /// crate has no logger).
     pub fn spawn_refresh<F>(&self, report: F)
     where
         F: Fn(&Result<(), AttestError>) + Send + 'static,
@@ -239,6 +281,10 @@ impl Attestor {
             loop {
                 if let Some(wait) = attestor.paused_for() {
                     tokio::time::sleep(wait).await;
+                    continue;
+                }
+                if !attestor.guests_active() {
+                    attestor.inner.guest_sabr.notified().await;
                     continue;
                 }
                 let result = attestor.attest().await;
@@ -280,42 +326,6 @@ async fn run_once(inner: &Inner, run: u64) -> Result<String, AttestError> {
     result
 }
 
-/// Starts Xvfb (when configured), the display's number from
-/// `-displayfd`; the server is killed when the child is dropped.
-async fn start_xvfb(xvfb: &Path) -> Result<(Child, String), AttestError> {
-    let mut child = Command::new(xvfb)
-        .args([
-            "-displayfd",
-            "1",
-            "-screen",
-            "0",
-            "1920x1080x24",
-            "-nolisten",
-            "tcp",
-        ])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(AttestError::Xvfb)?;
-    let stdout = child.stdout.take().ok_or(AttestError::NoDisplay)?;
-    let mut line = String::new();
-    BufReader::new(stdout)
-        .read_line(&mut line)
-        .await
-        .map_err(|_| AttestError::NoDisplay)?;
-    let display = display_name(&line).ok_or(AttestError::NoDisplay)?;
-    Ok((child, display))
-}
-
-/// The X display (":99") for the number Xvfb wrote with `-displayfd`.
-#[must_use]
-pub fn display_name(displayfd_line: &str) -> Option<String> {
-    let number = displayfd_line.trim();
-    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| format!(":{number}"))
-}
-
 /// Starts Chromium (on its own Xvfb display, or headless), opens the
 /// watch page, waits for its `/api/stats/atr` report and reads the page's
 /// visitor data.
@@ -328,129 +338,6 @@ async fn drive(
     let visitor_data = browser.cdp.attest_page().await;
     browser.close().await;
     visitor_data
-}
-
-/// One running Chromium (and its Xvfb display, when configured) driven
-/// over DevTools: the attestor's throwaway browser and the session
-/// keeper's long-lived one.
-pub(crate) struct Browser {
-    child: Child,
-    display: Option<(Child, String)>,
-    /// The DevTools connection to the browser target.
-    pub(crate) cdp: Cdp,
-}
-
-impl Browser {
-    /// Starts Chromium with `profile` as its user data directory (on its
-    /// own Xvfb display, or headless) plus `extra` flags, and connects to
-    /// its DevTools endpoint.
-    pub(crate) async fn launch(
-        chromium: &Path,
-        xvfb: Option<&Path>,
-        profile: &Path,
-        extra: &[&str],
-    ) -> Result<Self, AttestError> {
-        let display = match xvfb {
-            Some(xvfb) => Some(start_xvfb(xvfb).await?),
-            None => None,
-        };
-        // The profile holds Chromium's `DevToolsActivePort` file and its
-        // crash dumps (which may hold a session's cookies): only the
-        // service user may read it.
-        create_private_dir(profile)
-            .await
-            .map_err(AttestError::Spawn)?;
-        let mut command = Command::new(chromium);
-        match &display {
-            Some((_, name)) => {
-                command
-                    .env("DISPLAY", name)
-                    .env_remove("WAYLAND_DISPLAY")
-                    .arg("--ozone-platform=x11");
-            }
-            None => {
-                command.arg("--headless");
-            }
-        }
-        let mut child = command
-            .args([
-                "--remote-debugging-port=0",
-                "--remote-debugging-address=127.0.0.1",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--mute-audio",
-                "--autoplay-policy=no-user-gesture-required",
-                // Without this, Chromium under DevTools control sets
-                // navigator.webdriver, and YouTube does not trust the visitor.
-                "--disable-blink-features=AutomationControlled",
-                "--window-size=1366,900",
-                "--lang=en-US",
-            ])
-            .args(extra)
-            .arg(format!("--user-data-dir={}", profile.display()))
-            // Everything Chromium writes (crash reports, caches) goes into the
-            // profile, never the service user's home (systemd's
-            // ProtectHome=true makes that unwritable and Chromium fail).
-            .env("HOME", profile)
-            .env("XDG_CONFIG_HOME", profile.join(".config"))
-            .env("XDG_CACHE_HOME", profile.join(".cache"))
-            .arg("about:blank")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(AttestError::Spawn)?;
-        let stderr = child.stderr.take().ok_or(AttestError::NoDevtools)?;
-        let mut lines = BufReader::new(stderr).lines();
-        let endpoint = loop {
-            match lines.next_line().await {
-                Ok(Some(line)) => {
-                    if let Some(endpoint) = devtools_endpoint(&line) {
-                        break endpoint;
-                    }
-                }
-                _ => return Err(AttestError::NoDevtools),
-            }
-        };
-        // Keep draining stderr so Chromium never blocks on a full pipe.
-        tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-        let (socket, _) = tokio_tungstenite::connect_async(endpoint.as_str())
-            .await
-            .map_err(|error| AttestError::Devtools(error.to_string()))?;
-        Ok(Self {
-            child,
-            display,
-            cdp: Cdp::new(socket),
-        })
-    }
-
-    /// Closes the browser and its display.
-    pub(crate) async fn close(mut self) {
-        let _ = self.cdp.call(None, "Browser.close", json!({})).await;
-        // Let Chromium shut down its helper processes itself: killed at once,
-        // they are orphaned to process 1 (measured: 6 per run, 4 after a
-        // clean exit; the crash handler and zygote detach on purpose). When
-        // process 1 is Renard itself it never reaps them: see the startup
-        // warning in the server.
-        if tokio::time::timeout(SHUTDOWN_GRACE, self.child.wait())
-            .await
-            .is_err()
-        {
-            let _ = self.child.kill().await;
-        }
-        if let Some((mut xvfb, _)) = self.display {
-            let _ = xvfb.kill().await;
-        }
-    }
-}
-
-/// Creates `path` (and missing parents) readable by the service user
-/// only (mode 0700); an existing directory is left as it is.
-pub(crate) async fn create_private_dir(path: &Path) -> std::io::Result<()> {
-    let mut builder = tokio::fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder.create(path).await
 }
 
 /// Chromium's own user agent with the headless marker removed: YouTube
@@ -492,18 +379,6 @@ fn user_agent_override(browser_user_agent: &str) -> Value {
             "mobile": false,
         },
     })
-}
-
-/// The browser DevTools websocket from Chromium's stderr line
-/// "DevTools listening on ws://127.0.0.1:PORT/devtools/browser/ID"; only
-/// a loopback endpoint is accepted.
-#[must_use]
-pub fn devtools_endpoint(line: &str) -> Option<String> {
-    let start = line.find("ws://")?;
-    let endpoint = line[start..].trim();
-    endpoint
-        .starts_with("ws://127.0.0.1:")
-        .then(|| endpoint.to_owned())
 }
 
 /// Whether a DevTools event is the page's attestation report answer.
@@ -632,26 +507,8 @@ fn first_varint_field(message: &[u8]) -> Option<i64> {
     None
 }
 
-/// A minimal DevTools client: numbered commands, flattened sessions, and
-/// a queue for the events that arrive while a command waits.
-pub(crate) struct Cdp {
-    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
-    next_id: u64,
-    events: std::collections::VecDeque<Value>,
-    /// Set as soon as any read saw the report's response.
-    reported: bool,
-}
-
+/// The attestor's own use of the DevTools client.
 impl Cdp {
-    fn new(socket: WebSocketStream<MaybeTlsStream<TcpStream>>) -> Self {
-        Self {
-            socket,
-            next_id: 0,
-            events: std::collections::VecDeque::new(),
-            reported: false,
-        }
-    }
-
     /// Opens the watch page in a new tab and waits until the page sent its
     /// attestation report AND its own playback was accepted (protection
     /// status 1); then reads `ytcfg.get("VISITOR_DATA")`. A status 3 for
@@ -695,8 +552,10 @@ impl Cdp {
             .await?;
         let mut sabr_requests = std::collections::HashSet::new();
         let mut trusted = false;
-        while !(trusted && self.reported) {
+        let mut reported = false;
+        while !(trusted && reported) {
             let event = self.next_event().await?;
+            reported |= is_report_response(&event);
             let params = &event["params"];
             match event["method"].as_str() {
                 Some("Network.responseReceived")
@@ -777,77 +636,6 @@ impl Cdp {
             text.as_bytes().to_vec()
         };
         protection_statuses(&bytes)
-    }
-
-    /// Forgets the queued events (a caller that never reads them, like the
-    /// session keeper, keeps the queue from growing).
-    pub(crate) fn drop_events(&mut self) {
-        self.events.clear();
-    }
-
-    /// Sends one command and returns its `result`; events read meanwhile
-    /// are queued for [`Cdp::next_event`].
-    pub(crate) async fn call(
-        &mut self,
-        session: Option<&str>,
-        method: &str,
-        params: Value,
-    ) -> Result<Value, AttestError> {
-        self.next_id += 1;
-        let id = self.next_id;
-        let mut command = json!({ "id": id, "method": method, "params": params });
-        if let Some(session) = session {
-            command["sessionId"] = json!(session);
-        }
-        self.socket
-            .send(Message::text(command.to_string()))
-            .await
-            .map_err(|error| AttestError::Devtools(error.to_string()))?;
-        loop {
-            let message = self.read().await?;
-            if message["id"] == id {
-                if let Some(error) = message.get("error") {
-                    return Err(AttestError::Devtools(format!("{method}: {error}")));
-                }
-                return Ok(message["result"].clone());
-            }
-            if message.get("method").is_some() {
-                self.events.push_back(message);
-            }
-        }
-    }
-
-    /// The next event: a queued one first, else the next message read.
-    async fn next_event(&mut self) -> Result<Value, AttestError> {
-        if let Some(event) = self.events.pop_front() {
-            return Ok(event);
-        }
-        loop {
-            let message = self.read().await?;
-            if message.get("method").is_some() {
-                return Ok(message);
-            }
-        }
-    }
-
-    /// The next JSON message.
-    async fn read(&mut self) -> Result<Value, AttestError> {
-        loop {
-            let frame = self
-                .socket
-                .next()
-                .await
-                .ok_or_else(|| AttestError::Devtools("connection closed".to_owned()))?
-                .map_err(|error| AttestError::Devtools(error.to_string()))?;
-            if let Message::Text(text) = frame {
-                let message: Value = serde_json::from_str(text.as_str())
-                    .map_err(|error| AttestError::Devtools(error.to_string()))?;
-                if is_report_response(&message) {
-                    self.reported = true;
-                }
-                return Ok(message);
-            }
-        }
     }
 }
 

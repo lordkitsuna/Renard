@@ -458,4 +458,8 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for CachedExtractor<E> {
     fn guest_flagged(&self) -> bool {
         self.inner.guest_flagged()
     }
+
+    fn note_guest_sabr(&self) {
+        self.inner.note_guest_sabr();
+    }
 }

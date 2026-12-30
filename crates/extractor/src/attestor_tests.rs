@@ -22,22 +22,6 @@ fn the_override_sends_matching_client_hints() {
 }
 
 #[test]
-fn devtools_endpoint_is_read_from_stderr_and_must_be_loopback() {
-    assert_eq!(
-        devtools_endpoint("DevTools listening on ws://127.0.0.1:41823/devtools/browser/ab-cd\n"),
-        Some("ws://127.0.0.1:41823/devtools/browser/ab-cd".to_owned())
-    );
-    assert_eq!(
-        devtools_endpoint("[1221/120000.1:ERROR:gpu] something else"),
-        None
-    );
-    assert_eq!(
-        devtools_endpoint("DevTools listening on ws://192.168.1.9:41823/devtools/browser/x"),
-        None
-    );
-}
-
-#[test]
 fn only_the_atr_response_counts_as_the_report() {
     let report = json!({
         "method": "Network.responseReceived",
@@ -96,14 +80,6 @@ fn protection_statuses_are_read_from_ump_part_58() {
     assert_eq!(protection_statuses(&[58, 9, 0x08]), Vec::<i64>::new());
 }
 
-#[test]
-fn the_display_comes_from_xvfbs_displayfd_line() {
-    assert_eq!(display_name("99\n"), Some(":99".to_owned()));
-    assert_eq!(display_name("1"), Some(":1".to_owned()));
-    assert_eq!(display_name(""), None);
-    assert_eq!(display_name("(EE) no screens\n"), None);
-}
-
 #[tokio::test]
 async fn a_missing_xvfb_fails_typed_before_chromium_starts() {
     let work = std::env::temp_dir().join(format!("renard-attestor-xvfb-{}", std::process::id()));
@@ -146,20 +122,31 @@ fn a_bot_check_pauses_the_refresh_once() {
     assert!(wait > BLOCKED_INTERVAL - Duration::from_secs(5) && wait <= BLOCKED_INTERVAL);
 }
 
+#[test]
+fn only_a_recent_guest_sabr_use_runs_the_refresh() {
+    let now = Instant::now();
+    assert!(!guest_sabr_recent(None, now), "no guest yet: nothing runs");
+    assert!(guest_sabr_recent(Some(now), now));
+    let earlier = now.checked_sub(GUEST_IDLE - Duration::from_secs(1));
+    assert!(guest_sabr_recent(earlier, now), "within the hour");
+    let long_ago = now.checked_sub(GUEST_IDLE + Duration::from_secs(1));
+    assert!(!guest_sabr_recent(long_ago, now), "idle for over an hour");
+}
+
 #[tokio::test]
-async fn browser_profiles_are_private_to_the_service_user() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let work = std::env::temp_dir().join(format!("renard-attestor-mode-{}", std::process::id()));
-    let profile = work.join("profile");
-    create_private_dir(&profile).await.expect("creates");
-    let mode = std::fs::metadata(&profile)
-        .expect("exists")
-        .permissions()
-        .mode();
+async fn the_refresh_waits_for_a_guest_sabr_use() {
+    let work = std::env::temp_dir().join(format!("renard-attestor-gate-{}", std::process::id()));
+    let attestor = Attestor::new(PathBuf::from("/nonexistent/chromium"), None, work.clone());
+    let (sender, mut results) = tokio::sync::mpsc::unbounded_channel();
+    attestor.spawn_refresh(move |result: &Result<(), AttestError>| {
+        let _ = sender.send(matches!(result, Err(AttestError::Spawn(_))));
+    });
+    let idle = tokio::time::timeout(Duration::from_millis(300), results.recv()).await;
+    assert!(idle.is_err(), "no browser starts before a guest uses SABR");
+    attestor.note_guest_sabr();
+    let run = tokio::time::timeout(Duration::from_secs(10), results.recv())
+        .await
+        .expect("a guest SABR use starts a run at once");
+    assert_eq!(run, Some(true), "the run tried to start the browser");
     let _ = std::fs::remove_dir_all(&work);
-    assert_eq!(
-        mode & 0o777,
-        0o700,
-        "the profile must be closed to other users: {mode:o}"
-    );
 }

@@ -939,3 +939,34 @@ manual quality pick, a pause):
   watchNextResponse, responseType, subStreamResponseCompleted}`.
 - The 12-24 capture's 13 `player` calls were home-page hover previews
   (long `params`, seconds before the `get_watch` of the same video).
+
+## Driving Chromium: attestor and session keeper (decisions-f)
+
+- Transport: `--remote-debugging-pipe`. Chromium reads commands from its
+  descriptor 3 and writes answers and events to descriptor 4, each
+  message one JSON text ended by a NUL byte; no "DevTools listening"
+  line is printed and no port is opened. `crates/extractor/src/browser.rs`
+  puts the pipe ends on 3 and 4 in a `pre_exec` (std cannot place a
+  descriptor on a given number; both ends are first copied to 5 or above
+  so placing one never closes the other). A missing binary still fails
+  `spawn` (`AttestError::Spawn`); a browser that never answers the first
+  `Browser.getVersion` is `NoDevtools`. Not yet run against a real
+  Chromium in this change (the net tests check it).
+- Every DevTools command gets 30 s (`cdp::CALL_TIMEOUT`); a timeout marks
+  the connection broken (a message may have been cut). The keeper then
+  kills its browser (no `Browser.close` grace) and the next call starts a
+  fresh one seeded from every session's last cookies.
+- Xvfb gets `-auth <profile>/Xauthority`, a file (0600, in the 0700
+  profile) the server writes itself: one entry, family `0xffff` (wild),
+  empty address and display number (the number is chosen by
+  `-displayfd` later), `MIT-MAGIC-COOKIE-1`, 16 bytes from
+  `/dev/urandom`; each field a big-endian u16 length and its bytes.
+  Chromium gets `XAUTHORITY`. Checked 12-30 with Xvfb 21 and xdpyinfo:
+  `xauth -f` reads the file, a client with it connects, one without is
+  refused ("Authorization required"). No `xauth` binary is needed.
+- Attestor gate: `Extractor::note_guest_sabr` (the DASH route for a
+  guest who would get SABR, and the guest fetches of SABR opens in
+  `sabr_serve.rs`) stamps the last guest SABR use and wakes an idle
+  refresh. The refresh runs only while that stamp is younger than an
+  hour (`attestor::GUEST_IDLE`), so the first guest after an idle spell
+  gets plain links while the attestor runs.

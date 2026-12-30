@@ -193,6 +193,12 @@ pub trait Extractor {
         false
     }
 
+    /// decisions-f: a guest wants web-client SABR now (a guest SABR
+    /// manifest or open). The attestor refreshes its visitor only while
+    /// such uses are recent, and starts at once after an idle spell.
+    /// Extractors without an attestor: nothing.
+    fn note_guest_sabr(&self) {}
+
     /// The Innertube client whose player response feeds SABR sessions:
     /// the SABR session identity must name the same client, or YouTube
     /// refuses the stream. The default is the IOS client (what an

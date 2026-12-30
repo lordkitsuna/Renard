@@ -198,6 +198,10 @@ impl<E: Extractor + Send + Sync + 'static> Extractor for Arc<E> {
     fn guest_flagged(&self) -> bool {
         (**self).guest_flagged()
     }
+
+    fn note_guest_sabr(&self) {
+        (**self).note_guest_sabr();
+    }
 }
 
 #[cfg(test)]

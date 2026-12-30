@@ -510,6 +510,9 @@ impl SabrServe {
                                     "kept session's fetch for SABR",
                                     &error,
                                 );
+                                // decisions-f: a guest SABR use keeps the
+                                // attestor refreshing (and wakes it).
+                                extractor.note_guest_sabr();
                                 if extractor.sabr_untrusted() {
                                     return Err(SabrServeError::Unavailable);
                                 }
@@ -524,28 +527,33 @@ impl SabrServe {
                             }
                         }
                     }
-                    (None, _, credentials) => match extractor.streams_fresh(&id).await {
-                        Ok(fresh) => (fresh, identity_client, false),
-                        Err(error) => match credentials {
-                            Some(credentials) if error.is_guest_refusal() => (
-                                extractor
-                                    .streams_with_credentials(&id, &credentials)
-                                    .await
-                                    .map_err(|error| {
-                                        crate::viewer_streams::signed_in_warning(
-                                            &id,
-                                            "signed-in SABR retry after a guest wall",
-                                            &error,
-                                        );
-                                        SabrServeError::Unavailable
-                                    })?,
-                                // The signed-in answer comes from this client.
-                                extractor::signed_in_player_client(),
-                                true,
-                            ),
-                            _ => return Err(SabrServeError::Unavailable),
-                        },
-                    },
+                    (None, _, credentials) => {
+                        // decisions-f: a guest SABR use keeps the
+                        // attestor refreshing (and wakes it).
+                        extractor.note_guest_sabr();
+                        match extractor.streams_fresh(&id).await {
+                            Ok(fresh) => (fresh, identity_client, false),
+                            Err(error) => match credentials {
+                                Some(credentials) if error.is_guest_refusal() => (
+                                    extractor
+                                        .streams_with_credentials(&id, &credentials)
+                                        .await
+                                        .map_err(|error| {
+                                            crate::viewer_streams::signed_in_warning(
+                                                &id,
+                                                "signed-in SABR retry after a guest wall",
+                                                &error,
+                                            );
+                                            SabrServeError::Unavailable
+                                        })?,
+                                    // The signed-in answer comes from this client.
+                                    extractor::signed_in_player_client(),
+                                    true,
+                                ),
+                                _ => return Err(SabrServeError::Unavailable),
+                            },
+                        }
+                    }
                 };
                 let live_version = extractor.live_client_version(identity);
                 let mut input = sabr_input_with_version(&fresh, identity, live_version.as_deref())

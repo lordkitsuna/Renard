@@ -343,7 +343,8 @@ async fn build_extractor(
                         "headless Chromium (unreliable: set [youtube.attestor] xvfb)"
                     };
                     logging::info(&format!(
-                        "attestor enabled: {mode} attests the visitor every 15 minutes"
+                        "attestor enabled: {mode} attests the visitor every 15 minutes \
+                         while guests use SABR"
                     ));
                     if std::process::id() == 1 {
                         logging::warn(
