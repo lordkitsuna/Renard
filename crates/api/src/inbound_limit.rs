@@ -1,5 +1,6 @@
-//! Inbound per-client rate limits for the public API: one general limiter
-//! and one stricter limiter for the search routes, keyed by client IP —
+//! Inbound per-client rate limits for the public API: one general limiter,
+//! a stricter one for the search routes and a stricter one still for the
+//! no-account feed and subscriptions routes, keyed by client IP —
 //! except requests carrying an API key a lookup has found valid, which get
 //! their own bucket (an unchecked key counts against its address).
 
@@ -7,6 +8,7 @@ use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
@@ -74,6 +76,8 @@ pub struct InboundLimits {
     trust_forwarded_for: bool,
     general: Arc<DefaultKeyedRateLimiter<ClientKey>>,
     search: Arc<DefaultKeyedRateLimiter<ClientKey>>,
+    /// The no-account feed and subscriptions routes ([`is_unauthenticated_feed_path`]).
+    unauthenticated_feed: Arc<DefaultKeyedRateLimiter<ClientKey>>,
     /// The bucket ids of API keys a lookup has found valid: only those get
     /// a bucket of their own. Any other `Authorization: Key` header counts
     /// against the client's address, so made-up keys cannot mint fresh
@@ -84,6 +88,13 @@ pub struct InboundLimits {
 /// The most valid API keys remembered; past it the set starts over (a
 /// household has a handful of keys, so this only bounds abuse).
 const MAX_VALID_KEYS: usize = 1024;
+
+/// Requests to the no-account feed and subscriptions routes one client
+/// may send in a burst (decisions-d): each may make the server fetch up to
+/// 500 channels, so these are limited far below the general routes.
+const UNAUTHENTICATED_FEED_BURST: u32 = 6;
+/// After the burst, one more such request per this period.
+const UNAUTHENTICATED_FEED_PERIOD: Duration = Duration::from_secs(20);
 
 impl InboundLimits {
     /// The limiters for the given config.
@@ -99,6 +110,7 @@ impl InboundLimits {
                 config.search_per_second,
                 config.search_burst,
             ))),
+            unauthenticated_feed: Arc::new(RateLimiter::keyed(unauthenticated_feed_quota())),
             valid_keys: Arc::new(Mutex::new(HashSet::new())),
         }
     }
@@ -138,6 +150,7 @@ impl InboundLimits {
     pub fn retain_recent(&self) {
         self.general.retain_recent();
         self.search.retain_recent();
+        self.unauthenticated_feed.retain_recent();
     }
 }
 
@@ -157,6 +170,8 @@ pub async fn limit(
     }
     let limiter = if is_search_path(path) {
         &limits.search
+    } else if is_unauthenticated_feed_path(path) {
+        &limits.unauthenticated_feed
     } else {
         &limits.general
     };
@@ -216,6 +231,16 @@ fn quota(per_second: u32, burst: u32) -> Quota {
         .allow_burst(NonZeroU32::new(burst).expect("limits: burst must be positive"))
 }
 
+/// The governor quota of the no-account feed and subscriptions routes.
+fn unauthenticated_feed_quota() -> Quota {
+    Quota::with_period(UNAUTHENTICATED_FEED_PERIOD)
+        .expect("limits: the feed period is positive")
+        .allow_burst(
+            NonZeroU32::new(UNAUTHENTICATED_FEED_BURST)
+                .expect("limits: the feed burst is positive"),
+        )
+}
+
 /// The whole seconds (at least one) a client must wait before the next
 /// request of its kind.
 fn retry_after(not_until: NotUntil<QuantaInstant>) -> u64 {
@@ -231,6 +256,16 @@ fn is_search_path(path: &str) -> bool {
     matches!(
         path,
         "/search" | "/nextpage/search" | "/suggestions" | "/opensearch/suggestions"
+    )
+}
+
+/// The no-account feed and subscriptions routes (Piped's, GET and POST,
+/// and the feed's RSS form): each may fetch up to 500 channels upstream,
+/// so they take their own, strictest limit.
+fn is_unauthenticated_feed_path(path: &str) -> bool {
+    matches!(
+        path,
+        "/feed/unauthenticated" | "/feed/unauthenticated/rss" | "/subscriptions/unauthenticated"
     )
 }
 

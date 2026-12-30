@@ -124,6 +124,8 @@ pub struct ApiState<E> {
     pub twitch_links: crate::x_chat_twitch::TwitchLinkStore,
     /// The per-user chat-send rate limiter.
     pub send_limiter: Arc<crate::send_limit::SendLimiter>,
+    /// The per-client caps on downloads and chat streams.
+    pub client_caps: crate::client_slots::ClientCaps,
     /// The SABR stream table and sid registry behind the SABR-backed
     /// DASH manifest and the `/proxy/sabr/...` routes.
     pub sabr: Arc<crate::sabr_serve::SabrServe>,
@@ -158,6 +160,7 @@ impl<E> Clone for ApiState<E> {
             twitch_send: self.twitch_send.clone(),
             twitch_links: self.twitch_links.clone(),
             send_limiter: Arc::clone(&self.send_limiter),
+            client_caps: self.client_caps.clone(),
             sabr: Arc::clone(&self.sabr),
             youtube_cookies: self.youtube_cookies.clone(),
         }

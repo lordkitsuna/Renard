@@ -97,6 +97,7 @@ fn state() -> ApiState<RustyPipeExtractor> {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        client_caps: api::ClientCaps::default(),
         youtube_cookies: api::YouTubeCookies::disabled(),
         twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(SabrServe::new(TableLimits::default(), true, sabr_client)),

@@ -200,3 +200,47 @@ fn the_search_routes_take_the_search_limit() {
         assert!(!super::is_search_path(path), "{path}");
     }
 }
+
+/// decisions-d: the no-account feed and subscriptions routes take their
+/// own limit; the account feed and other paths do not.
+#[test]
+fn the_unauthenticated_feed_routes_take_their_own_limit() {
+    for path in [
+        "/feed/unauthenticated",
+        "/feed/unauthenticated/rss",
+        "/subscriptions/unauthenticated",
+    ] {
+        assert!(super::is_unauthenticated_feed_path(path), "{path}");
+    }
+    for path in [
+        "/feed",
+        "/feed/rss",
+        "/subscriptions",
+        "/feed/unauthenticated/x",
+    ] {
+        assert!(!super::is_unauthenticated_feed_path(path), "{path}");
+    }
+}
+
+#[test]
+fn the_unauthenticated_feed_limit_allows_a_small_burst() {
+    let limits = super::InboundLimits::new(super::LimitsConfig::default());
+    for _ in 0..super::UNAUTHENTICATED_FEED_BURST {
+        assert!(
+            limits
+                .unauthenticated_feed
+                .check_key(&ClientKey::Unknown)
+                .is_ok(),
+            "inside the burst"
+        );
+    }
+    let refused = limits.unauthenticated_feed.check_key(&ClientKey::Unknown);
+    let Err(not_until) = refused else {
+        panic!("the request past the burst is refused");
+    };
+    let wait = super::retry_after(not_until);
+    assert!(
+        wait > 0 && wait <= super::UNAUTHENTICATED_FEED_PERIOD.as_secs(),
+        "Retry-After is at most one period: {wait}"
+    );
+}

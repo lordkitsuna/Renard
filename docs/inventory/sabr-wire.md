@@ -218,7 +218,11 @@ cache; callers fetch by `(format, sequence)` with `get_init` /
 - **Table** (`SabrStreamTable<K: SabrStreamKey>`): single-flight
   `get_or_open` (one factory run per key), caps `max_streams_total`
   (default 16) and `max_streams_per_user` (default 4, via
-  `SabrStreamKey::owner`), `sweep(now)` drops streams idle for
+  `SabrStreamKey::owner`), and `max_guest_streams` (default 4, not a config
+  key): keys with `SabrStreamKey::is_guest` (the api's `anon-` owners,
+  callers who are not signed in) hold at most that many together, so the
+  rest stays for members; a guest past it gets `TooManyStreams`, the
+  full-table answer (503). `sweep(now)` drops streams idle for
   `TableLimits::idle_timeout` (default 120 s), `close(key)`/`get`/`len`.
 - **Secrecy**: the stream layer never holds more secret material than the
   session itself (URL/config live only in the driver); `Debug` of

@@ -140,6 +140,7 @@ fn app_with_twitch(db: &Db, twitch_url: &str) -> Router {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        client_caps: api::ClientCaps::default(),
         youtube_cookies: api::YouTubeCookies::disabled(),
         twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(api::SabrServe::default()),

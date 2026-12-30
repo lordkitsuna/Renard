@@ -114,6 +114,12 @@ impl<E> RateLimitedExtractor<E> {
             .await
             .expect("outbound semaphore is never closed");
         self.limiter.until_ready().await;
+        // A call that waited for its turn may find that another call has
+        // opened a cutoff meanwhile: it fails like a call made while the
+        // cutoff was already open, instead of reaching YouTube anyway.
+        if self.breaker_open(caller) {
+            return Err(ExtractError::Throttled);
+        }
         let result = invoke.await;
         drop(permit);
         let mut breaker = self.breaker.lock().expect("breaker mutex poisoned");

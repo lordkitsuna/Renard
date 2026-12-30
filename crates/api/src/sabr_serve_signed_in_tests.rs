@@ -202,6 +202,7 @@ fn serve() -> SabrServe {
         TableLimits {
             max_streams_total: 4,
             max_streams_per_user: 2,
+            max_guest_streams: 4,
             idle_timeout: Duration::from_secs(10),
         },
         false,

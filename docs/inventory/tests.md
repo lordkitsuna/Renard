@@ -853,3 +853,21 @@ headers are not attributes and are not counted).
   links are fetched again, never served from a row or the error fallback.
 - `server/tests/web_youtube_cookie_routes.rs`: with the guest cutoff open, a
   viewer with stored cookies still gets `/streams` and the watch page.
+
+## decisions-d (12-30)
+- `rate_limited_extractor/tests/circuit.rs`: a call queued behind the
+  concurrency cap when another call's 429 opens the cutoff fails with
+  `Throttled` and never reaches the inner extractor (the breaker is checked
+  again after the semaphore and the rate limiter).
+- `sabr/src/stream_tests.rs`: guest keys together hold at most
+  `max_guest_streams`; past it `TooManyStreams`, members use the rest.
+- api `client_slots_tests.rs`: per-client slot caps, a dropped slot comes
+  back. `download_pump_tests.rs` (paused time): a reader that takes nothing
+  for 60 s loses the download and its slot; a finished, failed or dropped
+  body frees it. `audio_download_tests.rs`: a busy client address gets 429
+  before anything is fetched. `inbound_limit_tests.rs`: the no-account feed
+  paths and their burst.
+- `server/tests/inbound_limits.rs`: the three no-account feed routes share
+  a burst of 6, then 429 + `Retry-After`; general quota untouched.
+- `server/tests/chat_routes.rs`: four chat streams per client (Twitch and
+  YouTube together), the fifth 429, a closed one frees its slot.

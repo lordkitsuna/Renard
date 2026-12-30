@@ -146,6 +146,37 @@ fn a_disguised_host_is_not_fetched() {
     }
 }
 
+/// decisions-d: a client address that already runs a download gets 429
+/// with `Retry-After` (checked before anything is fetched), and its
+/// running download keeps its slot.
+#[test]
+fn a_busy_client_address_waits_for_its_download() {
+    let downloads = ClientSlots::new(crate::client_slots::DOWNLOADS_PER_CLIENT);
+    let _running = downloads
+        .try_acquire("addr:192.0.2.1")
+        .expect("the first download gets the slot");
+    let stream = audio(140, "audio/mp4", 128_000, None);
+    let response = send_file(
+        &stream,
+        Some("title"),
+        "m4a",
+        &HeaderMap::new(),
+        &downloads,
+        "addr:192.0.2.1",
+    )
+    .expect("an answer");
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        response.headers().contains_key(header::RETRY_AFTER),
+        "the 429 says when to retry"
+    );
+    assert_eq!(
+        downloads.held_by("addr:192.0.2.1"),
+        1,
+        "the refused request took no slot"
+    );
+}
+
 #[test]
 fn pieces_use_the_range_parameter() {
     assert_eq!(

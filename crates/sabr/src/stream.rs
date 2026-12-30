@@ -112,6 +112,10 @@ pub const DEFAULT_MIN_SEEK_DISTANCE: Duration = Duration::from_millis(1_000);
 pub const DEFAULT_MAX_STREAMS_TOTAL: usize = 16;
 /// Default: maximum number of streams one user key may hold.
 pub const DEFAULT_MAX_STREAMS_PER_USER: usize = 4;
+/// Default: maximum number of streams all guest keys together may hold
+/// ([`SabrStreamKey::is_guest`]); the rest of the table stays free for
+/// signed-in owners.
+pub const DEFAULT_MAX_GUEST_STREAMS: usize = 4;
 /// Media segments of a format seen without its init segment before
 /// [`StreamError::InitUnavailable`] is reported for it. Two is enough:
 /// a server that streams content without an init is not going to send
@@ -1348,6 +1352,12 @@ pub trait SabrStreamKey: Clone + Eq + std::hash::Hash + Send + Sync + 'static {
     type Owner: Clone + Eq + std::hash::Hash;
     /// The owner this stream belongs to.
     fn owner(&self) -> Self::Owner;
+
+    /// Whether this key belongs to a guest (no signed-in user): guest keys
+    /// together hold at most [`TableLimits::max_guest_streams`].
+    fn is_guest(&self) -> bool {
+        false
+    }
 }
 
 /// The registry limits: how many streams a table may hold, per owner and
@@ -1358,6 +1368,9 @@ pub struct TableLimits {
     pub max_streams_total: usize,
     /// Maximum number of streams one owner may hold.
     pub max_streams_per_user: usize,
+    /// Maximum number of streams all guest keys together may hold; a guest
+    /// past it is refused like a full table.
+    pub max_guest_streams: usize,
     /// A stream no one requested anything from for this long is swept.
     pub idle_timeout: Duration,
 }
@@ -1367,6 +1380,7 @@ impl Default for TableLimits {
         Self {
             max_streams_total: DEFAULT_MAX_STREAMS_TOTAL,
             max_streams_per_user: DEFAULT_MAX_STREAMS_PER_USER,
+            max_guest_streams: DEFAULT_MAX_GUEST_STREAMS,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
         }
     }
@@ -1420,6 +1434,11 @@ pub struct SabrStreamTable<K: SabrStreamKey> {
 struct TableInner<K: SabrStreamKey> {
     streams: HashMap<K, Arc<SabrStream>>,
     opening: HashMap<K, Opening>,
+}
+
+/// How many of `keys` belong to guests.
+fn guest_count<'k, K: SabrStreamKey>(keys: impl Iterator<Item = &'k K>) -> usize {
+    keys.filter(|key| key.is_guest()).count()
 }
 
 /// Removes `key`'s opening entry when it is still `gate` (a later opener
@@ -1515,7 +1534,9 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
                 // goes, or it would skip the checks (and count against
                 // the owner) forever.
                 let owner = key.owner();
-                let full = inner.streams.len() >= self.limits.max_streams_total;
+                let full = inner.streams.len() >= self.limits.max_streams_total
+                    || (key.is_guest()
+                        && guest_count(inner.streams.keys()) >= self.limits.max_guest_streams);
                 let owner_full = inner
                     .streams
                     .keys()
@@ -1596,6 +1617,20 @@ impl<K: SabrStreamKey> SabrStreamTable<K> {
             return Ok(gate);
         }
         if inner.streams.len() >= self.limits.max_streams_total {
+            return Err(TableRejection::TooManyStreams);
+        }
+        // decisions-d: guests share a smaller part of the table, so one
+        // outsider's networks cannot take every slot from the members.
+        if key.is_guest()
+            && guest_count(inner.streams.keys())
+                + guest_count(
+                    inner
+                        .opening
+                        .keys()
+                        .filter(|opening| !inner.streams.contains_key(opening)),
+                )
+                >= self.limits.max_guest_streams
+        {
             return Err(TableRejection::TooManyStreams);
         }
         let owner = key.owner();

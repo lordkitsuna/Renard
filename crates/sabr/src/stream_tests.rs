@@ -857,6 +857,10 @@ impl SabrStreamKey for UserVideo {
     fn owner(&self) -> String {
         self.user.clone()
     }
+
+    fn is_guest(&self) -> bool {
+        self.user.starts_with("guest-")
+    }
 }
 
 fn key(user: &str, video: &str) -> UserVideo {
@@ -897,6 +901,7 @@ async fn table_enforces_total_and_per_user_limits() {
     let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits {
         max_streams_total: 2,
         max_streams_per_user: 1,
+        max_guest_streams: 2,
         idle_timeout: Duration::from_secs(60),
     });
     let alice_one = key("alice", "one");
@@ -921,6 +926,47 @@ async fn table_enforces_total_and_per_user_limits() {
     assert!(table.close(&alice_one));
     assert!(table.get_or_open(key("alice", "two"), opener).await.is_ok());
     assert!(!table.close(&alice_one), "already closed");
+}
+
+#[tokio::test]
+async fn guests_together_hold_only_their_share_of_the_table() {
+    let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits {
+        max_streams_total: 4,
+        max_streams_per_user: 2,
+        max_guest_streams: 2,
+        idle_timeout: Duration::from_secs(60),
+    });
+    let first_guest = key("guest-a", "one");
+    assert!(table.get_or_open(first_guest.clone(), opener).await.is_ok());
+    assert!(
+        table
+            .get_or_open(key("guest-b", "one"), opener)
+            .await
+            .is_ok()
+    );
+
+    // A third guest, from another network, finds the guest share taken.
+    let error = table.get_or_open(key("guest-c", "one"), opener).await;
+    assert!(
+        matches!(error, Err(SabrTableError::TooManyStreams)),
+        "the guests' share is full, got {error:?}"
+    );
+    // An open key of a guest is still served.
+    assert!(table.get_or_open(first_guest.clone(), opener).await.is_ok());
+
+    // Members use the rest of the table.
+    assert!(table.get_or_open(key("alice", "one"), opener).await.is_ok());
+    assert!(table.get_or_open(key("alice", "two"), opener).await.is_ok());
+    assert_eq!(table.len(), 4, "two guest and two member streams");
+
+    // A guest stream that closes frees a guest slot.
+    assert!(table.close(&first_guest));
+    assert!(
+        table
+            .get_or_open(key("guest-c", "one"), opener)
+            .await
+            .is_ok()
+    );
 }
 
 #[tokio::test]
@@ -958,6 +1004,7 @@ async fn sweep_drops_only_idle_streams() {
     let limits = TableLimits {
         max_streams_total: 8,
         max_streams_per_user: 8,
+        max_guest_streams: 8,
         idle_timeout: Duration::from_millis(40),
     };
     let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(limits);
@@ -1506,6 +1553,7 @@ async fn parallel_opens_by_one_user_respect_the_per_user_limit() {
     let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits {
         max_streams_total: 16,
         max_streams_per_user: 2,
+        max_guest_streams: 16,
         idle_timeout: Duration::from_secs(60),
     });
     let opens = (0..6).map(|n| table.get_or_open(key("alice", &format!("v{n}")), slow_opener));
@@ -1528,6 +1576,7 @@ async fn a_rejected_open_leaves_no_opening_entry_behind() {
     let table: SabrStreamTable<UserVideo> = SabrStreamTable::new(TableLimits {
         max_streams_total: 1,
         max_streams_per_user: 4,
+        max_guest_streams: 1,
         idle_timeout: Duration::from_secs(60),
     });
     // Bob's open starts first; alice fills the table while it runs.

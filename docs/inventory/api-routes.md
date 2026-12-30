@@ -62,6 +62,16 @@ Source: `reference/Piped-Backend/.../server/ServerLauncher.java` (51 routes) and
 
 Counts: P1 = 18, P2 = 33 (51 Piped routes total).
 
+Inbound limits on the no-account feed routes (decisions-d,
+`crates/api/src/inbound_limit.rs`): `GET`/`POST /feed/unauthenticated`,
+`GET /feed/unauthenticated/rss` and `GET`/`POST /subscriptions/unauthenticated`
+can each make the server fetch up to 500 channels (the cap stays: LibreTube
+sends whole subscription lists). They share their own per-client bucket
+instead of the general one: a burst of 6, then one request per 20 s
+(constants `UNAUTHENTICATED_FEED_BURST` / `_PERIOD`, not config keys; only
+while `[limits] enabled`). Past it: 429 + `Retry-After`, the same answer as
+the general and search limits.
+
 Key finding: current LibreTube (master) does NOT call any unauthenticated Piped routes — all media (streams, channel, search, suggestions, playlists, trending, comments) is fetched locally via NewPipe: `MediaServiceRepository.instance` is hard-coded to `NewPipeMediaServiceRepository` (api/MediaServiceRepository.kt:47, class NewPipeMediaServiceRepository.kt:256). Only the authenticated surface (login/feed/subscriptions/playlists) still goes to a Piped instance. So P1 routes all land in phase 4, and the phase 3 order (streams → channels → search → playlists → comments → trending) builds no P2-before-P1 conflict; phase list left as is.
 
 EXTERNAL calls (LibreTube → non-Piped hosts, not our routes):

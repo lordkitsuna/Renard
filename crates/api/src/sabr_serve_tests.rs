@@ -165,6 +165,7 @@ fn serve() -> SabrServe {
         TableLimits {
             max_streams_total: 4,
             max_streams_per_user: 2,
+            max_guest_streams: 4,
             idle_timeout: Duration::from_secs(10),
         },
         false,
@@ -477,4 +478,17 @@ fn a_stream_end_is_logged_once() {
         None,
         "every later failure of the same stream is not"
     );
+}
+
+/// decisions-d: guest buckets count toward the table's guest share,
+/// signed-in owners do not.
+#[test]
+fn guest_owners_are_guest_keys() {
+    use sabr::SabrStreamKey;
+    let key = |owner: &str| SabrKey {
+        owner: owner.to_owned(),
+        video_id: "dQw4w9WgXcQ".to_owned(),
+    };
+    assert!(key(&format!("{ANON_OWNER_PREFIX}192/0/2/24")).is_guest());
+    assert!(!key("u00000000-0000-0000-0000-000000000001").is_guest());
 }

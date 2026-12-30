@@ -57,6 +57,7 @@ pub const SABR_SWEEP_PERIOD: Duration = Duration::from_secs(30);
 pub const DEFAULT_SABR_TABLE_LIMITS: TableLimits = TableLimits {
     max_streams_total: sabr::DEFAULT_MAX_STREAMS_TOTAL,
     max_streams_per_user: sabr::DEFAULT_MAX_STREAMS_PER_USER,
+    max_guest_streams: sabr::DEFAULT_MAX_GUEST_STREAMS,
     idle_timeout: sabr::DEFAULT_IDLE_TIMEOUT,
 };
 
@@ -134,6 +135,10 @@ impl SabrStreamKey for SabrKey {
 
     fn owner(&self) -> String {
         self.owner.clone()
+    }
+
+    fn is_guest(&self) -> bool {
+        is_shared_owner(&self.owner)
     }
 }
 

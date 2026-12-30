@@ -199,6 +199,7 @@ impl SabrSection {
         sabr::TableLimits {
             max_streams_total: self.max_streams_total,
             max_streams_per_user: self.max_streams_per_user,
+            max_guest_streams: sabr::DEFAULT_MAX_GUEST_STREAMS,
             idle_timeout: std::time::Duration::from_secs(self.idle_timeout_secs),
         }
     }

@@ -103,3 +103,39 @@ async fn non_throttle_errors_never_open_the_breaker() {
     assert!(extractor.suggestions("q").await.is_ok());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn calls_waiting_for_their_turn_see_a_cutoff_opened_meanwhile() {
+    let (mut stub, (calls, _peak, one_shot)) = Stub::new();
+    stub.sleep = Duration::from_millis(100);
+    let config = RateLimitConfig {
+        max_concurrent: 1,
+        backoff_initial: Duration::from_secs(60),
+        ..Default::default()
+    };
+    let extractor = RateLimitedExtractor::new(stub, config);
+    one_shot
+        .lock()
+        .expect("stub mutex poisoned")
+        .replace(ExtractError::Upstream(Arc::new(Error::HttpStatus(
+            429,
+            "x".into(),
+        ))));
+
+    // The first call holds the only slot and comes back throttled; the
+    // second waited for that slot and must not go out after the cutoff.
+    let (first, second) = tokio::join!(extractor.suggestions("a"), extractor.suggestions("b"));
+    assert!(
+        matches!(first, Err(ExtractError::Upstream(_))),
+        "the first call reaches the stub and sees its 429: {first:?}"
+    );
+    assert!(
+        matches!(second, Err(ExtractError::Throttled)),
+        "the waiting call fails like a paused one: {second:?}"
+    );
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "only the first call reached the stub"
+    );
+}

@@ -234,6 +234,56 @@ fn youtube_chat_router(hub: ChatHub) -> Router {
     api::router(state)
 }
 
+/// decisions-d: one client (here: the shared unknown address) holds at
+/// most four chat streams, Twitch and YouTube together; the fifth gets
+/// 429 with `Retry-After`, and a closed stream frees its slot.
+#[tokio::test]
+async fn a_client_holds_at_most_four_chat_streams() {
+    let twitch: Arc<dyn ChatConnector> = Arc::<FakeConnector>::default();
+    let youtube: Arc<dyn ChatConnector> = Arc::<FakeConnector>::default();
+    let state = build_api_state(
+        &ServerConfig::default(),
+        common::StubExtractor,
+        RelayConfig::default(),
+        None,
+    )
+    .with_chat_hub(ChatHub::with_connector(twitch))
+    .with_youtube_chat_hub(ChatHub::youtube_with_connector(youtube));
+    let router = api::router(state);
+    let mut open = Vec::new();
+    for path in [
+        "/x/chat/twitch/one",
+        "/x/chat/twitch/two",
+        "/x/chat/twitch/three",
+        "/x/chat/youtube/dQw4w9WgXcQ",
+    ] {
+        let response = get(router.clone(), path).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "{path} is within the cap"
+        );
+        open.push(response);
+    }
+    let refused = get(router.clone(), "/x/chat/twitch/four").await;
+    assert_eq!(
+        refused.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "the fifth stream is refused"
+    );
+    assert!(
+        refused.headers().contains_key(header::RETRY_AFTER),
+        "the refusal says when to retry"
+    );
+    drop(open.pop());
+    let response = get(router, "/x/chat/twitch/four").await;
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "a closed stream gave its slot back"
+    );
+}
+
 fn youtube_message() -> ChatEvent {
     let ChatEvent::Message(mut message) = message(":wave: :evil: hi") else {
         unreachable!("message() builds a Message")

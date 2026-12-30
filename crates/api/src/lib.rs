@@ -20,11 +20,13 @@ mod channel;
 mod chat_assets;
 mod chat_hub;
 pub mod client_addr;
+mod client_slots;
 mod clips;
 mod comments;
 mod config;
 mod dash_manifest;
 mod dearrow;
+mod download_pump;
 mod error_code;
 mod extensions;
 mod feed;
@@ -100,6 +102,7 @@ pub use crate::chat_hub::{
     ChatConnect, ChatConnector, ChatError, ChatHub, ChatStream, Subscription,
 };
 pub use crate::client_addr::PeerAddr;
+pub use crate::client_slots::ClientCaps;
 pub use crate::clips::valid_clip_id;
 pub use crate::config::{AccountsSettings, ApiState, ConfigResponse, router};
 pub use crate::feed::ChannelFeedCache;
