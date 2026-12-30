@@ -301,29 +301,55 @@ impl RustyPipeExtractor {
 
 impl Extractor for RustyPipeExtractor {
     async fn streams(&self, video_id: &VideoId) -> Result<Streams, ExtractError> {
-        match self
-            .streams_from_clients(video_id, PREFERRED_PLAIN_PLAYER_CLIENTS)
-            .await
-        {
-            Ok(streams) => Ok(streams),
-            Err(error) => {
-                self.note_error(&error);
-                // Silent before (12-23): the only trace was `c=IOS` in
-                // the links, which stop after about a minute.
-                warn(&format!(
-                    "streams: {video_id}: the VISIONOS client failed ({error}); \
-                     plain links come from IOS/TV, which stop after about a minute \
-                     on long videos"
-                ));
-                let fallback = self
-                    .streams_from_clients(video_id, PLAIN_PLAYER_CLIENTS)
-                    .await;
-                if let Err(error) = &fallback {
-                    self.note_error(error);
-                }
-                fallback
+        let query = self.client.query();
+        // Both awaited to the end (not `try_join!`): the details do not
+        // depend on the player client, so a VISIONOS failure falls back
+        // for the player alone instead of fetching the details again.
+        let (player, details) = Box::pin(async {
+            tokio::join!(
+                query.player_from_clients(video_id.as_str(), PREFERRED_PLAIN_PLAYER_CLIENTS),
+                query.video_details(video_id.as_str()),
+            )
+        })
+        .await;
+        let error = match (player, details) {
+            (Ok(player), Ok(details)) => {
+                let mut streams = convert::streams_from_player(&player);
+                convert::apply_details(&mut streams, &details);
+                return Ok(streams);
             }
+            (Err(error), Ok(details)) => {
+                let error = map_error(error);
+                self.note_error(&error);
+                warn_visionos_failed(video_id, &error);
+                let fallback =
+                    Box::pin(query.player_from_clients(video_id.as_str(), PLAIN_PLAYER_CLIENTS))
+                        .await
+                        .map_err(map_error);
+                return match fallback {
+                    Ok(player) => {
+                        let mut streams = convert::streams_from_player(&player);
+                        convert::apply_details(&mut streams, &details);
+                        Ok(streams)
+                    }
+                    Err(error) => {
+                        self.note_error(&error);
+                        Err(error)
+                    }
+                };
+            }
+            (Err(error), Err(_)) | (Ok(_), Err(error)) => map_error(error),
+        };
+        // The details failed: both are fetched again, as before.
+        self.note_error(&error);
+        warn_visionos_failed(video_id, &error);
+        let fallback = self
+            .streams_from_clients(video_id, PLAIN_PLAYER_CLIENTS)
+            .await;
+        if let Err(error) = &fallback {
+            self.note_error(error);
         }
+        fallback
     }
 
     /// Player and details fetched as the user (rustypipe patch 11: the
@@ -749,6 +775,17 @@ pub fn sabr_browser_headers(client: SabrPlayerClient) -> Option<Vec<(String, Str
             .map(|(name, value)| (name.to_owned(), value)),
     );
     Some(headers)
+}
+
+/// Warns that the plain `/streams` path falls back from VISIONOS. Silent
+/// before (12-23): the only trace was `c=IOS` in the links, which stop
+/// after about a minute.
+fn warn_visionos_failed(video_id: &VideoId, error: &ExtractError) {
+    warn(&format!(
+        "streams: {video_id}: the VISIONOS client failed ({error}); \
+         plain links come from IOS/TV, which stop after about a minute \
+         on long videos"
+    ));
 }
 
 /// Writes `message` to stderr at warn level, in the server log's format
