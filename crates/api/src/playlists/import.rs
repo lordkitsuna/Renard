@@ -10,9 +10,9 @@ use crate::accounts::{NOT_ENABLED, authenticate};
 use crate::api_error::ApiError;
 use crate::config::ApiState;
 use crate::playlists::base::{
-    CreatePlaylistResponse, MAX_PLAYLIST_VIDEOS, invalid_request, playlist_name,
+    CreatePlaylistResponse, MAX_PLAYLIST_VIDEOS, create_failure, invalid_request, playlist_name,
 };
-use crate::playlists::videos::snapshot_videos;
+use crate::playlists::snapshots::snapshot_videos;
 
 /// Parse a single entry of the import body into (playlist name, raw video ids).
 pub(crate) fn import_playlist_parts(
@@ -97,7 +97,7 @@ where
     let playlist_id = db
         .create_playlist(user.id, &name)
         .await
-        .map_err(|_| ApiError::unavailable("playlist storage failed").user_facing())?;
+        .map_err(|error| create_failure(&error))?;
     if !video_ids.is_empty() {
         let snapshots = snapshot_videos(&state.extractor, &video_ids).await;
         db.add_playlist_videos(playlist_id, &snapshots)

@@ -46,18 +46,31 @@ pub struct PlaylistVideoInput {
     pub duration: Option<i64>,
 }
 
+/// The most playlists one user may keep (decisions-d): creating or
+/// importing one more fails with [`DbError::LimitReached`].
+pub const MAX_USER_PLAYLISTS: i64 = 200;
+
+/// The [`DbError::LimitReached`] of a user at [`MAX_USER_PLAYLISTS`].
+pub(crate) const PLAYLIST_LIMIT: DbError = DbError::LimitReached("playlists per user");
+
 impl Db {
     /// Create a new empty playlist for the user; returns its id.
+    /// [`DbError::LimitReached`] when the user already has
+    /// [`MAX_USER_PLAYLISTS`] (checked in the same statement; creations
+    /// racing at the limit may each pass, a household-sized overshoot).
     pub async fn create_playlist(&self, user_id: Uuid, name: &str) -> Result<Uuid, DbError> {
-        let row: (Uuid,) = sqlx::query_as(
-            "INSERT INTO playlists (user_id, service, name) VALUES ($1, 'youtube', $2) \
+        let row: Option<(Uuid,)> = sqlx::query_as(
+            "INSERT INTO playlists (user_id, service, name) \
+             SELECT $1, 'youtube', $2 \
+             WHERE (SELECT count(*) FROM playlists WHERE user_id = $1) < $3 \
              RETURNING id",
         )
         .bind(user_id)
         .bind(name)
-        .fetch_one(&self.pool)
+        .bind(MAX_USER_PLAYLISTS)
+        .fetch_optional(&self.pool)
         .await?;
-        Ok(row.0)
+        row.map(|row| row.0).ok_or(PLAYLIST_LIMIT)
     }
 
     /// The user's playlists, oldest first.

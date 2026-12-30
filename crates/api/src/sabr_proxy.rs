@@ -278,8 +278,7 @@ where
     }
     let token = crate::web_session::cookie_token(headers)?;
     let database = state.db.as_ref()?;
-    let (user, _session) = database
-        .session_user(&auth::hash_token(&token))
+    let (user, _session) = crate::session_memo::session_user(database, &auth::hash_token(&token))
         .await
         .ok()??;
     Some(user.id)

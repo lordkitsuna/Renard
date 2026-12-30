@@ -84,6 +84,7 @@ where
     let fields = parse_form(&String::from_utf8_lossy(&body));
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             return StatusCode::UNAUTHORIZED.into_response();
@@ -114,12 +115,10 @@ where
         .map(|raw| raw.chars().take(MAX_TITLE_CHARS).collect::<String>())
         .filter(|title| !title.is_empty());
     let db = state.db.as_ref().expect("the database was checked above");
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
+    let user = &session.user;
     let result = record_web_watch(
         db,
-        &user,
+        user,
         video_id.as_str(),
         clamped.position as i64,
         clamped.duration.map(|d| d as i64),

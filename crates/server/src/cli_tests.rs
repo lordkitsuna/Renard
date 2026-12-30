@@ -188,6 +188,22 @@ async fn create_user_rejects_short_password() {
     test_db.drop_schema().await;
 }
 
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn create_user_trims_and_refuses_lookalike_names() {
+    let test_db = db::TestDb::new().await;
+    let db = test_db.db();
+    let created = cli::create_user(db, " Bob ", "correct horse battery", false)
+        .await
+        .expect("a padded plain name is created");
+    assert_eq!(created, "bob", "the name is stored trimmed");
+    let err = cli::create_user(db, "b\u{00f6}b", "correct horse battery", false)
+        .await
+        .expect_err("an accented name is refused");
+    assert_eq!(err, auth::USERNAME_CHARACTERS);
+    test_db.drop_schema().await;
+}
+
 #[test]
 fn version_flag_is_a_command_of_its_own() {
     let command = cli::parse_args(&argv(&["renard", "--version"])).expect("--version is valid");

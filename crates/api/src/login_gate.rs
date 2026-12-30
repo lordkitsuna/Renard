@@ -23,7 +23,9 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::ApiState;
-use crate::accounts::{key_from_headers, token_from_headers};
+use crate::accounts::{
+    ACCOUNTS_UNAVAILABLE, key_from_headers, storage_warning, token_from_headers,
+};
 use crate::error_code;
 use crate::web_session::cookie_token;
 
@@ -70,36 +72,83 @@ fn query_token(query: Option<&str>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Whether the request carries a valid Renard credential.
-async fn signed_in<E>(state: &ApiState<E>, headers: &HeaderMap, query: Option<&str>) -> bool {
+/// What the gate found out about a request's credentials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Credential {
+    /// A valid Renard credential.
+    Valid,
+    /// None, or none that is valid.
+    Missing,
+    /// The account database failed to answer (logged; decisions-d: a 503,
+    /// not the sign-in answer of a signed-out caller).
+    Unavailable,
+}
+
+/// Whether the request carries a valid Renard credential. A session found
+/// here is the one the handler gets from the session memo.
+async fn credential<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    query: Option<&str>,
+) -> Credential {
     let Some(db) = &state.db else {
-        return false;
+        return Credential::Missing;
     };
     if let Some(key) = key_from_headers(headers) {
-        let valid = matches!(
-            db.api_key_user_by_hash(&auth::hash_token(key)).await,
-            Ok(Some(_))
-        );
-        if valid {
-            state.limits.note_valid_key(key);
-        }
-        return valid;
+        return match db.api_key_user_by_hash(&auth::hash_token(key)).await {
+            Ok(Some(_)) => {
+                state.limits.note_valid_key(key);
+                Credential::Valid
+            }
+            Ok(None) => Credential::Missing,
+            Err(error) => {
+                storage_warning("checking an API key at the login gate", &error);
+                Credential::Unavailable
+            }
+        };
     }
     let candidates = [
         cookie_token(headers),
         token_from_headers(headers),
         query_token(query),
     ];
+    let mut outcome = Credential::Missing;
     for token in candidates.into_iter().flatten() {
-        if matches!(
-            db.session_user(&auth::hash_token(&token)).await,
-            Ok(Some(_))
-        ) {
-            return true;
+        match crate::session_memo::session_user(db, &auth::hash_token(&token)).await {
+            Ok(Some(_)) => return Credential::Valid,
+            Ok(None) => {}
+            Err(error) => {
+                storage_warning("checking a session at the login gate", &error);
+                outcome = Credential::Unavailable;
+            }
         }
     }
-    false
+    outcome
 }
+
+/// The gate's 503 when the account database does not answer: a short
+/// page for the web UI, the JSON error body for everything else.
+fn unavailable(path: &str, is_page: bool) -> Response {
+    if is_page {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            UNAVAILABLE_PAGE,
+        )
+            .into_response();
+    }
+    let mut body = json!({ "error": ACCOUNTS_UNAVAILABLE, "message": ACCOUNTS_UNAVAILABLE });
+    if path.starts_with("/x/") {
+        body["code"] = json!("unavailable");
+    }
+    (StatusCode::SERVICE_UNAVAILABLE, axum::Json(body)).into_response()
+}
+
+/// The page of [`unavailable`]: the gate answers before the web UI's
+/// router, so it cannot use the UI's layout.
+const UNAVAILABLE_PAGE: &str = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+     <title>Temporarily unavailable</title></head><body><h1>Temporarily unavailable</h1>\
+     <p>Accounts are temporarily unavailable. Please try again in a minute.</p></body></html>";
 
 /// Where a refused web page sends the browser: the sign-in page, which
 /// returns to the page (path and query) after signing in.
@@ -122,11 +171,15 @@ where
     if request.method() == Method::OPTIONS || is_public(request.uri().path()) {
         return next.run(request).await;
     }
-    if signed_in(&state, request.headers(), request.uri().query()).await {
+    let found = credential(&state, request.headers(), request.uri().query()).await;
+    if found == Credential::Valid {
         return next.run(request).await;
     }
     let path = request.uri().path();
     let is_page = request.method() == Method::GET && (path == "/" || path.starts_with("/ui/"));
+    if found == Credential::Unavailable {
+        return unavailable(path, is_page);
+    }
     if is_page {
         let path_and_query = request
             .uri()

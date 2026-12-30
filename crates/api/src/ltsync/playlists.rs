@@ -179,7 +179,7 @@ pub(crate) async fn ltsync_create_playlist<E>(
     let playlist_id = db
         .create_playlist_v1(user.id, &title, &description, thumbnail_url.as_deref())
         .await
-        .map_err(|_| LtError::unavailable("playlist storage failed"))?;
+        .map_err(|error| LtError::from(crate::playlists::create_failure(&error)))?;
     let Some(row) = db
         .get_playlist_v1(user.id, playlist_id)
         .await

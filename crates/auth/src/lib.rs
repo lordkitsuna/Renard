@@ -14,6 +14,7 @@ pub use password::verify_password;
 pub use token::NewToken;
 pub use token::hash_token;
 pub use token::new_token;
+pub use validate::USERNAME_CHARACTERS;
 pub use validate::validate_password;
 pub use validate::validate_username;
 

@@ -690,3 +690,55 @@ async fn register_and_other_routes_unchanged_without_peer_address() {
     assert_eq!(value["message"], "ok", "the Piped response is returned");
     test_db.drop_schema().await;
 }
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn register_trims_and_refuses_lookalike_names() {
+    let test_db = TestDb::new().await;
+    let router = registration_app(&test_db);
+    let body = json!({"username": "  Carol.B ", "password": "correct horse battery"}).to_string();
+    let (status, _value) = post(router.clone(), "/register", &body, None).await;
+    assert_eq!(status, StatusCode::OK, "a padded plain name registers");
+    let stored = test_db
+        .db()
+        .user_by_username("carol.b")
+        .await
+        .expect("the lookup succeeds");
+    assert!(
+        stored.is_some(),
+        "the name is stored trimmed and lowercased"
+    );
+    for name in ["c\u{0430}rol", "car\u{200b}ol", "zoë", "carol b"] {
+        let body = json!({"username": name, "password": "correct horse battery"}).to_string();
+        let (status, value) = post(router.clone(), "/register", &body, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name:?} is refused");
+        assert_eq!(
+            value["message"],
+            auth::USERNAME_CHARACTERS,
+            "{name:?}: the refusal names the allowed characters"
+        );
+    }
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn an_account_from_before_the_name_rule_still_signs_in() {
+    let test_db = TestDb::new().await;
+    let hash = auth::hash_password("correct horse battery").expect("the password hashes");
+    test_db
+        .db()
+        .create_user("zoë", &hash, false)
+        .await
+        .expect("an old-style account is stored directly");
+    let (status, value) = post(
+        app(&ServerConfig::default(), Some(test_db.db().clone())),
+        "/login",
+        &json!({"username": "zoë", "password": "correct horse battery"}).to_string(),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the old name signs in");
+    assert!(value["token"].is_string(), "a token is returned");
+    test_db.drop_schema().await;
+}

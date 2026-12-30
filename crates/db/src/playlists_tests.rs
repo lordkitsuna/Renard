@@ -184,3 +184,56 @@ async fn a_batch_appends_after_the_last_position_in_order() {
 
     test_db.drop_schema().await;
 }
+
+/// decisions-d: a user keeps at most `MAX_USER_PLAYLISTS` playlists,
+/// through both create paths; other users are not affected.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn playlists_per_user_are_capped() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = db
+        .create_user("alice", "hash", false)
+        .await
+        .expect("create user succeeds");
+    let bob = db
+        .create_user("bob", "hash", false)
+        .await
+        .expect("create user succeeds");
+    sqlx::query(
+        "INSERT INTO playlists (user_id, service, name) \
+         SELECT $1, 'youtube', 'p' || n FROM generate_series(2, $2) AS n",
+    )
+    .bind(alice.id)
+    .bind(crate::MAX_USER_PLAYLISTS)
+    .execute(db.pool())
+    .await
+    .expect("all but one playlist are stored directly");
+    db.create_playlist(alice.id, "last")
+        .await
+        .expect("the playlist at the limit is created");
+    let refused = db.create_playlist(alice.id, "one more").await;
+    assert!(
+        matches!(refused, Err(crate::DbError::LimitReached(_))),
+        "the playlist beyond the limit is refused: {refused:?}"
+    );
+    let refused = db.create_playlist_v1(alice.id, "one more", "", None).await;
+    assert!(
+        matches!(refused, Err(crate::DbError::LimitReached(_))),
+        "the v1 path is refused too: {refused:?}"
+    );
+    let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM playlists WHERE user_id = $1")
+        .bind(alice.id)
+        .fetch_one(db.pool())
+        .await
+        .expect("count succeeds");
+    assert_eq!(
+        count,
+        crate::MAX_USER_PLAYLISTS,
+        "nothing beyond the limit is stored"
+    );
+    db.create_playlist_v1(bob.id, "mine", "", None)
+        .await
+        .expect("another user still creates playlists");
+    test_db.drop_schema().await;
+}

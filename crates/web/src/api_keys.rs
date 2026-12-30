@@ -56,6 +56,7 @@ where
 {
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             return crate::pages::redirect("/ui/login?next=/ui/settings");
@@ -309,6 +310,9 @@ where
     }
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => {
+            return Err(Box::new(crate::pages::unavailable_page()));
+        }
         Err(WebSessionRejection::NotEnabled) => {
             return Err(Box::new(crate::pages::not_enabled_page()));
         }
@@ -338,14 +342,12 @@ where
     Ok((session, user))
 }
 
-/// The id of the user behind the cookie session; `None` when the session
-/// or its user is gone.
+/// The id of the user behind the cookie session; `None` without an account
+/// database. The session was checked when it was extracted (decisions-d:
+/// no second lookup).
 pub(crate) async fn session_user_id<E>(state: &ApiState<E>, session: &WebSession) -> Option<Uuid> {
-    let db = state.db.as_ref()?;
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return None;
-    };
-    Some(user.id)
+    state.db.as_ref()?;
+    Some(session.user_id)
 }
 
 /// The settings page re-rendered with one error message.

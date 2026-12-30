@@ -227,7 +227,7 @@ pub async fn create_user(
     password: &str,
     admin: bool,
 ) -> Result<String, String> {
-    auth::validate_username(username).map_err(|err| err.to_string())?;
+    let username = auth::validate_username(username).map_err(|err| err.to_string())?;
     auth::validate_password(password).map_err(|err| err.to_string())?;
     let name = username.to_lowercase();
     let secret = password.to_owned();

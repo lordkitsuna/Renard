@@ -7,8 +7,8 @@ use extractor::Extractor;
 use model::video_id::VideoId;
 use uuid::Uuid;
 
-use super::base::{MAX_PLAYLIST_VIDEOS, playlist_description, playlist_name};
-use super::videos::snapshot_videos;
+use super::base::{MAX_PLAYLIST_VIDEOS, PLAYLIST_LIMIT, playlist_description, playlist_name};
+use super::snapshots::snapshot_videos;
 use crate::config::ApiState;
 
 /// Why a playlist operation did not happen. [`PlaylistOpError::message`]
@@ -27,6 +27,8 @@ pub enum PlaylistOpError {
     NotFound,
     /// The playlist already holds the maximum number of videos.
     Full,
+    /// The user already has [`db::MAX_USER_PLAYLISTS`] playlists.
+    TooMany,
     /// The database failed.
     Storage,
 }
@@ -42,6 +44,7 @@ impl PlaylistOpError {
             Self::BadVideo => "That video id is not valid.",
             Self::NotFound => "That playlist (or video) is no longer there.",
             Self::Full => "That playlist is full (5000 videos).",
+            Self::TooMany => PLAYLIST_LIMIT,
             Self::Storage => "Playlists are temporarily unavailable. Please try again in a minute.",
         }
     }
@@ -76,7 +79,7 @@ pub async fn user_playlist_list<E>(
 /// Creates an empty playlist named `name` (trimmed).
 ///
 /// # Errors
-/// `BadName`, `Disabled`, `Storage`.
+/// `BadName`, `TooMany`, `Disabled`, `Storage`.
 pub async fn user_playlist_create<E>(
     state: &ApiState<E>,
     user: Uuid,
@@ -86,7 +89,10 @@ pub async fn user_playlist_create<E>(
     database(state)?
         .create_playlist(user, &name)
         .await
-        .map_err(|_| PlaylistOpError::Storage)
+        .map_err(|error| match error {
+            db::DbError::LimitReached(_) => PlaylistOpError::TooMany,
+            _ => PlaylistOpError::Storage,
+        })
 }
 
 /// Renames the user's playlist and sets its description.

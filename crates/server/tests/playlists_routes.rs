@@ -548,3 +548,49 @@ async fn the_playlist_list_is_private_and_its_pictures_are_proxied() {
         "the thumbnail is proxied: {thumbnail}"
     );
 }
+
+/// decisions-d: the 201st playlist is refused on the create and the
+/// import route, as a Piped-shaped 400 naming the limit.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_user_keeps_at_most_200_playlists() {
+    let test_db = TestDb::new().await;
+    let token = register(registration_app(&test_db), "alice").await;
+    let user = test_db
+        .db()
+        .user_by_username("alice")
+        .await
+        .expect("the lookup succeeds")
+        .expect("alice exists");
+    sqlx::query(
+        "INSERT INTO playlists (user_id, service, name) \
+         SELECT $1, 'youtube', 'p' || n FROM generate_series(1, $2) AS n",
+    )
+    .bind(user.id)
+    .bind(db::MAX_USER_PLAYLISTS)
+    .execute(test_db.db().pool())
+    .await
+    .expect("the limit of playlists is stored directly");
+    let limit = "You have reached the limit of 200 playlists.";
+    for (path, body) in [
+        (
+            "/user/playlists/create",
+            r#"{"name": "One more"}"#.to_owned(),
+        ),
+        (
+            "/import/playlist",
+            json!({"playlistName": "One more", "videoIds": [VIDEO_A]}).to_string(),
+        ),
+    ] {
+        let (status, value) = post(registration_app(&test_db), path, &body, Some(&token)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path} refuses the 201st");
+        assert_eq!(value["error"], limit, "{path} names the limit");
+    }
+    let count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM playlists WHERE user_id = $1")
+        .bind(user.id)
+        .fetch_one(test_db.db().pool())
+        .await
+        .expect("count succeeds");
+    assert_eq!(count, db::MAX_USER_PLAYLISTS, "nothing was added");
+    test_db.drop_schema().await;
+}

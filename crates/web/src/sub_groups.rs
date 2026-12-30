@@ -293,6 +293,9 @@ async fn page_user<E>(
 ) -> Result<(WebSession, Uuid), Box<Response>> {
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => {
+            return Err(Box::new(crate::pages::unavailable_page()));
+        }
         Err(WebSessionRejection::NotEnabled) => {
             return Err(Box::new(crate::pages::not_enabled_page()));
         }

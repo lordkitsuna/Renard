@@ -106,6 +106,11 @@ impl Db {
     /// session's `last_used_at` and, for a device session, its expiry. One
     /// statement: the returned session carries the values from before the
     /// refresh (a data-modifying `WITH` sees the statement's snapshot).
+    ///
+    /// decisions-d: the refresh writes at most once a minute per session —
+    /// only when `last_used_at` is over a minute old, or a device session's
+    /// expiry has fallen more than a minute behind its full renewal. A
+    /// session used again within the minute costs no write.
     pub async fn session_user(
         &self,
         token_hash: &[u8],
@@ -122,7 +127,12 @@ impl Db {
                              expires_at = CASE WHEN renew_secs IS NULL THEN expires_at \
                                  ELSE now() + make_interval(secs => renew_secs::double precision) \
                              END \
-                         WHERE id IN (SELECT found.id FROM found)) \
+                         WHERE id IN (SELECT found.id FROM found) \
+                           AND (last_used_at < now() - interval '1 minute' \
+                                OR (renew_secs IS NOT NULL \
+                                    AND expires_at < now() \
+                                        + make_interval(secs => renew_secs::double precision) \
+                                        - interval '1 minute'))) \
                      SELECT * FROM found";
         let Some(row) = sqlx::query_as::<_, SessionUserRow>(query)
             .bind(token_hash)

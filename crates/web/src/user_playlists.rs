@@ -363,6 +363,7 @@ where
 {
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             return crate::pages::redirect(&format!("/ui/login?next={LIST_PAGE}"));

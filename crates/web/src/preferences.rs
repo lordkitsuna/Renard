@@ -225,7 +225,9 @@ pub(crate) fn section_body(prefs: &UiPrefs, csrf: &str, notice: Option<&Notice>)
     }
 }
 
-/// The section for `user`, or `None` without an account database.
+/// The section for `user`, or `None` without an account database. Stored
+/// preferences that cannot be read show as an error line, never as a form
+/// of defaults that a save would store over them (decisions-d).
 pub(crate) async fn section<E>(
     state: &ApiState<E>,
     user: Uuid,
@@ -233,8 +235,12 @@ pub(crate) async fn section<E>(
     notice: Option<&Notice>,
 ) -> Option<Markup> {
     state.db.as_ref()?;
-    let prefs = api::load_prefs(state, user).await;
-    Some(section_body(&prefs, csrf, notice))
+    match api::load_prefs(state, user).await {
+        Ok(prefs) => Some(section_body(&prefs, csrf, notice)),
+        Err(error) => Some(html! {
+            p class="form-error" { (error.message()) }
+        }),
+    }
 }
 
 /// `POST /ui/settings/preferences`: save the whole form.

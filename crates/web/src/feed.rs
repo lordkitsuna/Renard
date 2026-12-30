@@ -311,6 +311,7 @@ where
 {
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(WebSessionRejection::Unauthorized) => {
             return crate::pages::redirect("/ui/login?next=/ui/feed");
@@ -335,9 +336,7 @@ where
             &preferred,
         ));
     }
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return crate::pages::redirect("/ui/login?next=/ui/feed");
-    };
+    let user = &session.user;
     // The user's subscription groups: the chooser above the feed, and the
     // requested one (if it is theirs) narrows the channels.
     let groups = api::user_groups(&state, user.id).await.unwrap_or_default();
@@ -353,7 +352,7 @@ where
     };
     let mut no_previous_visit = false;
     match since_requested(&query) {
-        Some(SinceRequest::Last) => match api::feed_seen_at(db, &user).await {
+        Some(SinceRequest::Last) => match api::feed_seen_at(db, user).await {
             Ok(Some(seen)) => filters.since = Some(seen.unix_timestamp()),
             Ok(None) => no_previous_visit = true,
             Err(_) => {}
@@ -361,14 +360,14 @@ where
         Some(SinceRequest::Seconds(seconds)) => filters.since = Some(seconds),
         None => {}
     }
-    match api::subscription_ids(db, &user).await {
+    match api::subscription_ids(db, user).await {
         Ok(ids) => {
             let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
             let items = Box::pin(source_items(&state, user.id, ids, &filters)).await;
             let watched = if filters.hide_watched {
                 // Only the feed's own ids are looked up, never the whole history.
                 let video_ids: Vec<String> = items.iter().filter_map(item_video_id).collect();
-                match api::watched_video_ids(db, &user, &video_ids).await {
+                match api::watched_video_ids(db, user, &video_ids).await {
                     Ok(watched) => watched,
                     Err(_) => return feed_error_page(Some(&SessionView::from_session(&session))),
                 }
@@ -380,7 +379,7 @@ where
             if should_touch_feed_seen(&filters) {
                 // The visit record is best-effort: the page is served even
                 // when it cannot be written.
-                let _ = api::touch_feed_seen(db, &user).await;
+                let _ = api::touch_feed_seen(db, user).await;
             }
             // Best-effort like the visit record: a lookup failure just means
             // no strip.
@@ -429,16 +428,15 @@ where
 {
     let session = match session {
         Ok(session) => session,
+        Err(WebSessionRejection::Unavailable) => return crate::pages::unavailable_page(),
         Err(WebSessionRejection::NotEnabled) => return crate::pages::not_enabled_page(),
         Err(_) => return login_fragment(),
     };
     let Some(db) = &state.db else {
         return crate::pages::not_enabled_page();
     };
-    let Ok(Some((user, _))) = db.session_user(&session.token_hash).await else {
-        return login_fragment();
-    };
-    let Ok(ids) = api::subscription_ids(db, &user).await else {
+    let user = &session.user;
+    let Ok(ids) = api::subscription_ids(db, user).await else {
         return fragment_error();
     };
     let selected = match subscription_group_requested(&query) {
@@ -459,7 +457,7 @@ where
     let items = Box::pin(source_items(&state, user.id, ids, &filters)).await;
     let watched = if filters.hide_watched {
         let video_ids: Vec<String> = items.iter().filter_map(item_video_id).collect();
-        match api::watched_video_ids(db, &user, &video_ids).await {
+        match api::watched_video_ids(db, user, &video_ids).await {
             Ok(watched) => watched,
             Err(_) => return fragment_error(),
         }

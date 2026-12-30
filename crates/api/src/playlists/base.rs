@@ -25,6 +25,19 @@ pub(crate) fn invalid_request() -> ApiError {
     ApiError::invalid_request(INVALID_REQUEST).user_facing()
 }
 
+/// The refusal of a new playlist beyond [`db::MAX_USER_PLAYLISTS`].
+pub(crate) const PLAYLIST_LIMIT: &str = "You have reached the limit of 200 playlists.";
+
+/// The answer to a failed playlist creation: the limit is a 400 with
+/// [`PLAYLIST_LIMIT`] (the body keeps the Piped error shape), anything
+/// else a storage failure.
+pub(crate) fn create_failure(error: &db::DbError) -> ApiError {
+    match error {
+        db::DbError::LimitReached(_) => ApiError::invalid_request(PLAYLIST_LIMIT).user_facing(),
+        _ => ApiError::unavailable("playlist storage failed").user_facing(),
+    }
+}
+
 /// The playlist id from the request body, after checking ownership.
 pub(crate) async fn owned_playlist_id(
     db: &db::Db,
@@ -87,7 +100,7 @@ where
         .ok_or_else(|| ApiError::not_found(NOT_ENABLED).user_facing())?
         .create_playlist(user.id, &name)
         .await
-        .map_err(|_| ApiError::unavailable("playlist storage failed").user_facing())?;
+        .map_err(|error| create_failure(&error))?;
     Ok(Json(CreatePlaylistResponse { playlist_id }))
 }
 

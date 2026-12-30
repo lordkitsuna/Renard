@@ -49,7 +49,9 @@ pub use history_v1::WatchV1;
 pub use metadata_cache::CachedMetadata;
 pub use notifications::{ChannelNotifications, News};
 pub use playlist_prefs::PlaylistPref;
-pub use playlists::{Playlist, PlaylistVideo, PlaylistVideoInput, PublicPlaylist};
+pub use playlists::{
+    MAX_USER_PLAYLISTS, Playlist, PlaylistVideo, PlaylistVideoInput, PublicPlaylist,
+};
 pub use playlists_v1::{V1Playlist, V1Video};
 pub use sessions::Session;
 pub use subscriptions::Subscription;

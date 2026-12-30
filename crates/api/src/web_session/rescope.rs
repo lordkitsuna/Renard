@@ -80,7 +80,8 @@ where
         cookies.push(legacy_cookie_clear(secure));
     } else if let (Some(token), Some(db)) = (token, state.db.as_ref()) {
         let hash = auth::hash_token(&token);
-        if let Ok(Some((_, session))) = db.session_user(&hash).await {
+        // The page's own lookup of this request, from the memo.
+        if let Ok(Some((_, session))) = crate::session_memo::session_user(db, &hash).await {
             let left = (session.expires_at - time::OffsetDateTime::now_utc()).whole_seconds();
             if left > 0 {
                 cookies.push(format!(

@@ -193,6 +193,7 @@ where
         .delete_user_session(user.id, id)
         .await
         .map_err(storage_error)?;
+    crate::session_memo::forget();
     if removed {
         Ok(StatusCode::NO_CONTENT)
     } else {
