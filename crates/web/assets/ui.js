@@ -277,17 +277,42 @@
   /* Back/forward restores the page without htmx:beforeSwap, so a player
      whose page the restore took away was never torn down: its detached
      <video> (paused by the browser) kept its Shaka player and streaming
-     session. A player in the preserved mini-player stays. */
-  document.addEventListener("htmx:historyRestore", function () {
+     session. A player in the preserved mini-player stays.
+     back-restore-1: the restore swaps the page in without
+     htmx:afterSettle either, so the restored watch page then boots its
+     player and islands here. A restored slot that still carries
+     data-rp-init (a snapshot taken while a player ran in it) holds no
+     live player, so the flag is dropped first. */
+  function restored() {
     try {
-      var player = window.rpPlayer;
-      var video =
+      const player = window.rpPlayer;
+      const video =
         player && typeof player.currentVideo === "function" ? player.currentVideo() : null;
       if (video && !video.isConnected && typeof player.teardown === "function") {
         player.teardown();
       }
+      const slot = document.getElementById("player-slot");
+      const live = player && typeof player.currentVideo === "function"
+        ? player.currentVideo()
+        : null;
+      if (slot && slot.dataset.rpInit === "1" && !(live && slot.contains(live))) {
+        delete slot.dataset.rpInit;
+      }
     } catch (error) {
       // Never throw.
+    }
+    prefetchCount = 0;
+    boot();
+    islands();
+    showQueueCurrent();
+  }
+  document.addEventListener("htmx:historyRestore", restored);
+  /* A page the browser brings back from its back/forward cache kept its
+     scripts' state; boot() and islands() are no-ops for what still runs. */
+  window.addEventListener("pageshow", function (event) {
+    if (event && event.persisted) {
+      boot();
+      islands();
     }
   });
 

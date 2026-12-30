@@ -595,6 +595,7 @@ where
         .merge(crate::x_watch_reports::watch_report_routes::<E>())
         .merge(crate::x_sabr_hold::sabr_hold_routes::<E>())
         .merge(crate::x_twitch_session::twitch_session_routes::<E>())
+        .merge(crate::feed_token::feed_token_routes::<E>())
         .route("/x/subscriptions", get(x_subscriptions))
         .route("/x/import/twitch", post(x_import_twitch))
         .route(

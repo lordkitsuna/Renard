@@ -7,7 +7,8 @@
 //! - the web UI's session cookie,
 //! - a login token (`Authorization: <token>` or `Bearer <token>`, Piped
 //!   style, or the `authToken` query parameter the Piped feed uses),
-//! - an API key (`Authorization: Key <key>`).
+//! - an API key (`Authorization: Key <key>`),
+//! - on `/feed/rss` only, a read-only feed token in `authToken`.
 //!
 //! A few routes stay open because they cannot carry one or reveal
 //! nothing: the health check, `/config`, the login routes, the web UI's
@@ -29,6 +30,8 @@ use crate::accounts::{
 use crate::error_code;
 use crate::web_session::cookie_token;
 
+/// The one route a feed token opens.
+const FEED_RSS: &str = "/feed/rss";
 /// The 401 text for a request without a valid Renard credential.
 const LOGIN_REQUIRED: &str = "This Renard instance requires signing in.";
 
@@ -88,12 +91,27 @@ enum Credential {
 /// here is the one the handler gets from the session memo.
 async fn credential<E>(
     state: &ApiState<E>,
+    path: &str,
     headers: &HeaderMap,
     query: Option<&str>,
 ) -> Credential {
     let Some(db) = &state.db else {
         return Credential::Missing;
     };
+    // decisions-e: a feed token opens the RSS feed, and nothing else.
+    if path == FEED_RSS
+        && let Some(token) = query_token(query)
+        && crate::feed_token::is_feed_token(&token)
+    {
+        return match db.feed_token_user(&auth::hash_token(&token)).await {
+            Ok(Some(_)) => Credential::Valid,
+            Ok(None) => Credential::Missing,
+            Err(error) => {
+                storage_warning("checking a feed token at the login gate", &error);
+                Credential::Unavailable
+            }
+        };
+    }
     if let Some(key) = key_from_headers(headers) {
         return match db.api_key_user_by_hash(&auth::hash_token(key)).await {
             Ok(Some(_)) => {
@@ -171,7 +189,13 @@ where
     if request.method() == Method::OPTIONS || is_public(request.uri().path()) {
         return next.run(request).await;
     }
-    let found = credential(&state, request.headers(), request.uri().query()).await;
+    let found = credential(
+        &state,
+        request.uri().path(),
+        request.headers(),
+        request.uri().query(),
+    )
+    .await;
     if found == Credential::Valid {
         return next.run(request).await;
     }

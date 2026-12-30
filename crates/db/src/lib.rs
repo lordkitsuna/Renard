@@ -8,6 +8,7 @@ mod bookmarks;
 mod db;
 mod error;
 mod feed_store;
+mod feed_tokens;
 mod groups;
 mod history;
 mod history_v1;

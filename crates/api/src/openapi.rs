@@ -12,3 +12,7 @@ pub const OPENAPI_JSON: &str = include_str!("../../../docs/openapi.json");
 pub(crate) async fn openapi_json() -> Response {
     ([(header::CONTENT_TYPE, "application/json")], OPENAPI_JSON).into_response()
 }
+
+#[cfg(test)]
+#[path = "openapi_tests.rs"]
+mod openapi_tests;

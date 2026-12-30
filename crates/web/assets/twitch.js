@@ -535,6 +535,9 @@
     if (slot && !slot.isConnected) {
       unmount();
     }
+    /* back-restore-1: the restored page gets no htmx:afterSettle; mount
+       its player here. */
+    mount();
   });
 
   if (document.readyState === "loading") {

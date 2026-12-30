@@ -8,7 +8,7 @@ mod common;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use common::accounts::{app, delete, get_json, patch, post, put};
+use common::accounts::{app, delete, get_text, patch, post, put};
 use server::server_config::ServerConfig;
 use tower::ServiceExt;
 
@@ -29,6 +29,8 @@ fn fill(path: &str) -> String {
         .replace("{login}", "a")
         .replace("{vodId}", "abc")
         .replace("{linkId}", "1")
+        .replace("{itag}", "140")
+        .replace("{name}", "chunked")
 }
 
 #[tokio::test]
@@ -56,14 +58,30 @@ async fn the_openapi_document_is_served_and_matches_the_routes() {
     );
     let paths = doc["paths"].as_object().expect("paths");
     assert!(paths.len() >= 18, "the media-server routes are covered");
+    for path in paths.keys() {
+        assert!(
+            !fill(path).contains('{'),
+            "{path}: every placeholder gets a value"
+        );
+    }
     for (path, item) in paths {
         if path == "/x/openapi.json" {
             continue;
         }
         let concrete = fill(path);
         for method in item.as_object().expect("a path item").keys() {
+            // `x-` keys are OpenAPI extensions (x-extension), not methods.
+            if method.starts_with("x-") {
+                continue;
+            }
             let (status, body) = match method.as_str() {
-                "get" => get_json(router.clone(), &concrete, None).await,
+                // A GET may be refused before its handler with a plain-text
+                // 400 (the HLS variants' required query): routed all the same.
+                "get" => {
+                    let (status, text, _) = get_text(router.clone(), &concrete, None).await;
+                    let body = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+                    (status, body)
+                }
                 "post" => post(router.clone(), &concrete, "{}", None).await,
                 "put" => put(router.clone(), &concrete, "{}", None).await,
                 "patch" => patch(router.clone(), &concrete, "{}", None).await,

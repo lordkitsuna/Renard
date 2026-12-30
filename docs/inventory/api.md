@@ -149,13 +149,28 @@ clears the last result) → the status; `DELETE /x/youtube/cookies` → 204;
 request for a fixed public video, at most once a minute per user (429 +
 `Retry-After`), 404 without stored cookies, 502/503 (nothing recorded) when
 the failure says nothing about the cookies).
-`apiKeys`, `feed`, `history`, `live`, `ltsync-v1`, `playlist-prefs`,
-`subscriptions` and `subscriptions-io` are omitted when no database is configured; `ryd` is
-omitted when its section is disabled; `youtubeCookies` needs a database and
-a sealing secret (`[twitch] token_key`, else `[proxy] hash_secret`) and
-answers 503 without the secret. A new extension must add its name to this list AND to the const
+decisions-e added names for the `/x/` routes no name covered before:
+`app-v1` (`/x/app/v1/*`), `preferences` (`/x/preferences`), `feed-token`
+(`/x/feed-token`, see the usage notes), `twitch-session`
+(`/x/twitch/session`), `video-download` (`/x/download/{videoId}/formats`
+and `/video`), `watch-reports` (`POST /x/watch-report`) and `sabr-hold`
+(`/x/sabr-hold/{videoId}`); `chat` also covers
+`/x/chat/twitch/{login}/assets` and `/x/chat/twitch/vod/{id}`.
+`/x/admin/overview` and `/x/openapi.json` stay outside the list on purpose.
+`docs/openapi.json` names the extension of every other `/x/` path in its
+`x-extension` key, and the `/config` schema lists every name in an `enum`;
+`crates/api/src/openapi_tests.rs` checks both, and that every `/x/` route
+literal in the api crate is documented.
+`apiKeys`, `app-v1`, `feed`, `feed-token`, `history`, `live`, `ltsync-v1`,
+`playlist-prefs`, `preferences`, `subscriptions` and `subscriptions-io` are
+omitted when no database is configured; `ryd` is
+omitted when its section is disabled; `youtubeCookies` and `twitch-session`
+need a database and a sealing secret (`[twitch] token_key`, else
+`[proxy] hash_secret`) and answer 503 without the secret. A new extension
+must add its name to this list AND to the const
 list in `crates/api/src/extensions.rs` (the single source of truth that the
-`extensions` key is built from).
+`extensions` key is built from), and to the `/config` enum and the paths'
+`x-extension` in `docs/openapi.json`.
 
 ## Usage notes
 
@@ -168,6 +183,19 @@ list in `crates/api/src/extensions.rs` (the single source of truth that the
   `collapseRelated`. PATCH takes any subset and answers the whole object; an
   unknown key or bad value is a 400 and changes nothing. Stored rows are read
   leniently (bad keys fall back to defaults).
+- `/x/feed-token` (decisions-e, `feed-token`; session token only, API keys
+  refused; every answer `private, no-store`): `GET` → `{exists, createdAt}`
+  (ms or null), never the token; `POST` → 201 `{token, url, createdAt}`, a
+  new token `rft_` + 64 hex replacing the old one, `url` the feed URL
+  `<public_url>/feed/rss?authToken=<token>`, shown only in this answer
+  (only the sha256 is stored, table `feed_tokens`); `DELETE` → 204.
+  `GET /feed/rss` takes such a token in `authToken` and serves that user's
+  feed; the token opens nothing else (it is never looked up as a session or
+  API key, so every other route answers 401). The Piped form, the session
+  token in `authToken`, keeps working for LibreTube. The web UI makes and
+  turns off the link in the "RSS feed" section of `/ui/settings`
+  (`POST /ui/settings/feed-token`, `/ui/settings/feed-token/remove`); the
+  feed page links there.
 - `GET /x/admin/overview` (admin-metrics-1, not an extension): the
   instance figures as camelCase JSON — `version`, `uptimeSecs`, `rssBytes`,
   `counts` (`users`, `sessions`, `youtubeSubscriptions`, `twitchFollows`,

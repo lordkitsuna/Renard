@@ -1562,6 +1562,38 @@ async function main() {
     true
   );
 
+  /* ---- h2. back_restore (back-restore-1) ---------------------------------- */
+  /* Back from the search page restores the watch page through htmx's
+     history restore (no htmx:afterSettle): the restored page boots its
+     player again, taking the video back from the mini-player into the
+     page's #player-slot, and it plays on. Re-parenting the live video
+     trips the same Chromium blob: artifact as mini_player. */
+  errors.length = 0;
+  miniWindow = true;
+  await page.goBack({ waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => null);
+  const backArrived = await page
+    .waitForURL("**/ui/watch*", { timeout: 30000 })
+    .then(() => true, () => false);
+  const backBooted = await poll(
+    page,
+    () => {
+      const slot = document.getElementById("player-slot");
+      const v = slot ? slot.querySelector("video") : null;
+      return slot && slot.dataset.rpInit === "1" && v ? true : null;
+    },
+    20000
+  );
+  const backAdvanced = backBooted === true ? await advanceBy(0.5, 10000) : null;
+  record(
+    "back_restore",
+    backArrived && backBooted === true && backAdvanced !== null && errors.length === 0,
+    "arrived=" + backArrived +
+      "; video in #player-slot=" + backBooted +
+      "; advanced " + (backAdvanced == null ? "no" : backAdvanced + "s") +
+      "; " + errSummary(),
+    true
+  );
+
   /* ---- i. mobile_layout ---------------------------------------------------- */
   errors.length = 0;
   await page.setViewportSize({ width: 390, height: 844 });

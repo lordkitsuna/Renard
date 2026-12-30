@@ -318,6 +318,9 @@ pub fn feed_header(group: bool, filters: &FeedFilters, no_previous_visit: bool) 
         @if no_previous_visit {
             p class="feed-notice" { "No previous visit recorded yet." }
         }
+        // decisions-e: the RSS link carries a feed token, made on the
+        // settings page (the session token never goes into a feed URL).
+        p class="feed-rss-link" { a href="/ui/settings#feed-rss" { "RSS feed link" } }
     }
 }
 

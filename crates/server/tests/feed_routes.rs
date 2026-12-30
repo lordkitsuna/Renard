@@ -830,3 +830,245 @@ async fn stored_channel_items_chunks_over_500_subscriptions() {
     );
     test_db.drop_schema().await;
 }
+
+/// Sends `method path` with an optional raw `Authorization` value; the
+/// status, headers and body text.
+async fn send(
+    router: Router,
+    method: &str,
+    path: &str,
+    authorization: Option<&str>,
+) -> (StatusCode, HeaderMap, String) {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(value) = authorization {
+        builder = builder.header(header::AUTHORIZATION, value);
+    }
+    let request = builder
+        .body(axum::body::Body::empty())
+        .expect("the request builds");
+    let response = router.oneshot(request).await.expect("the request succeeds");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), 1 << 20)
+        .await
+        .expect("the body reads");
+    (
+        status,
+        headers,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
+}
+
+/// Makes a feed token for the session `token` through `/x/feed-token`.
+async fn make_feed_token(test_db: &TestDb, token: &str) -> serde_json::Value {
+    let (status, headers, body) = send(
+        db_app(test_db, feed_extractor(&[])),
+        "POST",
+        "/x/feed-token",
+        Some(token),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "the feed token is made: {body}"
+    );
+    assert_eq!(
+        cache_control(&headers),
+        Some("private, no-store".to_string()),
+        "the token answer is per-user"
+    );
+    serde_json::from_str(&body).expect("the body is JSON")
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_token_opens_the_rss_feed() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    let uploads = &[(CHANNEL_A, vec![item("a-1", 100)])];
+    let (status, _value) =
+        subscribe(db_app(&test_db, feed_extractor(uploads)), &token, CHANNEL_A).await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+
+    let made = make_feed_token(&test_db, &token).await;
+    let feed_token = made["token"].as_str().expect("a token");
+    assert!(feed_token.starts_with("rft_"), "a feed token: {made}");
+    assert_ne!(feed_token, token, "not the session token");
+    assert!(
+        made["url"]
+            .as_str()
+            .expect("a url")
+            .ends_with(&format!("/feed/rss?authToken={feed_token}")),
+        "the url carries the feed token: {made}"
+    );
+    assert!(made["createdAt"].is_i64(), "createdAt in ms: {made}");
+
+    let path = format!("/feed/rss?authToken={feed_token}");
+    let (status, headers, body) = send(
+        db_app(&test_db, feed_extractor(uploads)),
+        "GET",
+        &path,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the feed token opens the feed: {body}"
+    );
+    assert!(body.contains("<entry>"), "{body}");
+    assert!(
+        body.contains("<title>Renard feed for alice</title>"),
+        "{body}"
+    );
+    assert_eq!(
+        cache_control(&headers),
+        Some("private, no-store".to_string()),
+        "the feed stays private"
+    );
+
+    // The session token keeps working there (LibreTube's form).
+    let path = format!("/feed/rss?authToken={token}");
+    let (status, _, _) = send(
+        db_app(&test_db, feed_extractor(uploads)),
+        "GET",
+        &path,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the session token still opens it");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_token_opens_nothing_but_the_rss_feed() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    let made = make_feed_token(&test_db, &token).await;
+    let feed_token = made["token"].as_str().expect("a token").to_owned();
+
+    let json_feed = format!("/feed?authToken={feed_token}");
+    let attempts = [
+        ("GET", json_feed.as_str()),
+        ("GET", "/subscriptions"),
+        ("GET", "/user/playlists"),
+        ("GET", "/x/feed"),
+        ("GET", "/x/history"),
+        ("GET", "/x/feed-token"),
+        ("POST", "/x/feed-token"),
+        ("DELETE", "/x/feed-token"),
+    ];
+    for (method, path) in attempts {
+        let auth = (!path.contains("authToken=")).then_some(feed_token.as_str());
+        let (status, _, body) =
+            send(db_app(&test_db, feed_extractor(&[])), method, path, auth).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "{method} {path} refuses the feed token: {body}"
+        );
+    }
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn feed_token_status_rotation_and_removal() {
+    let test_db = TestDb::new().await;
+    let token = register(db_app(&test_db, feed_extractor(&[])), "alice").await;
+    let uploads = &[(CHANNEL_A, vec![item("a-1", 100)])];
+    let (status, _value) =
+        subscribe(db_app(&test_db, feed_extractor(uploads)), &token, CHANNEL_A).await;
+    assert_eq!(status, StatusCode::OK, "the subscribe succeeds");
+
+    let (status, headers, body) = send(
+        db_app(&test_db, feed_extractor(&[])),
+        "GET",
+        "/x/feed-token",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    assert_eq!(value, json!({"exists": false, "createdAt": null}));
+    assert_eq!(
+        cache_control(&headers),
+        Some("private, no-store".to_string()),
+        "the status is per-user"
+    );
+
+    let first = make_feed_token(&test_db, &token).await;
+    let second = make_feed_token(&test_db, &token).await;
+    let old = first["token"].as_str().expect("a token");
+    let new = second["token"].as_str().expect("a token");
+    assert_ne!(old, new, "a new token each time");
+
+    let (status, _, body) = send(
+        db_app(&test_db, feed_extractor(&[])),
+        "GET",
+        "/x/feed-token",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    assert_eq!(value["exists"], true, "{value}");
+    assert_eq!(value["createdAt"], second["createdAt"], "{value}");
+    assert!(
+        value.get("token").is_none(),
+        "the token is never shown again"
+    );
+
+    let rss = |feed_token: &str| format!("/feed/rss?authToken={feed_token}");
+    let (status, _, _) = send(
+        db_app(&test_db, feed_extractor(uploads)),
+        "GET",
+        &rss(old),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "the replaced token is dead"
+    );
+    let (status, _, _) = send(
+        db_app(&test_db, feed_extractor(uploads)),
+        "GET",
+        &rss(new),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the new token works");
+
+    let (status, headers, _) = send(
+        db_app(&test_db, feed_extractor(&[])),
+        "DELETE",
+        "/x/feed-token",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "removed");
+    assert_eq!(
+        cache_control(&headers),
+        Some("private, no-store".to_string()),
+        "the removal answer is per-user"
+    );
+    let (status, _, _) = send(
+        db_app(&test_db, feed_extractor(uploads)),
+        "GET",
+        &rss(new),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "a removed token is dead");
+    test_db.drop_schema().await;
+}
+
+#[tokio::test]
+async fn feed_token_route_without_database_is_404() {
+    let (status, _, body) = call("GET", "/x/feed-token", None, feed_extractor(&[])).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
