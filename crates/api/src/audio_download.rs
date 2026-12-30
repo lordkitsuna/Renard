@@ -2,22 +2,28 @@
 //! one audio-only stream of a video as a file (no muxing, no re-encoding).
 //! The bytes come from the upstream URL in ranged pieces, the way the
 //! player reads them, so long files are not throttled; a `Range` request
-//! resumes a download. A few downloads run at once at most.
+//! resumes a download. A few downloads run at once at most, one per client
+//! address, and a client that stops reading loses its download
+//! (`crate::download_pump`).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use extractor::Extractor;
+use futures_util::Stream;
 use model::streams::PipedStream;
 use model::video_id::VideoId;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::api_error::ApiError;
+use crate::client_addr::PeerAddr;
+use crate::client_slots::{ClientSlot, ClientSlots};
 use crate::config::ApiState;
+use crate::download_pump::{STALL_TIMEOUT, pump};
 
 /// The upstream piece size: the player's own reads are this order of size,
 /// and larger single reads are throttled.
@@ -27,6 +33,8 @@ const CHUNK_BYTES: u64 = 10 * 1024 * 1024;
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(60);
 /// Downloads running at once on this server; more get a retryable 503.
 const MAX_CONCURRENT_DOWNLOADS: usize = 4;
+/// The `Retry-After` of a client address that already runs a download.
+const CLIENT_BUSY_RETRY_AFTER_SECS: u64 = 30;
 /// The longest file name stem (before the extension), in characters.
 const MAX_STEM_CHARS: usize = 120;
 
@@ -224,68 +232,86 @@ async fn next_bytes(response: &mut reqwest::Response) -> Result<Option<Bytes>, (
         .map_err(|_error| ())
 }
 
-/// The body: the pieces fetched one after another. The download permit
-/// lives as long as the body; an upstream failure ends the body early, so
-/// the client sees a short (failed) download rather than a corrupt one.
-fn body_of(url: String, pieces: Vec<(u64, u64)>, permit: OwnedSemaphorePermit) -> Body {
+/// The slots one running download holds: one of the server's download
+/// permits and its client address's slot. Both go back when the download
+/// ends, fails, is dropped or stalls.
+struct DownloadSlots {
+    _permit: OwnedSemaphorePermit,
+    _client: ClientSlot,
+}
+
+/// The file's bytes: the pieces fetched one after another. An upstream
+/// failure ends the stream with an error, so the client sees a short
+/// (failed) download rather than a corrupt one.
+fn pieces_of(
+    url: String,
+    pieces: Vec<(u64, u64)>,
+) -> impl Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
     type Piece = Option<reqwest::Response>;
-    let state: (
-        String,
-        std::vec::IntoIter<(u64, u64)>,
-        Piece,
-        OwnedSemaphorePermit,
-    ) = (url, pieces.into_iter(), None, permit);
-    let stream =
-        futures_util::stream::unfold(state, |(url, mut pieces, current, permit)| async move {
-            let failed = |url, permit| {
-                // Nothing follows a failure: the body ends short.
-                Some((
-                    Err(std::io::Error::other("upstream read failed")),
-                    (url, Vec::new().into_iter(), None, permit),
-                ))
+    let state: (String, std::vec::IntoIter<(u64, u64)>, Piece) = (url, pieces.into_iter(), None);
+    futures_util::stream::unfold(state, |(url, mut pieces, current)| async move {
+        let failed = |url| {
+            // Nothing follows a failure: the body ends short.
+            Some((
+                Err(std::io::Error::other("upstream read failed")),
+                (url, Vec::new().into_iter(), None),
+            ))
+        };
+        if let Some(mut response) = current {
+            match next_bytes(&mut response).await {
+                Ok(Some(bytes)) => {
+                    return Some((
+                        Ok::<Bytes, std::io::Error>(bytes),
+                        (url, pieces, Some(response)),
+                    ));
+                }
+                Ok(None) => {}
+                Err(_) => return failed(url),
+            }
+        }
+        loop {
+            let piece = pieces.next()?;
+            let request = http().get(piece_url(&url, piece)).send();
+            let response = tokio::time::timeout(UPSTREAM_TIMEOUT, request)
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .filter(|response| response.status().is_success());
+            let Some(mut response) = response else {
+                return failed(url);
             };
-            if let Some(mut response) = current {
-                match next_bytes(&mut response).await {
-                    Ok(Some(bytes)) => {
-                        return Some((
-                            Ok::<Bytes, std::io::Error>(bytes),
-                            (url, pieces, Some(response), permit),
-                        ));
-                    }
-                    Ok(None) => {}
-                    Err(_) => return failed(url, permit),
+            match next_bytes(&mut response).await {
+                Ok(Some(bytes)) => {
+                    return Some((Ok(bytes), (url, pieces, Some(response))));
                 }
+                // An empty piece: go on with the next one.
+                Ok(None) => {}
+                Err(_) => return failed(url),
             }
-            loop {
-                let piece = pieces.next()?;
-                let request = http().get(piece_url(&url, piece)).send();
-                let response = tokio::time::timeout(UPSTREAM_TIMEOUT, request)
-                    .await
-                    .ok()
-                    .and_then(Result::ok)
-                    .filter(|response| response.status().is_success());
-                let Some(mut response) = response else {
-                    return failed(url, permit);
-                };
-                match next_bytes(&mut response).await {
-                    Ok(Some(bytes)) => {
-                        return Some((Ok(bytes), (url, pieces, Some(response), permit)));
-                    }
-                    // An empty piece: go on with the next one.
-                    Ok(None) => {}
-                    Err(_) => return failed(url, permit),
-                }
-            }
-        });
-    Body::from_stream(stream)
+        }
+    })
+}
+
+/// The download key of the request's client: its resolved address (an
+/// IPv6 client as its /64), like the login limits count it.
+pub(crate) fn download_client<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    peer: PeerAddr,
+) -> String {
+    crate::login_limit::addr_key(
+        crate::client_addr::resolve(peer.0, headers, state.limits.trust_forwarded_for()).client,
+    )
 }
 
 /// `GET /x/download/{videoId}/audio?itag=<n>`: one audio stream as a file
 /// download (`Content-Disposition: attachment`, the video title as the
-/// name). 400 bad id, 404 no such audio stream, 416 bad range, 503 when
-/// the download slots are taken; video errors map like `/streams`.
+/// name). 400 bad id, 404 no such audio stream, 416 bad range, 429 when
+/// the client address already runs a download, 503 when the server's
+/// download slots are taken; video errors map like `/streams`.
 pub(crate) async fn audio_download<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
     Path(video_id): Path<String>,
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: HeaderMap,
@@ -311,16 +337,27 @@ where
     let stream = choose_audio(&streams.audio_streams, itag)
         .ok_or_else(|| ApiError::not_found("no downloadable audio stream"))?;
     let extension = audio_extension(stream.mime_type.as_deref().unwrap_or(""));
-    send_file(stream, streams.title.as_deref(), extension, &headers)
+    let client = download_client(&state, &headers, peer);
+    send_file(
+        stream,
+        streams.title.as_deref(),
+        extension,
+        &headers,
+        &state.client_caps.downloads,
+        &client,
+    )
 }
 
 /// The answer that sends `stream` as a file named after `title`, or the
-/// part of it that the request's `Range` asks for.
+/// part of it that the request's `Range` asks for, counted against the
+/// `client` key of `downloads`.
 pub(crate) fn send_file(
     stream: &PipedStream,
     title: Option<&str>,
     extension: &str,
     headers: &HeaderMap,
+    downloads: &ClientSlots,
+    client: &str,
 ) -> Result<Response, ApiError> {
     let url = stream.url.clone().unwrap_or_default();
     if !upstream_ok(&url) {
@@ -337,14 +374,25 @@ pub(crate) fn send_file(
         }
         return Ok(response);
     };
+    let Some(client_slot) = downloads.try_acquire(client) else {
+        return Ok(ApiError::too_many_requests(CLIENT_BUSY_RETRY_AFTER_SECS));
+    };
     let permit = Arc::clone(permits()).try_acquire_owned().map_err(|_| {
         ApiError::service_unavailable("too many downloads right now, try again soon")
     })?;
+    let slots = DownloadSlots {
+        _permit: permit,
+        _client: client_slot,
+    };
     let (start, end) = range.unwrap_or((0, length.saturating_sub(1)));
     let mime = stream.mime_type.clone().unwrap_or_default();
     let essence = mime.split(';').next().unwrap_or("").trim().to_owned();
     let stem = file_stem(title.unwrap_or(""));
-    let body = body_of(url, chunk_ranges(start, end, CHUNK_BYTES), permit);
+    let body = pump(
+        pieces_of(url, chunk_ranges(start, end, CHUNK_BYTES)),
+        slots,
+        STALL_TIMEOUT,
+    );
     let mut response = body.into_response();
     *response.status_mut() = if range.is_some() {
         StatusCode::PARTIAL_CONTENT

@@ -230,6 +230,55 @@ async fn the_search_routes_use_their_own_stricter_quota() {
     }
 }
 
+/// decisions-d: the no-account feed and subscriptions routes (each can
+/// fetch up to 500 channels) share a burst of 6 per client, far below the
+/// general one, and answer 429 with `Retry-After` past it.
+#[tokio::test]
+async fn the_unauthenticated_feed_routes_use_the_strictest_quota() {
+    let config = limits(true, 100, 1000, 100, 1000, false);
+    let router = build_router(&config);
+    let client = peer("10.0.0.1");
+    let paths = [
+        "/feed/unauthenticated?channels=x",
+        "/feed/unauthenticated/rss?channels=x",
+        "/subscriptions/unauthenticated?channels=x",
+    ];
+    for path in paths.iter().cycle().take(6) {
+        assert_ne!(
+            status(&router, path, client).await,
+            StatusCode::TOO_MANY_REQUESTS,
+            "{path} is inside the burst"
+        );
+    }
+    for path in paths {
+        let response = request(&router, path, Some(client), vec![]).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "{path} past the shared burst is limited"
+        );
+        assert!(
+            response.headers().contains_key(header::RETRY_AFTER),
+            "{path}: Retry-After is set"
+        );
+    }
+    assert_ne!(
+        status(&router, "/trending", client).await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the general quota is untouched by the feed routes"
+    );
+    assert_ne!(
+        status(
+            &router,
+            "/feed/unauthenticated?channels=x",
+            peer("10.0.0.2")
+        )
+        .await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "another client has a burst of its own"
+    );
+}
+
 #[tokio::test]
 async fn healthcheck_and_proxy_are_never_limited() {
     let config = limits(true, 1, 1, 1, 1, false);

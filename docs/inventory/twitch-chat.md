@@ -79,6 +79,10 @@ never byte indices. PING is returned to the client layer (not as an event).
 - Limits are named constants (not config keys): **50** channels with a live
   upstream (`CHAT_MAX_CHANNELS`), **200** subscribers per channel
   (`CHAT_MAX_SUBSCRIBERS`) — over either cap the route answers 503 JSON;
+  **4** open chat streams per caller, Twitch and YouTube together
+  (`client_slots::CHAT_STREAMS_PER_CLIENT`; a signed-in viewer counts as
+  the user, a guest as its address, an IPv6 client as its /64) — the
+  fifth answers 429 + `Retry-After: 10`, and a closed stream frees its slot;
   idle grace **30 s** after the last viewer leaves before the upstream task
   tears the channel down (a quick reload reuses it); reconnect backoff
   **1 s doubling to 30 s**, reset after a connection that lived ≥ 30 s.

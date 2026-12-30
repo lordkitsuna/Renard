@@ -169,6 +169,7 @@ where
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        client_caps: api::ClientCaps::default(),
         youtube_cookies: match config.session_keeper() {
             Some(keeper) => {
                 api::YouTubeCookies::new(youtube_cookie_key(config)).with_keeper(keeper)

@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::http::header;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -21,10 +22,34 @@ use serde_json::{Value, json};
 
 use crate::api_error::ApiError;
 use crate::chat_hub::ChatError;
+use crate::client_addr::PeerAddr;
+use crate::client_slots::ClientSlot;
 use crate::config::ApiState;
 
 /// SSE keep-alive comment interval; below the usual proxy idle timeouts.
 const CHAT_KEEPALIVE: Duration = Duration::from_secs(15);
+/// The `Retry-After` of a client that already holds its chat streams.
+const CHAT_SLOTS_RETRY_AFTER_SECS: u64 = 10;
+
+/// One of the caller's chat-stream slots (decisions-d): a signed-in user
+/// counts as the user, a guest as its address bucket (an IPv6 client as
+/// its /64). `None` when the caller holds all of its slots.
+async fn chat_slot<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    peer: PeerAddr,
+) -> Option<ClientSlot>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let client = match crate::sabr_proxy::viewer_id(state, headers).await {
+        Some(user) => format!("u{user}"),
+        None => crate::login_limit::addr_key(
+            crate::client_addr::resolve(peer.0, headers, state.limits.trust_forwarded_for()).client,
+        ),
+    };
+    state.client_caps.chat.try_acquire(&client)
+}
 
 /// Map a hub refusal onto the shared `/x/` error style: a bad login is the
 /// caller's 400, a saturated cap is a retryable 503.
@@ -53,15 +78,22 @@ fn chat_event(event: model::chat::ChatEvent) -> Event {
 /// `GET /x/chat/twitch/{login}`: the channel's chat as an event stream.
 /// Shares the hub's single upstream connection with the channel's other
 /// viewers; same router layers (per-IP rate limit) as `GET /x/live`.
+/// A caller already holding [`crate::client_slots::CHAT_STREAMS_PER_CLIENT`]
+/// chat streams gets 429.
 pub(crate) async fn twitch_chat_sse<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
+    headers: HeaderMap,
     Path(login): Path<String>,
 ) -> Result<Response, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
+    let Some(slot) = chat_slot(&state, &headers, peer).await else {
+        return Ok(ApiError::too_many_requests(CHAT_SLOTS_RETRY_AFTER_SECS));
+    };
     let subscription = state.chat_hub.subscribe(&login).map_err(hub_error)?;
-    Ok(sse_response(subscription, |event| event))
+    Ok(sse_response(subscription, slot, |event| event))
 }
 
 /// `GET /x/chat/youtube/{videoId}`: a live video's YouTube chat as an event
@@ -69,14 +101,20 @@ where
 /// are rewritten to proxy URLs (signed like every other proxied URL), and
 /// dropped when the proxy would not serve them, so the browser never
 /// loads a YouTube host. A finished stream's replay is
-/// `/x/chat/youtube/replay/{videoId}` (`crate::youtube_replay`).
+/// `/x/chat/youtube/replay/{videoId}` (`crate::youtube_replay`). Shares
+/// the per-caller chat-stream cap with the Twitch route.
 pub(crate) async fn youtube_chat_sse<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
+    headers: HeaderMap,
     Path(video_id): Path<String>,
 ) -> Result<Response, ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
+    let Some(slot) = chat_slot(&state, &headers, peer).await else {
+        return Ok(ApiError::too_many_requests(CHAT_SLOTS_RETRY_AFTER_SECS));
+    };
     let subscription =
         state
             .youtube_chat_hub
@@ -87,7 +125,7 @@ where
             })?;
     let base = state.public_url_proxy_base.clone();
     let secret = state.hash_secret;
-    Ok(sse_response(subscription, move |event| {
+    Ok(sse_response(subscription, slot, move |event| {
         proxy_emotes(event, &base, secret.as_deref())
     }))
 }
@@ -126,23 +164,29 @@ fn image_proxy_serves(url: &str) -> bool {
 
 /// A hub subscription as the SSE response both chat routes send: every
 /// event (after `map`) as an `event: chat` frame, keep-alive pings, no
-/// caching, no proxy buffering.
-fn sse_response<F>(subscription: crate::chat_hub::Subscription, map: F) -> Response
+/// caching, no proxy buffering. The caller's chat slot lives as long as
+/// the stream.
+fn sse_response<F>(
+    subscription: crate::chat_hub::Subscription,
+    slot: ClientSlot,
+    map: F,
+) -> Response
 where
     F: Fn(model::chat::ChatEvent) -> model::chat::ChatEvent + Send + Sync + 'static,
 {
     let map = std::sync::Arc::new(map);
-    let events = futures_util::stream::unfold(subscription, move |mut subscription| {
-        let map = std::sync::Arc::clone(&map);
-        async move {
-            subscription.recv().await.map(|event| {
-                (
-                    Ok::<Event, Infallible>(chat_event(map(event))),
-                    subscription,
-                )
-            })
-        }
-    });
+    let events =
+        futures_util::stream::unfold((subscription, slot), move |(mut subscription, slot)| {
+            let map = std::sync::Arc::clone(&map);
+            async move {
+                subscription.recv().await.map(|event| {
+                    (
+                        Ok::<Event, Infallible>(chat_event(map(event))),
+                        (subscription, slot),
+                    )
+                })
+            }
+        });
     let stream =
         Sse::new(events).keep_alive(KeepAlive::new().interval(CHAT_KEEPALIVE).text("ping"));
     let mut response = stream.into_response();

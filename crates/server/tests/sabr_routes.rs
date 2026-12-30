@@ -288,12 +288,14 @@ fn state(hash_secret: Option<&str>) -> ApiState<SabrStubExtractor> {
         twitch_send: None,
         twitch_links: api::TwitchLinkStore::new(),
         send_limiter: Arc::new(api::SendLimiter::new()),
+        client_caps: api::ClientCaps::default(),
         youtube_cookies: api::YouTubeCookies::disabled(),
         twitch_sessions: api::TwitchSessions::disabled(),
         sabr: Arc::new(SabrServe::new(
             TableLimits {
                 max_streams_total: 8,
                 max_streams_per_user: 4,
+                max_guest_streams: 8,
                 idle_timeout: std::time::Duration::from_secs(120),
             },
             false,

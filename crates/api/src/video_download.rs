@@ -14,7 +14,8 @@ use model::video_id::VideoId;
 use serde::{Deserialize, Serialize};
 
 use crate::api_error::ApiError;
-use crate::audio_download::{choose_audio, has_bytes, send_file};
+use crate::audio_download::{choose_audio, download_client, has_bytes, send_file};
+use crate::client_addr::PeerAddr;
 use crate::config::ApiState;
 
 /// One file that can be downloaded.
@@ -123,9 +124,11 @@ pub(crate) struct VideoParams {
 }
 
 /// `GET /x/download/{videoId}/video?itag=<n>`: 400 bad id or itag, 404 no
-/// such format, 416 bad range, 503 when the download slots are taken.
+/// such format, 416 bad range, 429 when the client address already runs
+/// a download, 503 when the server's download slots are taken.
 pub(crate) async fn video_download<E>(
     State(state): State<ApiState<E>>,
+    peer: PeerAddr,
     Path(video_id): Path<String>,
     params: Result<Query<VideoParams>, QueryRejection>,
     headers: HeaderMap,
@@ -146,7 +149,15 @@ where
     } else {
         "mp4"
     };
-    send_file(stream, streams.title.as_deref(), extension, &headers)
+    let client = download_client(&state, &headers, peer);
+    send_file(
+        stream,
+        streams.title.as_deref(),
+        extension,
+        &headers,
+        &state.client_caps.downloads,
+        &client,
+    )
 }
 
 #[cfg(test)]

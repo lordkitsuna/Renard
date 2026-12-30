@@ -3962,6 +3962,9 @@
           "400": {
             "$ref": "#/components/responses/Error"
           },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
           "503": {
             "$ref": "#/components/responses/Error"
           }
@@ -4161,6 +4164,9 @@
             }
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           },
           "503": {
@@ -4579,7 +4585,7 @@
     },
     "/x/download/{videoId}/video": {
       "get": {
-        "summary": "One of the video formats as a file, without sound; get the audio file too and play both together. 503: too many downloads at once, try again",
+        "summary": "One of the video formats as a file, without sound; get the audio file too and play both together. 429: this address already runs a download; 503: too many downloads at once, try again",
         "parameters": [
           {
             "name": "videoId",
@@ -4639,6 +4645,9 @@
             "description": "The range is outside the file"
           },
           "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           },
           "503": {
@@ -4649,7 +4658,7 @@
     },
     "/x/download/{videoId}/audio": {
       "get": {
-        "summary": "The sound of a video as a file; the original track's best AAC by default. 503: too many downloads at once, try again",
+        "summary": "The sound of a video as a file; the original track's best AAC by default. 429: this address already runs a download; 503: too many downloads at once, try again",
         "parameters": [
           {
             "name": "videoId",
@@ -4708,6 +4717,9 @@
             "description": "The range is outside the file"
           },
           "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
             "$ref": "#/components/responses/Error"
           },
           "503": {

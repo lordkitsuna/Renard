@@ -38,10 +38,10 @@ pub use session::{
 };
 pub use stream::{
     DEFAULT_FORWARD_DRIVE_LIMIT, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_CACHED_BYTES,
-    DEFAULT_MAX_SEGMENT_BYTES, DEFAULT_MAX_STREAMS_PER_USER, DEFAULT_MAX_STREAMS_TOTAL,
-    DEFAULT_MIN_SEEK_DISTANCE, DEFAULT_REQUEST_WAIT, FormatDescription, FormatKey, SabrStream,
-    SabrStreamKey, SabrStreamTable, SabrTableError, StreamError, StreamLimits, StreamReadiness,
-    TableLimits, TimelineEntry,
+    DEFAULT_MAX_GUEST_STREAMS, DEFAULT_MAX_SEGMENT_BYTES, DEFAULT_MAX_STREAMS_PER_USER,
+    DEFAULT_MAX_STREAMS_TOTAL, DEFAULT_MIN_SEEK_DISTANCE, DEFAULT_REQUEST_WAIT, FormatDescription,
+    FormatKey, SabrStream, SabrStreamKey, SabrStreamTable, SabrTableError, StreamError,
+    StreamLimits, StreamReadiness, TableLimits, TimelineEntry,
 };
 pub use transport::{
     HttpSabrTransport, SabrQuery, SabrTransport, TransportResponse, is_googlevideo_url,
