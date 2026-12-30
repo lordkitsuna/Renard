@@ -96,7 +96,8 @@ impl Extractor for HandleStubExtractor {
     }
 
     async fn channel_by_name(&self, name: &str) -> Result<Channel, ExtractError> {
-        if name == "channel" {
+        // The handle keeps its `@` (the extractor reads it as a handle).
+        if name == "@channel" {
             Ok(stub_channel())
         } else {
             Err(ExtractError::NotFound)
@@ -295,6 +296,21 @@ async fn channel_html_accept_redirects_to_ui() {
         location(response),
         Some("/ui/channel/UCuAXFkgsw1L7xaCfnd5JJOw".to_string()),
         "/channel goes to the channel page"
+    );
+}
+
+#[tokio::test]
+async fn channel_answers_vary_on_accept() {
+    let response = get("/channel/UCuAXFkgsw1L7xaCfnd5JJOw", Some("text/html")).await;
+    let vary: Vec<String> = response
+        .headers()
+        .get_all(axum::http::header::VARY)
+        .iter()
+        .filter_map(|value| value.to_str().ok().map(str::to_owned))
+        .collect();
+    assert!(
+        vary.iter().any(|value| value == "Accept"),
+        "a cache must key /channel on Accept (JSON or a redirect): {vary:?}"
     );
 }
 

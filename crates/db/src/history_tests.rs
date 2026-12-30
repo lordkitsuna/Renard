@@ -177,3 +177,49 @@ async fn watch_history_round_trip() {
 
     test_db.drop_schema().await;
 }
+
+/// The "hide watched" lookup answers only for the ids it is asked about,
+/// and only the user's own watches.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn watched_video_ids_answers_only_for_the_ids_asked() {
+    let test_db = TestDb::new().await;
+    let db = test_db.db();
+    let alice = db
+        .create_user("alice", "hash", true)
+        .await
+        .expect("create alice succeeds");
+    let bob = db
+        .create_user("bob", "hash", true)
+        .await
+        .expect("create bob succeeds");
+    for id in ["aBcDeFgHiJk", "kLmNoPqRsTu"] {
+        db.record_watch(alice.id, id, 10, Some(100), None, None, None, None)
+            .await
+            .expect("record succeeds");
+    }
+    db.record_watch(bob.id, "xYzAbCdEfGh", 10, Some(100), None, None, None, None)
+        .await
+        .expect("record succeeds");
+    let asked = [
+        "aBcDeFgHiJk".to_owned(),
+        "xYzAbCdEfGh".to_owned(),
+        "nOtWaTcHeD1".to_owned(),
+    ];
+    let watched = db
+        .watched_video_ids(alice.id, &asked)
+        .await
+        .expect("lookup succeeds");
+    assert_eq!(
+        watched.into_iter().collect::<Vec<_>>(),
+        vec!["aBcDeFgHiJk".to_owned()],
+        "only alice's watch among the asked ids (not her other one, not bob's)"
+    );
+    assert!(
+        db.watched_video_ids(alice.id, &[])
+            .await
+            .expect("an empty lookup succeeds")
+            .is_empty(),
+        "no ids asked, none answered"
+    );
+}

@@ -18,7 +18,7 @@ use api::{ApiState, WebSession, WebSessionRejection};
 use crate::card::{CardItem, ItemKind, item_card, safe_href};
 use crate::feed_filter::{
     FeedFilters, SinceRequest, apply_filters, feed_header, feed_url, hide_watched_requested,
-    load_more, since_requested, source_requested, subscription_group_requested,
+    item_video_id, load_more, since_requested, source_requested, subscription_group_requested,
 };
 use crate::layout::{SessionView, layout};
 use crate::search::stream_card;
@@ -361,18 +361,20 @@ where
         Some(SinceRequest::Seconds(seconds)) => filters.since = Some(seconds),
         None => {}
     }
-    let watched = if filters.hide_watched {
-        match api::watched_video_ids(db, &user).await {
-            Ok(watched) => watched,
-            Err(_) => return feed_error_page(Some(&SessionView::from_session(&session))),
-        }
-    } else {
-        HashSet::new()
-    };
     match api::subscription_ids(db, &user).await {
         Ok(ids) => {
             let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
             let items = Box::pin(source_items(&state, user.id, ids, &filters)).await;
+            let watched = if filters.hide_watched {
+                // Only the feed's own ids are looked up, never the whole history.
+                let video_ids: Vec<String> = items.iter().filter_map(item_video_id).collect();
+                match api::watched_video_ids(db, &user, &video_ids).await {
+                    Ok(watched) => watched,
+                    Err(_) => return feed_error_page(Some(&SessionView::from_session(&session))),
+                }
+            } else {
+                HashSet::new()
+            };
             let items = apply_filters(items, &filters, &watched);
             let view = SessionView::from_session(&session);
             if should_touch_feed_seen(&filters) {
@@ -453,16 +455,17 @@ where
         source: source_requested(&query),
         pin_view: false,
     };
+    let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
+    let items = Box::pin(source_items(&state, user.id, ids, &filters)).await;
     let watched = if filters.hide_watched {
-        match api::watched_video_ids(db, &user).await {
+        let video_ids: Vec<String> = items.iter().filter_map(item_video_id).collect();
+        match api::watched_video_ids(db, &user, &video_ids).await {
             Ok(watched) => watched,
             Err(_) => return fragment_error(),
         }
     } else {
         HashSet::new()
     };
-    let ids = crate::sub_groups::restrict_to_group(ids, selected.as_ref());
-    let items = Box::pin(source_items(&state, user.id, ids, &filters)).await;
     let ordered = order_feed(apply_filters(items, &filters, &watched));
     let offset = clamp_offset(query.get("offset").map(String::as_str));
     Html(feed_fragment(&ordered, offset, &filters).into_string()).into_response()

@@ -79,13 +79,26 @@ pub fn enabled(level: Level) -> bool {
 /// query string (which carries tokens and API keys) can never reach a log.
 pub fn request_path(uri: &str) -> &str {
     let path = uri.split(['?', '#']).next().unwrap_or_default();
-    // The SABR segment path carries a bearer sid (yt-sabr-3b): never
-    // write it (or anything after the prefix) to the access log.
-    if path.starts_with("/proxy/sabr/") {
-        return "/proxy/sabr/*";
+    // These paths carry a bearer or a signature after their prefix: the
+    // SABR sid (yt-sabr-3b), YouTube's `ip/.../sig/...` path form of media
+    // and manifests, Twitch segment tokens. Only the prefix is written.
+    for (prefix, redacted) in REDACTED_PREFIXES {
+        if path.starts_with(prefix) {
+            return redacted;
+        }
     }
     path
 }
+
+/// The path prefixes whose rest never reaches the access log, each with
+/// the text written instead.
+const REDACTED_PREFIXES: [(&str, &str); 5] = [
+    ("/proxy/sabr/", "/proxy/sabr/*"),
+    ("/proxy/videoplayback/", "/proxy/videoplayback/*"),
+    ("/proxy/api/manifest/", "/proxy/api/manifest/*"),
+    ("/proxy/twitch/", "/proxy/twitch/*"),
+    ("/proxy/twitchvod/", "/proxy/twitchvod/*"),
+];
 
 /// One access line: method, redacted path, status, latency in milliseconds.
 pub fn request_line(method: &str, uri: &str, status: u16, latency_ms: u128) -> String {

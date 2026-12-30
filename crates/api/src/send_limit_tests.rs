@@ -77,3 +77,45 @@ fn the_key_cap_evicts_instead_of_growing() {
         limiter.len()
     );
 }
+
+#[test]
+fn an_attempt_counts_only_what_it_lets_through() {
+    let limiter = SendLimiter::new();
+    let now = Instant::now();
+    for _ in 0..SEND_LIMIT {
+        assert!(limiter.attempt("alice", now).is_ok(), "under the cap");
+    }
+    assert!(
+        limiter.attempt("alice", now).is_err(),
+        "the attempt past the cap is refused"
+    );
+    assert!(
+        limiter.check("alice", now).is_err(),
+        "the window is full after exactly the limit"
+    );
+    assert!(
+        limiter.attempt("bob", now).is_ok(),
+        "another user's window is separate"
+    );
+}
+
+#[test]
+fn concurrent_attempts_never_pass_the_cap() {
+    let limiter = std::sync::Arc::new(SendLimiter::new());
+    let now = Instant::now();
+    let threads: Vec<_> = (0..4 * SEND_LIMIT)
+        .map(|_| {
+            let limiter = std::sync::Arc::clone(&limiter);
+            std::thread::spawn(move || limiter.attempt("alice", now).is_ok())
+        })
+        .collect();
+    let passed = threads
+        .into_iter()
+        .map(|thread| thread.join().expect("a thread finishes"))
+        .filter(|passed| *passed)
+        .count();
+    assert_eq!(
+        passed, SEND_LIMIT as usize,
+        "exactly the limit passes, however many race"
+    );
+}

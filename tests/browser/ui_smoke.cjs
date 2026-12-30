@@ -1276,6 +1276,15 @@ async function main() {
   /* Signed in too: the server serves a signed-in viewer as a guest when
      the guest fetch works (no kept session here), and that page does not
      report. */
+  /* This browser's own saved position goes too (the guest run has no
+     server one): the player would resume there, past the check's seek. */
+  await page.evaluate((key) => {
+    try {
+      localStorage.removeItem(key);
+    } catch (err) {
+      /* no storage: nothing saved */
+    }
+  }, "rp:pos:" + VIDEO_ID).catch(() => {});
   await page.route(watchPage, markSignedIn);
   await page.goto(args.base + WATCH_URL, { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.unroute(watchPage, markSignedIn);
@@ -1291,10 +1300,20 @@ async function main() {
       v.play().catch(() => {});
     }
   }).catch(() => {});
-  await poll(page, () => {
+  const pastSix = await poll(page, () => {
     const v = document.querySelector("video");
     return v && !v.paused && v.currentTime > 6 ? true : null;
   }, 30000);
+  /* What the video was doing when the check seeks (a failed run names it). */
+  const beforeSeek = await page.evaluate(() => {
+    const videos = document.querySelectorAll("video");
+    const v = videos[0];
+    return v
+      ? "videos=" + videos.length + " paused=" + v.paused + " t=" + v.currentTime.toFixed(1) +
+          " ready=" + v.readyState + " rate=" + v.playbackRate + " net=" + v.networkState +
+          " error=" + (v.error ? v.error.code : "none")
+      : "no video";
+  }).catch(() => "unreadable");
   await page.evaluate(() => {
     const v = document.querySelector("video");
     if (v) {
@@ -1323,7 +1342,8 @@ async function main() {
     "watch_reports_sent",
     reportsOk,
     (args.signedIn ? "no guest page" : "guest page sent " + guestReports) + "; signed-in page sent " + events.join(",") +
-      "; seek from " + (seek ? Math.round(seek.from) : "none") + "; shapes ok " + shapeOk,
+      "; seek from " + (seek ? Math.round(seek.from) : "none") + "; shapes ok " + shapeOk +
+      "; past 6 s " + (pastSix === true) + " (" + beforeSeek + ")",
     true
   );
   errors.length = 0;

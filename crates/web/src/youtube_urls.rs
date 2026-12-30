@@ -212,15 +212,17 @@ async fn channel_page_for_handle<E>(state: &ApiState<E>, handle: &str) -> Respon
 where
     E: Extractor + Send + Sync + 'static,
 {
-    let Some(name) = handle.strip_prefix('@') else {
+    // The extractor resolves a name with its `@` as a handle (`/@name`)
+    // and one without as a legacy user name (`/user/name`).
+    if !handle.starts_with('@') {
         return error_page(
             StatusCode::NOT_FOUND,
             "Page not found",
             "There is no page at this address. Check the link, or search for what you were looking for.",
         )
         .into_response();
-    };
-    match state.extractor.channel_by_name(name).await {
+    }
+    match state.extractor.channel_by_name(handle).await {
         Ok(channel) => match channel.id {
             Some(id) => redirect(&format!("/ui/channel/{id}")),
             None => error_page(

@@ -231,13 +231,23 @@ impl Db {
         Ok(())
     }
 
-    /// The video ids the user has watched: the set behind the web feed's
-    /// "hide watched" filter.
-    pub async fn watched_video_ids(&self, user_id: Uuid) -> Result<HashSet<String>, DbError> {
+    /// Which of `video_ids` the user has watched: the set behind the web
+    /// feed's "hide watched" filter (only the feed's own ids are looked up,
+    /// never the whole history).
+    pub async fn watched_video_ids(
+        &self,
+        user_id: Uuid,
+        video_ids: &[String],
+    ) -> Result<HashSet<String>, DbError> {
+        if video_ids.is_empty() {
+            return Ok(HashSet::new());
+        }
         let rows = sqlx::query_scalar::<_, String>(
-            "SELECT video_id FROM watch_history WHERE user_id = $1 AND service = 'youtube'",
+            "SELECT video_id FROM watch_history \
+             WHERE user_id = $1 AND service = 'youtube' AND video_id = ANY($2)",
         )
         .bind(user_id)
+        .bind(video_ids)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())

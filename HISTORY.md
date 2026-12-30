@@ -2739,3 +2739,27 @@ audit-sec (12-30, owner: security audit by section, fixed in branches, merged an
 - Merge: `/sponsors` lists capped at 32 names of 40 chars (400).
 - Network tests and the browser smoke deferred to the batch run before the
   next deploy. Reported findings: `.agent-tmp/AUDIT-SEC.md`.
+
+decisions-b1 (12-30, owner: the numbered decision list, all as recommended):
+- 20: `SendLimiter::attempt` checks and counts under one lock; both chat
+  send paths use it (two sends at once cannot both take the last slot).
+- 26: the access log keeps only the prefix of `/proxy/videoplayback/`,
+  `/proxy/api/manifest/`, `/proxy/twitch/` and `/proxy/twitchvod/` paths
+  (signatures and segment tokens), like `/proxy/sabr/`.
+- 27: `StreamerContext`, `NextRequestPolicy` and `SabrRedirect` print
+  sizes or the host in `Debug`, never the token, cookie or signed URL.
+- 31: "hide watched" asks the database only about the feed's own ids
+  (`watched_video_ids(user, ids)`, `= ANY`), not the whole history.
+- 44: the web `/@handle` route passes the handle with its `@`, so the
+  extractor resolves `/@name`, not the legacy `/user/name`; the test stub
+  now requires the `@`.
+- 48: the Piped per-user routes (`/feed`, `/feed/rss`, `/subscriptions`,
+  `/subscribed`, `/subscribe`, `/unsubscribe`, `/import*`, `/register`,
+  `/login`, `/logout`, `/user/delete`) are `private, no-store` in the
+  middleware too; `/channel/{id}` answers `Vary: Accept`.
+- 51: DECISIONS.md: `qhash` is 128 bits (32 hex), not 32 bits.
+- 54: dead `proto::expect_fixed32` removed (the other reported dead code
+  is covered by tests and stays).
+- Smoke: `watch_reports_sent` clears this browser's saved position before
+  its load (a resume to 66 s preceded the check's seek); the check also
+  records the video's state when it seeks. Confirmed at the next batch run.

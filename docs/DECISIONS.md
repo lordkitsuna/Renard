@@ -286,7 +286,8 @@ with Phase 7): sources-2a → **x-hls** → sources-2b (+ `/x/feed`, `/x/subscri
   `/feed`, `/feed/rss`; also `/x/feed`, `/x/feed/items`, `/x/live`). Keeping
   it out of nginx access logs is the operator's job; `docs/INSTALL.md`
   documents a `$uri` log format.
-- `qhash` stays 32 bits (Piped's format).
+- `qhash` is 128 bits: the first 32 hex characters of BLAKE3 (raised from
+  Piped's 8 hex characters, 32 bits, in audit-1 `53ab68c`).
 - One unsigned exception: Twitch's own chat emotes, which the browser builds
   itself (`static-cdn.jtvnw.net/emoticons/v2/{plain id}/default/dark/1.0`, no
   other query pairs; `proxy::upstream_url`). Everything else needs `qhash`.

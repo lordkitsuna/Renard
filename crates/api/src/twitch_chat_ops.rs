@@ -232,10 +232,9 @@ pub async fn twitch_send_chat<E>(
         .map_err(|error| TwitchOpError::InvalidText(error.message().to_owned()))?;
     let now = Instant::now();
     let key = user.to_string();
-    if let Err(retry_after) = state.send_limiter.check(&key, now) {
+    if let Err(retry_after) = state.send_limiter.attempt(&key, now) {
         return Err(TwitchOpError::RateLimited(retry_after.max(1)));
     }
-    state.send_limiter.record(&key, now);
     match send.send(user, login, &text).await {
         SendOutcome::Sent => Ok(()),
         SendOutcome::Dropped { .. } => Err(TwitchOpError::Held),

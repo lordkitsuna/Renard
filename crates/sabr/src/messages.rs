@@ -337,8 +337,9 @@ impl SabrContext {
     }
 }
 
-/// Per-session context sent with every `VideoPlaybackAbrRequest`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// Per-session context sent with every `VideoPlaybackAbrRequest`. Its
+/// `Debug` names the sizes of the token and the cookie, never their bytes.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct StreamerContext {
     /// Client identification.
     pub client_info: Option<ClientInfo>,
@@ -879,8 +880,9 @@ impl SabrMediaHeader {
     }
 }
 
-/// One decoded `NEXT_REQUEST_POLICY` part payload.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// One decoded `NEXT_REQUEST_POLICY` part payload. Its `Debug` names the
+/// cookie's size, never its bytes.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct NextRequestPolicy {
     /// Server-imposed wait before the next request (ms; 0 = none).
     pub backoff_ms: i64,
@@ -972,8 +974,9 @@ impl StreamProtectionStatus {
     }
 }
 
-/// One decoded `SABR_REDIRECT` part payload.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// One decoded `SABR_REDIRECT` part payload. Its `Debug` names the host
+/// only: the URL's path and query are signed.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SabrRedirect {
     /// The SABR base URL the session must continue against.
     pub url: String,
@@ -1291,6 +1294,36 @@ pub fn classify(part_type: u32, payload: &Bytes) -> Result<DecodedPart, ProtoErr
             part_type: other,
             payload: payload.clone(),
         }),
+    }
+}
+
+impl std::fmt::Debug for StreamerContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamerContext")
+            .field("client_info", &self.client_info)
+            .field("po_token_len", &self.po_token.len())
+            .field("playback_cookie_len", &self.playback_cookie.len())
+            .field("sabr_contexts", &self.sabr_contexts.len())
+            .field("unsent_sabr_context_types", &self.unsent_sabr_context_types)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for NextRequestPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NextRequestPolicy")
+            .field("backoff_ms", &self.backoff_ms)
+            .field("playback_cookie_len", &self.playback_cookie.len())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for SabrRedirect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let host = reqwest::Url::parse(&self.url)
+            .ok()
+            .and_then(|parsed| parsed.host_str().map(str::to_owned));
+        f.debug_struct("SabrRedirect").field("host", &host).finish()
     }
 }
 

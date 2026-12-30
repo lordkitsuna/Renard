@@ -8,9 +8,14 @@ use time::OffsetDateTime;
 
 use crate::api_error::ApiError;
 
-/// The video ids the user has watched, for the "hide watched" feed filter.
-pub async fn watched_video_ids(db: &db::Db, user: &db::User) -> Result<HashSet<String>, ApiError> {
-    db.watched_video_ids(user.id)
+/// Which of `video_ids` the user has watched, for the "hide watched" feed
+/// filter.
+pub async fn watched_video_ids(
+    db: &db::Db,
+    user: &db::User,
+    video_ids: &[String],
+) -> Result<HashSet<String>, ApiError> {
+    db.watched_video_ids(user.id, video_ids)
         .await
         .map_err(|_| ApiError::unavailable("watch history lookup failed").user_facing())
 }

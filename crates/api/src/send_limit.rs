@@ -47,6 +47,24 @@ impl SendLimiter {
             .entries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::check_in(&entries, key, now)
+    }
+
+    /// Checks and counts one send under one lock: `Ok` when the send may
+    /// go (it is then counted), `Err(retry_after_secs)` as in
+    /// [`SendLimiter::check`] (nothing counted). Two sends at once can
+    /// never both pass the last free slot.
+    pub fn attempt(&self, key: &str, now: Instant) -> Result<(), u64> {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::check_in(&entries, key, now)?;
+        Self::record_in(&mut entries, key, now);
+        Ok(())
+    }
+
+    fn check_in(entries: &HashMap<String, Entry>, key: &str, now: Instant) -> Result<(), u64> {
         match entries.get(key) {
             Some(entry)
                 if entry
@@ -73,6 +91,10 @@ impl SendLimiter {
             .entries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::record_in(&mut entries, key, now);
+    }
+
+    fn record_in(entries: &mut HashMap<String, Entry>, key: &str, now: Instant) {
         if entries.len() >= MAX_KEYS && !entries.contains_key(key) {
             entries.retain(|_, entry| !Self::expired(entry, now));
             if entries.len() >= MAX_KEYS {

@@ -3,7 +3,8 @@ use bytes::Bytes;
 use crate::messages::{
     self, BufferedRange, ClientAbrState, ClientInfo, DecodedPart, FormatId,
     FormatInitializationMetadata, NextRequestPolicy, ProtectionState, SabrContext, SabrMediaHeader,
-    StreamProtectionStatus, StreamerContext, VISIBILITY_VISIBLE, VideoPlaybackAbrRequest, classify,
+    SabrRedirect, StreamProtectionStatus, StreamerContext, VISIBILITY_VISIBLE,
+    VideoPlaybackAbrRequest, classify,
 };
 use crate::proto::Writer;
 use crate::ump::{Part, UmpReader, part_type};
@@ -488,5 +489,32 @@ fn sticky_resolution_encodes_as_field_21() {
         [
             0x0A, 0x0A, 0xA8, 0x01, 0xD0, 0x05, 0x9D, 0x02, 0x00, 0x00, 0x80, 0x3F
         ]
+    );
+}
+
+#[test]
+fn secret_fields_never_reach_debug_output() {
+    let context = StreamerContext {
+        po_token: b"POTOKENBYTES".to_vec(),
+        playback_cookie: b"COOKIEBYTES".to_vec(),
+        ..StreamerContext::default()
+    };
+    let policy = NextRequestPolicy {
+        backoff_ms: 5,
+        playback_cookie: b"COOKIEBYTES".to_vec(),
+    };
+    let redirect = SabrRedirect {
+        url: "https://rr1.googlevideo.com/videoplayback?sig=SIGNEDQUERY".to_owned(),
+    };
+    let printed = format!("{context:?} {policy:?} {redirect:?}");
+    for secret in ["POTOKENBYTES", "COOKIEBYTES", "SIGNEDQUERY"] {
+        assert!(
+            !printed.contains(secret),
+            "{secret} is not printed: {printed}"
+        );
+    }
+    assert!(
+        printed.contains("rr1.googlevideo.com"),
+        "the redirect host stays readable"
     );
 }

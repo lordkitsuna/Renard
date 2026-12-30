@@ -579,10 +579,9 @@ where
     let text = validate_chat_text(&parsed.text, false)?;
     let now = Instant::now();
     let key = user.id.to_string();
-    if let Err(retry_after) = state.send_limiter.check(&key, now) {
+    if let Err(retry_after) = state.send_limiter.attempt(&key, now) {
         return Ok(rate_limited(retry_after));
     }
-    state.send_limiter.record(&key, now);
     match send.send(user.id, &login, &text).await {
         SendOutcome::Sent => Ok(StatusCode::NO_CONTENT.into_response()),
         SendOutcome::Dropped { categories } => Ok(held_by_automod(categories)),

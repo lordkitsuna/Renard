@@ -376,17 +376,6 @@ pub fn expect_bytes<'v>(field: u32, value: &'v Value<'_>) -> Result<&'v [u8], Pr
     }
 }
 
-/// Checks a value is a fixed32 or reports the wire-type mismatch.
-pub fn expect_fixed32(field: u32, value: &Value<'_>) -> Result<u32, ProtoError> {
-    match value {
-        Value::Fixed32(v) => Ok(*v),
-        other => Err(ProtoError::UnexpectedWireType {
-            field,
-            actual: other.wire_type(),
-        }),
-    }
-}
-
 /// Converts a varint to `i64` following protobuf two's-complement
 /// int64 semantics (values written by [`Writer::put_int64`]).
 pub fn varint_to_i64(value: u64) -> i64 {

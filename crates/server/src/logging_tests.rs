@@ -120,3 +120,32 @@ fn a_sabr_segment_502_is_info_and_other_failures_warn() {
     assert_eq!(access_level("/streams/dQw4w9WgXcQ", 500), Level::Warn);
     assert_eq!(access_level("/proxy/sabr/SID/299_1/23", 200), Level::Info);
 }
+
+#[test]
+fn signed_media_paths_log_only_their_prefix() {
+    for (path, logged) in [
+        ("/proxy/sabr/abc/137_1/3", "/proxy/sabr/*"),
+        (
+            "/proxy/videoplayback/id/x/itag/137/ip/1.2.3.4/sig/AB/file/seg.ts",
+            "/proxy/videoplayback/*",
+        ),
+        (
+            "/proxy/api/manifest/hls_playlist/ip/1.2.3.4/sig/AB/file/index.m3u8",
+            "/proxy/api/manifest/*",
+        ),
+        ("/proxy/twitch/v1/segment/TOKEN.ts", "/proxy/twitch/*"),
+        ("/proxy/twitchvod/abc/chunked/1.ts", "/proxy/twitchvod/*"),
+    ] {
+        assert_eq!(request_path(path), logged, "{logged} keeps only the prefix");
+    }
+    assert_eq!(
+        request_path("/proxy/videoplayback?expire=1&sig=AB"),
+        "/proxy/videoplayback",
+        "the query form keeps its path (the query is dropped anyway)"
+    );
+    assert_eq!(
+        request_path("/proxy/vi/dQw4w9WgXcQ/hqdefault.jpg"),
+        "/proxy/vi/dQw4w9WgXcQ/hqdefault.jpg",
+        "image paths carry no secret and stay readable"
+    );
+}
