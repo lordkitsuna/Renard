@@ -6,6 +6,7 @@
 //! those pushes (sabr-ladder-1).
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -154,10 +155,19 @@ where
         .collect()
 }
 
+/// The one client for the plain upstream range GETs of SABR streams (the
+/// seeds here, the init fallbacks in `sabr_serve`): built once, so a
+/// stream open no longer builds a client (TLS setup, its own connection
+/// pool) per format and every GET can reuse the pool's connections.
+pub(crate) fn upstream_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| proxy::client(&[]))
+}
+
 /// Range-GET `0..=index_end` of one format; `None` unless the full range
 /// came back.
 async fn fetch_seed(seed: &IndexSeed) -> Option<Bytes> {
-    let response = proxy::client(&[])
+    let response = upstream_client()
         .get(&seed.url)
         .header(
             reqwest::header::RANGE,

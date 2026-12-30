@@ -122,6 +122,27 @@ impl SabrSegmentSource for FakeSource {
     }
 }
 
+/// A segment answer's `Content-Type` comes from the format the stream
+/// described; an unknown format has none.
+#[test]
+fn mime_type_names_the_described_format_only() {
+    let source = FakeSource::new();
+    let known = FormatKey {
+        itag: 137,
+        last_modified: 1_700,
+    };
+    let unknown = FormatKey {
+        itag: 140,
+        last_modified: 1_700,
+    };
+    assert_eq!(
+        source.mime_type(&known).as_deref(),
+        Some("video/mp4"),
+        "the described format"
+    );
+    assert_eq!(source.mime_type(&unknown), None, "no such format");
+}
+
 /// fix-sabr-ended: a session that ended is never handed out again (the
 /// open then replaces it in the table), while a live one is shared.
 #[test]
