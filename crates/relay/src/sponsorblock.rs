@@ -4,6 +4,8 @@
 //! itself is never sent. Servers are tried in order; the matching element
 //! is passed through as raw JSON.
 
+use std::sync::Arc;
+
 use moka::future::Cache;
 use serde_json::Value;
 use url::form_urlencoded;
@@ -54,12 +56,12 @@ impl SponsorBlockClient {
             categories: categories.to_vec(),
             action_types: action_types.map(<[String]>::to_vec).unwrap_or_default(),
         };
-        if let Some(cached) = self.cache.get(&key).await {
-            return Ok(cached);
-        }
-        let value = self.fetch(video_id, categories, action_types).await?;
-        self.cache.insert(key, value.clone()).await;
-        Ok(value)
+        // Concurrent misses for one key share a single upstream fetch; an
+        // error is handed to every waiter and never cached.
+        self.cache
+            .try_get_with(key, self.fetch(video_id, categories, action_types))
+            .await
+            .map_err(Arc::unwrap_or_clone)
     }
 
     /// Tries each server in order; all failing means [`RelayError::AllServersDown`].

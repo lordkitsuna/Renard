@@ -59,14 +59,16 @@ impl DeArrowClient {
         video_id: &str,
         rewrite_image_url: &F,
     ) -> Value {
-        if let Some(cached) = self.cache.get(video_id).await {
-            return cached;
-        }
-        let value = self.fetch(video_id, rewrite_image_url).await;
-        if !value.is_null() {
-            self.cache.insert(video_id.to_string(), value.clone()).await;
-        }
-        value
+        // Concurrent misses for one id share a single upstream fetch; a
+        // `null` (every server failed) is never cached.
+        let init = async {
+            let value = self.fetch(video_id, rewrite_image_url).await;
+            (!value.is_null()).then_some(value)
+        };
+        self.cache
+            .optionally_get_with_by_ref(video_id, init)
+            .await
+            .unwrap_or(Value::Null)
     }
 
     /// Tries each server in order; a 200 that lacks the id is a miss, not an

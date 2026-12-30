@@ -136,9 +136,9 @@ impl YoutubeChatClient {
             .and_then(Value::as_str)
             .filter(|data| !data.is_empty())
             .map(str::to_owned);
-        let renderer = find_renderer(&page, "liveChatRenderer")
-            .cloned()
-            .unwrap_or_else(|| page.clone());
+        // Without a renderer the page itself is classified: move it, not a copy.
+        let renderer = find_renderer(&page, "liveChatRenderer").cloned();
+        let renderer = renderer.unwrap_or(page);
         let Some(token) = replay_token(&renderer) else {
             return Err(classify(&renderer, YoutubeChatError::NoReplay));
         };
@@ -209,9 +209,9 @@ impl YoutubeChatClient {
             .and_then(Value::as_str)
             .filter(|data| !data.is_empty())
             .map(str::to_owned);
-        let renderer = find_renderer(&page, "liveChatRenderer")
-            .cloned()
-            .unwrap_or_else(|| page.clone());
+        // Without a renderer the page itself is classified: move it, not a copy.
+        let renderer = find_renderer(&page, "liveChatRenderer").cloned();
+        let renderer = renderer.unwrap_or(page);
         Ok((renderer, visitor_data))
     }
 

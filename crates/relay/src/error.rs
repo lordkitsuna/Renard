@@ -3,7 +3,7 @@
 use thiserror::Error;
 
 /// A relay request failed.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum RelayError {
     /// Every configured server failed (unreachable or non-200) for one video.
     #[error("all SponsorBlock servers are down")]
