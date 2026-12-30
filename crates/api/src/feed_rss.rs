@@ -102,7 +102,7 @@ fn rss_pub_date() -> String {
 fn atom_entry(item: &StreamItem, base: &str) -> String {
     let url = format!("{}{}", base, item.url.as_deref().unwrap_or_default());
     format!(
-        "  <entry>\n    <title>{}</title>\n    <link href=\"{}\" />\n    <id>{}</id>\n    <updated>{}</updated>\n    <content type=\"html\">{}</content>\n  </entry>\n",
+        "  <entry>\n    <title>{}</title>\n    <link href=\"{}\" />\n    <id>{}</id>\n    <updated>{}</updated>\n    <content type=\"text\">{}</content>\n  </entry>\n",
         escape_xml(item.title.as_deref().unwrap_or_default()),
         escape_xml(&url),
         escape_xml(&url),

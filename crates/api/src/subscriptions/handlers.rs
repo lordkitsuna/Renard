@@ -3,7 +3,7 @@
 
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderName, header};
 use axum::response::Json;
 
 use extractor::Extractor;
@@ -17,6 +17,10 @@ use crate::subscriptions::types::{
     SubscribedQuery, SubscribedResponse, SubscriptionResponse, channel_id_from_body,
     channel_ids_from_body, is_valid_channel_id,
 };
+
+/// The `Cache-Control` of an answer built from the caller's own account:
+/// no cache, shared or private, may keep it.
+const PER_USER: &str = "private, no-store";
 
 /// Subscribe the account to a channel (idempotent).
 pub(crate) async fn subscribe<E>(
@@ -73,7 +77,7 @@ pub(crate) async fn subscribed<E>(
     State(state): State<ApiState<E>>,
     headers: HeaderMap,
     query: Query<SubscribedQuery>,
-) -> Result<Json<SubscribedResponse>, ApiError>
+) -> Result<([(HeaderName, &'static str); 1], Json<SubscribedResponse>), ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
@@ -91,7 +95,10 @@ where
         .is_subscribed(user.id, SERVICE, channel_id)
         .await
         .map_err(|_| ApiError::unavailable("subscription lookup failed").user_facing())?;
-    Ok(Json(SubscribedResponse { subscribed }))
+    Ok((
+        [(header::CACHE_CONTROL, PER_USER)],
+        Json(SubscribedResponse { subscribed }),
+    ))
 }
 
 /// The account's subscriptions, with the metadata of unresolved rows
@@ -99,7 +106,7 @@ where
 pub(crate) async fn subscriptions<E>(
     State(state): State<ApiState<E>>,
     headers: HeaderMap,
-) -> Result<Json<Vec<SubscriptionResponse>>, ApiError>
+) -> Result<([(HeaderName, &'static str); 1], Json<Vec<SubscriptionResponse>>), ApiError>
 where
     E: Extractor + Send + Sync + 'static,
 {
@@ -129,7 +136,10 @@ where
             )
             .await;
     }
-    Ok(Json(build_subscription_items(&rows, &resolved)))
+    Ok((
+        [(header::CACHE_CONTROL, PER_USER)],
+        Json(build_subscription_items(&rows, &resolved)),
+    ))
 }
 
 /// Import the account's subscriptions from a JSON array of channel ids;

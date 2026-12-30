@@ -299,6 +299,17 @@ async fn channel_html_accept_redirects_to_ui() {
 }
 
 #[tokio::test]
+async fn channel_html_accept_refuses_an_invalid_id() {
+    let response = get("/channel/..%2F..%2Fx%2Ffeed", Some("text/html")).await;
+    assert_eq!(
+        response.status(),
+        StatusCode::BAD_REQUEST,
+        "an id that is no channel id is refused, not redirected"
+    );
+    assert_eq!(location(response), None, "no Location is sent");
+}
+
+#[tokio::test]
 async fn yt_handle_redirects_to_channel_id() {
     let response = get("/@channel", None).await;
     assert_eq!(
