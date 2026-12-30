@@ -10,6 +10,8 @@
 //! reason and which path ran, and so is a guest wall that no signed-in
 //! attempt could follow (the viewer had no cookies).
 
+use std::time::Instant;
+
 use axum::http::HeaderMap;
 use extractor::{ExtractError, Extractor, UnavailableKind};
 use model::VideoId;
@@ -138,6 +140,34 @@ where
             Err(error)
         }
     }
+}
+
+/// [`viewer_streams`] for the web watch page: a signed-in answer is also
+/// left for the same viewer's manifest request, so the player loading
+/// `/x/dash` right after does not ask YouTube again (decisions-f2).
+///
+/// # Errors
+/// As [`viewer_streams`].
+pub async fn watch_page_streams<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    video_id: &VideoId,
+) -> Result<ViewerStreams, ExtractError>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let viewer = viewer_streams(state, headers, video_id).await?;
+    if viewer.signed_in
+        && let Some(user) = crate::sabr_proxy::viewer_id(state, headers).await
+    {
+        state.youtube_cookies.player_handoff.offer(
+            user,
+            video_id.as_str(),
+            viewer.streams.clone(),
+            Instant::now(),
+        );
+    }
+    Ok(viewer)
 }
 
 /// Whether a signed-in fetch's refusal is YouTube's lasting answer for the

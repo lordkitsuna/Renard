@@ -122,6 +122,8 @@ where
 /// the background; starting the browser takes seconds).
 pub(crate) fn keep_saved_cookie<E>(state: &ApiState<E>, user: Uuid, cookie: &str) {
     state.youtube_cookies.forget_renewed(user);
+    // An answer fetched with the old cookies is not handed on.
+    state.youtube_cookies.player_handoff.forget(user);
     let Some(keeper) = state.youtube_cookies.keeper().cloned() else {
         return;
     };
@@ -139,6 +141,7 @@ pub(crate) fn keep_saved_cookie<E>(state: &ApiState<E>, user: Uuid, cookie: &str
 /// After `user` removed their cookies: the keeper drops the session.
 pub(crate) fn forget_removed_cookie<E>(state: &ApiState<E>, user: Uuid) {
     state.youtube_cookies.forget_renewed(user);
+    state.youtube_cookies.player_handoff.forget(user);
     let Some(keeper) = state.youtube_cookies.keeper().cloned() else {
         return;
     };

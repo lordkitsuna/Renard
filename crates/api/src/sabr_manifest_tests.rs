@@ -8,7 +8,8 @@ use model::streams::{PipedStream, Streams};
 use sabr::{FormatDescription, FormatKey, TimelineEntry};
 
 use super::*;
-use crate::sabr_proxy::verify_signed;
+use crate::dash_manifest::xml_escape;
+use crate::sabr_proxy::{signed_sabr_url, verify_signed};
 
 const SID: &str = "testsidtestsid";
 const SECRET: &str = "manifest-unit-secret";
@@ -252,6 +253,13 @@ fn segment_lists_use_standard_dash_children() {
         let first_url = list.find("<SegmentURL").expect("segments");
         assert!(init < timeline && timeline < first_url, "{list}");
     }
+}
+
+/// The timeline [`push_segment_timeline`] writes, on its own.
+fn segment_timeline(segments: &[ManifestSegment]) -> String {
+    let mut xml = String::new();
+    push_segment_timeline(&mut xml, segments);
+    xml
 }
 
 #[test]

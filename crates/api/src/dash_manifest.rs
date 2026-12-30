@@ -14,6 +14,7 @@ use axum::http::StatusCode;
 use axum::http::header;
 use axum::response::Response;
 
+use extractor::ExtractError;
 use extractor::Extractor;
 use model::credentials::Credentials;
 use model::streams::PipedStream;
@@ -22,6 +23,7 @@ use model::video_id::VideoId;
 use sabr::FormatDescription;
 use sabr::FormatId;
 use sabr::StreamReadiness;
+use uuid::Uuid;
 
 use crate::api_error::ApiError;
 use crate::client_addr::PeerAddr;
@@ -125,45 +127,28 @@ where
         .ok_or_else(|| ApiError::invalid_request("missing .mpd suffix"))?;
     let video_id =
         VideoId::try_new(id).map_err(|_| ApiError::invalid_request("invalid video ID"))?;
-    // sabr-web-4: a viewer whose session the keeper holds watches every
-    // video as themselves.
-    let mut kept = crate::x_youtube_cookies::kept_viewer_credentials(&state, &headers).await;
+    let viewer = crate::sabr_proxy::viewer_id(&state, &headers).await;
+    // decisions-f2: the watch page fetched this viewer's signed-in answer
+    // moments ago and left it here; only for the same viewer.
+    let handed = viewer
+        .and_then(|user| crate::x_youtube_cookies::take_player_handoff(&state, user, &video_id));
     // The kept session's failure, when it ran (fix-kept-once).
     let mut kept_error = None;
-    // fix-kept-streams: their streams are fetched as themselves, without
-    // a guest fetch first (from a flagged address it only meets the bot
-    // check). The manifest takes each format's metadata from them, so
-    // they must be real ones. If that fetch fails, the guest path below.
-    let fetched = match kept.clone() {
-        Some(credentials) => {
-            let fetched = Box::pin(
-                state
-                    .extractor
-                    .streams_with_credentials(&video_id, &credentials),
-            )
-            .await;
-            crate::x_youtube_cookies::note_signed_in(&state, &headers, &video_id, fetched.as_ref())
-                .await;
-            Some(fetched)
-        }
-        None => None,
-    };
-    let signed_in = match fetched {
-        Some(fetched) => match fetched {
-            Ok(streams) => Some(streams),
-            Err(error) => {
-                crate::viewer_streams::signed_in_warning(
-                    &video_id,
-                    "kept session's fetch for the manifest",
-                    &error,
-                );
-                kept = None;
+    let signed_in = match (handed, viewer) {
+        (Some(streams), _) => Some(streams),
+        (None, Some(user)) => match fetch_as_kept(&state, &headers, &video_id, user).await {
+            Some(Ok(streams)) => Some(streams),
+            Some(Err(error)) => {
                 kept_error = Some(error);
                 None
             }
+            None => None,
         },
-        None => None,
+        (None, None) => None,
     };
+    // Whether the streams below were fetched as the viewer (their kept
+    // session, or the watch page's signed-in answer).
+    let as_viewer = signed_in.is_some();
     let streams = match signed_in {
         Some(streams) => streams,
         None => match Box::pin(state.extractor.streams(&video_id)).await {
@@ -209,7 +194,7 @@ where
         state.extractor.note_guest_sabr();
     }
     let untrusted = state.extractor.sabr_untrusted();
-    if kept.is_none() && untrusted && !sabr_only && state.sabr.prefer_sabr() && !plain_asked {
+    if !as_viewer && untrusted && !sabr_only && state.sabr.prefer_sabr() && !plain_asked {
         sabr_fallback_warning(
             &video_id,
             "the attestor has no fresh trusted visitor (see the attestor log lines)",
@@ -217,7 +202,7 @@ where
     }
     // A kept session needs neither `prefer_sabr` nor the attestor: the
     // signed-in session is trusted on its own (2026-12-24).
-    if kept.is_some() {
+    if as_viewer {
         if (sabr_only || !plain_asked)
             && let Some(response) =
                 sabr_dash(&state, &headers, peer, &video_id, &streams, Viewer::Fetched).await
@@ -251,6 +236,40 @@ where
     let xml = build_mpd(&streams, &state.public_url_proxy_base)
         .ok_or_else(|| ApiError::not_found("No DASH streams for this video"))?;
     Ok(dash_response(xml))
+}
+
+/// sabr-web-4: a viewer whose session the keeper holds watches every
+/// video as themselves. fix-kept-streams: their streams are fetched as
+/// themselves, without a guest fetch first (from a flagged address it only
+/// meets the bot check); the manifest takes each format's metadata from
+/// them, so they must be real ones. `None` when the keeper holds no
+/// session of `user`; a failure is logged and returned, and the caller
+/// takes the guest path.
+async fn fetch_as_kept<E>(
+    state: &ApiState<E>,
+    headers: &HeaderMap,
+    video_id: &VideoId,
+    user: Uuid,
+) -> Option<Result<Streams, ExtractError>>
+where
+    E: Extractor + Send + Sync + 'static,
+{
+    let credentials = crate::x_youtube_cookies::kept_user_credentials(state, user).await?;
+    let fetched = Box::pin(
+        state
+            .extractor
+            .streams_with_credentials(video_id, &credentials),
+    )
+    .await;
+    crate::x_youtube_cookies::note_signed_in(state, headers, video_id, fetched.as_ref()).await;
+    if let Err(error) = &fetched {
+        crate::viewer_streams::signed_in_warning(
+            video_id,
+            "kept session's fetch for the manifest",
+            error,
+        );
+    }
+    Some(fetched)
 }
 
 /// The SABR-backed answer for this video: `None` means "not applicable,
@@ -339,16 +358,7 @@ where
         sabr_fallback_warning(video_id, &reason);
         return None;
     }
-    // The same clock the segment routes verify `expire` against.
-    let now_secs = crate::sabr_proxy::wall_now_secs();
-    match build_sabr_mpd(
-        &formats,
-        streams,
-        &open.sid,
-        &state.public_url_proxy_base,
-        state.hash_secret.as_deref(),
-        now_secs,
-    ) {
+    match build_sabr_manifest(state, formats, streams, open.sid).await {
         Some(xml) => Some(Ok(dash_response(xml))),
         None => {
             if plain_exist {
@@ -363,6 +373,45 @@ where
             )))
         }
     }
+}
+
+/// From this many segment URLs on, the SABR manifest is built on the
+/// blocking pool (decisions-f2): a two-hour ladder signs some 30,000 URLs
+/// into 4-5 MB, which would hold an async worker for tens of
+/// milliseconds; a short video's few hundred stay inline.
+const BLOCKING_BUILD_URLS: usize = 2_000;
+
+/// [`build_sabr_mpd`] for stream `sid`, signed now, off the async workers
+/// for a large manifest. `None` as there, or when the build task failed.
+async fn build_sabr_manifest<E>(
+    state: &ApiState<E>,
+    formats: Vec<FormatDescription>,
+    streams: &Streams,
+    sid: String,
+) -> Option<String> {
+    // The same clock the segment routes verify `expire` against.
+    let now_secs = crate::sabr_proxy::wall_now_secs();
+    let proxy_base = &state.public_url_proxy_base;
+    let secret = state.hash_secret.as_deref();
+    if crate::sabr_manifest::estimated_urls(&formats, streams) < BLOCKING_BUILD_URLS {
+        return build_sabr_mpd(&formats, streams, &sid, proxy_base, secret, now_secs);
+    }
+    let streams = streams.clone();
+    let proxy_base = proxy_base.clone();
+    let secret = state.hash_secret.clone();
+    tokio::task::spawn_blocking(move || {
+        build_sabr_mpd(
+            &formats,
+            &streams,
+            &sid,
+            &proxy_base,
+            secret.as_deref(),
+            now_secs,
+        )
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// A start slower than this gets a line naming where the time went.
@@ -818,6 +867,12 @@ fn representation_xml(rep: &Representation, content_type: &str) -> String {
 /// Escapes the five XML metacharacters in `value` for attributes and text.
 pub(crate) fn xml_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
+    push_xml_escaped(&mut out, value);
+    out
+}
+
+/// [`xml_escape`], appended to `out`.
+pub(crate) fn push_xml_escaped(out: &mut String, value: &str) {
     for c in value.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -828,7 +883,6 @@ pub(crate) fn xml_escape(value: &str) -> String {
             _ => out.push(c),
         }
     }
-    out
 }
 
 #[cfg(test)]

@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static" minBufferTime="PT1.5S" mediaPresentationDuration="PT47S">
+<Period>
+<AdaptationSet contentType="video" mimeType="video/mp4">
+<Representation id="136" codecs="avc1.4d401f" bandwidth="1500000" width="1280" height="720" frameRate="30">
+  <SegmentList timescale="1000">
+    <Initialization sourceURL="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/init?expire=1700043200&amp;qhash=faf2e653b35085ae26c3ffa66555df4d"/>
+    <SegmentTimeline>
+      <S t="0" d="4000"/>
+      <S d="5000" r="8"/>
+    </SegmentTimeline>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/1?expire=1700043200&amp;qhash=0641dec22602f10d17033727507c31ec"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/2?expire=1700043200&amp;qhash=ffec625e18b3eba52f80883a7800128a"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/3?expire=1700043200&amp;qhash=7f7e3136853fbd8613e920c93edf1e8f"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/4?expire=1700043200&amp;qhash=a8eefc9d1520267eb0480105a86213a2"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/5?expire=1700043200&amp;qhash=be0dd9a09b75e52314c6bc849762475a"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/6?expire=1700043200&amp;qhash=953ddd2fd1d3978ead38cd3cd48040c8"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/7?expire=1700043200&amp;qhash=400eb7dc6bb5749d0a81c20a4ff9f5bd"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/8?expire=1700043200&amp;qhash=9064744914b99b23bac66797a5d18987"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/9?expire=1700043200&amp;qhash=f5bbf63d631605be38b7301863f110bf"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/136_2222/10?expire=1700043200&amp;qhash=7158ad16d2ff46ee40db194b2e54daa6"/>
+  </SegmentList>
+</Representation>
+<Representation id="137" codecs="avc1.640028" bandwidth="4000000" width="1920" height="1080" frameRate="30">
+  <SegmentList timescale="1000">
+    <Initialization sourceURL="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/init?expire=1700043200&amp;qhash=395b8077b1ca29f77fe2c8daffabdeb0"/>
+    <SegmentTimeline>
+      <S t="0" d="5000" r="9"/>
+    </SegmentTimeline>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/1?expire=1700043200&amp;qhash=09131b1acf2f8768c300c2d9a6d88858"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/2?expire=1700043200&amp;qhash=cd3d0567ef55d914b4597ad8cc546f1d"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/3?expire=1700043200&amp;qhash=afce14e3ba7954f0f5bdc8478dfad77a"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/4?expire=1700043200&amp;qhash=979d755a300869d6a98618787bddd19d"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/5?expire=1700043200&amp;qhash=f239eee10c3ee3c2baacbd50022fdaa6"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/6?expire=1700043200&amp;qhash=742733d9d4deb720ace22f11294b2141"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/7?expire=1700043200&amp;qhash=99b8907d4adf36bed55aab7c8f55d21f"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/8?expire=1700043200&amp;qhash=f1afde5ce7ac9303bc72f33cdeef3f7a"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/9?expire=1700043200&amp;qhash=c551c4f5a1f98d6662be4802f991d880"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/137_1111/10?expire=1700043200&amp;qhash=2025b26f86a7121c08aad2749796e71c"/>
+  </SegmentList>
+</Representation>
+</AdaptationSet>
+<AdaptationSet contentType="video" mimeType="video/webm">
+<Representation id="248" codecs="vp9" bandwidth="2500000" width="1920" height="1080" frameRate="30">
+  <SegmentList timescale="1000">
+    <Initialization sourceURL="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/init?expire=1700043200&amp;qhash=af67570b4c3e522ee1b1d8f0d3b8ea3d"/>
+    <SegmentTimeline>
+      <S t="0" d="2000"/>
+      <S d="3000" r="14"/>
+    </SegmentTimeline>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/1?expire=1700043200&amp;qhash=d6e4ee87130e56231a03776b8c6958fb"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/2?expire=1700043200&amp;qhash=2786c0ef05ab0368ac2e825fc57c6f01"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/3?expire=1700043200&amp;qhash=a902a5348de14e83c2a61e127bb5fdd6"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/4?expire=1700043200&amp;qhash=80cc7e42d1021d93213da56380793218"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/5?expire=1700043200&amp;qhash=58acef8b2de427cd5b6771c37f872121"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/6?expire=1700043200&amp;qhash=a28564e5031ed34f36bd8f853cde492a"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/7?expire=1700043200&amp;qhash=87894cc15a10f67e7e3f9ec97bf90a4e"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/8?expire=1700043200&amp;qhash=813a23f449f03d689b328c151aef8dec"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/9?expire=1700043200&amp;qhash=3f0bb486b71cbc901d10e6fba26cc6a1"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/10?expire=1700043200&amp;qhash=88b697a1f3637f73d1571214d0c3fa65"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/11?expire=1700043200&amp;qhash=4dfa1b0efc1c074d48cf7059fd635c66"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/12?expire=1700043200&amp;qhash=6b120d2ba0cfbab554df1d0638de3f58"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/13?expire=1700043200&amp;qhash=f195a041f4efd9d2bbd6a293b3e438d4"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/14?expire=1700043200&amp;qhash=f1173b48311138c6e1e0828ef2377577"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/15?expire=1700043200&amp;qhash=bae3dac2322bdf1994557eda8ea6e487"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/248_3333/16?expire=1700043200&amp;qhash=401f3db130695fd0bf3f25555aa5063e"/>
+  </SegmentList>
+</Representation>
+</AdaptationSet>
+<AdaptationSet contentType="audio" mimeType="audio/mp4">
+<Representation id="140" codecs="mp4a.40.2" bandwidth="130000">
+  <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>
+  <SegmentList timescale="1000">
+    <Initialization sourceURL="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/140_4444/init?expire=1700043200&amp;qhash=e4a69bc825a3be639f42c82bf489744e"/>
+    <SegmentTimeline>
+      <S t="0" d="10000" r="4"/>
+    </SegmentTimeline>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/140_4444/1?expire=1700043200&amp;qhash=50c19a2a0ce86825f01e3f59ab30a50f"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/140_4444/2?expire=1700043200&amp;qhash=c737dfe070129edd2daa9b8e8514ba16"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/140_4444/3?expire=1700043200&amp;qhash=5ac09e2bbb9a52de2ff09e313b57ae20"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/140_4444/4?expire=1700043200&amp;qhash=0e4f64695259cc3d7a8e395cd514b76b"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/140_4444/5?expire=1700043200&amp;qhash=5ebb3079a99873b149c51c7ec3f6ca29"/>
+  </SegmentList>
+</Representation>
+</AdaptationSet>
+<AdaptationSet contentType="audio" mimeType="audio/webm">
+<Representation id="251" codecs="opus" bandwidth="140000">
+  <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2"/>
+  <SegmentList timescale="1000">
+    <Initialization sourceURL="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/init?expire=1700043200&amp;qhash=4a7acc302640a63e8955d9be9cc399c1"/>
+    <SegmentTimeline>
+      <S t="0" d="4800"/>
+      <S d="5100"/>
+      <S d="5000" r="7"/>
+    </SegmentTimeline>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/1?expire=1700043200&amp;qhash=98be4606f2c09183d0a3b64a4c79a778"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/2?expire=1700043200&amp;qhash=ddc04e9499a2d1a48dd9273e63acb185"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/3?expire=1700043200&amp;qhash=3ca6fdbd9b93bce555587459a7bc07aa"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/4?expire=1700043200&amp;qhash=e5ccad9ad0bf66dfd0687a8d97c8fa82"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/5?expire=1700043200&amp;qhash=900a5e908c6492ef5c43efc4d40c46a6"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/6?expire=1700043200&amp;qhash=479df24d58facc8f84f21d71a6898ecf"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/7?expire=1700043200&amp;qhash=ede6a2f0b373fdfbf2794b602de54820"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/8?expire=1700043200&amp;qhash=035436c4762e1735b3a9224f4b317643"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/9?expire=1700043200&amp;qhash=d6daa348eefd0f7e884395f4d51a22cd"/>
+    <SegmentURL media="https://example.com/a&amp;b&quot;c&apos;&lt;d&gt;/proxy/sabr/golden-sid-0123456789/251_5555/10?expire=1700043200&amp;qhash=0088848f794b054b21e9fa99cbad6567"/>
+  </SegmentList>
+</Representation>
+</AdaptationSet>
+</Period>
+</MPD>
