@@ -40,7 +40,7 @@ to it over TCP or a unix socket.
   detector and the extractor's channel page is fetched only for new video ids; items are
   stored as JSON rows. Maintenance every 10th tick. Authenticated `/feed` serves stored
   items for recently refreshed channels and fetches the rest live.
-- Cache sweep (persistent metadata cache, 7-day retention) and inbound-limiter eviction.
+- Cache sweep (persistent metadata cache, 7-day retention).
 - Flag check (optional `[feed] check_new_items`): members-only and age-restricted flags of
   new feed items.
 - Twitch live poller: every 120 s, live status of followed Twitch channels, plus past
@@ -50,6 +50,7 @@ to it over TCP or a unix socket.
 
 ## Background tasks (without a database too)
 - SABR stream sweep: drops streams idle for 120 s.
+- Inbound-limiter eviction.
 - Visitor attestor (`[youtube.attestor]`): every 15 minutes, one short watch page in
   Chromium for a trusted guest visitor.
 

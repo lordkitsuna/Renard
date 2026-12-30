@@ -286,10 +286,7 @@ pub async fn youtube_cookie_status<E>(
     user: Uuid,
 ) -> Result<Option<db::YouTubeAccount>, CookieOpError> {
     let (database, _key) = database_and_key(state)?;
-    database
-        .youtube_account(user)
-        .await
-        .map_err(storage_failed)
+    database.youtube_account(user).await.map_err(storage_failed)
 }
 
 /// The viewer's own stored cookies as request credentials, for a signed-in

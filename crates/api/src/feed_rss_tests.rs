@@ -105,7 +105,11 @@ async fn atom_entries_are_updated_at_their_upload_time_in_rfc_3339() {
         uploaded_date: Some("1 year ago".to_owned()),
         ..Default::default()
     };
-    let response = atom_feed("Renard feed".to_owned(), vec![unknown], "https://example.org");
+    let response = atom_feed(
+        "Renard feed".to_owned(),
+        vec![unknown],
+        "https://example.org",
+    );
     let body = feed_body(response).await;
     assert!(
         body.contains("<updated>1 year ago</updated>"),

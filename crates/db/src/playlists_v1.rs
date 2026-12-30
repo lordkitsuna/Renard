@@ -130,7 +130,7 @@ impl Db {
         .execute(&self.pool)
         .await?
         .rows_affected();
-        Ok(deleted > 0)
+        Ok(updated > 0)
     }
 
     /// The playlist's videos in position order, with the v1 uploader fields;

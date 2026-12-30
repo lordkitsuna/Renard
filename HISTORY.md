@@ -2658,3 +2658,27 @@ docs-signed-in (12-29, owner: update the README and docs, recommend the signed-i
   say "Optional" (config files left alone).
 - Wiki (github.com/lordkitsuna/Renard/wiki): Home, Signed-in playback,
   Clients and API, Troubleshooting.
+
+audit-1 (12-29, owner: correctness audit by section, fixed in branches, merged and checked here):
+- 8 sections audited for code that doesn't do what it says, code never
+  called, and quietly dropped errors: sabr; extractor + model; sources +
+  relay; proxy + server + auth; db + api accounts/library; api YouTube
+  playback; api feeds/Twitch/chat; web + JS. Commits `audit-*`.
+- Among the fixes: proxy Range underflow on `clen=0`; shutdown when the
+  Ctrl-C handler fails; background-loop DB failures now logged; SABR end
+  cause lost on a full queue; protobuf field-number wrap and sidx
+  overflow; PO token map never pruned; comment continuation visitor; dub
+  audio overwriting the original's init fallback; guest token re-minting
+  given to signed-in desktop sessions; cookie storage errors logged;
+  playlist renumbering under the primary key, concurrent appends, the
+  5000 cap across batches, import cap before create; Retry-After rounding;
+  API key revoke failure shown; url_decode keeps UTF-8; late JS answers
+  dropped after navigation; forced autoplay mute not saved; channel emotes
+  win over globals; chat send DB error no longer "relink"; Atom `updated`
+  as RFC 3339; Twitch `/me` text and emote ranges; device-flow and revoke
+  answers; VOD cursor; YouTube chat removals; emote host allowlist;
+  YouTube chat client timeouts; many misplaced or stale doc comments.
+- Not merged: the extractor's "serve stale on a bot wall" change (it would
+  skip the signed-in retry; owner to decide).
+- Reported findings that need the owner: `.agent-tmp/AUDIT.md` summary,
+  listed to the owner.

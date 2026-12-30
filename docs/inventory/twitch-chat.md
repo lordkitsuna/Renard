@@ -40,8 +40,9 @@ already present.
 
 Pure `fn parse_irc_line(&str) -> Option<ChatEvent>`; never panics, `None`
 for control/unparseable lines. Covers PRIVMSG (incl. `\x01` ACTION wrapper
-→ isAction, ranges shifted by one because wire emote indices count the
-leading `\x01`), USERNOTICE (msg-id → kind, system-msg → text), CLEARCHAT
+→ isAction; the `\x01ACTION ` wrapper is stripped and emote ranges are
+read against the stripped text, unshifted (audit 12-29; not checked
+against a capture)), USERNOTICE (msg-id → kind, system-msg → text), CLEARCHAT
 (ban/timeout; `msg-id=msg_deleted` maps to ClearMsg), CLEARMSG, ROOMSTATE.
 IRCv3 tag escapes `\s \: \\ \r \n` decoded. Emote ranges are code-point
 indices (validated against the text's char count; out-of-range dropped) —

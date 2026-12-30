@@ -410,7 +410,11 @@ mod tests {
 
     #[test]
     fn negative_cursors_are_malformed() {
-        assert_eq!(parse_cursor(Some("o-5")), None, "a negative offset is refused");
+        assert_eq!(
+            parse_cursor(Some("o-5")),
+            None,
+            "a negative offset is refused"
+        );
         assert_eq!(parse_cursor(Some("o5")), Some(5), "a plain offset parses");
     }
 

@@ -283,7 +283,10 @@ async fn poll_walks_pending_slow_down_to_authorized() {
 async fn poll_reads_the_code_from_twitchs_message_field() {
     let stub = Stub::start().await;
     stub.push(400, r#"{"status":400,"message":"authorization_pending"}"#);
-    stub.push(400, r#"{"error":"Bad Request","status":400,"message":"slow_down"}"#);
+    stub.push(
+        400,
+        r#"{"error":"Bad Request","status":400,"message":"slow_down"}"#,
+    );
     let client = stub.client("cid");
     let pending = client.poll_device("dc").await.expect("pending ok");
     assert!(
@@ -300,7 +303,10 @@ async fn poll_reads_the_code_from_twitchs_message_field() {
 #[tokio::test]
 async fn refresh_with_twitchs_invalid_refresh_token_answer_demands_a_relink() {
     let stub = Stub::start().await;
-    stub.push(400, r#"{"error":"Bad Request","status":400,"message":"Invalid refresh token"}"#);
+    stub.push(
+        400,
+        r#"{"error":"Bad Request","status":400,"message":"Invalid refresh token"}"#,
+    );
     let error = stub
         .client("cid")
         .refresh("rt-dead")
