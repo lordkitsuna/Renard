@@ -306,12 +306,10 @@ pub enum ConfigError {
         #[source]
         source: std::io::Error,
     },
-    #[error("failed to parse config file {path:?}: {source}")]
-    Parse {
-        path: PathBuf,
-        #[source]
-        source: toml::de::Error,
-    },
+    /// The file is not valid TOML or does not fit the config. `detail`
+    /// never quotes the file (a line of it may hold a secret).
+    #[error("failed to parse config file {path:?}: {detail}")]
+    Parse { path: PathBuf, detail: String },
     /// A parsed value is out of range.
     #[error("invalid config: {message}")]
     Validation { message: String },
@@ -446,14 +444,34 @@ impl ServerConfig {
                     source,
                 })?;
                 let config: ServerConfig =
-                    toml::from_str(&text).map_err(|source| ConfigError::Parse {
+                    toml::from_str(&text).map_err(|error| ConfigError::Parse {
                         path: path.to_path_buf(),
-                        source,
+                        detail: parse_error_detail(&text, &error),
                     })?;
                 config.validate()?;
                 Ok(config)
             }
         }
+    }
+}
+
+/// A TOML error as line number and message, without the source line the
+/// error's own `Display` quotes: that line may hold a secret (the database
+/// URL, the hash secret, a token key), and this text goes to the journal and
+/// to `check-config`'s output.
+fn parse_error_detail(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message().trim();
+    match error.span() {
+        Some(span) => {
+            let end = span.start.min(text.len());
+            let line = text.as_bytes()[..end]
+                .iter()
+                .filter(|byte| **byte == b'\n')
+                .count()
+                + 1;
+            format!("line {line}: {message}")
+        }
+        None => message.to_string(),
     }
 }
 
@@ -698,6 +716,31 @@ hash_secret = "secret"
             ServerConfig::load(None).is_err(),
             "the built-in defaults have no hash_secret, so load(None) is refused"
         );
+    }
+
+    #[test]
+    fn parse_errors_never_quote_the_file() {
+        let dir = std::env::temp_dir().join(format!("renard-config-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the temp dir is created");
+        let path = dir.join("broken-secret.toml");
+        // An unquoted value: toml's own message would print this line.
+        fs::write(&path, "[proxy]\nhash_secret = not-a-real-secret-value\n")
+            .expect("the config is written");
+        let result = ServerConfig::load(Some(&path));
+        let _ = fs::remove_file(&path);
+        let Err(error) = result else {
+            panic!("an unquoted value does not parse");
+        };
+        let text = error.to_string();
+        assert!(
+            matches!(error, ConfigError::Parse { .. }),
+            "a parse error, got {text}"
+        );
+        assert!(
+            !text.contains("not-a-real-secret-value"),
+            "the offending line is not quoted: {text}"
+        );
+        assert!(text.contains("line 2"), "the line is named: {text}");
     }
 
     #[test]
