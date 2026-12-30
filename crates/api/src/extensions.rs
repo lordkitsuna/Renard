@@ -11,7 +11,9 @@ use crate::config::ApiState;
 
 /// `/x/dash/{videoId}.mpd`: the server-generated DASH manifest.
 pub const DASH_MANIFEST: &str = "dash-manifest";
-/// `/x/chat/twitch/{login}`: Twitch chat as Server-Sent Events (web UI only).
+/// `/x/chat/twitch/{login}`: Twitch chat as Server-Sent Events (web UI only),
+/// with `/x/chat/twitch/{login}/assets` (badges and emotes) and
+/// `/x/chat/twitch/vod/{id}` (a VOD's chat replay).
 pub const CHAT: &str = "chat";
 /// `/x/chat/twitch/{login}/send` plus the `/x/twitch` link routes: sending
 /// Twitch chat as the signed-in viewer (only with a configured token key).
@@ -23,6 +25,26 @@ pub const YOUTUBE_CHAT: &str = "youtube-chat";
 /// `/x/download/{videoId}/audio`: one audio stream of a video as a file
 /// download (no muxing).
 pub const AUDIO_DOWNLOAD: &str = "audio-download";
+/// `/x/download/{videoId}/formats` and `/x/download/{videoId}/video`: the
+/// video formats with their sizes, and one of them (no sound) as a file.
+pub const VIDEO_DOWNLOAD: &str = "video-download";
+/// `/x/app/v1/*`: the Android app's routes (sessions, feed, me,
+/// notifications, progress, watch; needs a database).
+pub const APP_V1: &str = "app-v1";
+/// `/x/preferences`: the user's web UI preferences (needs a database).
+pub const PREFERENCES: &str = "preferences";
+/// `/x/feed-token`: the read-only feed token that opens `/feed/rss`
+/// (needs a database).
+pub const FEED_TOKEN: &str = "feed-token";
+/// `/x/watch-report`: the web player's playback reports, sent on to
+/// YouTube for a viewer who watches signed in.
+pub const WATCH_REPORTS: &str = "watch-reports";
+/// `/x/sabr-hold/{videoId}`: how long YouTube holds a SABR stream back
+/// before its first media.
+pub const SABR_HOLD: &str = "sabr-hold";
+/// `/x/twitch/session`: the user's own Twitch session token for ad-free
+/// viewing; needs a database and a configured sealing secret.
+pub const TWITCH_SESSION: &str = "twitch-session";
 /// `/x/transcript/{videoId}`: a video's transcript (one caption track as
 /// timed lines, JSON).
 pub const TRANSCRIPT: &str = "transcript";
@@ -65,7 +87,9 @@ pub const SPONSORBLOCK_RELAY: &str = "sponsorblock-relay";
 /// `/x/streams/{service}/{id}`: stream metadata with feed fields (YouTube
 /// videos and live Twitch channels).
 pub const STREAMS_DETAIL: &str = "streamsDetail";
-/// `/x/subscriptions`: the user's subscriptions with availability flags (needs a database).
+/// `/x/subscriptions`: the user's subscriptions with availability flags,
+/// `/x/subscriptions/{service}/{id}` to remove one and `/x/import/twitch`
+/// to import Twitch follows (needs a database).
 pub const SUBSCRIPTIONS: &str = "subscriptions";
 /// `/x/import/subscriptions`, `/x/export/subscriptions`: subscription import/export (needs a database).
 pub const SUBSCRIPTIONS_IO: &str = "subscriptions-io";
@@ -95,10 +119,13 @@ pub fn extension_names(
         YOUTUBE_CHAT,
         HLS,
         MUSIC_SEARCH,
+        SABR_HOLD,
         SPONSORBLOCK_RELAY,
         STREAMS_DETAIL,
         TRANSCRIPT,
         TWITCH_VODS,
+        VIDEO_DOWNLOAD,
+        WATCH_REPORTS,
         WEB_UI,
         YOUTUBE_URLS,
     ];
@@ -111,14 +138,17 @@ pub fn extension_names(
     if has_db {
         names.extend([
             API_KEYS,
+            APP_V1,
             CHANNEL_META,
             FEED,
+            FEED_TOKEN,
             HISTORY,
             ITEM_FLAGS,
             LIVE,
             LIVE_LONG_POLL,
             LTSYNC_V1,
             PLAYLIST_PREFS,
+            PREFERENCES,
             SUBSCRIPTIONS,
             SUBSCRIPTIONS_IO,
             TWITCH_ARTWORK,
@@ -135,14 +165,26 @@ pub fn extensions<E>(state: &ApiState<E>) -> Vec<&'static str>
 where
     E: Extractor + Send + Sync + 'static,
 {
-    with_youtube_cookies(
+    let names = with_youtube_cookies(
         extension_names(
             state.db.is_some(),
             state.ryd.enabled(),
             state.twitch_send.is_some(),
         ),
         state.db.is_some() && state.youtube_cookies.enabled(),
-    )
+    );
+    with_twitch_session(names, state.db.is_some() && state.twitch_sessions.enabled())
+}
+
+/// Adds [`TWITCH_SESSION`] to `names` when its route is on (a database and
+/// a sealing key), keeping the list sorted and unique.
+pub fn with_twitch_session(mut names: Vec<&'static str>, enabled: bool) -> Vec<&'static str> {
+    if enabled {
+        names.push(TWITCH_SESSION);
+        names.sort_unstable();
+        names.dedup();
+    }
+    names
 }
 
 /// Adds [`YOUTUBE_COOKIES`] to `names` when the cookie routes are on (a
@@ -264,6 +306,21 @@ mod tests {
         assert!(
             extension_names(false, false, true).contains(&CHAT_SEND),
             "chatSend does not need a database flag"
+        );
+    }
+
+    #[test]
+    fn twitch_session_is_added_only_when_on() {
+        let base = extension_names(true, false, false);
+        assert!(
+            !with_twitch_session(base.clone(), false).contains(&TWITCH_SESSION),
+            "off without a database and a sealing key"
+        );
+        let on = with_twitch_session(base, true);
+        assert!(on.contains(&TWITCH_SESSION), "on with them: {on:?}");
+        assert!(
+            on.windows(2).all(|pair| pair[0] < pair[1]),
+            "still sorted: {on:?}"
         );
     }
 

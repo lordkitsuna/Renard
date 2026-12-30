@@ -100,3 +100,14 @@ accepted, both decoded server-side into our tab response:
    id must be a valid `UC…` id (taken from `id`, else parsed from the
    URL). Other tabs (videos, channels, music kinds) are unsupported and
    answer 400 like malformed data.
+
+decisions-e (12-30): `GET /feed/rss` also takes a read-only feed token
+(`rft_` + 64 hex) in `authToken`; Piped's form, the session token there,
+is unchanged. The token is managed at `GET|POST|DELETE /x/feed-token`
+(`feed-token` extension; details in `api.md`). `docs/openapi.json` now also
+lists `/x/admin/overview`, `/x/import/subscriptions`,
+`/x/export/subscriptions` and the HLS variant playlists
+`/x/hls/{videoId}/{itag}.m3u8`, `/x/hls/twitch/{login}/{name}.m3u8` and
+`/x/hls/twitch/vod/{vodId}/{name}.m3u8`; a unit test
+(`crates/api/src/openapi_tests.rs`) fails when a `/x/` route literal of
+the api crate is missing from it.

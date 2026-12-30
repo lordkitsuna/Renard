@@ -18,6 +18,7 @@ mod comments;
 mod feed;
 mod feed_filter;
 mod feed_group;
+mod feed_link;
 mod format;
 mod layout;
 mod pages;

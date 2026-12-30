@@ -196,3 +196,39 @@ async fn without_the_setting_nothing_changes() {
     });
     assert!(!to_sign_in, "{status}: a visitor is not sent to sign in");
 }
+
+/// decisions-e: a feed token passes the gate on `/feed/rss` only.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_feed_token_passes_the_gate_only_for_the_rss_feed() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let (token, _cookie) = account(&router, "alice").await;
+    let bearer = [(header::AUTHORIZATION, token)];
+    let (status, _, body) = send(&router, "POST", "/x/feed-token", &bearer, "").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    let feed_token = made["token"].as_str().expect("a token");
+
+    let rss = format!("/feed/rss?authToken={feed_token}");
+    let (status, _, body) = send(&router, "GET", &rss, &[], "").await;
+    assert!(
+        !body.contains("requires signing in"),
+        "the gate lets the feed token through: {status} {body}"
+    );
+    let json_feed = format!("/feed?authToken={feed_token}");
+    let streams = format!("/streams/dQw4w9WgXcQ?authToken={feed_token}");
+    for path in [json_feed.as_str(), streams.as_str()] {
+        let (status, _, body) = send(&router, "GET", path, &[], "").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
+        assert!(body.contains("requires signing in"), "{path}: {body}");
+    }
+    let header_token = [(header::AUTHORIZATION, feed_token.to_owned())];
+    let (status, _, _) = send(&router, "GET", "/feed/rss", &header_token, "").await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "in a header the feed token is no login"
+    );
+    test_db.drop_schema().await;
+}

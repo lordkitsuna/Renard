@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Renard media-server API",
-    "version": "2026-12-25",
+    "version": "2026-12-30",
     "description": "The /x routes a media server uses to show YouTube and Twitch subscriptions as a library. Times are Unix milliseconds, durations and positions seconds; image and media URLs are proxied. See the integration guide for behaviour."
   },
   "servers": [
@@ -1741,7 +1741,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/sessions": {
       "get": {
@@ -1855,7 +1856,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/sessions/{id}": {
       "delete": {
@@ -1889,7 +1891,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/feed": {
       "get": {
@@ -1982,7 +1985,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/notifications": {
       "get": {
@@ -2038,7 +2042,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/notifications/channels": {
       "get": {
@@ -2137,7 +2142,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/watch/{videoId}": {
       "get": {
@@ -2179,7 +2185,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/progress": {
       "post": {
@@ -2251,7 +2258,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/app/v1/progress/twitch/{vodId}": {
       "get": {
@@ -2302,7 +2310,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "app-v1"
     },
     "/x/api-keys": {
       "get": {
@@ -2395,7 +2404,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "apiKeys"
     },
     "/x/api-keys/{id}": {
       "delete": {
@@ -2422,7 +2432,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "apiKeys"
     },
     "/x/subscriptions": {
       "get": {
@@ -2445,7 +2456,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "subscriptions"
     },
     "/x/feed": {
       "get": {
@@ -2527,7 +2539,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "feed"
     },
     "/x/feed/items": {
       "get": {
@@ -2579,7 +2592,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "twitchArtwork"
     },
     "/x/live": {
       "get": {
@@ -2638,7 +2652,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "live"
     },
     "/x/streams/{service}/{id}": {
       "get": {
@@ -2697,7 +2712,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "streamsDetail"
     },
     "/x/streams/twitch/vod/{vodId}": {
       "get": {
@@ -2805,7 +2821,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "twitchVods"
     },
     "/x/channels/twitch/{login}/videos": {
       "get": {
@@ -2866,7 +2883,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "twitchVods"
     },
     "/x/dash/{videoId}.mpd": {
       "get": {
@@ -2920,7 +2938,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "dash-manifest"
     },
     "/x/hls/{videoId}.m3u8": {
       "get": {
@@ -2973,7 +2992,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "hls"
     },
     "/x/hls/twitch/{login}.m3u8": {
       "get": {
@@ -3008,7 +3028,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "hls"
     },
     "/x/hls/twitch/vod/{vodId}.m3u8": {
       "get": {
@@ -3043,7 +3064,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "twitchVods"
     },
     "/x/history": {
       "get": {
@@ -3196,7 +3218,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "history"
     },
     "/x/history/{videoId}": {
       "get": {
@@ -3270,7 +3293,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "history"
     },
     "/x/history/settings": {
       "get": {
@@ -3342,7 +3366,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "history"
     },
     "/config": {
       "get": {
@@ -3359,8 +3384,46 @@
                     "extensions": {
                       "type": "array",
                       "items": {
-                        "type": "string"
-                      }
+                        "type": "string",
+                        "enum": [
+                          "apiKeys",
+                          "app-v1",
+                          "audio-download",
+                          "channelMeta",
+                          "chat",
+                          "chatSend",
+                          "dash-manifest",
+                          "feed",
+                          "feed-token",
+                          "history",
+                          "hls",
+                          "itemFlags",
+                          "live",
+                          "liveLongPoll",
+                          "ltsync-v1",
+                          "music-search",
+                          "playlist-prefs",
+                          "preferences",
+                          "ryd",
+                          "sabr-hold",
+                          "sponsorblock-relay",
+                          "streamsDetail",
+                          "subscriptions",
+                          "subscriptions-io",
+                          "transcript",
+                          "twitch-session",
+                          "twitchArtwork",
+                          "twitchVods",
+                          "video-download",
+                          "watch-reports",
+                          "web-ui",
+                          "youtube-chat",
+                          "youtube-urls",
+                          "youtubeCookies",
+                          "youtubeLive"
+                        ]
+                      },
+                      "description": "The optional parts this instance serves; each /x/ path names its part in x-extension"
                     },
                     "imageProxyUrl": {
                       "type": "string",
@@ -3459,7 +3522,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "preferences"
     },
     "/x/transcript/{videoId}": {
       "get": {
@@ -3506,7 +3570,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "transcript"
     },
     "/x/youtube/cookies": {
       "get": {
@@ -3595,7 +3660,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "youtubeCookies"
     },
     "/x/youtube/cookies/test": {
       "post": {
@@ -3641,7 +3707,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "youtubeCookies"
     },
     "/x/watch-report": {
       "post": {
@@ -3707,7 +3774,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "watch-reports"
     },
     "/x/twitch/session": {
       "get": {
@@ -3799,7 +3867,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "twitch-session"
     },
     "/x/playlist-prefs": {
       "get": {
@@ -3828,7 +3897,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "playlist-prefs"
     },
     "/x/playlist-prefs/{playlistId}": {
       "put": {
@@ -3932,7 +4002,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "playlist-prefs"
     },
     "/x/chat/twitch/{login}": {
       "get": {
@@ -3966,7 +4037,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "chat"
     },
     "/x/chat/twitch/{login}/assets": {
       "get": {
@@ -4014,7 +4086,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "chat"
     },
     "/x/chat/twitch/{login}/send": {
       "post": {
@@ -4080,7 +4153,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "chatSend"
     },
     "/x/chat/twitch/vod/{vodId}": {
       "get": {
@@ -4133,7 +4207,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "chat"
     },
     "/x/chat/youtube/{videoId}": {
       "get": {
@@ -4167,7 +4242,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "youtube-chat"
     },
     "/x/chat/youtube/replay/{videoId}": {
       "get": {
@@ -4223,7 +4299,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "youtube-chat"
     },
     "/x/twitch/link/start": {
       "post": {
@@ -4282,7 +4359,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "chatSend"
     },
     "/x/twitch/link/{linkId}": {
       "get": {
@@ -4328,7 +4406,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "chatSend"
     },
     "/x/twitch/account": {
       "get": {
@@ -4387,7 +4466,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "chatSend"
     },
     "/x/import/twitch": {
       "post": {
@@ -4464,7 +4544,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "subscriptions"
     },
     "/x/subscriptions/{service}/{id}": {
       "delete": {
@@ -4505,7 +4586,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "subscriptions"
     },
     "/x/download/{videoId}/formats": {
       "get": {
@@ -4575,7 +4657,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "video-download"
     },
     "/x/download/{videoId}/video": {
       "get": {
@@ -4645,7 +4728,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "video-download"
     },
     "/x/download/{videoId}/audio": {
       "get": {
@@ -4714,7 +4798,8 @@
             "$ref": "#/components/responses/Error"
           }
         }
-      }
+      },
+      "x-extension": "audio-download"
     },
     "/x/sabr-hold/{videoId}": {
       "get": {
@@ -4761,7 +4846,552 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      },
+      "x-extension": "sabr-hold"
+    },
+    "/x/hls/{videoId}/{itag}.m3u8": {
+      "get": {
+        "summary": "YouTube HLS media playlist of one H.264 variant or AAC rendition (byte ranges from its sidx); the master playlist links these",
+        "security": [],
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "YouTube video id"
+          },
+          {
+            "name": "itag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "The variant's itag"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HLS playlist",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "x-extension": "hls"
+    },
+    "/x/hls/twitch/{login}/{name}.m3u8": {
+      "get": {
+        "summary": "One Twitch live variant playlist, media URLs rewritten to the proxy; the master playlist links these",
+        "security": [],
+        "parameters": [
+          {
+            "name": "login",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Channel login"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Variant name (lower-case letters, digits, . _ -)"
+          },
+          {
+            "name": "u",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The upstream variant URL, as the master playlist wrote it"
+          },
+          {
+            "name": "qhash",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Its signature, when the instance signs proxy URLs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HLS playlist",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "x-extension": "hls"
+    },
+    "/x/hls/twitch/vod/{vodId}/{name}.m3u8": {
+      "get": {
+        "summary": "One Twitch VOD variant playlist, media URLs rewritten to the proxy; the master playlist links these",
+        "security": [],
+        "parameters": [
+          {
+            "name": "vodId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Numeric VOD id"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Variant name (lower-case letters, digits, . _ -)"
+          },
+          {
+            "name": "u",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The upstream variant URL, as the master playlist wrote it"
+          },
+          {
+            "name": "qhash",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Its signature, when the instance signs proxy URLs"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HLS playlist",
+            "content": {
+              "application/vnd.apple.mpegurl": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "x-extension": "twitchVods"
+    },
+    "/x/import/subscriptions": {
+      "post": {
+        "summary": "Import YouTube subscriptions from a file: Piped or NewPipe JSON, FreeTube JSON or .db, Google Takeout CSV, or a plain id list (detected)",
+        "parameters": [
+          {
+            "name": "override",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Replace the subscriptions instead of adding to them"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The file's bytes, at most 2,000,000",
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "imported": {
+                      "type": "integer"
+                    },
+                    "skipped": {
+                      "type": "integer"
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "plainIds",
+                        "pipedOrNewPipe",
+                        "freeTubeJson",
+                        "freeTubeDb",
+                        "takeoutCsv"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "imported",
+                    "skipped",
+                    "format"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "x-extension": "subscriptions-io"
+    },
+    "/x/export/subscriptions": {
+      "get": {
+        "summary": "Export the YouTube subscriptions as a file (Content-Disposition: attachment)",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "piped",
+                "newpipe",
+                "freetube",
+                "takeout"
+              ],
+              "default": "piped"
+            },
+            "description": "piped and newpipe are JSON, freetube a .db file, takeout CSV"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "x-extension": "subscriptions-io"
+    },
+    "/x/admin/overview": {
+      "get": {
+        "summary": "Instance figures for an admin; 404 for everyone else (not an extension: it does not say it exists)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "uptimeSecs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "rssBytes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "counts": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "null without a database",
+                      "properties": {
+                        "users": {
+                          "type": "integer"
+                        },
+                        "sessions": {
+                          "type": "integer"
+                        },
+                        "youtubeSubscriptions": {
+                          "type": "integer"
+                        },
+                        "twitchFollows": {
+                          "type": "integer"
+                        },
+                        "trackedChannels": {
+                          "type": "integer"
+                        },
+                        "feedItems": {
+                          "type": "integer"
+                        },
+                        "playlists": {
+                          "type": "integer"
+                        },
+                        "playlistVideos": {
+                          "type": "integer"
+                        },
+                        "watchHistory": {
+                          "type": "integer"
+                        },
+                        "apiKeys": {
+                          "type": "integer"
+                        },
+                        "databaseBytes": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "twitchChatChannels": {
+                      "type": "integer"
+                    },
+                    "youtubeChatVideos": {
+                      "type": "integer"
+                    },
+                    "sabrSessions": {
+                      "type": "integer"
+                    },
+                    "pendingTwitchLinks": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "uptimeSecs",
+                    "rssBytes",
+                    "counts",
+                    "twitchChatChannels",
+                    "youtubeChatVideos",
+                    "sabrSessions",
+                    "pendingTwitchLinks"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
+    },
+    "/x/feed-token": {
+      "get": {
+        "summary": "Whether the user has a read-only feed token, never the token (session token only)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "exists": {
+                      "type": "boolean"
+                    },
+                    "createdAt": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "exists",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Make a new read-only feed token, replacing the old one (which stops working). It opens GET /feed/rss?authToken=<token> and nothing else; it is in this answer only (session token only)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "description": "rft_ and 64 hex digits"
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "The feed URL with the token"
+                    },
+                    "createdAt": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "url",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove the feed token (session token only)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, or there was none"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "x-extension": "feed-token"
     }
   }
 }

@@ -91,11 +91,13 @@ pub(crate) struct SectionNotices {
     pub twitch: crate::twitch_link::TwitchPanel,
     /// The Twitch ad-free section.
     pub adfree: Option<crate::youtube_cookies::Notice>,
+    /// The RSS feed link section.
+    pub feed: crate::feed_link::FeedPanel,
 }
 
 /// The account sections above the API keys, each shown only when this
 /// instance offers it: preferences, YouTube account, Twitch chat, Twitch
-/// ad-free.
+/// ad-free, the RSS feed link.
 pub(crate) async fn settings_sections<E>(
     state: &ApiState<E>,
     user: Uuid,
@@ -106,12 +108,14 @@ pub(crate) async fn settings_sections<E>(
     let youtube = crate::youtube_cookies::section(state, user, csrf, notices.youtube).await;
     let twitch = crate::twitch_link::section(state, user, csrf, &notices.twitch).await;
     let adfree = crate::twitch_adfree::section(state, user, csrf, notices.adfree.as_ref()).await;
+    let feed = crate::feed_link::section(state, user, csrf, &notices.feed).await;
     let admin = api::user_is_admin(state, user).await;
     html! {
         @if let Some(prefs) = prefs { (prefs) }
         @if let Some(youtube) = youtube { (youtube) }
         @if let Some(twitch) = twitch { (twitch) }
         @if let Some(adfree) = adfree { (adfree) }
+        @if let Some(feed) = feed { (feed) }
         @if admin {
             p class="admin-link" { a href="/ui/admin" { "Instance overview (admin)" } }
         }

@@ -1027,6 +1027,22 @@
     if (section && !section.isConnected) {
       unmount();
     }
+    /* back-restore-1: the restored page gets no htmx:afterSettle; mount
+       its panel here. */
+    mount();
+  });
+  /* A page back from the back/forward cache may have lost its stream
+     (the browser closes connections of a cached page); open it again. */
+  window.addEventListener("pageshow", (event) => {
+    if (!event || !event.persisted || !section) {
+      return;
+    }
+    if (source && source.readyState === window.EventSource.CLOSED) {
+      closeStream();
+    }
+    if (section.hasAttribute("data-chat-url")) {
+      openStream();
+    }
   });
 
   if (document.readyState === "loading") {

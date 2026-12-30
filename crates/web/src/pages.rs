@@ -76,6 +76,14 @@ where
             post(crate::youtube_cookies::remove_post),
         )
         .route(
+            "/ui/settings/feed-token",
+            post(crate::feed_link::create_post),
+        )
+        .route(
+            "/ui/settings/feed-token/remove",
+            post(crate::feed_link::remove_post),
+        )
+        .route(
             "/ui/settings/api-keys",
             post(crate::api_keys::api_key_create_post),
         )

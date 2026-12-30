@@ -322,7 +322,14 @@ where
     let Some(db) = &state.db else {
         return Err(ApiError::not_found(NOT_ENABLED).user_facing());
     };
-    let user = session_user(&state, params.auth_token.as_deref(), &headers).await?;
+    // decisions-e: a read-only feed token opens this feed (and only this
+    // one); any other authToken is a session token, as in Piped.
+    let user = match params.auth_token.as_deref().map(str::trim) {
+        Some(token) if crate::feed_token::is_feed_token(token) => {
+            crate::feed_token::feed_token_user(db, token).await?
+        }
+        _ => session_user(&state, params.auth_token.as_deref(), &headers).await?,
+    };
     let ids = subscription_ids(db, &user).await?;
     if ids.is_empty() {
         return Err(ApiError::invalid_request("No valid channel IDs provided").user_facing());
@@ -433,7 +440,8 @@ pub(crate) struct FeedParams {
 
 #[derive(Deserialize)]
 pub(crate) struct FeedRssParams {
-    /// The session token; falls back to the Authorization header.
+    /// The session token or a feed token (`rft_…`); falls back to the
+    /// Authorization header.
     #[serde(rename = "authToken")]
     auth_token: Option<String>,
     /// The content filter: "videos", "shorts" or anything else for all.

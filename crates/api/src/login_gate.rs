@@ -7,7 +7,8 @@
 //! - the web UI's session cookie,
 //! - a login token (`Authorization: <token>` or `Bearer <token>`, Piped
 //!   style, or the `authToken` query parameter the Piped feed uses),
-//! - an API key (`Authorization: Key <key>`).
+//! - an API key (`Authorization: Key <key>`),
+//! - on `/feed/rss` only, a read-only feed token in `authToken`.
 //!
 //! A few routes stay open because they cannot carry one or reveal
 //! nothing: the health check, `/config`, the login routes, the web UI's
@@ -27,6 +28,8 @@ use crate::accounts::{key_from_headers, token_from_headers};
 use crate::error_code;
 use crate::web_session::cookie_token;
 
+/// The one route a feed token opens.
+const FEED_RSS: &str = "/feed/rss";
 /// The 401 text for a request without a valid Renard credential.
 const LOGIN_REQUIRED: &str = "This Renard instance requires signing in.";
 
@@ -70,11 +73,26 @@ fn query_token(query: Option<&str>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Whether the request carries a valid Renard credential.
-async fn signed_in<E>(state: &ApiState<E>, headers: &HeaderMap, query: Option<&str>) -> bool {
+/// Whether the request for `path` carries a valid Renard credential.
+async fn signed_in<E>(
+    state: &ApiState<E>,
+    path: &str,
+    headers: &HeaderMap,
+    query: Option<&str>,
+) -> bool {
     let Some(db) = &state.db else {
         return false;
     };
+    // decisions-e: a feed token opens the RSS feed, and nothing else.
+    if path == FEED_RSS
+        && let Some(token) = query_token(query)
+        && crate::feed_token::is_feed_token(&token)
+    {
+        return matches!(
+            db.feed_token_user(&auth::hash_token(&token)).await,
+            Ok(Some(_))
+        );
+    }
     if let Some(key) = key_from_headers(headers) {
         let valid = matches!(
             db.api_key_user_by_hash(&auth::hash_token(key)).await,
@@ -122,7 +140,14 @@ where
     if request.method() == Method::OPTIONS || is_public(request.uri().path()) {
         return next.run(request).await;
     }
-    if signed_in(&state, request.headers(), request.uri().query()).await {
+    if signed_in(
+        &state,
+        request.uri().path(),
+        request.headers(),
+        request.uri().query(),
+    )
+    .await
+    {
         return next.run(request).await;
     }
     let path = request.uri().path();

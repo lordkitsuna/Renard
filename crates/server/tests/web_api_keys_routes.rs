@@ -313,3 +313,98 @@ fn extract_key(body: &str) -> String {
         .collect::<String>();
     format!("{head}{hex}")
 }
+
+/// The feed token in the once-shown RSS link of a settings page.
+fn shown_feed_token(body: &str) -> String {
+    let start = body
+        .find("/feed/rss?authToken=")
+        .map(|at| at + "/feed/rss?authToken=".len())
+        .expect("the page shows the RSS link");
+    body[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn settings_rss_link_carries_a_feed_token_shown_once() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db);
+    let (cookie, csrf) = signed_in(&router).await;
+
+    let (status, _headers, body) =
+        send(&router, "GET", "/ui/settings", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "the page renders");
+    assert!(body.contains("id=\"feed-rss\""), "the RSS section is there");
+    assert!(body.contains("Make an RSS link"), "with the make form");
+
+    // Making one shows the link once, with a feed token in it.
+    let form = format!("csrf={csrf}");
+    let (status, _headers, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/feed-token",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the form makes a link");
+    let token = shown_feed_token(&body);
+    assert!(
+        token.starts_with("rft_"),
+        "a feed token, not the session: {token}"
+    );
+    assert!(!cookie.contains(&token), "never the session token");
+    let owner = test_db
+        .db()
+        .feed_token_user(&auth::hash_token(&token))
+        .await
+        .expect("lookup succeeds")
+        .expect("the shown token is stored by its hash");
+    assert_eq!(owner.username, "alice", "it is alice's");
+
+    // The page afterwards says a link exists, but never shows it.
+    let (status, _headers, body) =
+        send(&router, "GET", "/ui/settings", None, Some(&cookie), "").await;
+    assert_eq!(status, StatusCode::OK, "the page renders again");
+    assert!(body.contains("You have an RSS link"), "{body}");
+    assert!(!body.contains(&token), "the token is not shown again");
+
+    // Turning it off kills the token.
+    let (status, _headers, body) = send(
+        &router,
+        "POST",
+        "/ui/settings/feed-token/remove",
+        Some("http://localhost"),
+        Some(&cookie),
+        &form,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the form answers the page");
+    assert!(body.contains("The RSS link is off."), "{body}");
+    assert!(
+        test_db
+            .db()
+            .feed_token_user(&auth::hash_token(&token))
+            .await
+            .expect("lookup succeeds")
+            .is_none(),
+        "the token is gone"
+    );
+
+    // A wrong CSRF token makes nothing.
+    let (status, _headers, _body) = send(
+        &router,
+        "POST",
+        "/ui/settings/feed-token",
+        Some("http://localhost"),
+        Some(&cookie),
+        "csrf=deadbeef",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "the CSRF check holds");
+
+    test_db.drop_schema().await;
+}

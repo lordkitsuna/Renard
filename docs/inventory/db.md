@@ -111,3 +111,17 @@ used sessions.
   `playlist_videos_playlist_id_idx`: the primary keys
   `(user_id, service, channel_id)` and `(playlist_id, position)` start
   with the same columns.
+
+## feed_tokens (decisions-e, migration 20261230000002)
+
+| column | type | notes |
+|---|---|---|
+| user_id | uuid PK | → users(id) ON DELETE CASCADE |
+| token_hash | bytea UNIQUE | sha256 of the token (`rft_` + 64 hex); the token itself is never stored |
+| created_at | timestamptz | when the current token was made |
+
+One read-only feed token per user: it opens `GET /feed/rss` and nothing
+else (it is never looked up as a session or API key). A new token
+replaces the old one in the same row. db API: `set_feed_token`,
+`feed_token_created`, `feed_token_user`, `delete_feed_token`
+(`crates/db/src/feed_tokens.rs`).

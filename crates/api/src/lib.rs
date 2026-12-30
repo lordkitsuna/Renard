@@ -30,6 +30,7 @@ mod extensions;
 mod feed;
 mod feed_rss;
 mod feed_stored;
+mod feed_token;
 mod group_ops;
 mod history;
 mod hls;
@@ -107,6 +108,10 @@ pub use crate::feed::authenticated_feed_items;
 pub use crate::feed::channel_meta_of;
 pub use crate::feed::items_from_channel;
 pub use crate::feed::subscription_ids;
+pub use crate::feed_token::{
+    FEED_TOKEN_PREFIX, FeedTokenError, NewFeedToken, feed_rss_url, feed_token_created,
+    is_feed_token, remove_feed_token, rotate_feed_token,
+};
 pub use crate::group_ops::{
     GroupOpError, GroupView, MAX_GROUPS_PER_USER, create_user_group, delete_user_group,
     rename_user_group, set_user_group_channels, user_group, user_groups,
