@@ -223,8 +223,9 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   lib-2; vendor tests are outside the checks).
 
 ## Known gaps
-- decisions-def (12-30) to confirm on live traffic: the 64 MiB SABR
-  assembly cap against real 4K segments (no 4K fixture exists); whether a
+- decisions-def (12-30) to confirm on live traffic: the 48 MiB SABR
+  segment cap (sabr-4k-cap, raised from 16 MiB after a 2160p AV1 video
+  stopped at one segment) against more 4K videos; whether a
   comment token kept from a guest `/streams` answer is accepted for other
   visitors (the code falls back when not); a 5,000-video playlist import
   now takes about 4+ minutes (paced), possibly past nginx's proxy timeout;

@@ -91,11 +91,12 @@ mod stream_tests;
 // ── Default limits, all named ────────────────────────────────────────
 
 /// Default cap on media bytes cached per stream. Sized for roughly one
-/// 4K-quality buffering window; anything older is re-fetched on demand.
-pub const DEFAULT_MAX_CACHED_BYTES: usize = 64 * 1024 * 1024;
+/// 4K-quality buffering window (about 30 s of 2160p AV1); anything older
+/// is re-fetched on demand.
+pub const DEFAULT_MAX_CACHED_BYTES: usize = 96 * 1024 * 1024;
 /// Default cap on one segment's size. Matches the session driver's own
 /// `MAX_SEGMENT_DATA_BYTES`; a larger segment is protocol nonsense.
-pub const DEFAULT_MAX_SEGMENT_BYTES: usize = 16 * 1024 * 1024;
+pub const DEFAULT_MAX_SEGMENT_BYTES: usize = 48 * 1024 * 1024;
 /// Default budget one `get_*` call spends waiting for the pump. Covers a
 /// seek (one extra POST round-trip) plus a few seconds of delivery.
 pub const DEFAULT_REQUEST_WAIT: Duration = Duration::from_secs(15);

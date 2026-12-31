@@ -89,16 +89,19 @@ const TRACK_MODE_VIDEO_ONLY: i32 = 2;
 /// Consecutive empty media parts before the stream is declared stalled.
 const MAX_CONSECUTIVE_EMPTY_MEDIA: u32 = 3;
 /// One assembled segment larger than this is protocol nonsense or a hostile
-/// server; end the session.
-const MAX_SEGMENT_DATA_BYTES: usize = 16 * 1024 * 1024;
+/// server; end the session. 2160p AV1 (401) reached 11.45 MB a segment
+/// live and passed 16 MiB later in the same video, which ended every
+/// session there; 48 MiB is about 73 Mbit/s over a 5.24 s segment.
+const MAX_SEGMENT_DATA_BYTES: usize = 48 * 1024 * 1024;
 /// Default cap on the bytes of all half-received segments of one session
 /// together. Media part headers carry a one-byte id, so a hostile server
 /// can keep 256 segments open at once: without this cap that is up to
 /// 256 x [`MAX_SEGMENT_DATA_BYTES`] (4 GiB) per session. Real traffic
 /// has one segment per pushed format open at a time (video and audio,
 /// briefly a third during a quality ramp; `docs/inventory/sabr-wire.md`,
-/// "Partial segments"), so four maximal segments is ample headroom.
-pub const DEFAULT_MAX_ASSEMBLING_BYTES: usize = 4 * MAX_SEGMENT_DATA_BYTES;
+/// "Partial segments"), and real ones stay far below the per-segment
+/// cap, so two maximal segments is ample headroom.
+pub const DEFAULT_MAX_ASSEMBLING_BYTES: usize = 2 * MAX_SEGMENT_DATA_BYTES;
 /// Items buffered for the consumer before the driver feels backpressure.
 const MAX_QUEUED_ITEMS: usize = 64;
 /// Protection status values kept as evidence per session (about one per

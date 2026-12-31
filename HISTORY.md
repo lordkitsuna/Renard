@@ -2858,3 +2858,11 @@ recommended; seven agents in worktrees, merged and checked by me):
   `spawn_blocking`.
 - Merge fixes: `/x/dash` guest-SABR note uses `as_viewer`; the login gate
   combines the feed-token check with the 503 on database failures.
+
+sabr-4k-cap (12-31, bug report from live: a 2160p AV1 video stopped at
+the same point in every session, `session:segment_too_large`):
+- One 401 segment passed the 16 MiB per-segment cap (segment 25 was
+  11.45 MB). Per-segment cap 16 → 48 MiB (session and stream), cache
+  per stream 64 → 96 MiB, half-received cap 64 → 96 MiB (two maximal
+  segments). Test `a_twenty_megabyte_segment_fits_the_default_limits`
+  failed before (`SessionFailed(SegmentTooLarge)`); sabr-wire.md.

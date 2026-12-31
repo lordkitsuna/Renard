@@ -646,6 +646,25 @@ async fn oversized_segment_ends_the_stream_as_session_failure() {
     );
 }
 
+/// A 4K AV1 segment of about 20 MB (2160p 401 passed the old 16 MiB cap
+/// live, ending every session at the same point) is served with the
+/// default limits.
+#[tokio::test]
+async fn a_twenty_megabyte_segment_fits_the_default_limits() {
+    const BIG: usize = 20 * 1024 * 1024;
+    let data = vec![0x5A; BIG];
+    let segment = segment_parts_lmt(0, VIDEO_ITAG, VIDEO_LAST_MODIFIED, &data, 0, SEG_MS);
+    let (stream, _log) = open(
+        vec![ScriptResponse::ump(vec![segment]), parked()],
+        StreamLimits::default(),
+    );
+    let served = stream
+        .get_segment(&video_format(), 0)
+        .await
+        .expect("a 20 MiB segment is within the default caps");
+    assert_eq!(served.len(), BIG);
+}
+
 // ── Session outcomes ─────────────────────────────────────────────────
 
 #[tokio::test]
