@@ -124,6 +124,7 @@ pub(crate) fn keep_saved_cookie<E>(state: &ApiState<E>, user: Uuid, cookie: &str
     state.youtube_cookies.forget_renewed(user);
     // An answer fetched with the old cookies is not handed on.
     state.youtube_cookies.player_handoff.forget(user);
+    state.youtube_cookies.kept_answers.forget(user);
     let Some(keeper) = state.youtube_cookies.keeper().cloned() else {
         return;
     };
@@ -142,6 +143,7 @@ pub(crate) fn keep_saved_cookie<E>(state: &ApiState<E>, user: Uuid, cookie: &str
 pub(crate) fn forget_removed_cookie<E>(state: &ApiState<E>, user: Uuid) {
     state.youtube_cookies.forget_renewed(user);
     state.youtube_cookies.player_handoff.forget(user);
+    state.youtube_cookies.kept_answers.forget(user);
     let Some(keeper) = state.youtube_cookies.keeper().cloned() else {
         return;
     };

@@ -231,6 +231,11 @@ Every api-app step also adds its routes to `docs/openapi.json` (G3). A9 is optio
   now takes about 4+ minutes (paced), possibly past nginx's proxy timeout;
   the first guest after an idle hour gets plain links while the attestor
   starts.
+- fix-resume-refetch (12-31): that YouTube refuses a repeat signed-in
+  request for a video the account just fetched is inferred from two live
+  cases, not confirmed; a resume past 3 h, or after the server restarts,
+  still asks again. After a signed-in refusal on a bot-walled address
+  the guest fallback is IOS links, which die after about a minute.
 - YouTube live: the playlist of a stream that has run for hours is large (about 900 KB
   measured, uncompressed) and is loaded again every few seconds: in audio only far
   more than the sound itself.

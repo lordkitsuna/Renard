@@ -2866,3 +2866,18 @@ the same point in every session, `session:segment_too_large`):
   per stream 64 → 96 MiB, half-received cap 64 → 96 MiB (two maximal
   segments). Test `a_twenty_megabyte_segment_fits_the_default_limits`
   failed before (`SessionFailed(SegmentTooLarge)`); sabr-wire.md.
+
+fix-resume-refetch (12-31, live report: a resumed video fell back to links
+that die after a minute):
+- Renard drops an idle SABR stream after 2 min, so after a pause the app
+  loaded the manifest again and Renard asked YouTube for the same video
+  again as the same account. YouTube answered those repeats "Video
+  unavailable" (two videos, after a 34-minute and a four-minute pause,
+  five and three times), while first requests for other
+  videos kept working; the guest fallback (IOS links, bot-walled address)
+  then answered 403 after about a minute.
+- `kept_answers`: each signed-in answer is kept per (viewer, video) for up
+  to 3 h while its links live 10 min more; `/x/dash` and `/streams` answer
+  a repeat from it, as a browser keeps playing from its one answer.
+  Dropped when the viewer's cookies change or its SABR stream does not
+  open. api.md, tests.md.

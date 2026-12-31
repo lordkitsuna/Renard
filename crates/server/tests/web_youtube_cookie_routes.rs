@@ -635,6 +635,54 @@ async fn the_watch_page_hands_its_answer_to_the_same_viewers_manifest() {
     test_db.drop_schema().await;
 }
 
+/// fix-resume-refetch: after a pause the player loads the manifest again;
+/// the same viewer's earlier signed-in answer for the video is reused,
+/// so YouTube is not asked for it again (it refused such repeats live).
+/// Another viewer is still fetched as themselves, and a guest gets
+/// nothing of it.
+#[tokio::test]
+#[ignore = "requires test database"]
+async fn a_resumed_video_reuses_the_viewers_earlier_answer() {
+    let test_db = TestDb::new().await;
+    let router = db_app(&test_db, true);
+    let alice = signed_in_with_cookies(&router, "alice").await;
+    let bob = signed_in_with_cookies(&router, "bob").await;
+    let fetches = || common::SIGNED_IN_FETCHES_OF_RESUME.load(std::sync::atomic::Ordering::SeqCst);
+    let before = fetches();
+    let dash = format!("/x/dash/{}.mpd", common::RESUME_VIDEO);
+    let streams = format!("/streams/{}", common::RESUME_VIDEO);
+
+    let (status, _, body) = send(&router, "GET", &dash, None, Some(&alice), "").await;
+    assert_eq!(status, StatusCode::OK, "alice's first manifest: {body}");
+    assert_eq!(fetches(), before + 1, "fetched signed in once");
+
+    for _ in 0..2 {
+        let (status, _, body) = send(&router, "GET", &dash, None, Some(&alice), "").await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "alice's manifest after a pause: {body}"
+        );
+        assert!(body.contains("<MPD"), "a manifest: {body}");
+    }
+    let (status, _, body) = send(&router, "GET", &streams, None, Some(&alice), "").await;
+    assert_eq!(status, StatusCode::OK, "alice's streams: {body}");
+    assert_eq!(
+        fetches(),
+        before + 1,
+        "no second request for the same video"
+    );
+
+    let (status, _, _) = send(&router, "GET", &dash, None, None, "").await;
+    assert_ne!(status, StatusCode::OK, "a guest gets the refusal");
+
+    let (status, _, body) = send(&router, "GET", &dash, None, Some(&bob), "").await;
+    assert_eq!(status, StatusCode::OK, "bob's manifest: {body}");
+    assert_eq!(fetches(), before + 2, "bob is fetched as himself");
+
+    test_db.drop_schema().await;
+}
+
 /// Posts one player event to `/x/watch-report` as JSON.
 async fn report(
     router: &Router,

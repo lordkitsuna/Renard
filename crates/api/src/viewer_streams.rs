@@ -82,6 +82,17 @@ where
     // A kept session is trusted on its own (sabr-web-4): no guest fetch
     // first, which from a flagged address only meets the bot check.
     let mut kept_error = None;
+    // fix-resume-refetch: the same viewer's answer for this video from an
+    // earlier request, while its links live; YouTube refused a repeat
+    // request for a video the account had just fetched.
+    if let Some(user) = crate::sabr_proxy::viewer_id(state, headers).await
+        && let Some(streams) = crate::x_youtube_cookies::reusable_answer(state, user, video_id)
+    {
+        return Ok(ViewerStreams {
+            streams,
+            signed_in: true,
+        });
+    }
     if let Some(kept) = crate::x_youtube_cookies::kept_viewer_credentials(state, headers).await {
         let fetched = Box::pin(state.extractor.streams_with_credentials(video_id, &kept)).await;
         crate::x_youtube_cookies::note_signed_in(state, headers, video_id, fetched.as_ref()).await;

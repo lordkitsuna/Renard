@@ -60,6 +60,13 @@ pub const HANDOFF_VIDEO: &str = "handOff0001";
 /// How often the stub was asked for [`HANDOFF_VIDEO`] signed in.
 pub static SIGNED_IN_FETCHES_OF_HANDOFF: AtomicUsize = AtomicUsize::new(0);
 
+/// Like [`GUEST_CUT_OFF_VIDEO`], but the signed-in answer's link names an
+/// `expire` far ahead, so it is kept for a resume (fix-resume-refetch).
+pub const RESUME_VIDEO: &str = "resumeVid01";
+
+/// How often the stub was asked for [`RESUME_VIDEO`] signed in.
+pub static SIGNED_IN_FETCHES_OF_RESUME: AtomicUsize = AtomicUsize::new(0);
+
 /// A video the stub refuses as members-only (lib-1 error reasons).
 pub const MEMBERS_ONLY_VIDEO: &str = "membersOnl1";
 
@@ -100,7 +107,7 @@ impl Extractor for StubExtractor {
                 "Sign in to confirm you're not a bot".to_owned(),
             ));
         }
-        if video_id.as_str() == GUEST_CUT_OFF_VIDEO || video_id.as_str() == HANDOFF_VIDEO {
+        if [GUEST_CUT_OFF_VIDEO, HANDOFF_VIDEO, RESUME_VIDEO].contains(&video_id.as_str()) {
             return Err(ExtractError::Throttled);
         }
         if video_id.as_str() == WATCHABLE_VIDEO {
@@ -155,6 +162,28 @@ impl Extractor for StubExtractor {
         let cut_off = [GUEST_CUT_OFF_VIDEO, HANDOFF_VIDEO].contains(&video_id.as_str());
         if cookie.contains("SAPISID=good") && video_id.as_str() == HANDOFF_VIDEO {
             SIGNED_IN_FETCHES_OF_HANDOFF.fetch_add(1, Ordering::SeqCst);
+        }
+        if cookie.contains("SAPISID=good") && video_id.as_str() == RESUME_VIDEO {
+            SIGNED_IN_FETCHES_OF_RESUME.fetch_add(1, Ordering::SeqCst);
+            return Ok(Streams {
+                title: Some(BOT_WALLED_TITLE.to_owned()),
+                audio_streams: vec![model::streams::PipedStream {
+                    url: Some(
+                        "https://www.youtube.com/videoplayback?itag=140&expire=9999999999"
+                            .to_owned(),
+                    ),
+                    mime_type: Some("audio/mp4".to_owned()),
+                    codec: Some("mp4a.40.2".to_owned()),
+                    itag: 140,
+                    bitrate: 128_000,
+                    init_start: 0,
+                    init_end: 99,
+                    index_start: 100,
+                    index_end: 200,
+                    ..model::streams::PipedStream::default()
+                }],
+                ..Streams::default()
+            });
         }
         if cookie.contains("SAPISID=good") && cut_off {
             Ok(Streams {

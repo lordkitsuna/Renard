@@ -134,16 +134,28 @@ where
         .and_then(|user| crate::x_youtube_cookies::take_player_handoff(&state, user, &video_id));
     // The kept session's failure, when it ran (fix-kept-once).
     let mut kept_error = None;
+    // fix-resume-refetch: the viewer whose answer from an earlier request
+    // is reused (a resume after a pause asks YouTube nothing).
+    let mut reused_for = None;
     let signed_in = match (handed, viewer) {
         (Some(streams), _) => Some(streams),
-        (None, Some(user)) => match fetch_as_kept(&state, &headers, &video_id, user).await {
-            Some(Ok(streams)) => Some(streams),
-            Some(Err(error)) => {
-                kept_error = Some(error);
-                None
+        (None, Some(user)) => {
+            if let Some(streams) =
+                crate::x_youtube_cookies::reusable_answer(&state, user, &video_id)
+            {
+                reused_for = Some(user);
+                Some(streams)
+            } else {
+                match fetch_as_kept(&state, &headers, &video_id, user).await {
+                    Some(Ok(streams)) => Some(streams),
+                    Some(Err(error)) => {
+                        kept_error = Some(error);
+                        None
+                    }
+                    None => None,
+                }
             }
-            None => None,
-        },
+        }
         (None, None) => None,
     };
     // Whether the streams below were fetched as the viewer (their kept
@@ -203,11 +215,22 @@ where
     // A kept session needs neither `prefer_sabr` nor the attestor: the
     // signed-in session is trusted on its own (2026-12-24).
     if as_viewer {
-        if (sabr_only || !plain_asked)
-            && let Some(response) =
-                sabr_dash(&state, &headers, peer, &video_id, &streams, Viewer::Fetched).await
-        {
-            return response;
+        if sabr_only || !plain_asked {
+            let answer =
+                sabr_dash(&state, &headers, peer, &video_id, &streams, Viewer::Fetched).await;
+            // A reused answer whose SABR stream did not open is not offered
+            // again: the next request asks YouTube. (`None` without SABR
+            // inputs only means "serve the plain links".)
+            let failed = match &answer {
+                Some(result) => result.is_err(),
+                None => streams.server_abr_streaming_url.is_some(),
+            };
+            if failed {
+                forget_reused(&state, reused_for, &video_id);
+            }
+            if let Some(response) = answer {
+                return response;
+            }
         }
     } else if sabr_wanted(
         sabr_only,
@@ -236,6 +259,17 @@ where
     let xml = build_mpd(&streams, &state.public_url_proxy_base)
         .ok_or_else(|| ApiError::not_found("No DASH streams for this video"))?;
     Ok(dash_response(xml))
+}
+
+/// fix-resume-refetch: drops the reused answer of `user` (when one was
+/// reused) after it failed to play, so the next request fetches afresh.
+fn forget_reused<E>(state: &ApiState<E>, user: Option<Uuid>, video_id: &VideoId) {
+    if let Some(user) = user {
+        state
+            .youtube_cookies
+            .kept_answers
+            .drop_answer(user, video_id.as_str());
+    }
 }
 
 /// sabr-web-4: a viewer whose session the keeper holds watches every

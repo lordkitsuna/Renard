@@ -63,6 +63,9 @@ pub struct YouTubeCookies {
     /// The watch page's signed-in player answers, waiting for the
     /// manifest request of the same viewer (decisions-f2).
     pub(crate) player_handoff: Arc<crate::player_handoff::PlayerHandoff>,
+    /// Signed-in answers kept for a resume of the same video
+    /// (fix-resume-refetch).
+    pub(crate) kept_answers: Arc<crate::kept_answers::KeptAnswers>,
 }
 
 impl YouTubeCookies {
@@ -78,6 +81,7 @@ impl YouTubeCookies {
             refusals: Arc::default(),
             watch_reports: Arc::default(),
             player_handoff: Arc::default(),
+            kept_answers: Arc::default(),
         }
     }
 
@@ -338,6 +342,15 @@ pub(crate) async fn note_signed_in<E>(
         Ok(streams) => {
             if let Some(user) = crate::sabr_proxy::viewer_id(state, headers).await {
                 refusals.note_success(user);
+                // fix-resume-refetch: a later request of theirs for this
+                // video (a resume after a pause) is answered from this one.
+                state.youtube_cookies.kept_answers.keep(
+                    user,
+                    video_id.as_str(),
+                    streams.clone(),
+                    Instant::now(),
+                    crate::kept_answers::now_secs(),
+                );
                 // yt-watch-reports: the viewer watches signed in, so their
                 // player's reports go to YouTube as theirs.
                 if let Some(urls) = &streams.watch_reports {
@@ -423,6 +436,25 @@ pub(crate) fn take_player_handoff<E>(
         .youtube_cookies
         .player_handoff
         .take(user, video_id.as_str(), Instant::now())
+}
+
+/// The signed-in answer kept for `user` and `video_id` from an earlier
+/// request ([`crate::kept_answers`]); never while their signed-in
+/// requests are paused.
+pub(crate) fn reusable_answer<E>(
+    state: &ApiState<E>,
+    user: Uuid,
+    video_id: &VideoId,
+) -> Option<Streams> {
+    if account_paused(state, user) {
+        return None;
+    }
+    state.youtube_cookies.kept_answers.get(
+        user,
+        video_id.as_str(),
+        Instant::now(),
+        crate::kept_answers::now_secs(),
+    )
 }
 
 /// Validates and stores the user's pasted cookies (a cookies.txt export or

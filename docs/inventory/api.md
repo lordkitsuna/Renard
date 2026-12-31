@@ -73,7 +73,14 @@ through the viewer's own SABR stream; otherwise the original refusal;
 decisions-f2: the web watch page's signed-in player answer waits 60 s in
 memory for the same viewer's manifest request (keyed by user id and video,
 taken once, at most 64 kept, dropped when the viewer's cookies change),
-so a signed-in watch asks YouTube for the player once; a manifest of 2,000
+so a signed-in watch asks YouTube for the player once;
+fix-resume-refetch: every signed-in answer is also kept per (user, video)
+for up to 3 h while its links (SABR URL and media URLs, `expire=`) live
+10 min more, and a later `/x/dash` or `/streams` of the same viewer for
+that video is answered from it (YouTube answered a repeat request for a
+video the account had just fetched "Video unavailable", 12-31; at most
+64 kept, dropped when the cookies change or its SABR stream does not
+open); a manifest of 2,000
 URLs or more is built on the blocking pool),
 `sabr-segments`
 (`GET|HEAD /proxy/sabr/{sid}/{itag}-{lastModified}/init|{sequence}` —

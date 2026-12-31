@@ -889,3 +889,14 @@ headers are not attributes and are not counted).
   a burst of 6, then 429 + `Retry-After`; general quota untouched.
 - `server/tests/chat_routes.rs`: four chat streams per client (Twitch and
   YouTube together), the fifth 429, a closed one frees its slot.
+
+## fix-resume-refetch (12-31)
+- `api/src/kept_answers_tests.rs`: a signed-in answer is reused by the
+  same viewer for the same video after a long pause, never by another
+  viewer or for another video; not past 3 h, nor when any link dies
+  within 10 min, nor without an expiring link; bounded; `drop_answer`
+  and `forget` remove only what they name.
+- `server/tests/web_youtube_cookie_routes.rs`
+  `a_resumed_video_reuses_the_viewers_earlier_answer`: two more manifests
+  and a `/streams` of alice after her first manifest ask the stub no
+  second time; a guest gets the refusal, bob is fetched as himself.
